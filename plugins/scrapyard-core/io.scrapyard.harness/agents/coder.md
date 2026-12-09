@@ -31,11 +31,14 @@ toolNames:
   - terminal.exec
   - terminal.session
   - skills.activate
+  - mcp.search_tools
   - mcp.call
   - goals.inspect
   - goals.propose_revision
   - goals.propose_options
   - goals.verify_subgoal
+  - reasoning.checkpoint
+  - reasoning.critique
 modelRoute: coder
 maxParallel: 2
 bestOfN: 2

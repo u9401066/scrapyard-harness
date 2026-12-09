@@ -133,16 +133,36 @@ export class AcpAdapter {
       return;
     }
     const emit = this.emit;
-    this.subscriptions.set(
-      sessionId,
-      this.services.store.subscribe(sessionId, (event) => {
-        emit({
-          jsonrpc: "2.0",
-          method: "session/update",
-          params: projectUiNotification(event),
-        });
-      }),
-    );
+    const unsubStore = this.services.store.subscribe(sessionId, (event) => {
+      emit({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: projectUiNotification(event),
+      });
+    });
+    const unsubDelta = this.services.deltaBus.subscribe(sessionId, (delta) => {
+      emit({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          threadId: delta.sessionId,
+          turnId: delta.agentRunId,
+          kind: "item.completed",
+          summary: `[${delta.kind}] ${delta.chunk.slice(0, 120)}`,
+          data: {
+            deltaKind: delta.kind,
+            chunk: delta.chunk,
+            ...(delta.stream ? { stream: delta.stream } : {}),
+            ...(delta.meta ? { meta: delta.meta } : {}),
+          },
+          timestamp: delta.timestamp,
+        },
+      });
+    });
+    this.subscriptions.set(sessionId, () => {
+      unsubStore();
+      unsubDelta();
+    });
   }
 }
 

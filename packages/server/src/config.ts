@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -18,6 +19,10 @@ const settingsSchema = z.object({
   executionProfile: z.enum(["adaptive", "fast", "thorough"]).default("adaptive"),
   maxRepairRounds: z.coerce.number().int().min(0).max(5).default(2),
   compactionTriggerChars: z.coerce.number().int().min(4_000).max(500_000).default(48_000),
+  maxReasoningChars: z.coerce.number().int().min(500).max(200_000).default(12_000),
+  reasoningCriticUrl: z.string().url().optional(),
+  reasoningCriticModel: z.string().min(1).optional(),
+  reasoningChecksJson: z.string().optional(),
   modelStreaming: z
     .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
     .transform((value) => value === true || value === "true" || value === "1")
@@ -41,6 +46,16 @@ const settingsSchema = z.object({
   worktreeRetentionMs: z.coerce.number().int().min(0).max(2_592_000_000).default(86_400_000),
   evolutionIntervalMs: z.coerce.number().int().min(1_000).max(86_400_000).default(3_600_000),
   mcpServersJson: z.string().default("[]"),
+  userPluginDir: z
+    .string()
+    .optional()
+    .transform((value) =>
+      value === ""
+        ? undefined
+        : value
+          ? path.resolve(value)
+          : path.join(os.homedir(), ".scrapyard", "plugins"),
+    ),
   pluginPaths: z
     .string()
     .optional()
@@ -85,6 +100,10 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     executionProfile: environment.SCRAPYARD_EXECUTION_PROFILE,
     maxRepairRounds: environment.SCRAPYARD_MAX_REPAIR_ROUNDS,
     compactionTriggerChars: environment.SCRAPYARD_COMPACTION_TRIGGER_CHARS,
+    maxReasoningChars: environment.SCRAPYARD_MAX_REASONING_CHARS,
+    reasoningCriticUrl: environment.SCRAPYARD_REASONING_CRITIC_URL || undefined,
+    reasoningCriticModel: environment.SCRAPYARD_REASONING_CRITIC_MODEL || undefined,
+    reasoningChecksJson: environment.SCRAPYARD_REASONING_CHECKS_JSON || undefined,
     modelStreaming: environment.SCRAPYARD_MODEL_STREAMING,
     githubEnabled: environment.SCRAPYARD_GITHUB_ENABLED,
     apiToken: environment.SCRAPYARD_API_TOKEN || undefined,
@@ -99,6 +118,7 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     worktreeRetentionMs: environment.SCRAPYARD_WORKTREE_RETENTION_MS,
     evolutionIntervalMs: environment.SCRAPYARD_EVOLUTION_INTERVAL_MS,
     mcpServersJson: environment.SCRAPYARD_MCP_SERVERS_JSON,
+    userPluginDir: environment.SCRAPYARD_USER_PLUGIN_DIR,
     pluginPaths: environment.SCRAPYARD_PLUGIN_PATHS,
     llamaCppEndpoint: environment.SCRAPYARD_LLAMA_CPP_ENDPOINT,
     llamaOrchestratorSlot: environment.SCRAPYARD_LLAMA_ORCHESTRATOR_SLOT,

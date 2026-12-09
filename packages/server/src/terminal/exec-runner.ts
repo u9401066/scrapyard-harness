@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { TermExecInput, TerminalResult } from "@scrapyard/protocol";
 import { resolveWorkspacePath } from "../code-search/workspace.js";
+import type { DeltaBus } from "../http/delta-bus.js";
 import { sanitizedChildEnv } from "./env.js";
 import { foldOutput } from "./output-folder.js";
 import { parseTestSummary } from "./test-parser.js";
@@ -11,12 +12,16 @@ import { parseTestSummary } from "./test-parser.js";
 const MAX_RAW_BYTES = 2 * 1024 * 1024;
 
 export class TerminalExecRunner {
-  constructor(private readonly logRoot: string) {}
+  constructor(
+    private readonly logRoot: string,
+    private readonly deltaBus?: DeltaBus,
+  ) {}
 
   async run(
     worktreePath: string,
     sessionId: string,
     input: TermExecInput,
+    agentRunId?: string,
   ): Promise<TerminalResult> {
     const cwd = input.cwd ? await resolveWorkspaceDirectory(worktreePath, input.cwd) : worktreePath;
     const runId = randomUUID();
@@ -28,6 +33,20 @@ export class TerminalExecRunner {
       cwd,
       timeoutMs: input.timeoutMs,
       logPath,
+      onChunk:
+        this.deltaBus && agentRunId
+          ? (stream, chunk) => {
+              this.deltaBus?.publish({
+                sessionId,
+                agentRunId,
+                kind: "terminal.delta",
+                stream,
+                chunk,
+                meta: { command: input.command },
+                timestamp: Date.now(),
+              });
+            }
+          : undefined,
     });
     const folded = foldOutput(result.stdout, result.stderr, {
       exitCode: result.exitCode,
@@ -52,7 +71,12 @@ export class TerminalExecRunner {
 async function spawnCommand(
   command: string,
   args: string[],
-  options: { cwd: string; timeoutMs: number; logPath: string },
+  options: {
+    cwd: string;
+    timeoutMs: number;
+    logPath: string;
+    onChunk?: ((stream: "stdout" | "stderr", chunk: string) => void) | undefined;
+  },
 ): Promise<{
   exitCode: number | null;
   timedOut: boolean;
@@ -76,7 +100,11 @@ async function spawnCommand(
     const stored = chunk.subarray(0, remaining);
     bytes += stored.length;
     (stream === "stdout" ? stdout : stderr).push(stored);
-    await log.appendFile(`[${stream}] ${chunk.toString()}`);
+    const text = chunk.toString();
+    if (options.onChunk && text.length > 0) {
+      options.onChunk(stream, text);
+    }
+    await log.appendFile(`[${stream}] ${text}`);
   };
   child.stdout.on("data", (chunk: Buffer) => {
     pendingWrites.push(append("stdout", chunk));

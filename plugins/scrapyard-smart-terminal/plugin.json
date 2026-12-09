@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "scrapyard-smart-terminal",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Structured non-PTY execution and persistent PTY sessions for Scrapyard coding agents.",
   "author": {
     "name": "Scrapyard Harness Contributors"

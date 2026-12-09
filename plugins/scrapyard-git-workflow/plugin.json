@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "scrapyard-git-workflow",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Git history inspection, blame, cumulative branch diffs, and policy-checked commits for isolated Scrapyard session branches.",
   "author": {
     "name": "Scrapyard Harness Contributors"

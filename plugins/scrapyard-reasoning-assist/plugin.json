@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "scrapyard-reasoning-assist",
+  "version": "0.8.0",
+  "description": "Reasoning-stage assistance plugin for open-weight and local models: live reasoning stream watchdog, structured hypothesis checkpoints, and pluggable sentinel critique.",
+  "author": {
+    "name": "Scrapyard Harness Contributors"
+  },
+  "license": "Apache-2.0",
+  "keywords": ["agent-plugins", "reasoning", "sentinel", "thinking", "small-models"],
+  "extensions": {
+    "io.scrapyard.harness": {
+      "entrypoint": "io.scrapyard.harness/extension.json"
+    }
+  }
+}

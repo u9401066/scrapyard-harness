@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "asset-aware-mcp",
+  "version": "0.1.0",
+  "description": "User-level Agent Plugin wrapper for u9401066/asset-aware-mcp (versioned PDF/DOCX/PPTX/spreadsheet and raster frame collaboration with provenance).",
+  "author": {
+    "name": "u9401066",
+    "url": "https://github.com/u9401066/asset-aware-mcp"
+  },
+  "license": "Apache-2.0",
+  "keywords": ["agent-plugins", "pdf", "documents", "multimodal", "mcp"]
+}

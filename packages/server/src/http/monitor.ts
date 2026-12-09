@@ -120,6 +120,10 @@ export function renderMonitorHtml(): string {
         <div id="goalList" class="mono">No living goals yet.</div>
       </div>
       <div class="card">
+        <h2>Live Reasoning &amp; Terminal Stream</h2>
+        <div id="liveDeltaStream" class="events mono">Waiting for live reasoning / terminal stream...</div>
+      </div>
+      <div class="card">
         <h2>Task Route &amp; Agent Runs</h2>
         <div id="taskRoute" class="mono">No session selected.</div>
       </div>
@@ -130,7 +134,7 @@ export function renderMonitorHtml(): string {
     </section>
   </main>
   <script>
-    const state = { sessionId: null, ws: null, rpcId: 1, events: [] };
+    const state = { sessionId: null, ws: null, rpcId: 1, events: [], deltas: [] };
     const $ = (id) => document.getElementById(id);
 
     function headers() {
@@ -288,9 +292,20 @@ export function renderMonitorHtml(): string {
       $("eventStream").innerHTML = rows || "No events yet.";
     }
 
+    function renderDeltas() {
+      const rows = state.deltas.slice(-80).map((d) => {
+        const badgeClass = d.kind === "reasoning.assist" ? "warn" : d.kind === "terminal.delta" ? "ok" : "";
+        const label = d.kind === "reasoning.delta" ? "THINK" : d.kind === "terminal.delta" ? (d.stream || "TERM").toUpperCase() : d.kind === "reasoning.assist" ? "ASSIST" : "TEXT";
+        return '<div class="event-row"><span class="badge ' + badgeClass + '">' + esc(label) + '</span> ' + esc(d.chunk) + '</div>';
+      }).join("");
+      $("liveDeltaStream").innerHTML = rows || "Waiting for live reasoning / terminal stream...";
+    }
+
     function attachSession(id) {
       state.sessionId = id;
       state.events = [];
+      state.deltas = [];
+      renderDeltas();
       for (const el of document.querySelectorAll(".session-item")) {
         el.classList.toggle("active", el.dataset.id === id);
       }
@@ -317,8 +332,14 @@ export function renderMonitorHtml(): string {
           renderGoals(data.result.goals || []);
           renderApprovals(data.result.pendingApprovals || []);
           state.events = data.result.events || [];
+          state.deltas = data.result.recentDeltas || [];
           renderEvents();
+          renderDeltas();
           refreshNodes();
+        } else if (data.event === "stream.delta" && data.payload) {
+          state.deltas.push(data.payload);
+          if (state.deltas.length > 120) state.deltas.shift();
+          renderDeltas();
         } else if (data.event === "event.stream" && data.payload) {
           if (data.payload.event) state.events.push(data.payload.event);
           if (data.payload.taskRoute) renderTaskRoute(data.payload.taskRoute);

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "nsforge-mcp",
+  "version": "0.1.0",
+  "description": "User-level Agent Plugin wrapper for u9401066/nsforge-mcp (Neurosymbolic Forge: 91 symbolic derivation & verification tools with provenance).",
+  "author": {
+    "name": "u9401066",
+    "url": "https://github.com/u9401066/nsforge-mcp"
+  },
+  "license": "Apache-2.0",
+  "keywords": ["agent-plugins", "neurosymbolic", "math", "verification", "mcp"]
+}

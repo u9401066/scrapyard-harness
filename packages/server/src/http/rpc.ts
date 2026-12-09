@@ -265,26 +265,38 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       const latestSeq = snapshot.events.at(-1)?.seq ?? 0;
       state.lastSequences.set(sessionId, latestSeq);
       if (!state.unsubscribers.has(sessionId)) {
-        state.unsubscribers.set(
-          sessionId,
-          this.services.store.subscribe(sessionId, (event) => {
-            const seen = state.lastSequences.get(sessionId) ?? 0;
-            if (event.seq <= seen || state.socket.readyState !== 1) {
-              return;
-            }
-            state.lastSequences.set(sessionId, event.seq);
-            state.socket.send(
-              JSON.stringify({
-                event: "event.stream",
-                payload: {
-                  event,
-                  ui: projectUiNotification(event),
-                  taskRoute: this.services.engine.taskRoute(sessionId),
-                },
-              }),
-            );
-          }),
-        );
+        const unsubStore = this.services.store.subscribe(sessionId, (event) => {
+          const seen = state.lastSequences.get(sessionId) ?? 0;
+          if (event.seq <= seen || state.socket.readyState !== 1) {
+            return;
+          }
+          state.lastSequences.set(sessionId, event.seq);
+          state.socket.send(
+            JSON.stringify({
+              event: "event.stream",
+              payload: {
+                event,
+                ui: projectUiNotification(event),
+                taskRoute: this.services.engine.taskRoute(sessionId),
+              },
+            }),
+          );
+        });
+        const unsubDelta = this.services.deltaBus.subscribe(sessionId, (delta) => {
+          if (state.socket.readyState !== 1) {
+            return;
+          }
+          state.socket.send(
+            JSON.stringify({
+              event: "stream.delta",
+              payload: delta,
+            }),
+          );
+        });
+        state.unsubscribers.set(sessionId, () => {
+          unsubStore();
+          unsubDelta();
+        });
       }
       if (state.nodeId || params.role === "node") {
         this.sessionNodes.set(sessionId, state);
@@ -402,6 +414,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     return {
       session: this.services.store.getSession(sessionId),
       events: this.services.store.listEvents(sessionId, 0, 500),
+      recentDeltas: this.services.deltaBus.recent(sessionId, 80),
       tasks: this.services.store.listTasks(sessionId),
       goals: this.services.goals?.listGoals(sessionId) ?? [],
       openGoalOptionSets: this.services.goals?.listOptionSets(sessionId, true) ?? [],

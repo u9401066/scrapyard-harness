@@ -23,7 +23,7 @@ export class RemoteTerminalBackend implements ITerminalBackend {
     scope: ToolScope,
     input: TermExecInput,
   ): Promise<TerminalResult> {
-    return this.execRunner.run(worktreePath, scope.sessionId, input);
+    return this.execRunner.run(worktreePath, scope.sessionId, input, scope.agentRunId);
   }
 
   async session(

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "1",
+  "displayName": "Scrapyard Reasoning Assist",
+  "tools": [
+    {
+      "name": "reasoning.checkpoint",
+      "group": "search",
+      "readOnly": true,
+      "roles": ["explorer", "coder", "verifier"],
+      "implementation": "scrapyard.reasoning.checkpoint"
+    },
+    {
+      "name": "reasoning.critique",
+      "group": "search",
+      "readOnly": true,
+      "roles": ["explorer", "coder", "verifier"],
+      "implementation": "scrapyard.reasoning.critique"
+    }
+  ],
+  "prompts": ["prompts/reasoning-discipline.md"],
+  "agents": [],
+  "lspProviders": [],
+  "reviewProviders": [],
+  "mergeProviders": []
+}

@@ -5,6 +5,7 @@ export type ToolBundleName =
   | "git-forensics"
   | "github"
   | "goals"
+  | "reasoning"
   | "interactive-shell"
   | "mcp";
 
@@ -84,14 +85,17 @@ const BUNDLE_TOOLS: Record<ToolBundleName, readonly string[]> = {
     "goals.propose_options",
     "goals.verify_subgoal",
   ],
+  reasoning: ["reasoning.checkpoint", "reasoning.critique"],
   "interactive-shell": ["terminal.session"],
-  mcp: ["mcp.call"],
+  mcp: ["mcp.search_tools", "mcp.call"],
 };
 
 const REFACTOR_PATTERN = /\b(rename|refactor|move|migrate|rewrite|codemod|extract|reorganize)\b/i;
 const GIT_PATTERN = /\b(git|commit|blame|history|bisect|regression|branch|diff|changelog)\b/i;
 const GITHUB_PATTERN = /\b(github|pull request|\bpr\b|issue\s*#?\d+|ci checks?)\b/i;
 const GOALS_PATTERN = /\b(sub-?goal|goal mode|living goal|revise goal|acceptance criteria)\b/i;
+const REASONING_PATTERN =
+  /\b(root cause|debug|hypothesis|critique|race condition|deadlock|architecture|prove|derive|formula)\b/i;
 const INTERACTIVE_SHELL_PATTERN =
   /\b(dev server|watch mode|interactive|pty|repl|tail -f|daemon)\b/i;
 const THOROUGH_PATTERN =
@@ -152,10 +156,18 @@ export class ToolRouter {
     if (GOALS_PATTERN.test(corpus)) {
       bundles.push("goals");
     }
+    if (REASONING_PATTERN.test(corpus)) {
+      bundles.push("reasoning");
+    }
     if (INTERACTIVE_SHELL_PATTERN.test(corpus)) {
       bundles.push("interactive-shell");
     }
-    if (input.hasMcpServers && /\bmcp\b/i.test(corpus)) {
+    if (
+      input.hasMcpServers &&
+      /\b(mcp|pubmed|nsforge|asset-aware|formula|derivation|citation|pdf|docx|pptx|zotero)\b/i.test(
+        corpus,
+      )
+    ) {
       bundles.push("mcp");
     }
 

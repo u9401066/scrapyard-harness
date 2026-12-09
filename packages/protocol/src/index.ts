@@ -6,9 +6,10 @@ export * from "./tools/goals.js";
 export * from "./tools/hygiene.js";
 export * from "./tools/lsp-verify.js";
 export * from "./tools/mutate.js";
+export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.7.0" as const;
+export const HARNESS_VERSION = "0.8.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -56,6 +57,8 @@ export const eventTypeSchema = z.enum([
   "GOAL_SUPERSEDED",
   "GOAL_OPTIONS_PROPOSED",
   "GOAL_OPTIONS_APPLIED",
+  "REASONING_CHECKPOINT",
+  "REASONING_ASSISTED",
   "APPROVAL_REQUESTED",
   "APPROVAL_RESOLVED",
   "USER_STEERED",

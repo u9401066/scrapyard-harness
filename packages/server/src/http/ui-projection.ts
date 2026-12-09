@@ -51,6 +51,8 @@ function mapKind(eventType: EventRecord["eventType"]): UiNotification["kind"] {
     case "REPAIR_ATTEMPTED":
     case "ESCALATED":
     case "CONTEXT_PROJECTED":
+    case "REASONING_CHECKPOINT":
+    case "REASONING_ASSISTED":
       return "item.completed";
     default:
       return "thread.updated";
@@ -72,6 +74,10 @@ function summarizeEvent(event: EventRecord): string {
     case "GOAL_OPTIONS_PROPOSED":
     case "GOAL_OPTIONS_APPLIED":
       return `${event.eventType}: ${String(payload.reason ?? payload.title ?? payload.goalId ?? payload.optionSetId ?? "")}`;
+    case "REASONING_CHECKPOINT":
+      return `Reasoning checkpoint: ${String(payload.hypothesis ?? "")}`;
+    case "REASONING_ASSISTED":
+      return `Reasoning assist (${String(payload.stage ?? "live")}): ${String((payload.advice as { hint?: string } | undefined)?.hint ?? "")}`;
     case "SUBAGENT_DISPATCHED":
       return `Dispatched ${String(payload.definition ?? payload.role ?? "subagent")}`;
     case "SUBAGENT_RESULT":

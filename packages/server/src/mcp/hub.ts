@@ -113,6 +113,101 @@ export class McpHub implements ExternalCapabilityProvider {
     return catalog;
   }
 
+  async searchTools(
+    input: { query: string; server?: string; limit?: number },
+    catalogOverride?: readonly McpToolCatalogEntry[],
+  ): Promise<{
+    query: string;
+    totalIndexed: number;
+    matches: {
+      server: string;
+      name: string;
+      score: number;
+      description: string;
+      inputSchema: unknown;
+    }[];
+  }> {
+    const catalog = catalogOverride ? [...catalogOverride] : await this.catalog();
+    const docs: {
+      server: string;
+      name: string;
+      description: string;
+      inputSchema: unknown;
+      tokens: string[];
+    }[] = [];
+
+    for (const entry of catalog) {
+      if (input.server && entry.server !== input.server) {
+        continue;
+      }
+      for (const tool of entry.tools) {
+        const schemaKeys = extractSchemaKeys(tool.inputSchema);
+        const text = `${entry.server} ${tool.name} ${tool.description ?? ""} ${schemaKeys.join(" ")}`;
+        docs.push({
+          server: entry.server,
+          name: tool.name,
+          description: tool.description ?? "",
+          inputSchema: tool.inputSchema,
+          tokens: tokenize(text),
+        });
+      }
+    }
+
+    const queryTokens = tokenize(input.query);
+    if (docs.length === 0 || queryTokens.length === 0) {
+      return { query: input.query, totalIndexed: docs.length, matches: [] };
+    }
+
+    const avgLen = docs.reduce((sum, doc) => sum + doc.tokens.length, 0) / docs.length || 1;
+    const df = new Map<string, number>();
+    for (const doc of docs) {
+      for (const token of new Set(doc.tokens)) {
+        df.set(token, (df.get(token) ?? 0) + 1);
+      }
+    }
+
+    const k1 = 1.5;
+    const b = 0.75;
+    const scored = docs
+      .map((doc) => {
+        const tf = new Map<string, number>();
+        for (const token of doc.tokens) {
+          tf.set(token, (tf.get(token) ?? 0) + 1);
+        }
+        let score = 0;
+        for (const qt of queryTokens) {
+          const freq = tf.get(qt) ?? 0;
+          if (freq === 0) {
+            continue;
+          }
+          const docFreq = df.get(qt) ?? 0;
+          const idf = Math.log(1 + (docs.length - docFreq + 0.5) / (docFreq + 0.5));
+          score +=
+            idf * ((freq * (k1 + 1)) / (freq + k1 * (1 - b + (b * doc.tokens.length) / avgLen)));
+        }
+        // Small exact-name bonus so tool-name queries rank deterministically at the top.
+        if (doc.name.toLowerCase().includes(input.query.toLowerCase())) {
+          score += 2;
+        }
+        return {
+          server: doc.server,
+          name: doc.name,
+          score: Number(score.toFixed(4)),
+          description: doc.description,
+          inputSchema: doc.inputSchema,
+        };
+      })
+      .filter((item) => item.score > 0)
+      .sort((left, right) => right.score - left.score || left.name.localeCompare(right.name));
+
+    const limit = Math.max(1, Math.min(15, input.limit ?? 5));
+    return {
+      query: input.query,
+      totalIndexed: docs.length,
+      matches: scored.slice(0, limit),
+    };
+  }
+
   async call(
     capability: "lsp" | "mcp",
     method: string,
@@ -121,6 +216,12 @@ export class McpHub implements ExternalCapabilityProvider {
   ): Promise<unknown> {
     if (capability !== "mcp") {
       throw new Error("MCP hub cannot execute non-MCP capabilities");
+    }
+    if (method === "__search_tools__") {
+      const query = typeof parameters.query === "string" ? parameters.query : "";
+      const server = typeof parameters.server === "string" ? parameters.server : undefined;
+      const limit = typeof parameters.limit === "number" ? parameters.limit : 5;
+      return this.searchTools({ query, ...(server ? { server } : {}), limit });
     }
     const serverName = parameters.server;
     if (typeof serverName !== "string" || !serverName) {
@@ -210,7 +311,7 @@ export class McpHub implements ExternalCapabilityProvider {
     const transport = await this.transport(server);
     const client = new Client({
       name: "scrapyard-harness",
-      version: "0.7.0",
+      version: "0.8.0",
     });
     try {
       await client.connect(transport);
@@ -308,6 +409,25 @@ function expandPlaceholders(value: string, pluginRoot: string, pluginDataDir: st
   return value
     .replaceAll("$" + "{PLUGIN_ROOT}", pluginRoot)
     .replaceAll("$" + "{PLUGIN_DATA}", pluginDataDir);
+}
+
+function tokenize(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 2);
+}
+
+function extractSchemaKeys(schema: unknown): string[] {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
+    return [];
+  }
+  const properties = (schema as Record<string, unknown>).properties;
+  if (!properties || typeof properties !== "object" || Array.isArray(properties)) {
+    return [];
+  }
+  return Object.keys(properties as Record<string, unknown>);
 }
 
 function errorMessage(error: unknown): string {

@@ -71,7 +71,7 @@ export function registerCorePlugins(
 function filesystemPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin {
   return {
     name: "scrapyard.filesystem",
-    version: "0.7.0",
+    version: "0.8.0",
     tools: [
       {
         name: "filesystem.read_file",
@@ -221,7 +221,7 @@ function filesystemPlugin(backend: GitWorktreeBackend, store: EventStore): DshPl
 function searchPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin {
   return {
     name: "scrapyard.search",
-    version: "0.7.0",
+    version: "0.8.0",
     tools: [
       {
         name: "search.literal",
@@ -250,7 +250,7 @@ function searchPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin
 function gitPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin {
   return {
     name: "scrapyard.git",
-    version: "0.7.0",
+    version: "0.8.0",
     tools: [
       {
         name: "git.status",
@@ -297,7 +297,7 @@ function shellPlugin(
 ): DshPlugin {
   return {
     name: "scrapyard.shell",
-    version: "0.7.0",
+    version: "0.8.0",
     tools: [
       {
         name: "shell.verify",
@@ -324,7 +324,7 @@ function shellPlugin(
 function skillPlugin(skills: SkillRuntime, store: EventStore): DshPlugin {
   return {
     name: "scrapyard.skills",
-    version: "0.7.0",
+    version: "0.8.0",
     tools: [
       {
         name: "skills.activate",
@@ -351,7 +351,7 @@ function skillPlugin(skills: SkillRuntime, store: EventStore): DshPlugin {
 function externalPlugin(group: "lsp" | "mcp", provider?: ExternalCapabilityProvider): DshPlugin {
   return {
     name: `scrapyard.${group}`,
-    version: "0.7.0",
+    version: "0.8.0",
     tools: [
       {
         name: `${group}.call`,
@@ -381,6 +381,43 @@ function externalPlugin(group: "lsp" | "mcp", provider?: ExternalCapabilityProvi
           return provider.call(group, method, parameters, scope);
         },
       },
+      ...(group === "mcp"
+        ? [
+            {
+              name: "mcp.search_tools",
+              implementation: "scrapyard.mcp.search_tools",
+              group: "mcp" as const,
+              description:
+                "BM25 search across installed MCP servers (e.g. nsforge-mcp, asset-aware-mcp, pubmed-search) to fetch only Top-K matching tool names and input schemas without bloating context",
+              readOnly: true,
+              inputSchema: objectSchema(
+                {
+                  query: { type: "string", minLength: 1, maxLength: 300 },
+                  server: { type: "string", minLength: 1, maxLength: 100 },
+                  limit: { type: "integer", minimum: 1, maximum: 15 },
+                },
+                ["query"],
+              ),
+              execute: async (arguments_: Record<string, unknown>, scope: ToolScope) => {
+                if (!provider) {
+                  throw new Error("no MCP capability node is attached");
+                }
+                const query = requiredString(arguments_, "query");
+                const server =
+                  typeof arguments_.server === "string" && arguments_.server.trim()
+                    ? arguments_.server.trim()
+                    : undefined;
+                const limit = typeof arguments_.limit === "number" ? arguments_.limit : 5;
+                return provider.call(
+                  "mcp",
+                  "__search_tools__",
+                  { query, ...(server ? { server } : {}), limit },
+                  scope,
+                );
+              },
+            },
+          ]
+        : []),
     ],
   };
 }

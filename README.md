@@ -41,40 +41,63 @@ plugins/
 ├── scrapyard-smart-terminal/    # Finite exec, test parser, and persistent PTY
 ├── scrapyard-git-workflow/      # Git forensics, conventional commits, branch landing
 ├── scrapyard-github/            # Opt-in GitHub issue/PR context and approval-gated PRs
-└── scrapyard-goal-mode/         # Living Multi-Goal specs, revisions, specialist verifiers
+├── scrapyard-goal-mode/         # Living Multi-Goal specs, option groups, specialist verifiers
+└── scrapyard-reasoning-assist/  # Live reasoning watchdog, hypothesis checkpoints, SystemOne critic
 ```
 
 Server modules:
 
 ```text
-http/          OpenAI-compatible SSE, Fastify API, WebSocket JSON-RPC + PubSub, UI projection
+http/          OpenAI-compatible SSE, Fastify API, WebSocket JSON-RPC + PubSub, DeltaBus, UI projection
 acp/           Thin Agent Client Protocol (ACP) JSON-RPC bridge for ACP editors
 approvals/     Bidirectional interactive approval gate (pause/resume on remote approval)
-goals/         Living Multi-Goal service: concurrent sub-goals, revisions, parallel verifiers
+goals/         Living Multi-Goal service: concurrent sub-goals, option groups, parallel verifiers
+reasoning/     Live reasoning-stream watchdog, checkpoints, and Clef-Flash /v1/systemone advisor
 workflow/      Plan/Act (with Repo Map context) and resume
 agents/        Markdown agent registry + Explorer/Coder/Verifier scheduler
-plugins/       filesystem/git/search/shell/LSP/MCP/goals DSH implementations
+plugins/       filesystem/git/search/shell/LSP/MCP/goals/reasoning DSH implementations
 git-workflow/  Session branch commits, history forensics, safe feature-branch landing
 github/        Opt-in gh CLI adapter with explicit PR_PUSH_APPROVED gate
 persistence/   24-hour lease scan, heartbeat, stale task recovery
-model/         OpenAI-compatible adapters + per-role RoutedAgentModel + ModelHarnessProfiles
+model/         Incremental SSE streaming + per-role RoutedAgentModel + ModelHarnessProfiles
 meta-harness.ts Trace metrics, proposal, shadow replay, verified apply
 store/         SQLite WAL Event Store with transactional PubSub
 ```
 
-## Implemented v0.7 traits
+## Implemented v0.8 traits
 
-- **Living Multi-Goal Mode (`scrapyard-goal-mode` plugin):** sessions support
-  multiple concurrent, simplified sub-goal specs (`POST /v1/sessions/:id/goals`)
-  that evolve over time. Both users (`POST /v1/sessions/:id/goals/revise`) and
-  autonomous agents (`goals.propose_revision`) can add, refine, or supersede
-  sub-goals with immutable audit lineage (`GOAL_CREATED`, `GOAL_REVISED`,
-  `GOAL_SUPERSEDED`). Safe refinements apply immediately, while superseding a
-  user-authored goal pauses execution for remote approval. Verification
-  (`POST /v1/sessions/:id/goals/verify`) dispatches each sub-goal in parallel to
-  its assigned specialist verifier agent (`verifier`, `test-verifier`,
-  `security-verifier`) and turns obsolete goals (`staleGoal: true`) into
-  `GOAL_REVISION_PROPOSED` events instead of blind retry loops.
+- **Real-Time Reasoning & Terminal Delta Streaming (`DeltaBus`):** incremental
+  Web Streams SSE parsing extracts `delta.reasoning_content` / `delta.reasoning`
+  and inline `<think>...</think>` blocks token-by-token, streaming
+  `reasoning.delta`, `text.delta`, `terminal.delta` (live child stdout/stderr),
+  and `reasoning.assist` directly over `/v1/ws` (`stream.delta`), ACP
+  (`session/update`), and `/monitor` without bloating the SQLite Event Store.
+- **Reasoning Assist Plugin (`scrapyard-reasoning-assist`):** dedicated thinking-stage
+  plugin for open-weight/local 26B models with a zero-latency live reasoning
+  watchdog (detecting circular n-gram loops, backtracking oscillation, and
+  runaway token budgets with clean early-abort & steer recovery), durable
+  `reasoning.checkpoint` hypothesis records, `reasoning.critique`, and a native
+  `SystemOneReasoningAdvisor` adapter for Clef-Flash `/v1/systemone`
+  (`SCRAPYARD_REASONING_CRITIC_URL`).
+- **3-Tier User-Level Plugins & BM25 `mcp.search_tools`:** automatically loads
+  user-level Agent Plugins 1.0 from `~/.scrapyard/plugins/`
+  (`SCRAPYARD_USER_PLUGIN_DIR`) alongside built-in `plugins/`, and provides
+  zero-dependency BM25 tool search (`mcp.search_tools`) so small models query
+  90+ tool MCP servers (such as `nsforge-mcp`, `asset-aware-mcp`, and
+  `pubmed-search-mcp`) on demand without blowing up KV-cache prefixes. See
+  [examples/user-plugins/README.md](examples/user-plugins/README.md).
+- **Living Multi-Goal Mode & Structured Goal Option Groups (`scrapyard-goal-mode`):**
+  sessions support multiple concurrent, simplified sub-goal specs
+  (`POST /v1/sessions/:id/goals`) plus structured batch option groups
+  (`POST /v1/sessions/:id/goals/options`, `goals.propose_options`) with
+  interactive pause and 24/7 timeout auto-selection of `recommended` defaults.
+  Both users (`POST /v1/sessions/:id/goals/revise`) and autonomous agents
+  (`goals.propose_revision`) can add, refine, or supersede sub-goals with
+  immutable audit lineage (`GOAL_CREATED`, `GOAL_REVISED`, `GOAL_SUPERSEDED`).
+  Verification (`POST /v1/sessions/:id/goals/verify`) dispatches each sub-goal
+  in parallel to its assigned specialist verifier agent (`verifier`,
+  `test-verifier`, `security-verifier`) and turns obsolete goals
+  (`staleGoal: true`) into `GOAL_REVISION_PROPOSED` events.
 - **Codex-style Interactive Approval Pause/Resume & Thread/Turn/Item UI stream:**
   `InteractiveApprovalGate` suspends mid-run sensitive operations
   (`APPROVAL_REQUESTED`) and resumes cleanly when approved or rejected via REST,

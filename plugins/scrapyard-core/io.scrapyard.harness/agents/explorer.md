@@ -26,6 +26,9 @@ toolNames:
   - goals.inspect
   - goals.propose_revision
   - goals.propose_options
+  - reasoning.checkpoint
+  - reasoning.critique
+  - mcp.search_tools
 modelRoute: explorer
 maxParallel: 4
 bestOfN: 1

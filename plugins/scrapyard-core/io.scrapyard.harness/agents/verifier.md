@@ -26,6 +26,8 @@ toolNames:
   - goals.propose_revision
   - goals.propose_options
   - goals.verify_subgoal
+  - reasoning.checkpoint
+  - reasoning.critique
 modelRoute: verifier
 maxParallel: 1
 bestOfN: 1

@@ -18,6 +18,7 @@ import { GitWorkflowService } from "./git-workflow/service.js";
 import { GithubCollaborationService } from "./github/service.js";
 import { LivingGoalService } from "./goals/service.js";
 import { HookRunner } from "./hooks.js";
+import { DeltaBus } from "./http/delta-bus.js";
 import { InstructionLoader } from "./instructions.js";
 import { LspProviderRegistry } from "./lsp/registry.js";
 import { StdioLspProvider } from "./lsp/stdio-provider.js";
@@ -36,9 +37,12 @@ import { registerGitWorkflowPlugin } from "./plugins/git-workflow.js";
 import { registerGithubPlugin } from "./plugins/github.js";
 import { registerGoalModePlugin } from "./plugins/goal-mode.js";
 import { registerLspVerifyPlugin } from "./plugins/lsp-verify.js";
+import { registerReasoningAssistPlugin } from "./plugins/reasoning-assist.js";
 import { registerSmartTerminalPlugin } from "./plugins/smart-terminal.js";
 import { ToolPolicy } from "./policy.js";
 import { PromptRegistry } from "./prompts/registry.js";
+import { ReasoningAssistService } from "./reasoning/service.js";
+import { SystemOneReasoningAdvisor } from "./reasoning/systemone-advisor.js";
 import { SkillRuntime } from "./skills/runtime.js";
 import { EventStore } from "./store/event-store.js";
 import { RemoteTerminalBackend } from "./terminal/backend.js";
@@ -49,6 +53,7 @@ import { WorkflowEngine } from "./workflow/engine.js";
 
 export type Services = {
   store: EventStore;
+  deltaBus: DeltaBus;
   registry: RepositoryRegistry;
   backend: GitWorktreeBackend;
   engine: WorkflowEngine;
@@ -62,6 +67,7 @@ export type Services = {
   policy: ToolPolicy;
   approvals: InteractiveApprovalGate;
   goals: LivingGoalService | null;
+  reasoningAssist: ReasoningAssistService | null;
   codeSearch: CodeSearchService | null;
   codeMutation: CodeMutationService | null;
   lspVerify: LspVerifyService | null;
@@ -83,6 +89,7 @@ export function createServices(
 ): Services {
   const store = new EventStore(settings.databasePath);
   store.initialize();
+  const deltaBus = new DeltaBus();
   const registry = new RepositoryRegistry(settings.repositoryRoot);
   const backend = new GitWorktreeBackend(settings.worktreeRoot, settings.commandTimeoutSeconds);
   const llamaContext = new LlamaContextEngine(
@@ -113,6 +120,11 @@ export function createServices(
       );
     }
     agentPlugins.loadLocation(resolvedLocation);
+  }
+  // Tier 2 (User-Level Agent Plugins, e.g. ~/.scrapyard/plugins/{pubmed-search,nsforge-mcp,asset-aware-mcp}):
+  // loaded automatically if present; silently skipped if not yet created.
+  if (settings.userPluginDir && existsSync(settings.userPluginDir)) {
+    agentPlugins.loadLocation(settings.userPluginDir);
   }
   const structuralDiff = agentPlugins
     .get("scrapyard-structural-review")
@@ -161,6 +173,22 @@ export function createServices(
   }
   const policy = new ToolPolicy();
   const approvals = new InteractiveApprovalGate(store);
+  const reasoningAdvisor = settings.reasoningCriticUrl
+    ? new SystemOneReasoningAdvisor({
+        criticUrl: settings.reasoningCriticUrl,
+        ...(settings.reasoningCriticModel ? { model: settings.reasoningCriticModel } : {}),
+        ...(settings.reasoningChecksJson ? { checksJson: settings.reasoningChecksJson } : {}),
+      })
+    : undefined;
+  const reasoningAssist = agentPlugins.get("scrapyard-reasoning-assist")
+    ? new ReasoningAssistService(store, deltaBus, {
+        maxReasoningChars: settings.maxReasoningChars,
+        ...(reasoningAdvisor ? { advisor: reasoningAdvisor } : {}),
+      })
+    : null;
+  if (reasoningAssist) {
+    registerReasoningAssistPlugin(pluginBus, reasoningAssist);
+  }
   const engine = new WorkflowEngine(store, registry, backend, hookRunner, model, policy);
   const subagentModel =
     agentModel ??
@@ -172,10 +200,14 @@ export function createServices(
         settings.modelTimeoutSeconds,
         modelContext,
         settings.modelStreaming,
+        deltaBus,
+        reasoningAssist ?? undefined,
       ),
       settings.modelRoutesJson,
       settings,
       llamaContext,
+      deltaBus,
+      reasoningAssist ?? undefined,
     );
   const codeSearch = agentPlugins.get("scrapyard-code-search")
     ? new CodeSearchService(store, lspProviders, skills)
@@ -187,7 +219,7 @@ export function createServices(
     ? new SmartTerminalService(
         store,
         new RemoteTerminalBackend(
-          new TerminalExecRunner(path.join(settings.dataDir, "terminal-logs")),
+          new TerminalExecRunner(path.join(settings.dataDir, "terminal-logs"), deltaBus),
           new PtySessionManager(),
         ),
       )
@@ -278,6 +310,7 @@ export function createServices(
   const metaHarness = new MetaHarness(store, backend, hookRunner, policy, engine);
   return {
     store,
+    deltaBus,
     registry,
     backend,
     engine,
@@ -291,6 +324,7 @@ export function createServices(
     policy,
     approvals,
     goals,
+    reasoningAssist,
     prompts,
     lspProviders,
     codeSearch,

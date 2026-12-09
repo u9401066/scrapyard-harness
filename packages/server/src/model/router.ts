@@ -3,6 +3,8 @@ import type { AgentDefinition } from "@scrapyard/protocol";
 import { z } from "zod";
 import { type Settings, shouldUseLlamaContext } from "../config.js";
 import type { ILlamaContextEngine } from "../context/llama.js";
+import type { DeltaBus } from "../http/delta-bus.js";
+import type { ReasoningAssistService } from "../reasoning/service.js";
 import { OpenAICompatibleAgentModel } from "./openai-agent.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "./types.js";
 
@@ -38,6 +40,8 @@ export class RoutedAgentModel implements AgentModel {
     routesJson: string,
     settings: Settings,
     llamaContext: ILlamaContextEngine,
+    deltaBus?: DeltaBus,
+    reasoningAssist?: ReasoningAssistService,
   ) {
     this.modelId = fallback.modelId;
     const trimmed = routesJson.trim();
@@ -62,6 +66,8 @@ export class RoutedAgentModel implements AgentModel {
           settings.modelTimeoutSeconds,
           useLlama ? llamaContext : undefined,
           settings.modelStreaming,
+          deltaBus,
+          reasoningAssist,
         ),
       );
       if (target.harnessProfile) {

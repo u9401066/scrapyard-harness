@@ -4,6 +4,8 @@ import { type AgentDefinition, type KernelStep, kernelStepSchema } from "@scrapy
 import { z } from "zod";
 import type { ILlamaContextEngine } from "../context/llama.js";
 import { ModelError } from "../errors.js";
+import type { DeltaBus } from "../http/delta-bus.js";
+import type { ReasoningAssistService } from "../reasoning/service.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "./types.js";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,6 +35,8 @@ const responseSchema = z
           message: z
             .object({
               content: z.string().nullable().optional(),
+              reasoning_content: z.string().nullable().optional(),
+              reasoning: z.string().nullable().optional(),
               tool_calls: z.array(toolCallSchema).optional(),
             })
             .passthrough(),
@@ -69,6 +73,17 @@ type ChatMessage =
     }
   | { role: "tool"; tool_call_id: string; content: string };
 
+type StreamContext = {
+  sessionId: string;
+  agentRunId: string;
+  deltaBus?: DeltaBus | undefined;
+  reasoningAssist?: ReasoningAssistService | undefined;
+};
+
+type DecodedCompletion = z.infer<typeof responseSchema> & {
+  reasoningAbortHint?: string;
+};
+
 export class OpenAICompatibleAgentModel implements AgentModel {
   readonly modelId: string;
 
@@ -79,6 +94,8 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     private readonly timeoutSeconds: number,
     private readonly context?: ILlamaContextEngine,
     private readonly streaming = false,
+    private readonly deltaBus?: DeltaBus,
+    private readonly reasoningAssist?: ReasoningAssistService,
   ) {
     this.modelId = modelId;
   }
@@ -106,6 +123,12 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     });
 
     const messages = buildStableMessages(definition, turn);
+    const streamContext: StreamContext = {
+      sessionId: turn.sessionId,
+      agentRunId: turn.agentRunId,
+      deltaBus: this.deltaBus,
+      reasoningAssist: this.reasoningAssist,
+    };
     let totalPromptTokens = 0;
     let totalCachedTokens = 0;
     let totalCompletionTokens = 0;
@@ -121,14 +144,28 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         messages,
         ...(openAiTools.length > 0 ? { tools: openAiTools, tool_choice: "auto" } : {}),
       };
-      const decoded = await this.invoke(request, signal);
+      const decoded = await this.invoke(request, streamContext, signal);
       totalPromptTokens += decoded.usage?.prompt_tokens ?? 0;
       totalCachedTokens += decoded.usage?.prompt_tokens_details?.cached_tokens ?? 0;
       totalCompletionTokens += decoded.usage?.completion_tokens ?? 0;
 
-      const message = decoded.choices[0]?.message;
+      if (decoded.reasoningAbortHint && attempt < MAX_REPAIR_ATTEMPTS) {
+        messages.push({
+          role: "user",
+          content: `[Reasoning Assist] ${decoded.reasoningAbortHint}`,
+        });
+        continue;
+      }
+
+      const rawMessage = decoded.choices[0]?.message;
+      const sanitizedMessage = rawMessage ? stripThinkFromMessage(rawMessage) : rawMessage;
       try {
-        const step = parseAgentStep(definition, message, encodedToDescriptor, nameToDescriptor);
+        const step = parseAgentStep(
+          definition,
+          sanitizedMessage,
+          encodedToDescriptor,
+          nameToDescriptor,
+        );
         return {
           step,
           promptTokens: totalPromptTokens,
@@ -142,7 +179,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         }
         messages.push({
           role: "assistant",
-          content: message?.content ?? "",
+          content: sanitizedMessage?.content ?? "",
         });
         messages.push({
           role: "user",
@@ -156,8 +193,9 @@ export class OpenAICompatibleAgentModel implements AgentModel {
 
   private async invoke(
     request: Record<string, unknown>,
+    streamContext: StreamContext,
     signal?: AbortSignal,
-  ): Promise<z.infer<typeof responseSchema>> {
+  ): Promise<DecodedCompletion> {
     const maxTransientAttempts = 3;
     let lastError: Error | null = null;
     for (let attempt = 0; attempt < maxTransientAttempts; attempt += 1) {
@@ -165,7 +203,10 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         throw new ModelError("agent model request was aborted");
       }
       const timeoutSignal = AbortSignal.timeout(this.timeoutSeconds * 1_000);
-      const combinedSignal = signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal;
+      const localAbort = new AbortController();
+      const combinedSignal = signal
+        ? AbortSignal.any([timeoutSignal, signal, localAbort.signal])
+        : AbortSignal.any([timeoutSignal, localAbort.signal]);
       let response: Response;
       try {
         response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
@@ -206,7 +247,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       }
       const contentType = response.headers.get("content-type") ?? "";
       if (this.streaming || contentType.includes("text/event-stream")) {
-        return parseSseCompletion(await response.text());
+        return readSseCompletion(response, streamContext, localAbort);
       }
       let body: unknown;
       try {
@@ -217,6 +258,10 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       const payload = responseSchema.safeParse(body);
       if (!payload.success) {
         throw new ModelError(`agent model response is invalid: ${payload.error.message}`);
+      }
+      const firstMessage = payload.data.choices[0]?.message;
+      if (firstMessage) {
+        emitNonStreamingDeltas(firstMessage, streamContext);
       }
       return payload.data;
     }
@@ -241,25 +286,171 @@ async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-function parseSseCompletion(rawSse: string): z.infer<typeof responseSchema> {
+function emitNonStreamingDeltas(
+  message: z.infer<typeof responseSchema>["choices"][number]["message"],
+  streamContext: StreamContext,
+): void {
+  const { reasoning, visible } = extractInlineThink(message.content ?? "");
+  const fullReasoning = [message.reasoning_content, message.reasoning, reasoning]
+    .filter((item): item is string => typeof item === "string" && item.length > 0)
+    .join("\n");
+  if (fullReasoning && streamContext.deltaBus) {
+    streamContext.deltaBus.publish({
+      sessionId: streamContext.sessionId,
+      agentRunId: streamContext.agentRunId,
+      kind: "reasoning.delta",
+      chunk: fullReasoning,
+      timestamp: Date.now(),
+    });
+  }
+  if (visible && streamContext.deltaBus) {
+    streamContext.deltaBus.publish({
+      sessionId: streamContext.sessionId,
+      agentRunId: streamContext.agentRunId,
+      kind: "text.delta",
+      chunk: visible,
+      timestamp: Date.now(),
+    });
+  }
+}
+
+function stripThinkFromMessage(
+  message: z.infer<typeof responseSchema>["choices"][number]["message"],
+): z.infer<typeof responseSchema>["choices"][number]["message"] {
+  if (!message.content?.includes("<think>")) {
+    return message;
+  }
+  const { visible } = extractInlineThink(message.content);
+  return {
+    ...message,
+    content: visible || null,
+  };
+}
+
+function extractInlineThink(raw: string): { reasoning: string; visible: string } {
+  const reasoningParts: string[] = [];
+  const visible = raw
+    .replace(/<think>([\s\S]*?)<\/think>/gi, (_match, inner: string) => {
+      reasoningParts.push(inner.trim());
+      return "";
+    })
+    .trim();
+  return { reasoning: reasoningParts.join("\n"), visible };
+}
+
+async function readSseCompletion(
+  response: Response,
+  streamContext: StreamContext,
+  localAbort: AbortController,
+): Promise<DecodedCompletion> {
   let content = "";
+  let reasoning = "";
+  let inThinkTag = false;
+  let tagCarry = "";
+  let lastInspectedReasoningChars = 0;
+  let reasoningAbortHint: string | undefined;
   const toolCalls = new Map<number, { id: string; name: string; arguments: string }>();
   let usage: z.infer<typeof responseSchema>["usage"];
 
-  for (const rawLine of rawSse.split(/\r?\n/)) {
+  const publishReasoning = (chunk: string): boolean => {
+    if (!chunk) {
+      return false;
+    }
+    reasoning += chunk;
+    streamContext.deltaBus?.publish({
+      sessionId: streamContext.sessionId,
+      agentRunId: streamContext.agentRunId,
+      kind: "reasoning.delta",
+      chunk,
+      timestamp: Date.now(),
+    });
+    if (streamContext.reasoningAssist && reasoning.length - lastInspectedReasoningChars >= 256) {
+      lastInspectedReasoningChars = reasoning.length;
+      const verdict = streamContext.reasoningAssist.inspectLiveReasoning(
+        streamContext.sessionId,
+        streamContext.agentRunId,
+        reasoning,
+      );
+      if (verdict.action === "abort_reasoning" && verdict.advice) {
+        reasoningAbortHint = verdict.advice.hint;
+        localAbort.abort(new Error("reasoning watchdog triggered"));
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const publishText = (chunk: string): void => {
+    if (!chunk) {
+      return;
+    }
+    content += chunk;
+    streamContext.deltaBus?.publish({
+      sessionId: streamContext.sessionId,
+      agentRunId: streamContext.agentRunId,
+      kind: "text.delta",
+      chunk,
+      timestamp: Date.now(),
+    });
+  };
+
+  const processContentFragment = (fragment: string): boolean => {
+    let buffer = tagCarry + fragment;
+    tagCarry = "";
+    while (buffer.length > 0) {
+      if (!inThinkTag) {
+        const openIndex = buffer.indexOf("<think>");
+        if (openIndex === -1) {
+          const partialIndex = trailingTagPrefixIndex(buffer, "<think>");
+          if (partialIndex >= 0) {
+            publishText(buffer.slice(0, partialIndex));
+            tagCarry = buffer.slice(partialIndex);
+          } else {
+            publishText(buffer);
+          }
+          return false;
+        }
+        publishText(buffer.slice(0, openIndex));
+        buffer = buffer.slice(openIndex + "<think>".length);
+        inThinkTag = true;
+      } else {
+        const closeIndex = buffer.indexOf("</think>");
+        if (closeIndex === -1) {
+          const partialIndex = trailingTagPrefixIndex(buffer, "</think>");
+          if (partialIndex >= 0) {
+            if (publishReasoning(buffer.slice(0, partialIndex))) {
+              return true;
+            }
+            tagCarry = buffer.slice(partialIndex);
+          } else if (publishReasoning(buffer)) {
+            return true;
+          }
+          return false;
+        }
+        if (publishReasoning(buffer.slice(0, closeIndex))) {
+          return true;
+        }
+        buffer = buffer.slice(closeIndex + "</think>".length);
+        inThinkTag = false;
+      }
+    }
+    return false;
+  };
+
+  const processLine = (rawLine: string): boolean => {
     const line = rawLine.trim();
     if (!line.startsWith("data:")) {
-      continue;
+      return false;
     }
     const data = line.slice("data:".length).trim();
     if (!data || data === "[DONE]") {
-      continue;
+      return false;
     }
     let chunk: Record<string, unknown>;
     try {
       chunk = JSON.parse(data) as Record<string, unknown>;
     } catch {
-      continue;
+      return false;
     }
     if (isRecord(chunk.usage)) {
       usage = chunk.usage as z.infer<typeof responseSchema>["usage"];
@@ -267,10 +458,19 @@ function parseSseCompletion(rawSse: string): z.infer<typeof responseSchema> {
     const choices = Array.isArray(chunk.choices) ? chunk.choices : [];
     const delta = isRecord(choices[0]) && isRecord(choices[0].delta) ? choices[0].delta : null;
     if (!delta) {
-      continue;
+      return false;
     }
-    if (typeof delta.content === "string") {
-      content += delta.content;
+    const reasoningChunk =
+      typeof delta.reasoning_content === "string"
+        ? delta.reasoning_content
+        : typeof delta.reasoning === "string"
+          ? delta.reasoning
+          : "";
+    if (reasoningChunk && publishReasoning(reasoningChunk)) {
+      return true;
+    }
+    if (typeof delta.content === "string" && processContentFragment(delta.content)) {
+      return true;
     }
     if (Array.isArray(delta.tool_calls)) {
       for (const item of delta.tool_calls) {
@@ -293,6 +493,55 @@ function parseSseCompletion(rawSse: string): z.infer<typeof responseSchema> {
         toolCalls.set(index, entry);
       }
     }
+    return false;
+  };
+
+  if (response.body) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let lineBuffer = "";
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) {
+          break;
+        }
+        lineBuffer += decoder.decode(value, { stream: true });
+        const lines = lineBuffer.split(/\r?\n/);
+        lineBuffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (processLine(line)) {
+            await reader.cancel().catch(() => {});
+            break;
+          }
+        }
+        if (reasoningAbortHint) {
+          break;
+        }
+      }
+      if (!reasoningAbortHint && lineBuffer.trim()) {
+        processLine(lineBuffer);
+      }
+    } catch (error) {
+      if (!reasoningAbortHint) {
+        throw error;
+      }
+    }
+  } else {
+    const rawSse = await response.text();
+    for (const rawLine of rawSse.split(/\r?\n/)) {
+      if (processLine(rawLine)) {
+        break;
+      }
+    }
+  }
+
+  if (tagCarry) {
+    if (inThinkTag) {
+      publishReasoning(tagCarry);
+    } else {
+      publishText(tagCarry);
+    }
   }
 
   const orderedCalls = [...toolCalls.entries()]
@@ -307,17 +556,31 @@ function parseSseCompletion(rawSse: string): z.infer<typeof responseSchema> {
     }))
     .filter((call) => call.function.name.length > 0);
 
-  return responseSchema.parse({
-    choices: [
-      {
-        message: {
-          content: content || null,
-          ...(orderedCalls.length > 0 ? { tool_calls: orderedCalls } : {}),
+  return {
+    ...responseSchema.parse({
+      choices: [
+        {
+          message: {
+            content: content || null,
+            ...(reasoning ? { reasoning_content: reasoning } : {}),
+            ...(orderedCalls.length > 0 ? { tool_calls: orderedCalls } : {}),
+          },
         },
-      },
-    ],
-    ...(usage ? { usage } : {}),
-  });
+      ],
+      ...(usage ? { usage } : {}),
+    }),
+    ...(reasoningAbortHint ? { reasoningAbortHint } : {}),
+  };
+}
+
+function trailingTagPrefixIndex(text: string, tag: string): number {
+  const maxPrefix = Math.min(text.length, tag.length - 1);
+  for (let len = maxPrefix; len >= 1; len -= 1) {
+    if (text.endsWith(tag.slice(0, len))) {
+      return text.length - len;
+    }
+  }
+  return -1;
 }
 
 function buildStableMessages(definition: AgentDefinition, turn: KernelTurn): ChatMessage[] {

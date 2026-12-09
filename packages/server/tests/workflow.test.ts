@@ -97,7 +97,7 @@ describe("WorkflowEngine", () => {
     );
     await fs.writeFile(
       path.join(fixture.repoPath, "scrapyard.manifest.yaml"),
-      `version: "0.7.0"
+      `version: "0.8.0"
 hooks:
   pre_tool_use:
     - matcher: apply_patch

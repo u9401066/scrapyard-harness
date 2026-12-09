@@ -29,6 +29,9 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
       "goals.inspect",
       "goals.propose_revision",
       "goals.propose_options",
+      "reasoning.checkpoint",
+      "reasoning.critique",
+      "mcp.search_tools",
     ],
     modelRoute: "explorer",
     systemPrompt:
@@ -64,11 +67,14 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
       "terminal.exec",
       "terminal.session",
       "skills.activate",
+      "mcp.search_tools",
       "mcp.call",
       "goals.inspect",
       "goals.propose_revision",
       "goals.propose_options",
       "goals.verify_subgoal",
+      "reasoning.checkpoint",
+      "reasoning.critique",
     ],
     modelRoute: "coder",
     systemPrompt:
@@ -100,6 +106,8 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
       "goals.propose_revision",
       "goals.propose_options",
       "goals.verify_subgoal",
+      "reasoning.checkpoint",
+      "reasoning.critique",
     ],
     modelRoute: "verifier",
     systemPrompt:
