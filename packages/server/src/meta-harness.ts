@@ -280,7 +280,7 @@ export class MetaHarness {
       }
     }
     return {
-      version: "0.3.0",
+      version: "0.4.0",
       workflow: { default_mode: "PLAN", auto_checkpoint: true },
       routing: {
         explorer: { max_parallel: 4 },

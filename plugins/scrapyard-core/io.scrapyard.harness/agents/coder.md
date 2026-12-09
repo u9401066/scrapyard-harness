@@ -14,7 +14,15 @@ toolNames:
   - code_search.search
   - code_search.read_symbol
   - filesystem.read_file
+  - filesystem.list_dir
+  - filesystem.move
   - git.status
+  - git.log
+  - git.branch_diff
+  - git.commit
+  - github.issue_read
+  - github.pr_checks
+  - github.pr_create
   - apply_patch
   - ast_rewrite
   - lsp_check

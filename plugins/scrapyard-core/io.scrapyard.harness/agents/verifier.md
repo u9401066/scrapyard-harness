@@ -11,7 +11,12 @@ toolGroups:
 toolNames:
   - git.status
   - git.diff
+  - git.log
+  - git.show
+  - git.branch_diff
+  - github.pr_checks
   - filesystem.read_file
+  - filesystem.list_dir
   - code_search.symbol_nav
   - lsp_check
   - terminal.exec

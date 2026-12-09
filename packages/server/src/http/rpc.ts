@@ -23,6 +23,7 @@ type ClientState = {
   socket: WebSocket;
   sessionIds: Set<string>;
   lastSequences: Map<string, number>;
+  unsubscribers: Map<string, () => void>;
   poll: NodeJS.Timeout;
   nodeId: string | null;
 };
@@ -40,7 +41,8 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       socket,
       sessionIds: new Set(),
       lastSequences: new Map(),
-      poll: setInterval(() => this.streamEvents(state), 500),
+      unsubscribers: new Map(),
+      poll: setInterval(() => this.streamEvents(state), 2_000),
       nodeId: null,
     };
     state.poll.unref();
@@ -55,6 +57,10 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
   close(): void {
     for (const state of this.clients.values()) {
       clearInterval(state.poll);
+      for (const unsubscribe of state.unsubscribers.values()) {
+        unsubscribe();
+      }
+      state.unsubscribers.clear();
       state.socket.close(1001, "server shutting down");
     }
     for (const request of this.pending.values()) {
@@ -111,6 +117,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
   ): Promise<{ synced: boolean; bytes: number; result?: unknown }> {
     const session = this.services.engine.getSession(sessionId);
     this.services.policy.requireApplyPatch(session);
+    const baseSha = await this.services.backend.headSha(session.repoPath);
     const checkpoint = await this.services.backend.createCheckpoint(
       session.worktreePath,
       session.id,
@@ -120,7 +127,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       "git",
       "diff",
       "--binary",
-      checkpoint.parentSha,
+      baseSha,
       checkpoint.sha,
     ]);
     if (diff.exitCode !== 0) {
@@ -249,11 +256,36 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     if (method === "session.attach") {
       this.services.store.getSession(sessionId);
       state.sessionIds.add(sessionId);
-      state.lastSequences.set(sessionId, 0);
+      const snapshot = this.snapshot(sessionId) as {
+        events: { seq: number }[];
+      };
+      const latestSeq = snapshot.events.at(-1)?.seq ?? 0;
+      state.lastSequences.set(sessionId, latestSeq);
+      if (!state.unsubscribers.has(sessionId)) {
+        state.unsubscribers.set(
+          sessionId,
+          this.services.store.subscribe(sessionId, (event) => {
+            const seen = state.lastSequences.get(sessionId) ?? 0;
+            if (event.seq <= seen || state.socket.readyState !== 1) {
+              return;
+            }
+            state.lastSequences.set(sessionId, event.seq);
+            state.socket.send(
+              JSON.stringify({
+                event: "event.stream",
+                payload: {
+                  event,
+                  taskRoute: this.services.engine.taskRoute(sessionId),
+                },
+              }),
+            );
+          }),
+        );
+      }
       if (state.nodeId || params.role === "node") {
         this.sessionNodes.set(sessionId, state);
       }
-      return this.snapshot(sessionId);
+      return snapshot;
     }
     if (method === "session.plan") {
       const objective = requiredString(params, "objective");
@@ -337,6 +369,10 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
 
   private detach(state: ClientState): void {
     clearInterval(state.poll);
+    for (const unsubscribe of state.unsubscribers.values()) {
+      unsubscribe();
+    }
+    state.unsubscribers.clear();
     this.clients.delete(state.socket);
     if (state.nodeId) {
       this.nodes.delete(state.nodeId);

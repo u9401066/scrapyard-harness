@@ -13,7 +13,14 @@ toolNames:
   - code_search.symbol_nav
   - code_search.read_symbol
   - filesystem.read_file
+  - filesystem.list_dir
   - git.status
+  - git.log
+  - git.show
+  - git.blame
+  - git.branch_diff
+  - github.issue_read
+  - github.pr_checks
   - lsp.call
   - skills.activate
 modelRoute: explorer

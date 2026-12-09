@@ -202,28 +202,46 @@ function buildStableMessages(definition: AgentDefinition, turn: KernelTurn): Cha
     },
   ];
   const recentThreshold = Math.max(0, turn.observations.length - MAX_RECENT_OBSERVATIONS);
-  turn.observations.forEach((observation, index) => {
-    const isRecent = index >= recentThreshold;
+  let cursor = 0;
+  while (cursor < turn.observations.length) {
+    const first = turn.observations[cursor] as ToolObservation;
+    const group: { obs: ToolObservation; index: number }[] = [{ obs: first, index: cursor }];
+    cursor += 1;
+    if (first.stepIndex !== undefined) {
+      while (
+        cursor < turn.observations.length &&
+        turn.observations[cursor]?.stepIndex === first.stepIndex
+      ) {
+        group.push({ obs: turn.observations[cursor] as ToolObservation, index: cursor });
+        cursor += 1;
+      }
+    }
     messages.push({
       role: "assistant",
       content: null,
-      tool_calls: [
-        {
-          id: observation.callId,
-          type: "function",
-          function: {
-            name: encodeToolName(observation.name),
-            arguments: JSON.stringify(observation.arguments ?? {}),
-          },
+      tool_calls: group.map(({ obs }) => ({
+        id: obs.callId,
+        type: "function" as const,
+        function: {
+          name: encodeToolName(obs.name),
+          arguments: JSON.stringify(obs.arguments ?? {}),
         },
-      ],
+      })),
     });
+    for (const { obs, index } of group) {
+      messages.push({
+        role: "tool",
+        tool_call_id: obs.callId,
+        content: formatObservation(obs, index >= recentThreshold),
+      });
+    }
+  }
+  if (turn.steering && turn.steering.length > 0) {
     messages.push({
-      role: "tool",
-      tool_call_id: observation.callId,
-      content: formatObservation(observation, isRecent),
+      role: "user",
+      content: `Live user steering instructions:\n${turn.steering.map((item) => `- ${item}`).join("\n")}`,
     });
-  });
+  }
   return messages;
 }
 
@@ -247,22 +265,29 @@ function parseAgentStep(
   encodedToDescriptor: Map<string, AgentToolDescriptor>,
   nameToDescriptor: Map<string, AgentToolDescriptor>,
 ): KernelStep {
-  const nativeCall = message?.tool_calls?.[0];
-  if (nativeCall) {
-    const rawName = nativeCall.function.name;
-    const descriptor = encodedToDescriptor.get(rawName) ?? nameToDescriptor.get(rawName);
-    if (!descriptor) {
-      throw new Error(`unknown tool name ${JSON.stringify(rawName)}`);
-    }
-    const parsedArgs = parseToolArguments(nativeCall.function.arguments);
-    return kernelStepSchema.parse({
-      type: "tool",
-      call: {
+  const nativeCalls = message?.tool_calls;
+  if (nativeCalls && nativeCalls.length > 0) {
+    const parsedCalls = nativeCalls.slice(0, 8).map((nativeCall) => {
+      const rawName = nativeCall.function.name;
+      const descriptor = encodedToDescriptor.get(rawName) ?? nameToDescriptor.get(rawName);
+      if (!descriptor) {
+        throw new Error(`unknown tool name ${JSON.stringify(rawName)}`);
+      }
+      return {
         id: ensureUuid(nativeCall.id),
         name: descriptor.name,
         group: descriptor.group,
-        arguments: parsedArgs,
-      },
+        arguments: parseToolArguments(nativeCall.function.arguments),
+      };
+    });
+    const first = parsedCalls[0];
+    if (!first) {
+      throw new Error("empty tool_calls array");
+    }
+    return kernelStepSchema.parse({
+      type: "tool",
+      call: first,
+      ...(parsedCalls.length > 1 ? { calls: parsedCalls } : {}),
     });
   }
 

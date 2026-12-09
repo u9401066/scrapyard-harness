@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { ApplyPatchInput } from "@scrapyard/protocol";
+import * as ts from "typescript";
 import { resolveWorkspacePath } from "../code-search/workspace.js";
 import { createUnifiedPatch } from "./unified-diff.js";
 
@@ -56,6 +57,7 @@ export async function prepareFuzzyPatch(
   }
   const oldContent = await fs.readFile(filePath, "utf8");
   const newContent = applyFuzzyHunks(
+    input.filePath,
     oldContent,
     parseReplacementHunks(input.patch),
     input.targetSymbol,
@@ -120,26 +122,35 @@ export function parseReplacementHunks(patch: string): {
 }
 
 function applyFuzzyHunks(
+  filePath: string,
   source: string,
   hunks: { search: string; replace: string }[],
   targetSymbol: string | undefined,
 ): string {
   let content = source;
   for (const hunk of hunks) {
-    const match = locateHunk(content, hunk.search, targetSymbol);
-    content = `${content.slice(0, match.start)}${hunk.replace}${content.slice(match.end)}`;
+    const match = locateHunk(filePath, content, hunk.search, targetSymbol);
+    const replacement = match.reindent
+      ? adjustIndentation(content.slice(match.start, match.end), hunk.search, hunk.replace)
+      : hunk.replace;
+    content = `${content.slice(0, match.start)}${replacement}${content.slice(match.end)}`;
   }
   return content;
 }
 
 function locateHunk(
+  filePath: string,
   content: string,
   search: string,
   targetSymbol: string | undefined,
-): { start: number; end: number } {
+): { start: number; end: number; reindent: boolean } {
   if (!search) {
     throw new Error("empty fuzzy search blocks are not supported");
   }
+  const symbolSpan = targetSymbol ? resolveSymbolSpan(filePath, content, targetSymbol) : null;
+  const inScope = (match: { start: number; end: number }) =>
+    symbolSpan === null ? true : match.start >= symbolSpan.start && match.end <= symbolSpan.end;
+
   const direct: { start: number; end: number }[] = [];
   let offset = 0;
   while (offset < content.length) {
@@ -150,38 +161,137 @@ function locateHunk(
     direct.push({ start: index, end: index + search.length });
     offset = index + Math.max(1, search.length);
   }
-  const scopeStart = targetSymbol === undefined ? 0 : Math.max(0, content.indexOf(targetSymbol));
-  const scoped = direct.filter((match) => match.start >= scopeStart);
+  const scoped = direct.filter(inScope);
   if (scoped.length === 1) {
-    return scoped[0] as { start: number; end: number };
+    return { ...(scoped[0] as { start: number; end: number }), reindent: false };
   }
   if (direct.length === 1) {
-    return direct[0] as { start: number; end: number };
+    return { ...(direct[0] as { start: number; end: number }), reindent: false };
   }
 
-  const normalizedSearch = normalizeLines(search);
   const lines = content.split("\n");
-  const searchLines = normalizedSearch.split("\n");
-  const approximate: { start: number; end: number }[] = [];
-  for (let index = 0; index <= lines.length - searchLines.length; index += 1) {
-    if (
-      normalizeLines(lines.slice(index, index + searchLines.length).join("\n")) === normalizedSearch
-    ) {
-      const start = characterOffset(lines, index);
-      const end =
-        characterOffset(lines, index + searchLines.length) -
-        (index + searchLines.length < lines.length ? 1 : 0);
-      approximate.push({ start, end });
-    }
+  const searchLines = search.split("\n");
+
+  // Tier 2: right-trimmed line match (trailing whitespace insensitive).
+  const rtrimmedSearch = searchLines.map((line) => line.trimEnd()).join("\n");
+  const rtrimmedMatches = scanLineMatches(
+    lines,
+    searchLines.length,
+    (windowLines) => windowLines.map((line) => line.trimEnd()).join("\n") === rtrimmedSearch,
+  );
+  const rtrimmedScoped = rtrimmedMatches.filter(inScope);
+  if (rtrimmedScoped.length === 1) {
+    return { ...(rtrimmedScoped[0] as { start: number; end: number }), reindent: false };
   }
-  const approximateScoped = approximate.filter((match) => match.start >= scopeStart);
+
+  // Tier 3: trimmed-line match with indentation preservation on apply.
+  const normalizedSearch = normalizeLines(search);
+  const approximate = scanLineMatches(
+    lines,
+    searchLines.length,
+    (windowLines) => normalizeLines(windowLines.join("\n")) === normalizedSearch,
+  );
+  const approximateScoped = approximate.filter(inScope);
   if (approximateScoped.length === 1) {
-    return approximateScoped[0] as { start: number; end: number };
+    return { ...(approximateScoped[0] as { start: number; end: number }), reindent: true };
   }
+
   const snippet = search.slice(0, 240).replaceAll("\n", "\\n");
   throw new Error(
-    `fuzzy patch block matched ${Math.max(scoped.length, approximateScoped.length)} locations; provide targetSymbol or more context: ${snippet}`,
+    `fuzzy patch block matched ${Math.max(scoped.length, rtrimmedScoped.length, approximateScoped.length)} locations; provide targetSymbol or more context: ${snippet}`,
   );
+}
+
+function scanLineMatches(
+  lines: string[],
+  windowSize: number,
+  predicate: (windowLines: string[]) => boolean,
+): { start: number; end: number }[] {
+  const matches: { start: number; end: number }[] = [];
+  for (let index = 0; index <= lines.length - windowSize; index += 1) {
+    if (predicate(lines.slice(index, index + windowSize))) {
+      const start = characterOffset(lines, index);
+      const end =
+        characterOffset(lines, index + windowSize) - (index + windowSize < lines.length ? 1 : 0);
+      matches.push({ start, end });
+    }
+  }
+  return matches;
+}
+
+function resolveSymbolSpan(
+  filePath: string,
+  content: string,
+  targetSymbol: string,
+): { start: number; end: number } | null {
+  const ext = path.extname(filePath).toLowerCase();
+  if ([".ts", ".tsx", ".js", ".jsx"].includes(ext)) {
+    const source = ts.createSourceFile(
+      filePath,
+      content,
+      ts.ScriptTarget.Latest,
+      true,
+      ext.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+    let span: { start: number; end: number } | null = null;
+    const visit = (node: ts.Node): void => {
+      if (span) {
+        return;
+      }
+      if (
+        (ts.isFunctionDeclaration(node) ||
+          ts.isClassDeclaration(node) ||
+          ts.isInterfaceDeclaration(node) ||
+          ts.isTypeAliasDeclaration(node) ||
+          ts.isEnumDeclaration(node) ||
+          ts.isMethodDeclaration(node)) &&
+        node.name?.getText(source) === targetSymbol
+      ) {
+        span = { start: node.getStart(source), end: node.getEnd() };
+        return;
+      }
+      if (
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.name.text === targetSymbol
+      ) {
+        span = { start: node.getStart(source), end: node.getEnd() };
+        return;
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    if (span) {
+      return span;
+    }
+  }
+  const index = content.indexOf(targetSymbol);
+  return index >= 0 ? { start: index, end: content.length } : null;
+}
+
+function adjustIndentation(matchedText: string, searchText: string, replaceText: string): string {
+  const actualIndent = leadingIndent(matchedText);
+  const searchIndent = leadingIndent(searchText);
+  if (actualIndent === searchIndent) {
+    return replaceText;
+  }
+  return replaceText
+    .split("\n")
+    .map((line) => {
+      if (!line.trim()) {
+        return line;
+      }
+      const stripped = line.startsWith(searchIndent)
+        ? line.slice(searchIndent.length)
+        : line.trimStart();
+      return `${actualIndent}${stripped}`;
+    })
+    .join("\n");
+}
+
+function leadingIndent(text: string): string {
+  const firstNonEmpty = text.split("\n").find((line) => line.trim().length > 0) ?? "";
+  return firstNonEmpty.match(/^\s*/)?.[0] ?? "";
 }
 
 function normalizeLines(value: string): string {

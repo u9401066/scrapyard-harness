@@ -149,10 +149,24 @@ type EvolutionProposalRow = {
 
 export class EventStore {
   readonly database: DatabaseSync;
+  private readonly listeners = new Map<string, Set<(event: EventRecord) => void>>();
+  private pendingEmits: EventRecord[] | null = null;
 
   constructor(databasePath: string) {
     mkdirSync(path.dirname(databasePath), { recursive: true });
     this.database = new DatabaseSync(databasePath, { timeout: 5_000 });
+  }
+
+  subscribe(sessionId: string, listener: (event: EventRecord) => void): () => void {
+    const bucket = this.listeners.get(sessionId) ?? new Set<(event: EventRecord) => void>();
+    bucket.add(listener);
+    this.listeners.set(sessionId, bucket);
+    return () => {
+      bucket.delete(listener);
+      if (bucket.size === 0) {
+        this.listeners.delete(sessionId);
+      }
+    };
   }
 
   initialize(): void {
@@ -909,7 +923,7 @@ export class EventStore {
     values.push(sessionId);
     this.database.prepare(`UPDATE sessions SET ${updates.join(", ")} WHERE id = ?`).run(...values);
 
-    return eventSchema.parse({
+    const event = eventSchema.parse({
       seq,
       sessionId,
       sessionSeq,
@@ -921,15 +935,36 @@ export class EventStore {
       payloadSha256,
       createdAt,
     });
+    if (this.pendingEmits) {
+      this.pendingEmits.push(event);
+    }
+    return event;
   }
 
   private transaction<T>(operation: () => T): T {
     this.database.exec("BEGIN IMMEDIATE");
+    this.pendingEmits = [];
     try {
       const result = operation();
       this.database.exec("COMMIT");
+      const emitted = this.pendingEmits;
+      this.pendingEmits = null;
+      for (const event of emitted) {
+        const bucket = this.listeners.get(event.sessionId);
+        if (!bucket) {
+          continue;
+        }
+        for (const listener of bucket) {
+          try {
+            listener(event);
+          } catch {
+            // Never let a subscriber failure corrupt committed store state.
+          }
+        }
+      }
       return result;
     } catch (error) {
+      this.pendingEmits = null;
       this.database.exec("ROLLBACK");
       throw error;
     }

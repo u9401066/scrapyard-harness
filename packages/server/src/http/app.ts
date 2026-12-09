@@ -21,6 +21,9 @@ import {
   evolutionProposalSchema,
   evolutionReplaySchema,
   generatePlanRequestSchema,
+  githubApprovePushRequestSchema,
+  githubPrCreateInputSchema,
+  gitLandRequestSchema,
   HARNESS_VERSION,
   ideQuerySchema,
   installedPluginSchema,
@@ -734,6 +737,81 @@ export function createApp(
       }
       return services.lspVerify.refactor(
         serviceScope(services, request.params.sessionId),
+        request.body,
+      );
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/git/land",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: gitLandRequestSchema,
+      },
+    },
+    async (request) => {
+      if (!services.gitWorkflow) {
+        throw new WorkflowConflictError("git-workflow plugin is not installed");
+      }
+      return services.gitWorkflow.landSession(request.params.sessionId, request.body);
+    },
+  );
+
+  app.delete(
+    "/v1/sessions/:sessionId/worktree",
+    {
+      schema: {
+        params: sessionParamsSchema,
+      },
+    },
+    async (request) => {
+      if (!services.gitWorkflow) {
+        throw new WorkflowConflictError("git-workflow plugin is not installed");
+      }
+      return services.gitWorkflow.cleanupWorktree(request.params.sessionId);
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/github/approve-push",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: githubApprovePushRequestSchema,
+      },
+    },
+    async (request) => {
+      if (!services.github) {
+        throw new WorkflowConflictError("github plugin is not installed");
+      }
+      return services.github.approvePush(
+        request.params.sessionId,
+        request.body.approved,
+        request.body.targetBranch,
+      );
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/github/pr",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: githubPrCreateInputSchema,
+      },
+    },
+    async (request) => {
+      if (!services.github) {
+        throw new WorkflowConflictError("github plugin is not installed");
+      }
+      return services.github.createPullRequest(
+        {
+          sessionId: request.params.sessionId,
+          agentRunId: services.store.getOrchestratorRunId(request.params.sessionId),
+          role: "coder",
+          groups: ["git"],
+        },
         request.body,
       );
     },

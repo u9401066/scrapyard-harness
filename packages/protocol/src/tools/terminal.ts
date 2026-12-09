@@ -51,6 +51,26 @@ export const termSessionInputSchema = z.discriminatedUnion("action", [
 ]);
 export type TermSessionInput = z.infer<typeof termSessionInputSchema>;
 
+export const testFailureEntrySchema = z
+  .object({
+    name: z.string(),
+    file: z.string().optional(),
+    line: z.number().int().positive().optional(),
+    message: z.string(),
+  })
+  .strict();
+
+export const testSummarySchema = z
+  .object({
+    framework: z.enum(["vitest", "jest", "pytest", "go-test", "cargo-test", "node-test"]),
+    passed: z.number().int().nonnegative(),
+    failed: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative().default(0),
+    failures: z.array(testFailureEntrySchema).max(20),
+  })
+  .strict();
+export type TestSummary = z.infer<typeof testSummarySchema>;
+
 export const terminalResultSchema = z
   .object({
     sessionId: z.string().uuid().nullable(),
@@ -61,6 +81,7 @@ export const terminalResultSchema = z
     snapshot: z.string().nullable(),
     durationMs: z.number().int().nonnegative(),
     logPath: z.string().nullable(),
+    testSummary: testSummarySchema.nullable().optional(),
   })
   .strict();
 export type TerminalResult = z.infer<typeof terminalResultSchema>;

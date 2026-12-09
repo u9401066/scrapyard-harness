@@ -13,7 +13,10 @@ import { CodeSearchService } from "./code-search/service.js";
 import { TypeScriptLanguageService } from "./code-search/typescript-language-service.js";
 import { type Settings, shouldUseLlamaContext } from "./config.js";
 import { LlamaContextEngine } from "./context/llama.js";
+import { GitWorkflowService } from "./git-workflow/service.js";
+import { GithubCollaborationService } from "./github/service.js";
 import { HookRunner } from "./hooks.js";
+import { InstructionLoader } from "./instructions.js";
 import { LspProviderRegistry } from "./lsp/registry.js";
 import { StdioLspProvider } from "./lsp/stdio-provider.js";
 import { DiagnosticVerifier } from "./lsp-verify/diagnostic-diff.js";
@@ -22,10 +25,13 @@ import { McpHub } from "./mcp/hub.js";
 import { MetaHarness } from "./meta-harness.js";
 import { OpenAICompatiblePlanningModel } from "./model/openai.js";
 import { OpenAICompatibleAgentModel } from "./model/openai-agent.js";
+import { RoutedAgentModel } from "./model/router.js";
 import type { AgentModel, PlanningModel } from "./model/types.js";
 import { registerCodeHygienePlugin } from "./plugins/code-hygiene.js";
 import { registerCodeMutationPlugin } from "./plugins/code-mutate.js";
 import { CapabilityRouter, registerCorePlugins } from "./plugins/core-plugins.js";
+import { registerGitWorkflowPlugin } from "./plugins/git-workflow.js";
+import { registerGithubPlugin } from "./plugins/github.js";
 import { registerLspVerifyPlugin } from "./plugins/lsp-verify.js";
 import { registerSmartTerminalPlugin } from "./plugins/smart-terminal.js";
 import { ToolPolicy } from "./policy.js";
@@ -61,6 +67,8 @@ export type Services = {
   llamaContext: LlamaContextEngine;
   structuralDiff: StructuralDiffService | null;
   codeHygiene: CodeHygieneService;
+  gitWorkflow: GitWorkflowService | null;
+  github: GithubCollaborationService | null;
 };
 
 export function createServices(
@@ -169,6 +177,23 @@ export function createServices(
   if (agentPlugins.get("scrapyard-code-hygiene")) {
     registerCodeHygienePlugin(pluginBus, codeHygiene, store);
   }
+  const gitWorkflow = agentPlugins.get("scrapyard-git-workflow")
+    ? new GitWorkflowService(store, backend, codeHygiene)
+    : null;
+  if (gitWorkflow) {
+    registerGitWorkflowPlugin(pluginBus, gitWorkflow);
+  }
+  const github = agentPlugins.get("scrapyard-github")
+    ? new GithubCollaborationService(
+        store,
+        backend,
+        gitWorkflow ?? new GitWorkflowService(store, backend, codeHygiene),
+        settings.githubEnabled,
+      )
+    : null;
+  if (github) {
+    registerGithubPlugin(pluginBus, github);
+  }
   const typeScriptService = new TypeScriptLanguageService();
   const diagnosticVerifier = new DiagnosticVerifier(
     store,
@@ -191,12 +216,17 @@ export function createServices(
   validateClientExtensions(agentPlugins, pluginBus);
   const subagentModel =
     agentModel ??
-    new OpenAICompatibleAgentModel(
-      settings.modelBaseUrl,
-      settings.modelName,
-      settings.modelApiKey,
-      settings.modelTimeoutSeconds,
-      modelContext,
+    new RoutedAgentModel(
+      new OpenAICompatibleAgentModel(
+        settings.modelBaseUrl,
+        settings.modelName,
+        settings.modelApiKey,
+        settings.modelTimeoutSeconds,
+        modelContext,
+      ),
+      settings.modelRoutesJson,
+      settings,
+      llamaContext,
     );
   const multiAgent = new MultiAgentScheduler(
     store,
@@ -209,6 +239,8 @@ export function createServices(
     subagentModel,
     skills,
     structuralDiff,
+    new InstructionLoader(),
+    settings.maxTokensPerSession,
   );
   const metaHarness = new MetaHarness(store, backend, hookRunner, policy, engine);
   return {
@@ -234,6 +266,8 @@ export function createServices(
     llamaContext,
     structuralDiff,
     codeHygiene,
+    gitWorkflow,
+    github,
   };
 }
 

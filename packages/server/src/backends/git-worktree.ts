@@ -14,7 +14,25 @@ export class GitWorktreeBackend {
     readonly commandTimeoutSeconds: number,
   ) {}
 
-  async createWorktree(repoPath: string, sessionId: string): Promise<string> {
+  async createWorktree(repoPath: string, worktreeId: string, baseRef = "HEAD"): Promise<string> {
+    await fs.mkdir(this.worktreeRoot, { recursive: true });
+    const worktreePath = path.resolve(this.worktreeRoot, worktreeId);
+    if (path.dirname(worktreePath) !== path.resolve(this.worktreeRoot)) {
+      throw new RepositoryError("worktree path escapes the configured data directory");
+    }
+    try {
+      await fs.stat(worktreePath);
+      throw new RepositoryError(`worktree already exists for session ${worktreeId}`);
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+        throw error;
+      }
+    }
+    await this.git(repoPath, ["worktree", "add", "--detach", worktreePath, baseRef]);
+    return worktreePath;
+  }
+
+  async createSessionWorktree(repoPath: string, sessionId: string): Promise<string> {
     await fs.mkdir(this.worktreeRoot, { recursive: true });
     const worktreePath = path.resolve(this.worktreeRoot, sessionId);
     if (path.dirname(worktreePath) !== path.resolve(this.worktreeRoot)) {
@@ -28,8 +46,33 @@ export class GitWorktreeBackend {
         throw error;
       }
     }
-    await this.git(repoPath, ["worktree", "add", "--detach", worktreePath, "HEAD"]);
+    const branchName = `scrapyard/session/${sessionId}`;
+    await this.git(repoPath, ["worktree", "add", "-B", branchName, worktreePath, "HEAD"]);
     return worktreePath;
+  }
+
+  async headSha(worktreePath: string): Promise<string> {
+    return (await this.git(worktreePath, ["rev-parse", "HEAD"])).stdout.trim();
+  }
+
+  async commitWorktree(worktreePath: string, message: string): Promise<string> {
+    const environment = {
+      GIT_AUTHOR_NAME: "scrapyard-harness",
+      GIT_AUTHOR_EMAIL: "scrapyard@localhost",
+      GIT_COMMITTER_NAME: "scrapyard-harness",
+      GIT_COMMITTER_EMAIL: "scrapyard@localhost",
+    };
+    await this.git(worktreePath, ["add", "-A", "--", "."], undefined, environment);
+    const status = await this.git(worktreePath, ["status", "--porcelain"]);
+    if (!status.stdout.trim()) {
+      return this.headSha(worktreePath);
+    }
+    await this.git(worktreePath, ["commit", "-m", message], undefined, environment);
+    return this.headSha(worktreePath);
+  }
+
+  async removeBranch(repoPath: string, branchName: string): Promise<void> {
+    await this.runCommand(repoPath, ["git", "branch", "-D", branchName]);
   }
 
   async removeWorktree(repoPath: string, worktreePath: string): Promise<void> {

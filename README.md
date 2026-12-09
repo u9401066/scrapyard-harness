@@ -32,39 +32,47 @@ packages/
 └── vscode-client/   # Thin VS Code node: LSP, native diff, patch/terminal approval
 
 plugins/
-├── scrapyard-core/          # Agent Plugins 1.0 Skills + MCP control plane
-├── scrapyard-code-hygiene/  # Silent formatter/linter and anti-cheat hooks
-├── scrapyard-code-search/   # Repo map, search, graph, and symbol navigation
-├── scrapyard-code-mutate/   # Atomic fuzzy patch and AST rewrite
-├── scrapyard-lsp-verify/    # Diagnostic delta and compiler refactors
+├── scrapyard-core/              # Agent Plugins 1.0 Skills + MCP + paginated FS
+├── scrapyard-code-hygiene/      # Silent formatter/linter and anti-cheat hooks
+├── scrapyard-code-search/       # Repo map, search, graph, and symbol navigation
+├── scrapyard-code-mutate/       # AST-scoped atomic fuzzy patch and AST rewrite
+├── scrapyard-lsp-verify/        # Diagnostic delta and compiler refactors
 ├── scrapyard-structural-review/ # Agent-first entity diff and merge
-└── scrapyard-smart-terminal/ # Finite exec and persistent PTY sessions
+├── scrapyard-smart-terminal/    # Finite exec, test parser, and persistent PTY
+├── scrapyard-git-workflow/      # Git forensics, conventional commits, branch landing
+└── scrapyard-github/            # Opt-in GitHub issue/PR context and approval-gated PRs
 ```
 
 Server modules:
 
 ```text
-http/          OpenAI-compatible SSE, Fastify API, WebSocket JSON-RPC
-workflow/      Plan/Act and resume
+http/          OpenAI-compatible SSE, Fastify API, WebSocket JSON-RPC + PubSub
+workflow/      Plan/Act (with Repo Map context) and resume
 agents/        Markdown agent registry + Explorer/Coder/Verifier scheduler
 plugins/       filesystem/git/search/shell/LSP/MCP DSH implementations
+git-workflow/  Session branch commits, history forensics, safe feature-branch landing
+github/        Opt-in gh CLI adapter with explicit PR_PUSH_APPROVED gate
 persistence/   24-hour lease scan, heartbeat, stale task recovery
-model/         OpenAI-compatible planning and coding-step adapters
+model/         OpenAI-compatible adapters + per-role RoutedAgentModel
 meta-harness.ts Trace metrics, proposal, shadow replay, verified apply
-store/         SQLite WAL Event Store and task/lease/evolution tables
+store/         SQLite WAL Event Store with transactional PubSub
 ```
 
-## Implemented v0.3 traits
+## Implemented v0.4 traits
 
-- **Pi:** stable-prefix microkernel with bounded steps and scoped tool
-  observations.
-- **OpenCode/Codex specialization:** role definitions and patch-first,
-  independent worktree candidates; upstream source is not copied.
-- **OpenClaw-style persistence:** append-only events, steering queue, leases,
-  heartbeat renewal, stale-run recovery, and continuous worker scans.
-- **Claude Code/Cline workflow:** Plan/Act enforcement, shared task board,
-  `.scrapyard/agents/*.md`, parallel subagents, hooks, checkpoints, steering,
-  and Memory Bank templates.
+- **Pi:** stable-prefix microkernel with bounded steps, parallel read-only tool
+  batches, live mid-loop steering injection, and deterministic doom-loop guard.
+- **OpenCode/Codex specialization:** role definitions, per-role model routing
+  (`SCRAPYARD_MODEL_ROUTES_JSON`), session token budget cap
+  (`SCRAPYARD_MAX_TOKENS_PER_SESSION`), and patch-first isolated worktree
+  candidates chained across multi-task session branches; upstream source is not
+  copied.
+- **OpenClaw-style persistence:** append-only events with instant PubSub push,
+  steering queue, leases, heartbeat renewal, stale-run recovery, and continuous
+  worker scans.
+- **Claude Code/Cline workflow:** Plan/Act enforcement (with compact Repo Map
+  injected into Plan generation), shared task board, `.scrapyard/agents/*.md`,
+  parallel subagents, hooks, checkpoints, steering, and Memory Bank templates.
 - **DSH:** one plugin bus with six scoped groups: filesystem, git, shell, LSP,
   MCP, and search.
 - **Open WebUI:** `/v1/models`, `/v1/chat/completions`, `chat_id` binding, SSE
@@ -83,10 +91,18 @@ store/         SQLite WAL Event Store and task/lease/evolution tables
 - **Project instructions and skills:** `.agents/skills/`,
   `.scrapyard/skills/`, and scoped `AGENTS.md` are loaded on demand without
   changing the stable system prefix.
-- **Coding intelligence:** TypeScript Repo Map/graph, ripgrep, ast-grep,
-  Orama hybrid search, TypeScript LanguageService, LSP, and Git co-change.
-- **Coding mutation and verification:** fuzzy `apply_patch`, `ast_rewrite`,
-  diagnostic-delta checks, safe rename, quick fix, and organize-import edits.
+- **Coding intelligence & file ops:** TypeScript Repo Map/graph, ripgrep,
+  ast-grep, Orama hybrid search, TypeScript LanguageService, LSP, Git co-change,
+  paginated `filesystem.read_file`, bounded `filesystem.list_dir`, and
+  checkpointed `filesystem.move`.
+- **Coding mutation, terminal & verification:** AST-scoped fuzzy `apply_patch`,
+  `ast_rewrite`, diagnostic-delta checks, safe rename, quick fix, organize-import
+  edits, and structured multi-framework test summary parsing (`testSummary`).
+- **Git workflow & GitHub collaboration:** `scrapyard-git-workflow` provides
+  `git.log`, `git.show`, `git.blame`, `git.branch_diff`, `git.commit`, safe
+  feature-branch landing, and worktree cleanup. `scrapyard-github` (disabled by
+  default via `SCRAPYARD_GITHUB_ENABLED=false`) provides `github.issue_read`,
+  `github.pr_checks`, and `PR_PUSH_APPROVED`-gated `github.pr_create`.
 - **Code hygiene:** Biome-first silent autofix after patch, residual-error
   delta filtering, and suppression/`--no-verify` anti-cheat gates.
 - **Structural review:** Verifier receives compact TS/JS entity diffs; disjoint
@@ -163,6 +179,10 @@ POST /v1/sessions/:id/act                              # Explorer/Best-of-N/Veri
 POST /v1/sessions/:id/steer                            {"content":"..."}
 POST /v1/sessions/:id/node/sync                        # Push verified diff to attached VS Code node
 GET  /v1/sessions/:id/nodes                            # Inspect attached VS Code nodes
+POST /v1/sessions/:id/git/land                         {"branchName":"feat/..."}
+DELETE /v1/sessions/:id/worktree                       # Reclaim completed/failed worktree
+POST /v1/sessions/:id/github/approve-push              {"approved":true}
+POST /v1/sessions/:id/github/pr                        {"repo":"owner/repo","title":"...","body":"..."}
 POST /v1/sessions/:id/checkpoints/restore              {"checkpointSha":"..."}
 POST /v1/sessions/:id/resume
 POST /v1/sessions/:id/evolution/propose

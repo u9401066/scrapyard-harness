@@ -68,6 +68,7 @@ export class MultiAgentScheduler {
     private readonly skills: SkillRuntime,
     private readonly structuralDiff: StructuralDiffService | null,
     private readonly instructions = new InstructionLoader(),
+    private readonly maxTokensPerSession?: number,
   ) {}
 
   async executeReadyTasks(sessionId: string): Promise<MultiAgentResult> {
@@ -179,6 +180,10 @@ export class MultiAgentScheduler {
         );
       }
     }
+    await this.backend.commitWorktree(
+      session.worktreePath,
+      `scrapyard(task): ${task.title.slice(0, 120)}`,
+    );
     this.store.consumeSteering(steering.map((message) => message.id));
     return { winner, candidatesTried: attempts.length };
   }
@@ -287,7 +292,8 @@ export class MultiAgentScheduler {
       leaseDurationMs: LEASE_DURATION_MS,
     });
     const worktreeId = `${session.id}-candidate-${runId}`;
-    const worktreePath = await this.backend.createWorktree(session.repoPath, worktreeId);
+    const baseRef = await this.backend.headSha(session.worktreePath);
+    const worktreePath = await this.backend.createWorktree(session.repoPath, worktreeId, baseRef);
     const started = performance.now();
     const hooks: HookRunResult[] = [];
     try {
@@ -567,6 +573,21 @@ export class MultiAgentScheduler {
     const usage = { promptTokens: 0, cachedTokens: 0, completionTokens: 0 };
     const stepModel: StepModel = {
       next: async (turn) => {
+        if (this.maxTokensPerSession !== undefined) {
+          const priorTokens = this.store
+            .listAgentRuns(session.id)
+            .reduce((sum, run) => sum + run.promptTokens + run.completionTokens, 0);
+          const currentTokens = priorTokens + usage.promptTokens + usage.completionTokens;
+          if (currentTokens >= this.maxTokensPerSession) {
+            this.store.appendEvent(session.id, runId, "BUDGET_EXCEEDED", {
+              usedTokens: currentTokens,
+              maxTokensPerSession: this.maxTokensPerSession,
+            });
+            throw new Error(
+              `session token budget exceeded (${currentTokens}/${this.maxTokensPerSession} tokens)`,
+            );
+          }
+        }
         this.store.renewAgentRunLease(runId, LEASE_DURATION_MS);
         const generation = (await this.model.step(
           definition,
@@ -586,6 +607,14 @@ export class MultiAgentScheduler {
     };
     const result = await new MicroKernel(stepModel, tools, {
       maxSteps: 16,
+      onBeforeStep: () => {
+        const pendingSteering = this.store.listSteering(session.id, true);
+        if (pendingSteering.length === 0) {
+          return undefined;
+        }
+        this.store.consumeSteering(pendingSteering.map((item) => item.id));
+        return pendingSteering.map((item) => item.content);
+      },
     }).run({
       sessionId: session.id,
       agentRunId: runId,

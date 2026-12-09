@@ -10,6 +10,7 @@ import type {
 } from "@scrapyard/protocol";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import type { RepositoryRegistry } from "../backends/repository-registry.js";
+import { buildRepoMap } from "../code-search/repo-map.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { HookRunner } from "../hooks.js";
 import { InstructionLoader } from "../instructions.js";
@@ -33,7 +34,7 @@ export class WorkflowEngine {
   async createSession(repoId: string, externalChatId?: string): Promise<Session> {
     const repoPath = await this.registry.resolve(repoId);
     const sessionId = randomUUID();
-    const worktreePath = await this.backend.createWorktree(repoPath, sessionId);
+    const worktreePath = await this.backend.createSessionWorktree(repoPath, sessionId);
     try {
       return this.store.createSession({
         id: sessionId,
@@ -44,6 +45,7 @@ export class WorkflowEngine {
       }).session;
     } catch (error) {
       await this.backend.removeWorktree(repoPath, worktreePath);
+      await this.backend.removeBranch(repoPath, `scrapyard/session/${sessionId}`);
       throw error;
     }
   }
@@ -118,13 +120,18 @@ export class WorkflowEngine {
       const started = performance.now();
       try {
         const summary = await this.backend.repositorySummary(session.worktreePath);
-        const instructions = this.instructions.load(session.worktreePath);
-        const generation = await this.planningModel.generatePlan(
-          objective,
-          instructions.content
-            ? `${summary}\n\nAGENTS.md instructions:\n${instructions.content}`
-            : summary,
+        const repoMap = await buildRepoMap(session.worktreePath, { maxTokens: 1_200 }).catch(
+          () => null,
         );
+        const instructions = this.instructions.load(session.worktreePath);
+        const enrichedSummary = [
+          summary,
+          repoMap?.text ? `Exported symbol map:\n${repoMap.text}` : "",
+          instructions.content ? `AGENTS.md instructions:\n${instructions.content}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+        const generation = await this.planningModel.generatePlan(objective, enrichedSummary);
         this.store.recordPlan(sessionId, runId, generation.plan);
         this.store.finishAgentRun(runId, {
           status: "completed",

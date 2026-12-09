@@ -1,6 +1,9 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { DshPlugin, PluginBus, ToolScope } from "@scrapyard/plugins";
+import { listDirInputSchema, moveFileInputSchema, readFileInputSchema } from "@scrapyard/protocol";
+import fg from "fast-glob";
+import { z } from "zod";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import type { HookRunner } from "../hooks.js";
 import type { SkillRuntime } from "../skills/runtime.js";
@@ -56,7 +59,7 @@ export function registerCorePlugins(
   skills: SkillRuntime,
   capabilityProvider?: ExternalCapabilityProvider,
 ): void {
-  bus.register(filesystemPlugin(store));
+  bus.register(filesystemPlugin(backend, store));
   bus.register(searchPlugin(backend, store));
   bus.register(gitPlugin(backend, store));
   bus.register(shellPlugin(backend, hookRunner, store));
@@ -65,40 +68,150 @@ export function registerCorePlugins(
   bus.register(skillPlugin(skills, store));
 }
 
-function filesystemPlugin(store: EventStore): DshPlugin {
+function filesystemPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin {
   return {
     name: "scrapyard.filesystem",
-    version: "0.3.0",
+    version: "0.4.0",
     tools: [
       {
         name: "filesystem.read_file",
         implementation: "scrapyard.filesystem.read_file",
         group: "filesystem",
-        description: "Read one UTF-8 file inside the isolated session worktree",
+        description:
+          "Read one UTF-8 file (or a bounded line range with line numbers) inside the isolated session worktree",
         readOnly: true,
-        inputSchema: objectSchema(
-          {
-            path: { type: "string", minLength: 1 },
-          },
-          ["path"],
-        ),
+        inputSchema: z.toJSONSchema(readFileInputSchema) as Record<string, unknown>,
         execute: async (arguments_, scope) => {
           const worktreePath = scopeWorktree(store, scope);
-          const relativePath = requiredString(arguments_, "path");
-          if (isSensitivePath(relativePath)) {
+          const input = readFileInputSchema.parse(arguments_);
+          if (isSensitivePath(input.path)) {
             throw new Error(
-              `sensitive path ${JSON.stringify(relativePath)} is not readable by agents`,
+              `sensitive path ${JSON.stringify(input.path)} is not readable by agents`,
             );
           }
-          const filePath = await safeWorktreePath(worktreePath, relativePath);
+          const filePath = await safeWorktreePath(worktreePath, input.path);
           const stats = await fs.stat(filePath);
           if (!stats.isFile()) {
-            throw new Error(`path ${JSON.stringify(relativePath)} is not a file`);
+            throw new Error(`path ${JSON.stringify(input.path)} is not a file`);
           }
-          if (stats.size > 262_144) {
-            throw new Error(`file ${JSON.stringify(relativePath)} exceeds 256 KiB`);
+          const isPaginated = input.startLine !== undefined || input.endLine !== undefined;
+          const maxBytes = isPaginated ? 4 * 1024 * 1024 : 262_144;
+          if (stats.size > maxBytes) {
+            throw new Error(
+              `file ${JSON.stringify(input.path)} exceeds ${Math.round(maxBytes / 1024)} KiB; pass startLine/endLine to paginate`,
+            );
           }
-          return fs.readFile(filePath, "utf8");
+          const content = await fs.readFile(filePath, "utf8");
+          if (content.includes("\0")) {
+            throw new Error(`file ${JSON.stringify(input.path)} appears to be binary`);
+          }
+          if (!isPaginated && !input.withLineNumbers) {
+            return content;
+          }
+          const lines = content.split("\n");
+          const start = Math.max(1, Math.min(lines.length, input.startLine ?? 1));
+          const end = Math.max(
+            start,
+            Math.min(lines.length, input.endLine ?? Math.min(lines.length, start + 199)),
+          );
+          const numbered = lines
+            .slice(start - 1, end)
+            .map((line, index) => `${String(start + index).padStart(5, " ")} | ${line}`)
+            .join("\n");
+          return {
+            path: input.path,
+            startLine: start,
+            endLine: end,
+            totalLines: lines.length,
+            truncated: end < lines.length,
+            content:
+              input.withLineNumbers === false ? lines.slice(start - 1, end).join("\n") : numbered,
+          };
+        },
+      },
+      {
+        name: "filesystem.list_dir",
+        implementation: "scrapyard.filesystem.list_dir",
+        group: "filesystem",
+        description:
+          "List files and directories inside the isolated worktree with optional glob filter and depth limit",
+        readOnly: true,
+        inputSchema: z.toJSONSchema(listDirInputSchema) as Record<string, unknown>,
+        execute: async (arguments_, scope) => {
+          const worktreePath = scopeWorktree(store, scope);
+          const input = listDirInputSchema.parse(arguments_);
+          if (input.path !== "." && isSensitivePath(input.path)) {
+            throw new Error(
+              `sensitive path ${JSON.stringify(input.path)} is not readable by agents`,
+            );
+          }
+          const baseDir =
+            input.path === "." ? worktreePath : await safeWorktreePath(worktreePath, input.path);
+          const pattern = input.glob ?? "**/*";
+          const matches = await fg(pattern, {
+            cwd: baseDir,
+            deep: input.maxDepth,
+            onlyFiles: false,
+            markDirectories: true,
+            dot: false,
+            ignore: [".git/**", "node_modules/**", "dist/**", "**/.env", "**/.env.*"],
+          });
+          const filtered = matches.filter((entry) => !isSensitivePath(entry)).sort();
+          const truncated = filtered.length > input.maxEntries;
+          return {
+            path: input.path,
+            entries: filtered.slice(0, input.maxEntries),
+            total: filtered.length,
+            truncated,
+          };
+        },
+      },
+      {
+        name: "filesystem.move",
+        implementation: "scrapyard.filesystem.move",
+        group: "filesystem",
+        description:
+          "Atomically move or rename one file inside the isolated worktree in ACT mode with a Shadow Git checkpoint",
+        readOnly: false,
+        roles: ["coder"],
+        inputSchema: z.toJSONSchema(moveFileInputSchema) as Record<string, unknown>,
+        execute: async (arguments_, scope) => {
+          const session = store.getSession(scope.sessionId);
+          if (session.workflowMode !== "ACT") {
+            throw new Error("filesystem.move requires ACT mode");
+          }
+          const worktreePath = scopeWorktree(store, scope);
+          const input = moveFileInputSchema.parse(arguments_);
+          if (isSensitivePath(input.from) || isSensitivePath(input.to)) {
+            throw new Error("filesystem.move cannot touch sensitive paths");
+          }
+          const sourcePath = await safeWorktreePath(worktreePath, input.from);
+          const targetPath = await safeNewWorktreePath(worktreePath, input.to);
+          const before = store.saveCheckpoint(
+            await backend.createCheckpoint(worktreePath, session.id, `before-move:${input.from}`),
+            scope.agentRunId,
+          );
+          await fs.mkdir(path.dirname(targetPath), { recursive: true });
+          const gitMv = await backend.runCommand(worktreePath, [
+            "git",
+            "mv",
+            "--",
+            input.from,
+            input.to,
+          ]);
+          if (gitMv.exitCode !== 0) {
+            await fs.rename(sourcePath, targetPath);
+          }
+          const after = store.saveCheckpoint(
+            await backend.createCheckpoint(worktreePath, session.id, `after-move:${input.to}`),
+            scope.agentRunId,
+          );
+          return {
+            from: input.from,
+            to: input.to,
+            beforeCheckpointSha: before.sha,
+            afterCheckpointSha: after.sha,
+          };
         },
       },
     ],
@@ -108,7 +221,7 @@ function filesystemPlugin(store: EventStore): DshPlugin {
 function searchPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin {
   return {
     name: "scrapyard.search",
-    version: "0.3.0",
+    version: "0.4.0",
     tools: [
       {
         name: "search.literal",
@@ -137,7 +250,7 @@ function searchPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin
 function gitPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin {
   return {
     name: "scrapyard.git",
-    version: "0.3.0",
+    version: "0.4.0",
     tools: [
       {
         name: "git.status",
@@ -184,7 +297,7 @@ function shellPlugin(
 ): DshPlugin {
   return {
     name: "scrapyard.shell",
-    version: "0.3.0",
+    version: "0.4.0",
     tools: [
       {
         name: "shell.verify",
@@ -211,7 +324,7 @@ function shellPlugin(
 function skillPlugin(skills: SkillRuntime, store: EventStore): DshPlugin {
   return {
     name: "scrapyard.skills",
-    version: "0.3.0",
+    version: "0.4.0",
     tools: [
       {
         name: "skills.activate",
@@ -238,7 +351,7 @@ function skillPlugin(skills: SkillRuntime, store: EventStore): DshPlugin {
 function externalPlugin(group: "lsp" | "mcp", provider?: ExternalCapabilityProvider): DshPlugin {
   return {
     name: `scrapyard.${group}`,
-    version: "0.3.0",
+    version: "0.4.0",
     tools: [
       {
         name: `${group}.call`,
@@ -287,6 +400,42 @@ async function safeWorktreePath(worktreePath: string, relativePath: string): Pro
     throw new Error("path escapes the worktree");
   }
   return resolved;
+}
+
+async function safeNewWorktreePath(worktreePath: string, relativePath: string): Promise<string> {
+  if (
+    !relativePath ||
+    relativePath.includes("\\") ||
+    path.posix.isAbsolute(relativePath) ||
+    path.posix.normalize(relativePath).startsWith("../")
+  ) {
+    throw new Error("path must stay inside the worktree");
+  }
+  const root = await fs.realpath(worktreePath);
+  const candidate = path.resolve(root, relativePath);
+  let parent = path.dirname(candidate);
+  while (
+    !(await fs
+      .stat(parent)
+      .then((stat) => stat.isDirectory())
+      .catch(() => false))
+  ) {
+    const next = path.dirname(parent);
+    if (next === parent) {
+      throw new Error("path escapes the worktree");
+    }
+    parent = next;
+  }
+  const realParent = await fs.realpath(parent);
+  const relativeParent = path.relative(root, realParent);
+  if (
+    relativeParent === ".." ||
+    relativeParent.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relativeParent)
+  ) {
+    throw new Error("path escapes the worktree");
+  }
+  return candidate;
 }
 
 function scopeWorktree(store: EventStore, scope: ToolScope): string {

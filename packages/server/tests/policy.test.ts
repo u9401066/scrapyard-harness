@@ -14,7 +14,7 @@ const planSession: Session = {
   worktreePath: "/data/worktrees/demo",
   executionMode: "REMOTE_REPO",
   workflowMode: "PLAN",
-  harnessVersion: "0.3.0",
+  harnessVersion: "0.4.0",
   status: "RUNNING",
   version: 1,
   plan: createPlan(),

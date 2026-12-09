@@ -13,6 +13,12 @@ const settingsSchema = z.object({
   modelBaseUrl: z.string().url().default("http://llama-server:8081/v1"),
   modelName: z.string().min(1).default("inking2-mini-26b"),
   modelApiKey: z.string().min(1).default("local"),
+  modelRoutesJson: z.string().default("{}"),
+  maxTokensPerSession: z.coerce.number().int().positive().optional(),
+  githubEnabled: z
+    .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
+    .transform((value) => value === true || value === "true" || value === "1")
+    .default(false),
   apiToken: z.string().min(1).optional(),
   host: z.string().min(1).default("127.0.0.1"),
   port: z.coerce.number().int().min(1).max(65_535).default(8080),
@@ -65,6 +71,9 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     modelBaseUrl: environment.SCRAPYARD_MODEL_BASE_URL,
     modelName: environment.SCRAPYARD_MODEL_NAME,
     modelApiKey: environment.SCRAPYARD_MODEL_API_KEY,
+    modelRoutesJson: environment.SCRAPYARD_MODEL_ROUTES_JSON,
+    maxTokensPerSession: environment.SCRAPYARD_MAX_TOKENS_PER_SESSION || undefined,
+    githubEnabled: environment.SCRAPYARD_GITHUB_ENABLED,
     apiToken: environment.SCRAPYARD_API_TOKEN || undefined,
     host: environment.SCRAPYARD_HOST,
     port: environment.SCRAPYARD_PORT,

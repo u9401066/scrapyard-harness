@@ -127,6 +127,8 @@ export async function fixtureWorkspace(): Promise<{
       modelBaseUrl: "http://127.0.0.1:8081/v1",
       modelName: "test-model",
       modelApiKey: "local",
+      modelRoutesJson: "{}",
+      githubEnabled: false,
       host: "127.0.0.1",
       port: 8080,
       commandTimeoutSeconds: 30,

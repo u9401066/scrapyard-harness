@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "1",
+  "displayName": "Scrapyard Git Workflow",
+  "tools": [
+    {
+      "name": "git.log",
+      "group": "git",
+      "readOnly": true,
+      "implementation": "scrapyard.git_workflow.log"
+    },
+    {
+      "name": "git.show",
+      "group": "git",
+      "readOnly": true,
+      "implementation": "scrapyard.git_workflow.show"
+    },
+    {
+      "name": "git.blame",
+      "group": "git",
+      "readOnly": true,
+      "implementation": "scrapyard.git_workflow.blame"
+    },
+    {
+      "name": "git.branch_diff",
+      "group": "git",
+      "readOnly": true,
+      "implementation": "scrapyard.git_workflow.branch_diff"
+    },
+    {
+      "name": "git.commit",
+      "group": "git",
+      "readOnly": false,
+      "roles": ["coder"],
+      "implementation": "scrapyard.git_workflow.commit"
+    }
+  ],
+  "prompts": ["prompts/git-delivery.md"],
+  "agents": [],
+  "lspProviders": [],
+  "reviewProviders": [],
+  "mergeProviders": []
+}

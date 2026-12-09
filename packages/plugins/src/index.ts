@@ -62,6 +62,11 @@ export class PluginBus implements ToolExecutor {
     return tool !== undefined && this.isAllowed(tool);
   }
 
+  isReadOnly(name: string): boolean {
+    const tool = this.tools.get(name);
+    return tool !== undefined && this.isAllowed(tool) && tool.readOnly;
+  }
+
   async execute(call: ToolRequest, turn: KernelTurn): Promise<unknown> {
     const tool = this.tools.get(call.name);
     if (!tool || !this.isAllowed(tool)) {

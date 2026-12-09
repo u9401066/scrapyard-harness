@@ -9,6 +9,19 @@
       "implementation": "scrapyard.filesystem.read_file"
     },
     {
+      "name": "filesystem.list_dir",
+      "group": "filesystem",
+      "readOnly": true,
+      "implementation": "scrapyard.filesystem.list_dir"
+    },
+    {
+      "name": "filesystem.move",
+      "group": "filesystem",
+      "readOnly": false,
+      "roles": ["coder"],
+      "implementation": "scrapyard.filesystem.move"
+    },
+    {
       "name": "search.literal",
       "group": "search",
       "readOnly": true,

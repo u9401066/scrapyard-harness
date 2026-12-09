@@ -6,6 +6,7 @@ import type { TermExecInput, TerminalResult } from "@scrapyard/protocol";
 import { resolveWorkspacePath } from "../code-search/workspace.js";
 import { sanitizedChildEnv } from "./env.js";
 import { foldOutput } from "./output-folder.js";
+import { parseTestSummary } from "./test-parser.js";
 
 const MAX_RAW_BYTES = 2 * 1024 * 1024;
 
@@ -33,6 +34,7 @@ export class TerminalExecRunner {
       foldMode: input.foldMode,
       maxCharacters: input.maxOutputChars,
     });
+    const testSummary = parseTestSummary(result.stdout, result.stderr);
     return {
       sessionId: null,
       exitCode: result.exitCode,
@@ -42,6 +44,7 @@ export class TerminalExecRunner {
       snapshot: null,
       durationMs: Math.round(performance.now() - started),
       logPath,
+      ...(testSummary ? { testSummary } : {}),
     };
   }
 }
