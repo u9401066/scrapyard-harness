@@ -107,9 +107,9 @@ export class MultiAgentScheduler {
     task: TaskRecord,
     parentRunId: string,
   ): Promise<{ winner: CandidateResult; candidatesTried: number }> {
-    await this.definitions.loadProjectDefinitions(session.worktreePath);
+    const projectDefinitions = await this.definitions.loadProjectDefinitions(session.worktreePath);
     const steering = this.store.listSteering(session.id, true);
-    const explorerDefinition = this.definitions.forRole("explorer");
+    const explorerDefinition = this.definitions.forRole("explorer", projectDefinitions);
     const explorerSummaries = await this.explore(
       session,
       task,
@@ -117,10 +117,19 @@ export class MultiAgentScheduler {
       explorerDefinition,
       steering.map((message) => message.content),
     );
-    const coderDefinition = this.definitions.forRole("coder");
+    const coderDefinition = this.definitions.forRole("coder", projectDefinitions);
+    const verifierDefinition = this.definitions.forRole("verifier", projectDefinitions);
     const attempts = await Promise.allSettled(
       Array.from({ length: coderDefinition.bestOfN }, (_, index) =>
-        this.runCandidate(session, task, parentRunId, coderDefinition, explorerSummaries, index),
+        this.runCandidate(
+          session,
+          task,
+          parentRunId,
+          coderDefinition,
+          verifierDefinition,
+          explorerSummaries,
+          index,
+        ),
       ),
     );
     const candidates = attempts
@@ -241,6 +250,7 @@ export class MultiAgentScheduler {
     task: TaskRecord,
     parentRunId: string,
     definition: AgentDefinition,
+    verifierDefinition: AgentDefinition,
     explorerSummaries: ExplorerSummary[],
     index: number,
   ): Promise<CandidateAttempt> {
@@ -310,6 +320,7 @@ export class MultiAgentScheduler {
         worktreePath,
         diffResult.stdout,
         hooks,
+        verifierDefinition,
       );
       this.store.finishAgentRun(runId, {
         status: verification.approved ? "completed" : "failed",
@@ -348,7 +359,7 @@ export class MultiAgentScheduler {
       });
       return null;
     } finally {
-      await this.backend.removeWorktree(session.repoPath, worktreePath).catch(() => undefined);
+      await this.backend.removeWorktree(session.repoPath, worktreePath);
     }
   }
 
@@ -359,8 +370,9 @@ export class MultiAgentScheduler {
     worktreePath: string,
     diff: string,
     hooks: HookRunResult[],
+    verifierDefinition: AgentDefinition,
   ): Promise<{ approved: boolean; reason: string }> {
-    const definition = this.definitions.forRole("verifier");
+    const definition = verifierDefinition;
     const runId = this.store.createAgentRun({
       sessionId: session.id,
       role: "verifier",

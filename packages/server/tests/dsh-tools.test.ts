@@ -12,7 +12,9 @@ describe("DSH core tools", () => {
   beforeEach(async () => {
     fixture = await fixtureWorkspace();
     await fs.writeFile(path.join(fixture.repoPath, ".env"), "SECRET=do-not-expose\n");
-    await execa("git", ["add", "-f", ".env"], { cwd: fixture.repoPath });
+    await fs.writeFile(path.join(fixture.root, "outside.txt"), "outside secret\n");
+    await fs.symlink(path.join(fixture.root, "outside.txt"), path.join(fixture.repoPath, "link"));
+    await execa("git", ["add", "-f", ".env", "link"], { cwd: fixture.repoPath });
     await execa("git", ["commit", "-m", "sensitive fixture"], {
       cwd: fixture.repoPath,
     });
@@ -56,6 +58,17 @@ describe("DSH core tools", () => {
         turn,
       ),
     ).rejects.toThrow(/sensitive path/);
+    await expect(
+      scoped.execute(
+        {
+          id: randomUUID(),
+          name: "filesystem.read_file",
+          group: "filesystem",
+          arguments: { path: "link" },
+        },
+        turn,
+      ),
+    ).rejects.toThrow(/escapes the worktree/);
     await expect(
       scoped.execute(
         {

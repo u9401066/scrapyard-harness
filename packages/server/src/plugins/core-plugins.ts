@@ -68,7 +68,7 @@ function filesystemPlugin(store: EventStore): DshPlugin {
               `sensitive path ${JSON.stringify(relativePath)} is not readable by agents`,
             );
           }
-          const filePath = safeWorktreePath(worktreePath, relativePath);
+          const filePath = await safeWorktreePath(worktreePath, relativePath);
           const stats = await fs.stat(filePath);
           if (!stats.isFile()) {
             throw new Error(`path ${JSON.stringify(relativePath)} is not a file`);
@@ -200,7 +200,7 @@ function externalPlugin(group: "lsp" | "mcp", provider?: ExternalCapabilityProvi
   };
 }
 
-function safeWorktreePath(worktreePath: string, relativePath: string): string {
+async function safeWorktreePath(worktreePath: string, relativePath: string): Promise<string> {
   if (
     relativePath.includes("\\") ||
     path.posix.isAbsolute(relativePath) ||
@@ -208,8 +208,9 @@ function safeWorktreePath(worktreePath: string, relativePath: string): string {
   ) {
     throw new Error("path must stay inside the worktree");
   }
-  const resolved = path.resolve(worktreePath, relativePath);
-  const relative = path.relative(worktreePath, resolved);
+  const root = await fs.realpath(worktreePath);
+  const resolved = await fs.realpath(path.resolve(worktreePath, relativePath));
+  const relative = path.relative(root, resolved);
   if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
     throw new Error("path escapes the worktree");
   }
@@ -243,11 +244,12 @@ async function literalSearch(
     if (isSensitivePath(relativePath)) {
       continue;
     }
-    const fullPath = safeWorktreePath(worktreePath, relativePath);
-    const stats = await fs.stat(fullPath);
-    if (stats.size > 262_144) {
+    const candidatePath = path.resolve(worktreePath, relativePath);
+    const stats = await fs.lstat(candidatePath);
+    if (!stats.isFile() || stats.size > 262_144) {
       continue;
     }
+    const fullPath = await safeWorktreePath(worktreePath, relativePath);
     const text = await fs.readFile(fullPath, "utf8").catch(() => "");
     if (!text || text.includes("\0")) {
       continue;

@@ -43,28 +43,29 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
 ];
 
 export class AgentDefinitionRegistry {
-  private readonly definitions = new Map<string, AgentDefinition>(
+  private readonly defaults = new Map<string, AgentDefinition>(
     DEFAULT_DEFINITIONS.map((definition) => [definition.name, definition]),
   );
 
-  get(name: string): AgentDefinition {
-    const definition = this.definitions.get(name);
+  get(name: string, projectDefinitions: readonly AgentDefinition[] = []): AgentDefinition {
+    const definitions = this.merged(projectDefinitions);
+    const definition = definitions.find((candidate) => candidate.name === name);
     if (!definition) {
       throw new Error(`agent definition ${JSON.stringify(name)} was not found`);
     }
     return definition;
   }
 
-  forRole(role: AgentRole): AgentDefinition {
-    const definition = [...this.definitions.values()].find((candidate) => candidate.role === role);
+  forRole(role: AgentRole, projectDefinitions: readonly AgentDefinition[] = []): AgentDefinition {
+    const definition = this.merged(projectDefinitions).find((candidate) => candidate.role === role);
     if (!definition) {
       throw new Error(`agent definition for role ${JSON.stringify(role)} was not found`);
     }
     return definition;
   }
 
-  list(): AgentDefinition[] {
-    return [...this.definitions.values()];
+  list(projectDefinitions: readonly AgentDefinition[] = []): AgentDefinition[] {
+    return this.merged(projectDefinitions);
   }
 
   async loadProjectDefinitions(worktreePath: string): Promise<AgentDefinition[]> {
@@ -88,10 +89,17 @@ export class AgentDefinitionRegistry {
       }
       const content = await fs.readFile(path.join(directory, entry.name), "utf8");
       const parsed = parseDefinition(content, entry.name);
-      this.definitions.set(parsed.name, parsed);
       definitions.push(parsed);
     }
     return definitions;
+  }
+
+  private merged(projectDefinitions: readonly AgentDefinition[]): AgentDefinition[] {
+    const definitions = new Map(this.defaults);
+    for (const definition of projectDefinitions) {
+      definitions.set(definition.name, definition);
+    }
+    return [...definitions.values()];
   }
 }
 
