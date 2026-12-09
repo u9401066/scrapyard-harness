@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+data/
+models/
+repos/
+*.log
+__pycache__/

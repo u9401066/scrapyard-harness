@@ -1,0 +1,429 @@
+import { createHash, randomUUID } from "node:crypto";
+import type {
+  EventRecord,
+  HookRunResult,
+  PlanSpec,
+  Session,
+  ToolResult,
+} from "@scrapyard/protocol";
+import type { GitWorktreeBackend } from "../backends/git-worktree.js";
+import type { RepositoryRegistry } from "../backends/repository-registry.js";
+import { WorkflowConflictError } from "../errors.js";
+import type { HookRunner } from "../hooks.js";
+import type { PlanningModel } from "../model/types.js";
+import { ToolPolicy } from "../policy.js";
+import type { EventStore } from "../store/event-store.js";
+
+export class WorkflowEngine {
+  private readonly locks = new Map<string, Promise<void>>();
+
+  constructor(
+    readonly store: EventStore,
+    private readonly registry: RepositoryRegistry,
+    private readonly backend: GitWorktreeBackend,
+    private readonly hookRunner: HookRunner,
+    private readonly planningModel: PlanningModel,
+    private readonly policy: ToolPolicy = new ToolPolicy(),
+  ) {}
+
+  async createSession(repoId: string, externalChatId?: string): Promise<Session> {
+    const repoPath = await this.registry.resolve(repoId);
+    const sessionId = randomUUID();
+    const worktreePath = await this.backend.createWorktree(repoPath, sessionId);
+    try {
+      return this.store.createSession({
+        id: sessionId,
+        repoId,
+        repoPath,
+        worktreePath,
+        ...(externalChatId ? { externalChatId } : {}),
+      }).session;
+    } catch (error) {
+      await this.backend.removeWorktree(repoPath, worktreePath);
+      throw error;
+    }
+  }
+
+  getSession(sessionId: string): Session {
+    return this.store.getSession(sessionId);
+  }
+
+  listSessions(): Session[] {
+    return this.store.listSessions();
+  }
+
+  listEvents(sessionId: string, afterSeq = 0, limit = 500): EventRecord[] {
+    return this.store.listEvents(sessionId, afterSeq, limit);
+  }
+
+  async generatePlan(sessionId: string, objective: string): Promise<PlanSpec> {
+    return this.withSessionLock(sessionId, async () => {
+      const session = this.store.getSession(sessionId);
+      this.requirePlanMode(session);
+      const runId = this.store.createAgentRun({
+        sessionId,
+        role: "orchestrator",
+        modelId: this.planningModel.modelId,
+        parentRunId: this.store.getOrchestratorRunId(sessionId),
+        worktreePath: session.worktreePath,
+      });
+      this.store.appendEvent(
+        sessionId,
+        runId,
+        "MODEL_REQUESTED",
+        { objective, modelId: this.planningModel.modelId },
+        { expectedVersion: session.version },
+      );
+      const started = performance.now();
+      try {
+        const summary = await this.backend.repositorySummary(session.worktreePath);
+        const generation = await this.planningModel.generatePlan(objective, summary);
+        this.store.recordPlan(sessionId, runId, generation.plan);
+        this.store.finishAgentRun(runId, {
+          status: "completed",
+          wallTimeMs: elapsedMs(started),
+          promptTokens: generation.promptTokens,
+          cachedTokens: generation.cachedTokens,
+          completionTokens: generation.completionTokens,
+        });
+        return generation.plan;
+      } catch (error) {
+        const message = errorMessage(error);
+        this.store.finishAgentRun(runId, {
+          status: "failed",
+          wallTimeMs: elapsedMs(started),
+        });
+        this.store.appendEvent(
+          sessionId,
+          runId,
+          "FAILED",
+          { phase: "planning", error: message },
+          { update: { status: "RUNNING", lastError: message } },
+        );
+        throw error;
+      }
+    });
+  }
+
+  async submitPlan(sessionId: string, plan: PlanSpec): Promise<PlanSpec> {
+    return this.withSessionLock(sessionId, async () => {
+      const session = this.store.getSession(sessionId);
+      this.requirePlanMode(session);
+      this.store.recordPlan(sessionId, this.store.getOrchestratorRunId(sessionId), plan);
+      return plan;
+    });
+  }
+
+  async resolveApproval(sessionId: string, approved: boolean): Promise<Session> {
+    return this.withSessionLock(sessionId, async () => {
+      const session = this.store.getSession(sessionId);
+      this.requirePlanMode(session);
+      if (session.status !== "WAITING_APPROVAL" || !session.plan) {
+        throw new WorkflowConflictError("the session does not have a PlanSpec awaiting approval");
+      }
+      this.store.appendEvent(
+        sessionId,
+        this.store.getOrchestratorRunId(sessionId),
+        approved ? "PLAN_APPROVED" : "PLAN_REJECTED",
+        { approved },
+        {
+          sourceClient: "VSCODE",
+          expectedVersion: session.version,
+          update: {
+            workflowMode: approved ? "ACT" : "PLAN",
+            status: "RUNNING",
+            lastError: null,
+          },
+        },
+      );
+      return this.store.getSession(sessionId);
+    });
+  }
+
+  async applyPatch(sessionId: string, patch: string): Promise<ToolResult> {
+    return this.withSessionLock(sessionId, async () => {
+      const session = this.store.getSession(sessionId);
+      this.policy.requireApplyPatch(session);
+      this.policy.validatePatch(patch);
+      const toolCallId = randomUUID();
+      const runId = this.store.createAgentRun({
+        sessionId,
+        role: "coder",
+        modelId: "control-plane",
+        parentRunId: this.store.getOrchestratorRunId(sessionId),
+        worktreePath: session.worktreePath,
+      });
+      this.store.appendEvent(
+        sessionId,
+        runId,
+        "TOOL_PROPOSED",
+        {
+          tool: "apply_patch",
+          toolCallId,
+          patch,
+          patchSha256: createHash("sha256").update(patch).digest("hex"),
+        },
+        { expectedVersion: session.version },
+      );
+      return this.executePatch(session, runId, toolCallId, patch, false);
+    });
+  }
+
+  async restoreCheckpoint(sessionId: string, checkpointSha: string): Promise<Session> {
+    return this.withSessionLock(sessionId, async () => {
+      const session = this.store.getSession(sessionId);
+      const checkpoint = this.store.getCheckpoint(sessionId, checkpointSha);
+      await this.backend.restoreCheckpoint(session.worktreePath, checkpoint.sha);
+      this.store.appendEvent(
+        sessionId,
+        this.store.getOrchestratorRunId(sessionId),
+        "CHECKPOINT_RESTORED",
+        {
+          checkpointId: checkpoint.id,
+          sha: checkpoint.sha,
+          treeSha: checkpoint.treeSha,
+        },
+        {
+          checkpointSha: checkpoint.sha,
+          update: { status: "RUNNING", lastError: null },
+        },
+      );
+      return this.store.getSession(sessionId);
+    });
+  }
+
+  async completeSession(sessionId: string): Promise<Session> {
+    return this.withSessionLock(sessionId, async () => {
+      const session = this.store.getSession(sessionId);
+      if (session.workflowMode !== "ACT") {
+        throw new WorkflowConflictError("only an ACT session can be completed");
+      }
+      if (session.status === "COMPLETED") {
+        throw new WorkflowConflictError("the session is already completed");
+      }
+      const runId = this.store.getOrchestratorRunId(sessionId);
+      try {
+        const hooks = await this.hookRunner.run(session.worktreePath, "on_stop", "on_stop", {
+          sessionId,
+        });
+        this.recordHookResults(sessionId, runId, hooks);
+      } catch (error) {
+        const message = errorMessage(error);
+        this.store.appendEvent(
+          sessionId,
+          runId,
+          "FAILED",
+          { phase: "on_stop", error: message },
+          { update: { status: "RUNNING", lastError: message } },
+        );
+        throw error;
+      }
+      this.store.appendEvent(
+        sessionId,
+        runId,
+        "COMPLETED",
+        { verified: true },
+        { update: { status: "COMPLETED", lastError: null } },
+      );
+      return this.store.getSession(sessionId);
+    });
+  }
+
+  async resume(sessionId: string): Promise<ToolResult | null> {
+    return this.withSessionLock(sessionId, async () => {
+      const session = this.store.getSession(sessionId);
+      const proposal = pendingProposal(this.store.listEvents(sessionId, 0, 1_000));
+      if (!proposal) {
+        return null;
+      }
+      if (session.workflowMode !== "ACT") {
+        throw new WorkflowConflictError("a pending tool cannot resume before Plan approval");
+      }
+      const toolCallId = proposal.payload.toolCallId;
+      const patch = proposal.payload.patch;
+      if (typeof toolCallId !== "string" || typeof patch !== "string") {
+        throw new WorkflowConflictError("pending tool payload is incomplete");
+      }
+      const before = this.store
+        .listCheckpoints(sessionId)
+        .find((checkpoint) => checkpoint.label === `before-tool:${toolCallId}`);
+      if (before) {
+        await this.backend.restoreCheckpoint(session.worktreePath, before.sha);
+        this.store.appendEvent(
+          sessionId,
+          proposal.agentRunId,
+          "CHECKPOINT_RESTORED",
+          {
+            checkpointId: before.id,
+            sha: before.sha,
+            reason: "resume_pending_tool",
+          },
+          { checkpointSha: before.sha },
+        );
+      }
+      return this.executePatch(
+        this.store.getSession(sessionId),
+        proposal.agentRunId,
+        toolCallId,
+        patch,
+        true,
+      );
+    });
+  }
+
+  private async executePatch(
+    session: Session,
+    runId: string,
+    toolCallId: string,
+    patch: string,
+    resumed: boolean,
+  ): Promise<ToolResult> {
+    const started = performance.now();
+    const hooks: HookRunResult[] = [];
+    let beforeCheckpointSha: string | null = null;
+    let afterCheckpointSha: string | null = null;
+    let failure: string | null = null;
+    try {
+      const before = this.store.saveCheckpoint(
+        await this.backend.createCheckpoint(
+          session.worktreePath,
+          session.id,
+          `before-tool:${toolCallId}`,
+        ),
+        runId,
+      );
+      beforeCheckpointSha = before.sha;
+
+      const preHooks = await this.hookRunner.run(
+        session.worktreePath,
+        "pre_tool_use",
+        "apply_patch",
+        { sessionId: session.id, toolCallId, patch },
+      );
+      hooks.push(...preHooks);
+      this.recordHookResults(session.id, runId, preHooks);
+
+      await this.backend.applyPatch(session.worktreePath, patch);
+      const postHooks = await this.hookRunner.run(
+        session.worktreePath,
+        "post_tool_use",
+        "apply_patch",
+        { sessionId: session.id, toolCallId },
+      );
+      hooks.push(...postHooks);
+      this.recordHookResults(session.id, runId, postHooks);
+    } catch (error) {
+      failure = errorMessage(error);
+      if (beforeCheckpointSha) {
+        try {
+          await this.backend.restoreCheckpoint(session.worktreePath, beforeCheckpointSha);
+          this.store.appendEvent(
+            session.id,
+            runId,
+            "CHECKPOINT_RESTORED",
+            { sha: beforeCheckpointSha, reason: "tool_failure_rollback" },
+            { checkpointSha: beforeCheckpointSha },
+          );
+        } catch (restoreError) {
+          failure = `${failure}; rollback also failed: ${errorMessage(restoreError)}`;
+        }
+      }
+    }
+
+    if (!failure) {
+      const after = this.store.saveCheckpoint(
+        await this.backend.createCheckpoint(
+          session.worktreePath,
+          session.id,
+          `after-tool:${toolCallId}`,
+        ),
+        runId,
+      );
+      afterCheckpointSha = after.sha;
+    }
+    const result: ToolResult = {
+      toolCallId,
+      ok: failure === null,
+      beforeCheckpointSha,
+      afterCheckpointSha,
+      hooks,
+      error: failure,
+      resumed,
+    };
+    this.store.appendEvent(
+      session.id,
+      runId,
+      "TOOL_RESULT",
+      { ...result },
+      {
+        ...(afterCheckpointSha || beforeCheckpointSha
+          ? { checkpointSha: (afterCheckpointSha ?? beforeCheckpointSha) as string }
+          : {}),
+        update: { status: "RUNNING", lastError: failure },
+      },
+    );
+    this.store.finishAgentRun(runId, {
+      status: failure ? "failed" : "completed",
+      wallTimeMs: elapsedMs(started),
+    });
+    return result;
+  }
+
+  private recordHookResults(sessionId: string, runId: string, results: HookRunResult[]): void {
+    for (const result of results) {
+      this.store.appendEvent(sessionId, runId, "HOOK_RESULT", { ...result });
+    }
+  }
+
+  private requirePlanMode(session: Session): void {
+    if (session.workflowMode !== "PLAN") {
+      throw new WorkflowConflictError("this operation is only available in PLAN mode");
+    }
+    if (session.status === "COMPLETED") {
+      throw new WorkflowConflictError("the session is already completed");
+    }
+  }
+
+  private async withSessionLock<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.locks.get(sessionId) ?? Promise.resolve();
+    let release: () => void = () => undefined;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.locks.set(sessionId, current);
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+      if (this.locks.get(sessionId) === current) {
+        this.locks.delete(sessionId);
+      }
+    }
+  }
+}
+
+function pendingProposal(events: EventRecord[]): EventRecord | undefined {
+  const completed = new Set<string>();
+  const proposals = new Map<string, EventRecord>();
+  for (const event of events) {
+    const toolCallId = event.payload.toolCallId;
+    if (typeof toolCallId !== "string") {
+      continue;
+    }
+    if (event.eventType === "TOOL_RESULT") {
+      completed.add(toolCallId);
+    } else if (event.eventType === "TOOL_PROPOSED") {
+      proposals.set(toolCallId, event);
+    }
+  }
+  return [...proposals.entries()].filter(([toolCallId]) => !completed.has(toolCallId)).at(-1)?.[1];
+}
+
+function elapsedMs(started: number): number {
+  return Math.max(0, Math.round(performance.now() - started));
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

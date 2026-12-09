@@ -1,0 +1,26 @@
+{
+  "name": "@scrapyard/server",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "scrapyard": "./dist/cli.js",
+    "scrapyard-server": "./dist/server.js"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b --pretty false",
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@scrapyard/protocol": "0.3.0",
+    "commander": "^14.0.0",
+    "execa": "^9.6.0",
+    "fastify": "^5.4.0",
+    "fastify-type-provider-zod": "^5.0.1",
+    "tsx": "^4.20.3",
+    "yaml": "^2.8.0",
+    "zod": "^4.1.12"
+  }
+}

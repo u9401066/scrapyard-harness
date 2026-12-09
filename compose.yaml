@@ -1,0 +1,41 @@
+services:
+  llama-server:
+    image: "${LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}"
+    command:
+      - "--model"
+      - "/models/model.gguf"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8081"
+      - "--no-webui"
+      - "--parallel"
+      - "4"
+    ports:
+      - "8081:8081"
+    volumes:
+      - "${SCRAPYARD_MODEL_FILE:-./models/model.gguf}:/models/model.gguf:ro"
+    restart: unless-stopped
+
+  scrapyard-server:
+    build:
+      context: .
+    ports:
+      - "8080:8080"
+    environment:
+      SCRAPYARD_HOST: 0.0.0.0
+      SCRAPYARD_PORT: "8080"
+      SCRAPYARD_REPOSITORY_ROOT: /repos
+      SCRAPYARD_DATA_DIR: /data
+      SCRAPYARD_MODEL_BASE_URL: "${SCRAPYARD_MODEL_BASE_URL:-http://llama-server:8081/v1}"
+      SCRAPYARD_MODEL_NAME: "${SCRAPYARD_MODEL_NAME:-inking2-mini-26b}"
+      SCRAPYARD_MODEL_API_KEY: "${SCRAPYARD_MODEL_API_KEY:-local}"
+    volumes:
+      - "${SCRAPYARD_REPOSITORY_ROOT_HOST:-./repos}:/repos"
+      - "scrapyard-data:/data"
+    depends_on:
+      - llama-server
+    restart: unless-stopped
+
+volumes:
+  scrapyard-data:

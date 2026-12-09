@@ -1,0 +1,28 @@
+{
+  "name": "scrapyard-harness",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "packageManager": "npm@11.6.0",
+  "scripts": {
+    "build": "tsc -b packages/protocol packages/server",
+    "typecheck": "tsc -b packages/protocol packages/server --pretty false && tsc -p packages/server/tsconfig.test.json --pretty false",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "npm run build && vitest run --config packages/server/vitest.config.ts",
+    "dev": "npm run dev --workspace @scrapyard/server"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.10",
+    "@types/node": "^22.15.30",
+    "tsx": "^4.20.3",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.12"
+  }
+}

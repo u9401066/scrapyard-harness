@@ -1,0 +1,16 @@
+version: "0.3.0"
+
+workflow:
+  default_mode: "PLAN"
+  auto_checkpoint: true
+
+hooks:
+  pre_tool_use:
+    - matcher: "apply_patch"
+      command: "tsx scripts/guard-sensitive-files.ts"
+  post_tool_use:
+    - matcher: "apply_patch"
+      command: "npm run lint"
+  on_stop:
+    - matcher: "*"
+      command: "npm test"

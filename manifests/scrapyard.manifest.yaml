@@ -1,0 +1,46 @@
+version: "0.3.0"
+
+kv_cache_policy:
+  freeze_system_prefix: true
+  compaction_trigger_ratio: 0.75
+
+workflow:
+  default_mode: "PLAN"
+  auto_checkpoint: true
+  memory_bank_dir: ".scrapyard/memory"
+
+routing:
+  orchestrator_plan:
+    model: "inking2-mini-26b"
+    temperature: 0.2
+  orchestrator_act:
+    model: "inking2-mini-26b"
+    temperature: 0.1
+  explorer:
+    model: "inking2-mini-26b"
+    temperature: 0.0
+    max_parallel: 4
+  coder:
+    model: "inking2-mini-26b"
+    temperature: 0.15
+    best_of_n: 2
+  verifier:
+    model: "inking2-mini-26b"
+    temperature: 0.0
+
+hooks:
+  pre_tool_use:
+    - matcher: "apply_patch"
+      command: "tsx scripts/guard-sensitive-files.ts"
+  post_tool_use:
+    - matcher: "apply_patch"
+      command: "npm run lint"
+  on_stop:
+    - matcher: "*"
+      command: "npm test"
+
+approval_policy:
+  read_files: "auto"
+  edit_worktree: "auto"
+  exec_safe_tests: "auto"
+  network_or_push: "require_approval"

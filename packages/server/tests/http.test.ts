@@ -1,0 +1,83 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/http/app.js";
+import { createPlan, FakePlanningModel, fixtureWorkspace, helloPatch } from "./helpers.js";
+
+describe("HTTP control plane", () => {
+  let fixture: Awaited<ReturnType<typeof fixtureWorkspace>>;
+
+  beforeEach(async () => {
+    fixture = await fixtureWorkspace();
+  });
+
+  afterEach(async () => {
+    await fixture.cleanup();
+  });
+
+  it("shares one validated contract across create, plan, patch, and resume routes", async () => {
+    const app = createApp(fixture.settings, new FakePlanningModel());
+    const created = await app.inject({
+      method: "POST",
+      url: "/v1/sessions",
+      payload: { repoId: "demo", externalChatId: "remote-1" },
+    });
+    expect(created.statusCode).toBe(201);
+    const session = created.json<{
+      id: string;
+      workflowMode: "PLAN" | "ACT";
+    }>();
+
+    const plan = await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${session.id}/plan/manual`,
+      payload: { plan: createPlan("Append scrapyard") },
+    });
+    expect(plan.statusCode).toBe(200);
+
+    const approval = await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${session.id}/approval`,
+      payload: { approved: true },
+    });
+    expect(approval.statusCode).toBe(200);
+    expect(approval.json().workflowMode).toBe("ACT");
+
+    const patched = await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${session.id}/tools/apply_patch`,
+      payload: { patch: helloPatch() },
+    });
+    expect(patched.statusCode).toBe(200);
+    expect(patched.json().ok).toBe(true);
+
+    const events = await app.inject({
+      method: "GET",
+      url: `/v1/sessions/${session.id}/events?afterSeq=0&limit=100`,
+    });
+    expect(events.statusCode).toBe(200);
+    expect(events.json().map((event: { eventType: string }) => event.eventType)).toEqual(
+      expect.arrayContaining(["PLAN_CREATED", "PLAN_APPROVED", "TOOL_RESULT"]),
+    );
+
+    const resumed = await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${session.id}/resume`,
+    });
+    expect(resumed.statusCode).toBe(200);
+    expect(resumed.json()).toEqual({ state: "idle", toolResult: null });
+    await app.close();
+  });
+
+  it("returns an explicit policy error for extra or unsafe fields", async () => {
+    const app = createApp(fixture.settings, new FakePlanningModel());
+    const invalid = await app.inject({
+      method: "POST",
+      url: "/v1/sessions",
+      payload: { repoId: "demo", unexpected: true },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json<{ kind: string }>()).toMatchObject({
+      kind: "validation_error",
+    });
+    await app.close();
+  });
+});

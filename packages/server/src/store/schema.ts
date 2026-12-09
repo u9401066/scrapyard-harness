@@ -1,0 +1,97 @@
+export const SCHEMA_VERSION = 1;
+
+export const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version INTEGER PRIMARY KEY,
+  applied_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  external_chat_id TEXT UNIQUE,
+  repo_id TEXT NOT NULL,
+  repo_path TEXT NOT NULL,
+  worktree_path TEXT NOT NULL,
+  execution_mode TEXT NOT NULL,
+  workflow_mode TEXT NOT NULL,
+  harness_version TEXT NOT NULL,
+  status TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 0,
+  plan_json TEXT,
+  last_error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS events (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  session_seq INTEGER NOT NULL,
+  agent_run_id TEXT NOT NULL,
+  source_client TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  checkpoint_sha TEXT,
+  payload_json TEXT NOT NULL,
+  payload_sha256 TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE (session_id, session_seq),
+  FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  parent_run_id TEXT,
+  role TEXT NOT NULL,
+  worktree_path TEXT,
+  model_id TEXT NOT NULL,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  cached_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  wall_time_ms INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT,
+  FOREIGN KEY (parent_run_id) REFERENCES agent_runs (id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  assigned_run_id TEXT,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL,
+  artifact_json TEXT,
+  attempt INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT,
+  FOREIGN KEY (assigned_run_id) REFERENCES agent_runs (id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS task_dependencies (
+  task_id TEXT NOT NULL,
+  depends_on TEXT NOT NULL,
+  PRIMARY KEY (task_id, depends_on),
+  FOREIGN KEY (task_id) REFERENCES tasks (id) ON DELETE CASCADE,
+  FOREIGN KEY (depends_on) REFERENCES tasks (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS checkpoints (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  sha TEXT NOT NULL,
+  parent_sha TEXT NOT NULL,
+  tree_sha TEXT NOT NULL,
+  label TEXT NOT NULL,
+  event_seq INTEGER,
+  created_at INTEGER NOT NULL,
+  UNIQUE (session_id, sha),
+  FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT,
+  FOREIGN KEY (event_seq) REFERENCES events (seq) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_session_seq ON events (session_id, session_seq);
+CREATE INDEX IF NOT EXISTS idx_tasks_session_status ON tasks (session_id, status);
+CREATE INDEX IF NOT EXISTS idx_checkpoints_session ON checkpoints (session_id, created_at);
+`;
