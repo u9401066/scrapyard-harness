@@ -17,6 +17,7 @@ const settingsSchema = z.object({
   maxTokensPerSession: z.coerce.number().int().positive().optional(),
   executionProfile: z.enum(["adaptive", "fast", "thorough"]).default("adaptive"),
   maxRepairRounds: z.coerce.number().int().min(0).max(5).default(2),
+  compactionTriggerChars: z.coerce.number().int().min(4_000).max(500_000).default(48_000),
   modelStreaming: z
     .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
     .transform((value) => value === true || value === "true" || value === "1")
@@ -36,6 +37,8 @@ const settingsSchema = z.object({
     .transform((value) => value === true || value === "true" || value === "1")
     .default(true),
   continuousIntervalMs: z.coerce.number().int().min(100).max(3_600_000).default(5_000),
+  maxConcurrentSessions: z.coerce.number().int().min(1).max(32).default(4),
+  worktreeRetentionMs: z.coerce.number().int().min(0).max(2_592_000_000).default(86_400_000),
   evolutionIntervalMs: z.coerce.number().int().min(1_000).max(86_400_000).default(3_600_000),
   mcpServersJson: z.string().default("[]"),
   pluginPaths: z
@@ -81,6 +84,7 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     maxTokensPerSession: environment.SCRAPYARD_MAX_TOKENS_PER_SESSION || undefined,
     executionProfile: environment.SCRAPYARD_EXECUTION_PROFILE,
     maxRepairRounds: environment.SCRAPYARD_MAX_REPAIR_ROUNDS,
+    compactionTriggerChars: environment.SCRAPYARD_COMPACTION_TRIGGER_CHARS,
     modelStreaming: environment.SCRAPYARD_MODEL_STREAMING,
     githubEnabled: environment.SCRAPYARD_GITHUB_ENABLED,
     apiToken: environment.SCRAPYARD_API_TOKEN || undefined,
@@ -91,6 +95,8 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     manifestMaxBytes: environment.SCRAPYARD_MANIFEST_MAX_BYTES,
     continuousEnabled: environment.SCRAPYARD_CONTINUOUS_ENABLED,
     continuousIntervalMs: environment.SCRAPYARD_CONTINUOUS_INTERVAL_MS,
+    maxConcurrentSessions: environment.SCRAPYARD_MAX_CONCURRENT_SESSIONS,
+    worktreeRetentionMs: environment.SCRAPYARD_WORKTREE_RETENTION_MS,
     evolutionIntervalMs: environment.SCRAPYARD_EVOLUTION_INTERVAL_MS,
     mcpServersJson: environment.SCRAPYARD_MCP_SERVERS_JSON,
     pluginPaths: environment.SCRAPYARD_PLUGIN_PATHS,

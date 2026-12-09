@@ -7,7 +7,7 @@ export * from "./tools/lsp-verify.js";
 export * from "./tools/mutate.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.5.0" as const;
+export const HARNESS_VERSION = "0.6.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -62,6 +62,7 @@ export const eventTypeSchema = z.enum([
   "REPAIR_ATTEMPTED",
   "ESCALATED",
   "CONTEXT_PROJECTED",
+  "WORKTREE_GC",
   "LEASE_RENEWED",
   "AGENT_RECOVERED",
   "EVOLUTION_PROPOSED",
@@ -444,6 +445,10 @@ export const evolutionMetricSchema = z
     averageWallTimeMs: z.number().nonnegative(),
     cacheHitRate: z.number().min(0).max(1),
     sampleCount: z.number().int().nonnegative(),
+    repairAttempts: z.number().int().nonnegative().optional(),
+    escalations: z.number().int().nonnegative().optional(),
+    compactions: z.number().int().nonnegative().optional(),
+    averageTokensPerRun: z.number().nonnegative().optional(),
   })
   .strict();
 export type EvolutionMetrics = z.infer<typeof evolutionMetricSchema>;

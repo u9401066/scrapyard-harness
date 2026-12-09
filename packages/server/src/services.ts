@@ -250,6 +250,7 @@ export function createServices(
         : {}),
       defaultProfile: settings.executionProfile,
       maxRepairRounds: settings.maxRepairRounds,
+      compactionTriggerChars: settings.compactionTriggerChars,
       githubEnabled: settings.githubEnabled,
       hasMcpServers,
     },

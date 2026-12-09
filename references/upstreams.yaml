@@ -72,3 +72,15 @@ references:
     current_adaptation: packages/server/src/code-review
     adaptation_decision: independently-implemented-TS-entity-review
     source_policy: no-binary-bundle-no-source-copy
+
+  - name: frontier-harness-eval
+    repository: https://github.com/frontier-harness-eval/eval
+    revision: 84a29789534af5b316df642be279c23c84caa2e4
+    license: public-results-benchmark-reference
+    extraction_scope:
+      - external certification benchmark methodology for coding-agent harnesses
+      - end-to-end Pass@1, token efficiency, and harness reliability evaluation
+    current_adaptation:
+      - packages/server/src/meta-harness.ts
+    adaptation_decision: external-evaluation-benchmark-only
+    source_policy: external-benchmark-only-no-copy

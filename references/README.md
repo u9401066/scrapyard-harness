@@ -30,6 +30,9 @@ implemented in TypeScript and licensed with this project under Apache-2.0.
 - OpenClaw: independently implement event persistence, leases, and continuous
   recovery.
 - Harness²: independently implement trace proposal and shadow replay.
+- FrontierHarness Eval (`https://github.com/frontier-harness-eval/eval`):
+  recorded as an external certification benchmark suite to evaluate Scrapyard
+  Harness end-to-end without vendoring benchmark tasks or upstream source.
 
 If a future dependency requires actual source distribution, it must become a
 normal package dependency or a separately reviewed Apache-compatible module;

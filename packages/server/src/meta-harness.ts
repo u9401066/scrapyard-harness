@@ -9,6 +9,7 @@ import type {
 } from "@scrapyard/protocol";
 import { parse, stringify } from "yaml";
 import type { GitWorktreeBackend } from "./backends/git-worktree.js";
+import { createUnifiedPatch } from "./code-mutate/unified-diff.js";
 import type { HookRunner } from "./hooks.js";
 import type { ToolPolicy } from "./policy.js";
 import type { EventStore } from "./store/event-store.js";
@@ -30,19 +31,32 @@ export class MetaHarness {
   ) {}
 
   metrics(sessionId?: string): EvolutionMetrics {
-    const runs = sessionId
-      ? this.store.listAgentRuns(sessionId)
-      : this.store.listSessions().flatMap((session) => this.store.listAgentRuns(session.id));
+    const targetSessions = sessionId
+      ? [this.store.getSession(sessionId)]
+      : this.store.listSessions();
+    const runs = targetSessions.flatMap((session) => this.store.listAgentRuns(session.id));
+    const events = targetSessions.flatMap((session) => this.store.listEvents(session.id, 0, 2_000));
     const completed = runs.filter((run) => run.status !== "running");
     const passed = completed.filter((run) => run.status === "completed").length;
     const wallTimeMs = completed.reduce((sum, run) => sum + run.wallTimeMs, 0);
     const promptTokens = completed.reduce((sum, run) => sum + run.promptTokens, 0);
+    const completionTokens = completed.reduce((sum, run) => sum + run.completionTokens, 0);
     const cachedTokens = completed.reduce((sum, run) => sum + run.cachedTokens, 0);
+    const repairAttempts = events.filter((event) => event.eventType === "REPAIR_ATTEMPTED").length;
+    const escalations = events.filter((event) => event.eventType === "ESCALATED").length;
+    const compactions = events.filter((event) => event.eventType === "CONTEXT_PROJECTED").length;
     return {
       passRate: completed.length === 0 ? 0 : passed / completed.length,
       averageWallTimeMs: completed.length === 0 ? 0 : Math.round(wallTimeMs / completed.length),
       cacheHitRate: promptTokens === 0 ? 0 : cachedTokens / promptTokens,
       sampleCount: completed.length,
+      repairAttempts,
+      escalations,
+      compactions,
+      averageTokensPerRun:
+        completed.length === 0
+          ? 0
+          : Math.round((promptTokens + completionTokens) / completed.length),
     };
   }
 
@@ -61,6 +75,15 @@ export class MetaHarness {
       coder.best_of_n = bestOfN + 1;
       changed = true;
     }
+    const maxRepairRounds = numeric(coder.max_repair_rounds, 2);
+    if (
+      metrics.sampleCount > 0 &&
+      ((metrics.escalations ?? 0) > 0 || metrics.passRate < 0.8) &&
+      maxRepairRounds < 4
+    ) {
+      coder.max_repair_rounds = maxRepairRounds + 1;
+      changed = true;
+    }
     const maxParallel = numeric(explorer.max_parallel, 1);
     if (metrics.sampleCount > 0 && metrics.averageWallTimeMs > 30_000 && maxParallel < 4) {
       explorer.max_parallel = maxParallel + 1;
@@ -68,7 +91,7 @@ export class MetaHarness {
     }
     if (
       metrics.sampleCount > 0 &&
-      metrics.cacheHitRate < 0.2 &&
+      (metrics.cacheHitRate < 0.2 || (metrics.compactions ?? 0) > 0) &&
       numeric(cache.compaction_trigger_ratio, 0.75) > 0.65
     ) {
       cache.compaction_trigger_ratio = 0.65;
@@ -79,13 +102,17 @@ export class MetaHarness {
     }
     return this.store.createEvolutionProposal({
       sessionId,
-      title: "Raise verification coverage from observed trace metrics",
+      title:
+        "Tune harness routing, repair budget, and cache compaction from observed trace metrics",
       baselineManifest: baseline,
       proposedManifest: candidate,
       rationale: [
         `pass_rate=${metrics.passRate.toFixed(3)}`,
         `average_wall_time_ms=${metrics.averageWallTimeMs}`,
         `cache_hit_rate=${metrics.cacheHitRate.toFixed(3)}`,
+        `repairs=${metrics.repairAttempts ?? 0}`,
+        `escalations=${metrics.escalations ?? 0}`,
+        `compactions=${metrics.compactions ?? 0}`,
         "Proposal is persisted and must pass shadow replay before approval.",
       ].join("; "),
       metrics,
@@ -144,32 +171,27 @@ export class MetaHarness {
       throw new Error("only a verified proposal with a source session can be applied");
     }
     const session = this.store.getSession(proposal.sessionId);
-    const candidateId = `${session.id}-manifest-${randomUUID()}`;
-    const worktreePath = await this.backend.createWorktree(session.repoPath, candidateId);
-    try {
-      await fs.writeFile(
-        path.join(worktreePath, "scrapyard.manifest.yaml"),
-        stringify(proposal.proposedManifest),
-        "utf8",
-      );
-      await this.backend.runCommand(worktreePath, ["git", "add", "-N", "scrapyard.manifest.yaml"]);
-      const diff = await this.backend.runCommand(worktreePath, [
-        "git",
-        "diff",
-        "--binary",
-        "--",
-        "scrapyard.manifest.yaml",
-      ]);
-      if (diff.exitCode !== 0 || !diff.stdout.trim()) {
-        throw new Error(diff.stderr || "manifest proposal produced no diff");
+    const manifestPath = path.join(session.worktreePath, "scrapyard.manifest.yaml");
+    const existing = await fs.readFile(manifestPath, "utf8").catch((error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+        return null;
       }
-      this.policy.validatePatch(diff.stdout);
-      const result = await this.workflow.applyPatch(session.id, diff.stdout);
-      if (!result.ok) {
-        throw new Error(result.error ?? "manifest proposal patch failed");
-      }
-    } finally {
-      await this.backend.removeWorktree(session.repoPath, worktreePath);
+      throw error;
+    });
+    const nextContent = stringify(proposal.proposedManifest);
+    const patch = createUnifiedPatch(
+      existing === null ? "/dev/null" : "a/scrapyard.manifest.yaml",
+      "b/scrapyard.manifest.yaml",
+      existing ?? "",
+      nextContent,
+    );
+    if (!patch.trim()) {
+      throw new Error("manifest proposal produced no diff");
+    }
+    this.policy.validatePatch(patch);
+    const result = await this.workflow.applyPatch(session.id, patch);
+    if (!result.ok) {
+      throw new Error(result.error ?? "manifest proposal patch failed");
     }
     const applied = this.store.updateEvolutionProposalStatus(proposal.id, "applied");
     this.store.appendEvent(
@@ -280,7 +302,7 @@ export class MetaHarness {
       }
     }
     return {
-      version: "0.5.0",
+      version: "0.6.0",
       workflow: { default_mode: "PLAN", auto_checkpoint: true },
       routing: {
         explorer: { max_parallel: 4 },

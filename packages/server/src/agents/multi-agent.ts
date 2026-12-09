@@ -21,6 +21,7 @@ import { projectWorkingState } from "../context/projection.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { HookRunner } from "../hooks.js";
 import { InstructionLoader } from "../instructions.js";
+import { loadRuntimeManifestOverrides } from "../manifest-runtime.js";
 import { RoutedAgentModel } from "../model/router.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "../model/types.js";
 import type { ToolPolicy } from "../policy.js";
@@ -69,6 +70,7 @@ export type MultiAgentOptions = {
   maxTokensPerSession?: number;
   defaultProfile?: ExecutionProfile;
   maxRepairRounds?: number;
+  compactionTriggerChars?: number;
   githubEnabled?: boolean;
   hasMcpServers?: boolean;
   toolRouter?: ToolRouter;
@@ -88,6 +90,7 @@ export class MultiAgentScheduler {
   private readonly toolRouter: ToolRouter;
   private readonly defaultProfile: ExecutionProfile;
   private readonly maxRepairRounds: number;
+  private readonly compactionTriggerChars: number;
   private readonly maxTokensPerSession: number | undefined;
   private readonly githubEnabled: boolean;
   private readonly hasMcpServers: boolean;
@@ -109,6 +112,7 @@ export class MultiAgentScheduler {
     this.maxTokensPerSession = options.maxTokensPerSession;
     this.defaultProfile = options.defaultProfile ?? "adaptive";
     this.maxRepairRounds = options.maxRepairRounds ?? 2;
+    this.compactionTriggerChars = options.compactionTriggerChars ?? 48_000;
     this.githubEnabled = options.githubEnabled ?? false;
     this.hasMcpServers = options.hasMcpServers ?? false;
     this.toolRouter = options.toolRouter ?? new ToolRouter();
@@ -172,7 +176,7 @@ export class MultiAgentScheduler {
             session,
             task,
             orchestratorRunId,
-            profile,
+            requestOptions.profile,
             controller.signal,
           );
           candidatesTried += result.candidatesTried;
@@ -198,7 +202,9 @@ export class MultiAgentScheduler {
             status: "failed",
             wallTimeMs: Math.round(performance.now() - started),
           });
-          break;
+          if (controller.signal.aborted || /token budget exceeded/i.test(message)) {
+            break;
+          }
         }
       }
       return {
@@ -221,12 +227,23 @@ export class MultiAgentScheduler {
     session: Session,
     task: TaskRecord,
     parentRunId: string,
-    profile: ExecutionProfile,
+    requestedProfile: ExecutionProfile | undefined,
     signal: AbortSignal,
   ): Promise<TaskExecutionSummary> {
     const projectDefinitions = await this.definitions.loadProjectDefinitions(session.worktreePath);
-    const explorerDefinition = this.definitions.forRole("explorer", projectDefinitions);
-    const coderDefinition = this.definitions.forRole("coder", projectDefinitions);
+    const manifestOverrides = await loadRuntimeManifestOverrides(session.worktreePath);
+    const profile = requestedProfile ?? manifestOverrides.executionProfile ?? this.defaultProfile;
+    const effectiveMaxRepairRounds = manifestOverrides.maxRepairRounds ?? this.maxRepairRounds;
+    const baseExplorerDefinition = this.definitions.forRole("explorer", projectDefinitions);
+    const baseCoderDefinition = this.definitions.forRole("coder", projectDefinitions);
+    const explorerDefinition: AgentDefinition =
+      manifestOverrides.explorerMaxParallel !== undefined
+        ? { ...baseExplorerDefinition, maxParallel: manifestOverrides.explorerMaxParallel }
+        : baseExplorerDefinition;
+    const coderDefinition: AgentDefinition =
+      manifestOverrides.coderBestOfN !== undefined
+        ? { ...baseCoderDefinition, bestOfN: manifestOverrides.coderBestOfN }
+        : baseCoderDefinition;
     const verifierDefinition = this.definitions.forRole("verifier", projectDefinitions);
 
     if (profile === "thorough") {
@@ -280,6 +297,7 @@ export class MultiAgentScheduler {
       coderDefinition,
       verifierDefinition,
       signal,
+      effectiveMaxRepairRounds,
     );
     if (fastAttempt.ok) {
       return {
@@ -330,6 +348,7 @@ export class MultiAgentScheduler {
     coderDefinition: AgentDefinition,
     verifierDefinition: AgentDefinition,
     signal: AbortSignal,
+    maxRepairRounds = this.maxRepairRounds,
   ): Promise<
     | { ok: true; winner: CandidateResult; attempts: number; repairRounds: number }
     | { ok: false; reason: string; attempts: number; repairRounds: number }
@@ -342,7 +361,7 @@ export class MultiAgentScheduler {
       ),
       parentRunId,
     );
-    const totalBudget = 1 + this.maxRepairRounds;
+    const totalBudget = 1 + maxRepairRounds;
     let lastFailure = "single-worktree candidate failed";
     let repairRounds = 0;
     let attempts = 0;
@@ -1087,8 +1106,18 @@ export class MultiAgentScheduler {
         readOnly: tool.readOnly,
         ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
       }));
+    const manifestOverrides = await loadRuntimeManifestOverrides(worktreePath);
+    const effectiveCompactionChars = Math.max(
+      4_000,
+      Math.round(
+        this.compactionTriggerChars * ((manifestOverrides.compactionTriggerRatio ?? 0.75) / 0.75),
+      ),
+    );
     const usage = { promptTokens: 0, cachedTokens: 0, completionTokens: 0 };
     const seenSteeringIds = new Set<string>();
+    let projectedCutoff = 0;
+    let projectedText: string | null = null;
+
     const stepModel: StepModel = {
       next: async (turn, stepSignal) => {
         if (this.maxTokensPerSession !== undefined) {
@@ -1106,10 +1135,48 @@ export class MultiAgentScheduler {
             );
           }
         }
+        // Mid-loop deterministic context projection when raw observations cross watermark
+        if (turn.observations.length - projectedCutoff > 2) {
+          const uncompactedChars = turn.observations
+            .slice(projectedCutoff)
+            .reduce((sum, obs) => sum + JSON.stringify(obs.output ?? "").length, 0);
+          if (uncompactedChars >= effectiveCompactionChars) {
+            const projection = await projectWorkingState(
+              worktreePath,
+              this.backend,
+              this.structuralDiff,
+              {
+                taskTitle,
+                verification:
+                  typeof artifacts.verification === "string" ? artifacts.verification : null,
+                steering: turn.steering ?? [],
+              },
+            );
+            projectedCutoff = turn.observations.length - 2;
+            projectedText = projection.rendered;
+            this.store.appendEvent(session.id, runId, "CONTEXT_PROJECTED", {
+              mode: "mid-loop",
+              compactedObservations: projectedCutoff,
+              uncompactedChars,
+              changedFiles: projection.changedFiles,
+            });
+          }
+        }
+        const turnForModel =
+          projectedText && projectedCutoff > 0
+            ? {
+                ...turn,
+                artifacts: {
+                  ...turn.artifacts,
+                  midLoopProjection: projectedText,
+                  midLoopProjectionCutoff: projectedCutoff,
+                },
+              }
+            : turn;
         this.store.renewAgentRunLease(runId, LEASE_DURATION_MS);
         const generation = (await this.model.step(
           definition,
-          turn,
+          turnForModel,
           descriptors,
           stepSignal,
         )) as AgentStepGeneration;

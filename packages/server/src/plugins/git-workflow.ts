@@ -12,7 +12,7 @@ import type { GitWorkflowService } from "../git-workflow/service.js";
 export function registerGitWorkflowPlugin(bus: PluginBus, service: GitWorkflowService): void {
   bus.register({
     name: "scrapyard.git-workflow",
-    version: "0.5.0",
+    version: "0.6.0",
     tools: [
       {
         name: "git.log",

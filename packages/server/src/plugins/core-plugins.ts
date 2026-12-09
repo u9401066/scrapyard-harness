@@ -71,7 +71,7 @@ export function registerCorePlugins(
 function filesystemPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin {
   return {
     name: "scrapyard.filesystem",
-    version: "0.5.0",
+    version: "0.6.0",
     tools: [
       {
         name: "filesystem.read_file",
@@ -221,7 +221,7 @@ function filesystemPlugin(backend: GitWorktreeBackend, store: EventStore): DshPl
 function searchPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin {
   return {
     name: "scrapyard.search",
-    version: "0.5.0",
+    version: "0.6.0",
     tools: [
       {
         name: "search.literal",
@@ -250,7 +250,7 @@ function searchPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin
 function gitPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin {
   return {
     name: "scrapyard.git",
-    version: "0.5.0",
+    version: "0.6.0",
     tools: [
       {
         name: "git.status",
@@ -297,7 +297,7 @@ function shellPlugin(
 ): DshPlugin {
   return {
     name: "scrapyard.shell",
-    version: "0.5.0",
+    version: "0.6.0",
     tools: [
       {
         name: "shell.verify",
@@ -324,7 +324,7 @@ function shellPlugin(
 function skillPlugin(skills: SkillRuntime, store: EventStore): DshPlugin {
   return {
     name: "scrapyard.skills",
-    version: "0.5.0",
+    version: "0.6.0",
     tools: [
       {
         name: "skills.activate",
@@ -351,7 +351,7 @@ function skillPlugin(skills: SkillRuntime, store: EventStore): DshPlugin {
 function externalPlugin(group: "lsp" | "mcp", provider?: ExternalCapabilityProvider): DshPlugin {
   return {
     name: `scrapyard.${group}`,
-    version: "0.5.0",
+    version: "0.6.0",
     tools: [
       {
         name: `${group}.call`,

@@ -158,43 +158,87 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     request: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<z.infer<typeof responseSchema>> {
-    const timeoutSignal = AbortSignal.timeout(this.timeoutSeconds * 1_000);
-    const combinedSignal = signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal;
-    let response: Response;
-    try {
-      response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${this.apiKey}`,
-          "content-type": "application/json",
-        },
-        signal: combinedSignal,
-        body: JSON.stringify(request),
-      });
-    } catch (error) {
-      throw new ModelError(`agent model request failed: ${errorMessage(error)}`);
+    const maxTransientAttempts = 3;
+    let lastError: Error | null = null;
+    for (let attempt = 0; attempt < maxTransientAttempts; attempt += 1) {
+      if (signal?.aborted) {
+        throw new ModelError("agent model request was aborted");
+      }
+      const timeoutSignal = AbortSignal.timeout(this.timeoutSeconds * 1_000);
+      const combinedSignal = signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal;
+      let response: Response;
+      try {
+        response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${this.apiKey}`,
+            "content-type": "application/json",
+          },
+          signal: combinedSignal,
+          body: JSON.stringify(request),
+        });
+      } catch (error) {
+        if (signal?.aborted) {
+          throw new ModelError(`agent model request was aborted: ${errorMessage(error)}`);
+        }
+        lastError = new ModelError(`agent model request failed: ${errorMessage(error)}`);
+        if (attempt < maxTransientAttempts - 1) {
+          await sleepWithAbort(200 * 2 ** attempt, signal);
+          continue;
+        }
+        throw lastError;
+      }
+      if (!response.ok) {
+        const bodyText = await response.text();
+        lastError = new ModelError(
+          `agent model request failed with HTTP ${response.status}: ${bodyText}`,
+        );
+        const isTransient =
+          response.status === 429 ||
+          response.status === 502 ||
+          response.status === 503 ||
+          response.status === 504;
+        if (isTransient && attempt < maxTransientAttempts - 1) {
+          await sleepWithAbort(200 * 2 ** attempt, signal);
+          continue;
+        }
+        throw lastError;
+      }
+      const contentType = response.headers.get("content-type") ?? "";
+      if (this.streaming || contentType.includes("text/event-stream")) {
+        return parseSseCompletion(await response.text());
+      }
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch (error) {
+        throw new ModelError(`agent model returned invalid JSON: ${errorMessage(error)}`);
+      }
+      const payload = responseSchema.safeParse(body);
+      if (!payload.success) {
+        throw new ModelError(`agent model response is invalid: ${payload.error.message}`);
+      }
+      return payload.data;
     }
-    if (!response.ok) {
-      throw new ModelError(
-        `agent model request failed with HTTP ${response.status}: ${await response.text()}`,
-      );
-    }
-    const contentType = response.headers.get("content-type") ?? "";
-    if (this.streaming || contentType.includes("text/event-stream")) {
-      return parseSseCompletion(await response.text());
-    }
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch (error) {
-      throw new ModelError(`agent model returned invalid JSON: ${errorMessage(error)}`);
-    }
-    const payload = responseSchema.safeParse(body);
-    if (!payload.success) {
-      throw new ModelError(`agent model response is invalid: ${payload.error.message}`);
-    }
-    return payload.data;
+    throw lastError ?? new ModelError("agent model request failed");
   }
+}
+
+async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    throw new ModelError("agent model request was aborted");
+  }
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new ModelError("agent model request was aborted"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function parseSseCompletion(rawSse: string): z.infer<typeof responseSchema> {
@@ -277,6 +321,16 @@ function parseSseCompletion(rawSse: string): z.infer<typeof responseSchema> {
 }
 
 function buildStableMessages(definition: AgentDefinition, turn: KernelTurn): ChatMessage[] {
+  const projectionText =
+    typeof turn.artifacts.midLoopProjection === "string" ? turn.artifacts.midLoopProjection : null;
+  const projectionCutoff =
+    typeof turn.artifacts.midLoopProjectionCutoff === "number"
+      ? turn.artifacts.midLoopProjectionCutoff
+      : 0;
+  const stableArtifacts = { ...turn.artifacts };
+  delete stableArtifacts.midLoopProjection;
+  delete stableArtifacts.midLoopProjectionCutoff;
+
   const messages: ChatMessage[] = [
     {
       role: "system",
@@ -288,11 +342,21 @@ function buildStableMessages(definition: AgentDefinition, turn: KernelTurn): Cha
         agent: definition.name,
         role: definition.role,
         objective: turn.objective,
-        artifacts: turn.artifacts,
+        artifacts: stableArtifacts,
       }),
     },
   ];
-  let cursor = 0;
+
+  let startCursor = 0;
+  if (projectionText && projectionCutoff > 0 && projectionCutoff <= turn.observations.length) {
+    messages.push({
+      role: "user",
+      content: `${projectionText}\n(Compacted ${projectionCutoff} earlier tool observations deterministically from Git/EventStore state.)`,
+    });
+    startCursor = projectionCutoff;
+  }
+
+  let cursor = startCursor;
   while (cursor < turn.observations.length) {
     const first = turn.observations[cursor] as ToolObservation;
     const group: ToolObservation[] = [first];

@@ -58,13 +58,27 @@ meta-harness.ts Trace metrics, proposal, shadow replay, verified apply
 store/         SQLite WAL Event Store with transactional PubSub
 ```
 
-## Implemented v0.5 traits
+## Implemented v0.6 traits
 
-- **Pi-grade KV-cache purity & microkernel:** immutable head+tail observation
-  formatting (never retroactively mutating earlier messages), parallel read-only
-  tool batches, SSE streaming (`SCRAPYARD_MODEL_STREAMING=true`), broadcast-safe
-  mid-loop steering, `AbortSignal` cancellation (`POST /v1/sessions/:id/cancel`),
-  and deterministic doom-loop protection.
+- **True closed-loop Harness² (`MetaHarness`):** trace metrics track `passRate`,
+  `cacheHitRate`, `repairAttempts`, `escalations`, `compactions`, and
+  `averageTokensPerRun`; verified proposals written to `scrapyard.manifest.yaml`
+  (`best_of_n`, `max_repair_rounds`, `max_parallel`, `execution_profile`,
+  `compaction_trigger_ratio`) are actively loaded at runtime by
+  `MultiAgentScheduler` on subsequent runs.
+- **24/7 concurrent & fault-tolerant automation:** `ContinuousRunner` dispatches
+  multiple ready sessions concurrently (`SCRAPYARD_MAX_CONCURRENT_SESSIONS`),
+  recovers expired leases, runs TTL Disk GC for stale `COMPLETED`/`FAILED`
+  worktrees & terminal logs (`WORKTREE_GC`), retries transient HTTP 429/5xx
+  model errors with abortable exponential backoff, and continues independent
+  ready tasks even if one task becomes `BLOCKED`.
+- **Pi-grade KV-cache purity & mid-loop deterministic projection:** immutable
+  head+tail observation formatting, parallel read-only tool batches, SSE
+  streaming (`SCRAPYARD_MODEL_STREAMING=true`), broadcast-safe mid-loop
+  steering, `AbortSignal` cancellation (`POST /v1/sessions/:id/cancel`),
+  deterministic doom-loop protection, and mid-loop Git/AST working-state
+  projection compaction (`CONTEXT_PROJECTED`) when observation volume crosses
+  `SCRAPYARD_COMPACTION_TRIGGER_CHARS`.
 - **Pre-loop progressive ToolRouter & optional Reflex classifier:** keeps Coder
   to ≤8 core tools by default to protect small-model attention and KV-cache
   prefixes, activating `refactor`, `git-forensics`, `github`, `interactive-shell`,
@@ -72,15 +86,19 @@ store/         SQLite WAL Event Store with transactional PubSub
 - **Adaptive execution (Tier 1→2→3) & on-demand worktrees:** defaults to
   `SCRAPYARD_EXECUTION_PROFILE=adaptive` — Tier 1 runs directly in the session's
   single isolated worktree (zero extra `git worktree add`), Tier 2 performs
-  closed-loop Verifier/Hook self-repair in the same worktree using deterministic
-  Event-Sourced + Git + AST working-state projections (`CONTEXT_PROJECTED`), and
-  Tier 3 automatically escalates (`ESCALATED`) to Explorer reconnaissance +
+  closed-loop Verifier/Hook self-repair in the same worktree, and Tier 3
+  automatically escalates (`ESCALATED`) to Explorer reconnaissance +
   multi-worktree Best-of-N + Entity Merge + optional `coder_strong` model route
   only when needed.
-- **Atomic Session Forking & granular permissions:** `POST /v1/sessions/:id/fork`
-  atomically branches conversation plan/tasks and exact Shadow Git filesystem
-  state into an isolated sibling worktree; `ToolPolicy` supports `allow`/`ask`/`deny`
-  wildcard rules alongside Plan/Act and anti-cheat gates.
+- **Atomic Session Forking, granular permissions & upgraded `/monitor`:**
+  `POST /v1/sessions/:id/fork` atomically branches plan/tasks and exact Shadow
+  Git state; `ToolPolicy` supports `allow`/`ask`/`deny` wildcard rules; the
+  remote `/monitor` UI exposes Profile selection, Cancel, Fork, Land Branch, VS
+  Code Sync, and Harness² Evolution Propose/Replay/Apply controls.
+- **External certification benchmark ledger:** tracks
+  [FrontierHarness Eval](https://github.com/frontier-harness-eval/eval) in
+  `references/upstreams.yaml` as an external evaluation target (no benchmark
+  tasks or upstream source are vendored).
 - **OpenClaw-style persistence:** append-only events with instant PubSub push,
   steering queue, leases, heartbeat renewal, stale-run recovery, and continuous
   worker scans.

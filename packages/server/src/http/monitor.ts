@@ -68,6 +68,14 @@ export function renderMonitorHtml(): string {
         <h2>Connected VS Code Nodes</h2>
         <div id="nodeList" class="mono">None attached</div>
       </div>
+      <div class="card">
+        <h2>Harness² Evolution</h2>
+        <div class="row" style="margin-bottom:8px">
+          <button id="proposeBtn">Propose</button>
+          <button id="refreshProposalsBtn">Refresh</button>
+        </div>
+        <div id="proposalList" class="mono">No proposals yet.</div>
+      </div>
     </aside>
     <section>
       <div class="card">
@@ -77,12 +85,20 @@ export function renderMonitorHtml(): string {
           <input id="planInput" class="grow" placeholder="Plan objective (PLAN mode)..." />
           <button id="planBtn">Plan</button>
           <button id="approveBtn" class="primary">Approve</button>
+          <select id="profileSelect" title="Execution profile">
+            <option value="adaptive">adaptive</option>
+            <option value="fast">fast</option>
+            <option value="thorough">thorough</option>
+          </select>
           <button id="actBtn" class="primary">Run ACT</button>
-          <button id="syncBtn">Sync to VS Code</button>
+          <button id="cancelBtn">Cancel</button>
         </div>
-        <div class="row">
+        <div class="row" style="margin-bottom:8px">
           <input id="steerInput" class="grow" placeholder="Steer active session..." />
           <button id="steerBtn">Steer</button>
+          <button id="forkBtn">Fork</button>
+          <button id="landBtn">Land Branch</button>
+          <button id="syncBtn">Sync to VS Code</button>
         </div>
       </div>
       <div class="card">
@@ -135,6 +151,34 @@ export function renderMonitorHtml(): string {
       }
       if (!state.sessionId && sessions.length > 0) {
         attachSession(sessions[0].id);
+      }
+      await loadProposals();
+    }
+
+    async function loadProposals() {
+      try {
+        const proposals = await api("/v1/evolution/proposals");
+        $("proposalList").innerHTML = proposals.length
+          ? proposals.slice(0, 6).map((p) =>
+              '<div class="step-row"><div><span class="badge ' + (p.status === "verified" || p.status === "applied" ? "ok" : p.status === "rejected" ? "err" : "warn") + '">' + esc(p.status) + '</span> ' + esc(p.title) + '</div>' +
+              '<div class="row" style="margin-top:6px">' +
+              (p.status === "proposed" ? '<button data-replay="' + esc(p.id) + '">Replay</button>' : "") +
+              (p.status === "verified" ? '<button class="primary" data-apply="' + esc(p.id) + '">Apply</button>' : "") +
+              '</div></div>'
+            ).join("")
+          : "No proposals yet.";
+        for (const el of document.querySelectorAll("[data-replay]")) {
+          el.onclick = async () => {
+            try { await api("/v1/evolution/proposals/" + el.dataset.replay + "/replay", { method: "POST" }); await loadProposals(); } catch (e) { alert(e.message); }
+          };
+        }
+        for (const el of document.querySelectorAll("[data-apply]")) {
+          el.onclick = async () => {
+            try { await api("/v1/evolution/proposals/" + el.dataset.apply + "/apply", { method: "POST", body: JSON.stringify({ approved: true }) }); await loadProposals(); } catch (e) { alert(e.message); }
+          };
+        }
+      } catch (e) {
+        $("proposalList").textContent = String(e);
       }
     }
 
@@ -220,6 +264,15 @@ export function renderMonitorHtml(): string {
     }
 
     $("refreshBtn").onclick = () => loadOverview().catch((e) => alert(e.message));
+    $("refreshProposalsBtn").onclick = () => loadProposals().catch((e) => alert(e.message));
+    $("proposeBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        const prop = await api("/v1/sessions/" + state.sessionId + "/evolution/propose", { method: "POST" });
+        alert(prop ? "Proposed: " + prop.title : "No evolution change recommended yet.");
+        await loadProposals();
+      } catch (e) { alert(e.message); }
+    };
     $("createBtn").onclick = async () => {
       try {
         const repoId = $("repoSelect").value;
@@ -245,7 +298,28 @@ export function renderMonitorHtml(): string {
     $("actBtn").onclick = async () => {
       try {
         if (!state.sessionId) return;
-        await api("/v1/sessions/" + state.sessionId + "/act", { method: "POST" });
+        await api("/v1/sessions/" + state.sessionId + "/act", { method: "POST", body: JSON.stringify({ profile: $("profileSelect").value }) });
+      } catch (e) { alert(e.message); }
+    };
+    $("cancelBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        await api("/v1/sessions/" + state.sessionId + "/cancel", { method: "POST" });
+      } catch (e) { alert(e.message); }
+    };
+    $("forkBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        const forked = await api("/v1/sessions/" + state.sessionId + "/fork", { method: "POST", body: JSON.stringify({}) });
+        await loadOverview();
+        attachSession(forked.id);
+      } catch (e) { alert(e.message); }
+    };
+    $("landBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        const res = await api("/v1/sessions/" + state.sessionId + "/git/land", { method: "POST", body: JSON.stringify({}) });
+        alert("Landed onto branch " + res.branchName + " (" + res.filesChanged + " files)");
       } catch (e) { alert(e.message); }
     };
     $("syncBtn").onclick = async () => {

@@ -127,6 +127,10 @@ export function createApp(
         onError: (error) => app.log.error(error),
         metaHarness: services.metaHarness,
         evolutionIntervalMs: settings.evolutionIntervalMs,
+        maxConcurrentSessions: settings.maxConcurrentSessions,
+        backend: services.backend,
+        worktreeRetentionMs: settings.worktreeRetentionMs,
+        terminalLogsDir: `${settings.dataDir}/terminal-logs`,
       })
     : null;
   const app = Fastify({
