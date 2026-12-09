@@ -97,6 +97,20 @@ describe("Smart Terminal plugin", () => {
         turn,
       ),
     ).rejects.toBeInstanceOf(PolicyViolationError);
+    await expect(
+      scoped.execute(
+        {
+          id: randomUUID(),
+          name: "terminal.exec",
+          group: "shell",
+          arguments: {
+            command: "git",
+            args: ["commit", "--no-verify", "-m", "bypass"],
+          },
+        },
+        turn,
+      ),
+    ).rejects.toBeInstanceOf(PolicyViolationError);
 
     const timedOut = (await scoped.execute(
       {

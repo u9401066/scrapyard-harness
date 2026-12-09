@@ -30,9 +30,13 @@ export class TerminalApprovalGuard {
     }
     if (
       normalized === "git" &&
-      args.some((argument) => ["push", "remote", "credential"].includes(argument))
+      args.some((argument) =>
+        ["push", "remote", "credential", "--no-verify", "-n"].includes(argument),
+      )
     ) {
-      throw new PolicyViolationError("git network mutation requires explicit approval");
+      throw new PolicyViolationError(
+        "git network mutation or verification bypass requires explicit approval",
+      );
     }
     if (
       ["docker", "podman"].includes(normalized) &&

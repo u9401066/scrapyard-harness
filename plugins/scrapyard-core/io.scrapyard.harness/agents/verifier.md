@@ -13,7 +13,7 @@ toolNames:
   - code_search.symbol_nav
   - lsp_check
   - terminal.exec
-  - skills.activate
+  - code_hygiene
 modelRoute: verifier
 maxParallel: 1
 bestOfN: 1

@@ -1,6 +1,10 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import type { KernelTurn } from "@scrapyard/kernel";
+import type { AgentDefinition } from "@scrapyard/protocol";
+import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "../src/model/types.js";
 import { createServices } from "../src/services.js";
 import { FakeAgentModel, FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
@@ -79,6 +83,103 @@ describe("MultiAgentScheduler", () => {
         .filter((run) => run.role === "coder")
         .every((run) => run.status === "completed"),
     ).toBe(true);
+    services.store.close();
+  });
+
+  it("uses entity merge when a verified candidate patch conflicts with the main worktree", async () => {
+    await fs.mkdir(path.join(fixture.repoPath, "src"), { recursive: true });
+    await fs.writeFile(
+      path.join(fixture.repoPath, "src/service.ts"),
+      `export class Service {
+  base() {
+    return true;
+  }
+}
+`,
+    );
+    await execa("git", ["add", "."], { cwd: fixture.repoPath });
+    await execa("git", ["commit", "-m", "add service fixture"], {
+      cwd: fixture.repoPath,
+    });
+
+    const candidateModel: AgentModel = {
+      modelId: "entity-merge-model",
+      async step(
+        definition: AgentDefinition,
+        _turn: KernelTurn,
+        _tools: readonly AgentToolDescriptor[],
+      ): Promise<AgentStepGeneration> {
+        if (definition.role === "coder") {
+          const patch = `diff --git a/src/service.ts b/src/service.ts
+--- a/src/service.ts
++++ b/src/service.ts
+@@ -2,4 +2,8 @@ export class Service {
+   base() {
+     return true;
+   }
++
++  right() {
++    return "right";
++  }
+ }
+`;
+          return {
+            step: {
+              type: "final",
+              content: patch,
+              artifact: { patch },
+            },
+            promptTokens: 10,
+            cachedTokens: 0,
+            completionTokens: 10,
+          };
+        }
+        if (definition.role === "verifier") {
+          return {
+            step: {
+              type: "final",
+              content: "approved",
+              artifact: { approved: true, reason: "valid" },
+            },
+            promptTokens: 5,
+            cachedTokens: 0,
+            completionTokens: 5,
+          };
+        }
+        return {
+          step: {
+            type: "final",
+            content: "one class",
+            artifact: { summary: "Service class" },
+          },
+          promptTokens: 5,
+          cachedTokens: 0,
+          completionTokens: 5,
+        };
+      },
+    };
+    const services = createServices(fixture.settings, new FakePlanningModel(), candidateModel);
+    const session = await services.engine.createSession("demo");
+    await services.engine.generatePlan(session.id, "Add methods");
+    await services.engine.resolveApproval(session.id, true);
+    await fs.writeFile(
+      path.join(session.worktreePath, "src/service.ts"),
+      `export class Service {
+  base() {
+    return true;
+  }
+
+  left() {
+    return "left";
+  }
+}
+`,
+    );
+    const result = await services.multiAgent.executeReadyTasks(session.id);
+    expect(result.blockedTaskIds).toEqual([]);
+    const merged = await fs.readFile(path.join(session.worktreePath, "src/service.ts"), "utf8");
+    expect(merged).toContain("left()");
+    expect(merged).toContain("right()");
     services.store.close();
   });
 });

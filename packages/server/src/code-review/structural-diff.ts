@@ -47,6 +47,7 @@ type Entity = {
   signature: string;
   bodyHash: string;
   line: number;
+  order: number;
 };
 
 export class StructuralDiffService {
@@ -143,7 +144,7 @@ export function compareFile(file: string, oldText: string, newText: string): Str
             ? `${before.signature} -> ${after.signature}`
             : "implementation changed",
       });
-    } else if (Math.abs(before.line - after.line) > 3) {
+    } else if (before.order !== after.order) {
       changes.push({
         kind: "moved",
         entityKind: after.kind,
@@ -243,6 +244,7 @@ function entities(file: string, text: string): Entity[] {
         signature,
         bodyHash: hash(entityCanonical(printed, name)),
         line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
+        order: result.length,
       });
       if (kind === "class") {
         ts.forEachChild(node, (child) => visit(child, scopedName));

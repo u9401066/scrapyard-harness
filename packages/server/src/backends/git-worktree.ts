@@ -144,11 +144,12 @@ export class GitWorktreeBackend {
     options: {
       input?: string;
       env?: NodeJS.ProcessEnv;
+      timeoutSeconds?: number;
     } = {},
   ): Promise<CommandResult> {
     return runProcess(argv, {
       cwd: worktreePath,
-      timeoutSeconds: this.commandTimeoutSeconds,
+      timeoutSeconds: options.timeoutSeconds ?? this.commandTimeoutSeconds,
       ...(options.input !== undefined ? { input: options.input } : {}),
       ...(options.env ? { env: options.env } : {}),
     });

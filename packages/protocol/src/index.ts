@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export * from "./tools/code-search.js";
+export * from "./tools/hygiene.js";
 export * from "./tools/lsp-verify.js";
 export * from "./tools/mutate.js";
 export * from "./tools/terminal.js";

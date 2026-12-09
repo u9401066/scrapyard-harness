@@ -48,13 +48,7 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
     description:
       "Independent verifier that reviews diff, diagnostics, and test evidence without coder reasoning.",
     toolGroups: ["filesystem", "git", "shell", "lsp", "search"],
-    toolNames: [
-      "git.diff",
-      "code_search.symbol_nav",
-      "lsp_check",
-      "terminal.exec",
-      "skills.activate",
-    ],
+    toolNames: ["git.diff", "code_search.symbol_nav", "lsp_check", "terminal.exec", "code_hygiene"],
     modelRoute: "verifier",
     systemPrompt:
       "Review only the final diff, diagnostics, and deterministic test result. Report concrete correctness, scope, and safety failures. Do not rewrite history.",

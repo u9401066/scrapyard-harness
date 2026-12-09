@@ -66,6 +66,18 @@ coding_tools:
     - "lsp_refactor"
   result_character_budget: 4000
 
+code_hygiene:
+  enabled: true
+  auto_fix_on_patch: true
+  timeout_ms: 3000
+  anti_cheat_guards:
+    block_no_verify: true
+    block_new_suppression_comments: true
+  preferred_adapters:
+    typescript: ["biome", "oxlint+prettier", "eslint"]
+    python: ["ruff"]
+    rust: ["rustfmt+clippy"]
+
 persistence:
   continuous_worker: true
   lease_seconds: 60

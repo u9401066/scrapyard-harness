@@ -33,6 +33,7 @@ packages/
 
 plugins/
 ├── scrapyard-core/          # Agent Plugins 1.0 Skills + MCP control plane
+├── scrapyard-code-hygiene/  # Silent formatter/linter and anti-cheat hooks
 ├── scrapyard-code-search/   # Repo map, search, graph, and symbol navigation
 ├── scrapyard-code-mutate/   # Atomic fuzzy patch and AST rewrite
 ├── scrapyard-lsp-verify/    # Diagnostic delta and compiler refactors
@@ -86,6 +87,8 @@ store/         SQLite WAL Event Store and task/lease/evolution tables
   Orama hybrid search, TypeScript LanguageService, LSP, and Git co-change.
 - **Coding mutation and verification:** fuzzy `apply_patch`, `ast_rewrite`,
   diagnostic-delta checks, safe rename, quick fix, and organize-import edits.
+- **Code hygiene:** Biome-first silent autofix after patch, residual-error
+  delta filtering, and suppression/`--no-verify` anti-cheat gates.
 - **Structural review:** Verifier receives compact TS/JS entity diffs; disjoint
   candidate edits can be three-way merged at entity boundaries.
 - **Task Route:** REST/Open WebUI and VS Code consume one task DAG, dependency

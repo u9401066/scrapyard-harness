@@ -15,6 +15,7 @@
     "start": "node dist/server.js"
   },
   "dependencies": {
+    "@biomejs/biome": "^2.6.10",
     "@ast-grep/napi": "^0.51.3",
     "@orama/orama": "^3.1.18",
     "@scrapyard/kernel": "0.3.0",

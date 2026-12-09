@@ -1,0 +1,1 @@
+Formatting and safe lint fixes are deterministic infrastructure. Let the hygiene hook fix them silently; do not spend model tokens reproducing formatter output. Focus only on residual introduced errors and never add suppression comments to evade the gate.

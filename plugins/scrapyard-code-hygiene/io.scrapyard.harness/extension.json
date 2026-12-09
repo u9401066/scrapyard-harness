@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "1",
+  "displayName": "Scrapyard Code Hygiene",
+  "tools": [
+    {
+      "name": "code_hygiene",
+      "group": "shell",
+      "readOnly": false,
+      "roles": ["coder", "verifier"],
+      "implementation": "scrapyard.code_hygiene.run"
+    }
+  ],
+  "prompts": ["prompts/silent-fix.md"],
+  "agents": [],
+  "lspProviders": [],
+  "reviewProviders": [],
+  "mergeProviders": []
+}

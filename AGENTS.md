@@ -30,6 +30,10 @@ only; do not copy upstream source, prompts, patches, or generated output.
 - MCP integrations must use the official SDK lifecycle and declared transport.
 - LSP is a DSH capability plugin with stable `lsp.call` routing to VS Code
   native or installable remote providers.
+- Use the fixed coding tool allowlist: search → structured mutation → terminal
+  → hygiene/LSP verify. Do not add ad-hoc model-facing commands.
+- A patch must pass hygiene and diagnostic-delta gates; do not bypass checks or
+  add suppression comments.
 
 ## Safety
 

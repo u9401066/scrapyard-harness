@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { access } from "node:fs/promises";
 import path from "node:path";
 import { type RpcSocket, type RpcSocketFactory, ScrapyardRpcClient } from "@scrapyard/client";
 import {
@@ -240,6 +241,7 @@ function registerNodeCapabilities(client: ScrapyardRpcClient): void {
 
   client.registerMethod("node.apply_patch", async (params) => {
     const patch = requiredString(params, "patch");
+    assertNoSuppression(patch);
     const approved = await vscode.window.showWarningMessage(
       "Scrapyard requested an apply_patch operation in this workspace.",
       { modal: true },
@@ -257,8 +259,9 @@ function registerNodeCapabilities(client: ScrapyardRpcClient): void {
     if (applied.exitCode !== 0) {
       throw new Error(applied.stderr);
     }
+    const hygiene = await runLocalHygiene(cwd);
     await showNativeDiff(cwd);
-    return { ok: true };
+    return { ok: true, hygiene };
   });
 
   client.registerMethod("node.exec_sandbox", async (params) => {
@@ -367,8 +370,49 @@ function requiredString(params: Record<string, unknown>, key: string): string {
   return value;
 }
 
+async function runLocalHygiene(
+  cwd: string,
+): Promise<{ adapter: "biome" | "none"; fixedFiles: string[] }> {
+  const changed = await runProcess(
+    "git",
+    ["ls-files", "-m", "-o", "--exclude-standard", "-z"],
+    cwd,
+  );
+  if (changed.exitCode !== 0) {
+    throw new Error(changed.stderr);
+  }
+  const files = changed.stdout.split("\0").filter(Boolean);
+  if (files.length === 0) {
+    return { adapter: "none", fixedFiles: [] };
+  }
+  const executable = path.join(
+    cwd,
+    "node_modules",
+    ".bin",
+    process.platform === "win32" ? "biome.cmd" : "biome",
+  );
+  try {
+    await access(executable);
+  } catch {
+    return { adapter: "none", fixedFiles: [] };
+  }
+  const checked = await runProcess(
+    executable,
+    ["check", "--write", "--no-errors-on-unmatched", ...files],
+    cwd,
+  );
+  if (checked.exitCode !== 0) {
+    throw new Error(checked.stderr.trim() || checked.stdout.trim() || "Biome hygiene failed");
+  }
+  return { adapter: "biome", fixedFiles: files };
+}
+
 async function showNativeDiff(cwd: string): Promise<void> {
-  const changed = await runProcess("git", ["diff", "--name-only", "-z"], cwd);
+  const changed = await runProcess(
+    "git",
+    ["ls-files", "-m", "-o", "--exclude-standard", "-z"],
+    cwd,
+  );
   if (changed.exitCode !== 0) {
     throw new Error(changed.stderr);
   }
@@ -508,4 +552,23 @@ function updateTaskRouteFromEvent(provider: TaskRouteProvider, event: unknown): 
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function assertNoSuppression(patch: string): void {
+  const forbidden = [
+    "@ts-ignore",
+    "@ts-nocheck",
+    "@ts-expect-error",
+    "eslint-disable",
+    "biome-ignore",
+    "# noqa",
+    "# type: ignore",
+  ];
+  const addedLines = patch
+    .split("\n")
+    .filter((line) => line.startsWith("+") && !line.startsWith("+++"));
+  const violation = forbidden.find((marker) => addedLines.some((line) => line.includes(marker)));
+  if (violation) {
+    throw new Error(`new suppression marker ${JSON.stringify(violation)} is blocked`);
+  }
 }

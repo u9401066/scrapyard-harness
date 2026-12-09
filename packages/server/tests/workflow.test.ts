@@ -116,11 +116,17 @@ hooks:
     await services.engine.resolveApproval(session.id, true);
     const result = await services.engine.applyPatch(session.id, helloPatch());
     expect(result.ok, result.error ?? undefined).toBe(true);
-    expect(result.hooks).toHaveLength(1);
-    expect(result.hooks[0]?.result?.exitCode).toBe(0);
+    expect(result.hooks).toHaveLength(2);
+    expect(
+      result.hooks.find((hook) => hook.command.includes("guard-sensitive-files.ts"))?.result
+        ?.exitCode,
+    ).toBe(0);
+    expect(
+      result.hooks.find((hook) => hook.command === "hygiene:fix_modified")?.result?.exitCode,
+    ).toBe(0);
     expect(
       services.store.listEvents(session.id).filter((event) => event.eventType === "HOOK_RESULT"),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     services.store.close();
   });
 

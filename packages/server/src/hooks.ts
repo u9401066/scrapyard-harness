@@ -1,9 +1,10 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { HookRunResult } from "@scrapyard/protocol";
+import type { CommandResult, HookRunResult } from "@scrapyard/protocol";
 import { parse } from "yaml";
 import { z } from "zod";
 import type { GitWorktreeBackend } from "./backends/git-worktree.js";
+import type { CodeHygieneService } from "./code-hygiene/service.js";
 import { HookError } from "./errors.js";
 import { canonicalJson } from "./store/event-store.js";
 
@@ -37,6 +38,7 @@ export class HookRunner {
   constructor(
     private readonly backend: GitWorktreeBackend,
     private readonly manifestMaxBytes: number,
+    private readonly hygiene?: CodeHygieneService,
   ) {}
 
   async run(
@@ -47,6 +49,29 @@ export class HookRunner {
   ): Promise<HookRunResult[]> {
     const manifest = await this.loadManifest(worktreePath);
     const results: HookRunResult[] = [];
+    const callId = typeof payload.toolCallId === "string" ? payload.toolCallId : undefined;
+    if (this.hygiene && phase === "pre_tool_use" && toolName === "apply_patch" && callId) {
+      await this.hygiene.capture(worktreePath, callId);
+    }
+    if (this.hygiene && phase === "post_tool_use" && toolName === "apply_patch") {
+      try {
+        const action = (await this.hygiene.autoFixOnPatch(worktreePath))
+          ? "fix_modified"
+          : "check_only";
+        results.push(
+          await this.runHygieneHook(
+            this.hygiene,
+            worktreePath,
+            { action, includeUnsafeFixes: false },
+            callId,
+          ),
+        );
+      } finally {
+        if (callId) {
+          this.hygiene.forget(callId);
+        }
+      }
+    }
     for (const spec of manifest.hooks[phase]) {
       const matched = spec.matcher === "*" || spec.matcher === toolName;
       if (!matched) {
@@ -70,7 +95,47 @@ export class HookRunner {
       }
       results.push({ command: spec.command, matched: true, result });
     }
+    if (this.hygiene && phase === "on_stop") {
+      results.push(
+        await this.runHygieneHook(this.hygiene, worktreePath, {
+          action: "check_only",
+          includeUnsafeFixes: false,
+        }),
+      );
+    }
     return results;
+  }
+
+  private async runHygieneHook(
+    hygiene: CodeHygieneService,
+    worktreePath: string,
+    input: { action: "fix_modified" | "check_only"; includeUnsafeFixes: boolean },
+    baselineKey?: string,
+  ): Promise<HookRunResult> {
+    const result = await hygiene.run(worktreePath, input, baselineKey);
+    const blocking = result.introducedIssues.filter((issue) => issue.severity === "error");
+    const commandResult = {
+      argv: ["hygiene", input.action],
+      exitCode: result.timedOut || blocking.length > 0 || result.antiCheat.length > 0 ? 1 : 0,
+      stdout: JSON.stringify({
+        adapter: result.adapter,
+        files: result.files,
+        fixedFiles: result.fixedFiles,
+        introducedIssues: result.introducedIssues.slice(0, 5),
+        durationMs: result.durationMs,
+        antiCheat: result.antiCheat,
+      }),
+      stderr: "",
+      timedOut: result.timedOut,
+    } satisfies CommandResult;
+    if (commandResult.exitCode !== 0) {
+      throw new HookError(`hygiene gate failed: ${commandResult.stdout}`);
+    }
+    return {
+      command: `hygiene:${input.action}`,
+      matched: true,
+      result: commandResult,
+    };
   }
 
   private async loadManifest(worktreePath: string): Promise<z.infer<typeof manifestSchema>> {

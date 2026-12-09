@@ -4,6 +4,7 @@ import { AgentDefinitionRegistry } from "./agents/definitions.js";
 import { MultiAgentScheduler } from "./agents/multi-agent.js";
 import { GitWorktreeBackend } from "./backends/git-worktree.js";
 import { RepositoryRegistry } from "./backends/repository-registry.js";
+import { CodeHygieneService } from "./code-hygiene/service.js";
 import { CodeMutationService } from "./code-mutate/service.js";
 import { StructuralDiffService } from "./code-review/structural-diff.js";
 import { registerCodeSearchPlugin } from "./code-search/plugin.js";
@@ -21,6 +22,7 @@ import { MetaHarness } from "./meta-harness.js";
 import { OpenAICompatiblePlanningModel } from "./model/openai.js";
 import { OpenAICompatibleAgentModel } from "./model/openai-agent.js";
 import type { AgentModel, PlanningModel } from "./model/types.js";
+import { registerCodeHygienePlugin } from "./plugins/code-hygiene.js";
 import { registerCodeMutationPlugin } from "./plugins/code-mutate.js";
 import { CapabilityRouter, registerCorePlugins } from "./plugins/core-plugins.js";
 import { registerLspVerifyPlugin } from "./plugins/lsp-verify.js";
@@ -57,6 +59,7 @@ export type Services = {
   smartTerminal: SmartTerminalService | null;
   llamaContext: LlamaContextEngine;
   structuralDiff: StructuralDiffService | null;
+  codeHygiene: CodeHygieneService;
 };
 
 export function createServices(
@@ -82,7 +85,8 @@ export function createServices(
       settings.modelTimeoutSeconds,
       llamaContext,
     );
-  const hookRunner = new HookRunner(backend, settings.manifestMaxBytes);
+  const codeHygiene = new CodeHygieneService(backend);
+  const hookRunner = new HookRunner(backend, settings.manifestMaxBytes, codeHygiene);
   const agentPlugins = new AgentPluginRegistry();
   for (const location of settings.pluginPaths) {
     agentPlugins.loadLocation(
@@ -154,6 +158,9 @@ export function createServices(
   if (smartTerminal) {
     registerSmartTerminalPlugin(pluginBus, smartTerminal);
   }
+  if (agentPlugins.get("scrapyard-code-hygiene")) {
+    registerCodeHygienePlugin(pluginBus, codeHygiene, store);
+  }
   const typeScriptService = new TypeScriptLanguageService();
   const diagnosticVerifier = new DiagnosticVerifier(
     store,
@@ -218,6 +225,7 @@ export function createServices(
     codeMutation,
     llamaContext,
     structuralDiff,
+    codeHygiene,
   };
 }
 
