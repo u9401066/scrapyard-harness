@@ -40,26 +40,56 @@ plugins/
 ├── scrapyard-structural-review/ # Agent-first entity diff and merge
 ├── scrapyard-smart-terminal/    # Finite exec, test parser, and persistent PTY
 ├── scrapyard-git-workflow/      # Git forensics, conventional commits, branch landing
-└── scrapyard-github/            # Opt-in GitHub issue/PR context and approval-gated PRs
+├── scrapyard-github/            # Opt-in GitHub issue/PR context and approval-gated PRs
+└── scrapyard-goal-mode/         # Living Multi-Goal specs, revisions, specialist verifiers
 ```
 
 Server modules:
 
 ```text
-http/          OpenAI-compatible SSE, Fastify API, WebSocket JSON-RPC + PubSub
+http/          OpenAI-compatible SSE, Fastify API, WebSocket JSON-RPC + PubSub, UI projection
+acp/           Thin Agent Client Protocol (ACP) JSON-RPC bridge for ACP editors
+approvals/     Bidirectional interactive approval gate (pause/resume on remote approval)
+goals/         Living Multi-Goal service: concurrent sub-goals, revisions, parallel verifiers
 workflow/      Plan/Act (with Repo Map context) and resume
 agents/        Markdown agent registry + Explorer/Coder/Verifier scheduler
-plugins/       filesystem/git/search/shell/LSP/MCP DSH implementations
+plugins/       filesystem/git/search/shell/LSP/MCP/goals DSH implementations
 git-workflow/  Session branch commits, history forensics, safe feature-branch landing
 github/        Opt-in gh CLI adapter with explicit PR_PUSH_APPROVED gate
 persistence/   24-hour lease scan, heartbeat, stale task recovery
-model/         OpenAI-compatible adapters + per-role RoutedAgentModel
+model/         OpenAI-compatible adapters + per-role RoutedAgentModel + ModelHarnessProfiles
 meta-harness.ts Trace metrics, proposal, shadow replay, verified apply
 store/         SQLite WAL Event Store with transactional PubSub
 ```
 
-## Implemented v0.6 traits
+## Implemented v0.7 traits
 
+- **Living Multi-Goal Mode (`scrapyard-goal-mode` plugin):** sessions support
+  multiple concurrent, simplified sub-goal specs (`POST /v1/sessions/:id/goals`)
+  that evolve over time. Both users (`POST /v1/sessions/:id/goals/revise`) and
+  autonomous agents (`goals.propose_revision`) can add, refine, or supersede
+  sub-goals with immutable audit lineage (`GOAL_CREATED`, `GOAL_REVISED`,
+  `GOAL_SUPERSEDED`). Safe refinements apply immediately, while superseding a
+  user-authored goal pauses execution for remote approval. Verification
+  (`POST /v1/sessions/:id/goals/verify`) dispatches each sub-goal in parallel to
+  its assigned specialist verifier agent (`verifier`, `test-verifier`,
+  `security-verifier`) and turns obsolete goals (`staleGoal: true`) into
+  `GOAL_REVISION_PROPOSED` events instead of blind retry loops.
+- **Codex-style Interactive Approval Pause/Resume & Thread/Turn/Item UI stream:**
+  `InteractiveApprovalGate` suspends mid-run sensitive operations
+  (`APPROVAL_REQUESTED`) and resumes cleanly when approved or rejected via REST,
+  WS JSON-RPC (`approval.respond`), ACP, or the `/monitor` console
+  (`APPROVAL_RESOLVED`). All `/v1/ws` events also carry a normalized
+  `Thread/Turn/Item` `ui` notification projection (`projectUiNotification`).
+- **Kimi-style ACP Adapter (`AcpAdapter`):** thin JSON-RPC Agent Client Protocol
+  bridge (`initialize`, `session/new`, `session/goals`, `session/prompt`,
+  `session/cancel`, `approval/respond`, `session/update`) enabling any
+  ACP-compatible editor to drive Scrapyard remote sessions without custom
+  extensions.
+- **ZCode-style Model-Native Harness Profiles:** `RoutedAgentModel` supports
+  per-route `harnessProfile` tuning (`maxTools`, `patchStyle`,
+  `maxRepairRounds`, `compactionTriggerRatio`) so small and frontier models each
+  receive their optimal tool budget, compaction threshold, and repair loop depth.
 - **True closed-loop Harness² (`MetaHarness`):** trace metrics track `passRate`,
   `cacheHitRate`, `repairAttempts`, `escalations`, `compactions`, and
   `averageTokensPerRun`; verified proposals written to `scrapyard.manifest.yaml`
@@ -82,7 +112,7 @@ store/         SQLite WAL Event Store with transactional PubSub
 - **Pre-loop progressive ToolRouter & optional Reflex classifier:** keeps Coder
   to ≤8 core tools by default to protect small-model attention and KV-cache
   prefixes, activating `refactor`, `git-forensics`, `github`, `interactive-shell`,
-  or `mcp` capability bundles strictly before step 1.
+  `goals`, or `mcp` capability bundles strictly before step 1.
 - **Adaptive execution (Tier 1→2→3) & on-demand worktrees:** defaults to
   `SCRAPYARD_EXECUTION_PROFILE=adaptive` — Tier 1 runs directly in the session's
   single isolated worktree (zero extra `git worktree add`), Tier 2 performs
@@ -93,8 +123,9 @@ store/         SQLite WAL Event Store with transactional PubSub
 - **Atomic Session Forking, granular permissions & upgraded `/monitor`:**
   `POST /v1/sessions/:id/fork` atomically branches plan/tasks and exact Shadow
   Git state; `ToolPolicy` supports `allow`/`ask`/`deny` wildcard rules; the
-  remote `/monitor` UI exposes Profile selection, Cancel, Fork, Land Branch, VS
-  Code Sync, and Harness² Evolution Propose/Replay/Apply controls.
+  remote `/monitor` UI exposes Living Multi-Goals, Pending Interactive
+  Approvals, Profile selection, Cancel, Fork, Land Branch, VS Code Sync, and
+  Harness² Evolution Propose/Replay/Apply controls.
 - **External certification benchmark ledger:** tracks
   [FrontierHarness Eval](https://github.com/frontier-harness-eval/eval) in
   `references/upstreams.yaml` as an external evaluation target (no benchmark
@@ -211,6 +242,12 @@ POST /v1/sessions/:id/act                              {"profile":"adaptive"} # 
 POST /v1/sessions/:id/cancel                           # Abort in-flight execution cleanly
 POST /v1/sessions/:id/fork                             {"checkpointSha":"..."} # Atomic state + worktree fork
 POST /v1/sessions/:id/steer                            {"content":"..."}
+GET  /v1/sessions/:id/goals                            # Inspect living sub-goals
+POST /v1/sessions/:id/goals                            {"goals":[{"title":"...","verifierAgent":"test-verifier"}]}
+POST /v1/sessions/:id/goals/revise                     {"operations":[...],"reason":"..."}
+POST /v1/sessions/:id/goals/verify                     {"goalIds":["..."]} # Parallel specialist verifier dispatch
+GET  /v1/sessions/:id/approvals                        # List interactive approvals
+POST /v1/sessions/:id/approvals/:approvalId            {"approved":true} # Resume paused agent operation
 POST /v1/sessions/:id/node/sync                        # Push verified diff to attached VS Code node
 GET  /v1/sessions/:id/nodes                            # Inspect attached VS Code nodes
 POST /v1/sessions/:id/git/land                         {"branchName":"feat/..."}

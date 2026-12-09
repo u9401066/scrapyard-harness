@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "1",
+  "displayName": "Scrapyard Living Goal Mode",
+  "tools": [
+    {
+      "name": "goals.inspect",
+      "group": "search",
+      "readOnly": true,
+      "implementation": "scrapyard.goals.inspect"
+    },
+    {
+      "name": "goals.propose_revision",
+      "group": "search",
+      "readOnly": false,
+      "roles": ["explorer", "coder", "verifier"],
+      "implementation": "scrapyard.goals.propose_revision"
+    },
+    {
+      "name": "goals.verify_subgoal",
+      "group": "search",
+      "readOnly": true,
+      "roles": ["coder", "verifier"],
+      "implementation": "scrapyard.goals.verify_subgoal"
+    }
+  ],
+  "prompts": ["prompts/living-goals.md"],
+  "agents": ["agents/test-verifier.md", "agents/security-verifier.md"],
+  "lspProviders": [],
+  "reviewProviders": [],
+  "mergeProviders": []
+}

@@ -22,6 +22,9 @@ toolNames:
   - terminal.exec
   - code_hygiene
   - skills.activate
+  - goals.inspect
+  - goals.propose_revision
+  - goals.verify_subgoal
 modelRoute: verifier
 maxParallel: 1
 bestOfN: 1

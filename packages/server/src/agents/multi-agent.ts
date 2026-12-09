@@ -233,7 +233,6 @@ export class MultiAgentScheduler {
     const projectDefinitions = await this.definitions.loadProjectDefinitions(session.worktreePath);
     const manifestOverrides = await loadRuntimeManifestOverrides(session.worktreePath);
     const profile = requestedProfile ?? manifestOverrides.executionProfile ?? this.defaultProfile;
-    const effectiveMaxRepairRounds = manifestOverrides.maxRepairRounds ?? this.maxRepairRounds;
     const baseExplorerDefinition = this.definitions.forRole("explorer", projectDefinitions);
     const baseCoderDefinition = this.definitions.forRole("coder", projectDefinitions);
     const explorerDefinition: AgentDefinition =
@@ -244,6 +243,12 @@ export class MultiAgentScheduler {
       manifestOverrides.coderBestOfN !== undefined
         ? { ...baseCoderDefinition, bestOfN: manifestOverrides.coderBestOfN }
         : baseCoderDefinition;
+    const coderProfile =
+      this.model instanceof RoutedAgentModel
+        ? this.model.profileForRoute(coderDefinition.modelRoute)
+        : undefined;
+    const effectiveMaxRepairRounds =
+      manifestOverrides.maxRepairRounds ?? coderProfile?.maxRepairRounds ?? this.maxRepairRounds;
     const verifierDefinition = this.definitions.forRole("verifier", projectDefinitions);
 
     if (profile === "thorough") {
@@ -1107,11 +1112,15 @@ export class MultiAgentScheduler {
         ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
       }));
     const manifestOverrides = await loadRuntimeManifestOverrides(worktreePath);
+    const routeProfile =
+      this.model instanceof RoutedAgentModel
+        ? this.model.profileForRoute(definition.modelRoute)
+        : undefined;
+    const effectiveCompactionRatio =
+      manifestOverrides.compactionTriggerRatio ?? routeProfile?.compactionTriggerRatio ?? 0.75;
     const effectiveCompactionChars = Math.max(
       4_000,
-      Math.round(
-        this.compactionTriggerChars * ((manifestOverrides.compactionTriggerRatio ?? 0.75) / 0.75),
-      ),
+      Math.round(this.compactionTriggerChars * (effectiveCompactionRatio / 0.75)),
     );
     const usage = { promptTokens: 0, cachedTokens: 0, completionTokens: 0 };
     const seenSteeringIds = new Set<string>();

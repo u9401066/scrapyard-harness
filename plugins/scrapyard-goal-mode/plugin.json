@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "scrapyard-goal-mode",
+  "version": "0.7.0",
+  "description": "Living multi-goal orchestration with bidirectional user/agent goal revision and specialized per-sub-goal verifier agents.",
+  "author": {
+    "name": "Scrapyard Harness Contributors"
+  },
+  "license": "Apache-2.0",
+  "keywords": ["agent-plugins", "goals", "living-spec", "verification", "multi-agent"],
+  "extensions": {
+    "io.scrapyard.harness": {
+      "entrypoint": "io.scrapyard.harness/extension.json"
+    }
+  }
+}

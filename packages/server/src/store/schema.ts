@@ -131,9 +131,28 @@ CREATE TABLE IF NOT EXISTS evolution_replays (
   FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
 );
 
+CREATE TABLE IF NOT EXISTS goals (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  acceptance_criteria_json TEXT NOT NULL,
+  priority TEXT NOT NULL,
+  verifier_agent TEXT NOT NULL,
+  depends_on_json TEXT NOT NULL,
+  status TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  authored_by TEXT NOT NULL,
+  superseded_by TEXT,
+  verification_note TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_session_seq ON events (session_id, session_seq);
 CREATE INDEX IF NOT EXISTS idx_tasks_session_status ON tasks (session_id, status);
 CREATE INDEX IF NOT EXISTS idx_checkpoints_session ON checkpoints (session_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_steering_session ON steering_messages (session_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_evolution_status ON evolution_proposals (status, updated_at);
+CREATE INDEX IF NOT EXISTS idx_goals_session ON goals (session_id, created_at);
 `;

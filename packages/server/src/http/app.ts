@@ -26,9 +26,11 @@ import {
   githubApprovePushRequestSchema,
   githubPrCreateInputSchema,
   gitLandRequestSchema,
+  goalVerifyInputSchema,
   HARNESS_VERSION,
   ideQuerySchema,
   installedPluginSchema,
+  interactiveApprovalSchema,
   lspCheckInputSchema,
   lspProviderCatalogSchema,
   lspRefactorInputSchema,
@@ -39,12 +41,16 @@ import {
   planSpecSchema,
   pluginDiagnosticSchema,
   promptCatalogEntrySchema,
+  resolveInteractiveApprovalRequestSchema,
   restoreCheckpointRequestSchema,
+  reviseGoalsRequestSchema,
   sessionParamsSchema,
   sessionSchema,
+  setGoalsRequestSchema,
   skillCatalogEntrySchema,
   steeringMessageSchema,
   steeringRequestSchema,
+  subGoalSchema,
   submitPlanRequestSchema,
   taskRouteSchema,
   taskSchema,
@@ -912,6 +918,112 @@ export function createApp(
       reply.code(201);
       return services.engine.forkSession(request.params.sessionId, request.body?.checkpointSha);
     },
+  );
+
+  app.get(
+    "/v1/sessions/:sessionId/goals",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        response: { 200: z.array(subGoalSchema) },
+      },
+    },
+    async (request) => {
+      if (!services.goals) {
+        throw new WorkflowConflictError("scrapyard-goal-mode plugin is not installed");
+      }
+      return services.goals.listGoals(request.params.sessionId);
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/goals",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: setGoalsRequestSchema,
+        response: { 201: z.array(subGoalSchema) },
+      },
+    },
+    async (request, reply) => {
+      if (!services.goals) {
+        throw new WorkflowConflictError("scrapyard-goal-mode plugin is not installed");
+      }
+      reply.code(201);
+      return services.goals.setGoals(request.params.sessionId, request.body, "user");
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/goals/revise",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: reviseGoalsRequestSchema,
+        response: { 200: z.array(subGoalSchema) },
+      },
+    },
+    async (request) => {
+      if (!services.goals) {
+        throw new WorkflowConflictError("scrapyard-goal-mode plugin is not installed");
+      }
+      return services.goals.reviseGoals(request.params.sessionId, request.body);
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/goals/verify",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: goalVerifyInputSchema.optional(),
+      },
+    },
+    async (request) => {
+      if (!services.goals) {
+        throw new WorkflowConflictError("scrapyard-goal-mode plugin is not installed");
+      }
+      return services.goals.verifySubGoals(request.params.sessionId, request.body ?? {});
+    },
+  );
+
+  app.get(
+    "/v1/sessions/:sessionId/approvals",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        response: { 200: z.array(interactiveApprovalSchema) },
+      },
+    },
+    async (request) => {
+      services.engine.getSession(request.params.sessionId);
+      return services.approvals.list(request.params.sessionId);
+    },
+  );
+
+  const approvalItemParamsSchema = z
+    .object({
+      sessionId: z.string().uuid(),
+      approvalId: z.string().uuid(),
+    })
+    .strict();
+
+  app.post(
+    "/v1/sessions/:sessionId/approvals/:approvalId",
+    {
+      schema: {
+        params: approvalItemParamsSchema,
+        body: resolveInteractiveApprovalRequestSchema,
+        response: { 200: interactiveApprovalSchema },
+      },
+    },
+    async (request) =>
+      services.approvals.resolveApproval(
+        request.params.sessionId,
+        request.params.approvalId,
+        request.body.approved,
+        request.body.note,
+      ),
   );
 
   app.get("/v1/meta/metrics", { schema: { response: { 200: evolutionMetricSchema } } }, async () =>

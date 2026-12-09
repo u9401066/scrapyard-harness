@@ -1,0 +1,78 @@
+import type { EventRecord, UiNotification } from "@scrapyard/protocol";
+
+/**
+ * Translates low-level internal EventStore records into Codex-style stable
+ * Thread / Turn / Item UI notifications so thin clients (VS Code, Web, ACP)
+ * stay decoupled from internal server event schemas.
+ */
+export function projectUiNotification(event: EventRecord): UiNotification {
+  const kind = mapKind(event.eventType);
+  return {
+    threadId: event.sessionId,
+    turnId: event.agentRunId,
+    kind,
+    summary: summarizeEvent(event),
+    data: {
+      seq: event.seq,
+      sessionSeq: event.sessionSeq,
+      eventType: event.eventType,
+      sourceClient: event.sourceClient,
+      ...event.payload,
+    },
+    timestamp: event.createdAt,
+  };
+}
+
+function mapKind(eventType: EventRecord["eventType"]): UiNotification["kind"] {
+  switch (eventType) {
+    case "SUBAGENT_DISPATCHED":
+    case "MODEL_REQUESTED":
+      return "turn.started";
+    case "SUBAGENT_RESULT":
+    case "COMPLETED":
+    case "FAILED":
+    case "SESSION_CANCELLED":
+      return "turn.completed";
+    case "GOAL_CREATED":
+    case "GOAL_REVISED":
+    case "GOAL_REVISION_PROPOSED":
+    case "GOAL_VERIFIED":
+    case "GOAL_SUPERSEDED":
+      return "goal.updated";
+    case "APPROVAL_REQUESTED":
+      return "approval.requested";
+    case "APPROVAL_RESOLVED":
+      return "approval.resolved";
+    case "TOOL_RESULT":
+    case "HOOK_RESULT":
+    case "CHECKPOINT_CREATED":
+    case "REPAIR_ATTEMPTED":
+    case "ESCALATED":
+    case "CONTEXT_PROJECTED":
+      return "item.completed";
+    default:
+      return "thread.updated";
+  }
+}
+
+function summarizeEvent(event: EventRecord): string {
+  const payload = event.payload;
+  switch (event.eventType) {
+    case "APPROVAL_REQUESTED":
+      return `Approval required for ${String(payload.tool ?? "action")}: ${String(payload.summary ?? "")}`;
+    case "APPROVAL_RESOLVED":
+      return `Approval ${payload.approved === true ? "approved" : "rejected"}`;
+    case "GOAL_CREATED":
+    case "GOAL_REVISED":
+    case "GOAL_VERIFIED":
+    case "GOAL_SUPERSEDED":
+    case "GOAL_REVISION_PROPOSED":
+      return `${event.eventType}: ${String(payload.reason ?? payload.title ?? payload.goalId ?? "")}`;
+    case "SUBAGENT_DISPATCHED":
+      return `Dispatched ${String(payload.definition ?? payload.role ?? "subagent")}`;
+    case "SUBAGENT_RESULT":
+      return `${String(payload.definition ?? payload.role ?? "subagent")} ${payload.ok === true ? "passed" : "failed"}`;
+    default:
+      return event.eventType;
+  }
+}

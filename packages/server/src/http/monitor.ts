@@ -102,6 +102,24 @@ export function renderMonitorHtml(): string {
         </div>
       </div>
       <div class="card">
+        <h2>Pending Interactive Approvals</h2>
+        <div id="approvalList" class="mono">No pending approvals.</div>
+      </div>
+      <div class="card">
+        <h2>Living Multi-Goals</h2>
+        <div class="row" style="margin-bottom:8px">
+          <input id="goalInput" class="grow" placeholder="Add a sub-goal (simplified spec)..." />
+          <select id="goalVerifierSelect" title="Specialist verifier agent">
+            <option value="verifier">verifier</option>
+            <option value="test-verifier">test-verifier</option>
+            <option value="security-verifier">security-verifier</option>
+          </select>
+          <button id="addGoalBtn">Add Goal</button>
+          <button id="verifyGoalsBtn" class="primary">Verify Goals</button>
+        </div>
+        <div id="goalList" class="mono">No living goals yet.</div>
+      </div>
+      <div class="card">
         <h2>Task Route &amp; Agent Runs</h2>
         <div id="taskRoute" class="mono">No session selected.</div>
       </div>
@@ -214,6 +232,52 @@ export function renderMonitorHtml(): string {
       $("taskRoute").innerHTML = (steps || "<div>No planned tasks yet.</div>") + '<div style="margin-top:8px">' + runs + "</div>";
     }
 
+    function renderGoals(goals) {
+      $("goalList").innerHTML = (goals && goals.length)
+        ? goals.map((g) =>
+            '<div class="step-row"><div><span class="badge ' +
+            (g.status === "VERIFIED" ? "ok" : g.status === "SUPERSEDED" ? "err" : "warn") + '">' + esc(g.status) +
+            '</span> <span class="badge">r' + esc(g.revision) + '</span> <span class="badge">' + esc(g.verifierAgent) + '</span> ' +
+            '<strong>' + esc(g.title) + '</strong></div>' +
+            '<div style="color:var(--muted);font-size:11px">Criteria: ' + esc((g.acceptanceCriteria || []).join("; ") || "n/a") +
+            (g.verificationNote ? " | Note: " + esc(g.verificationNote) : "") + '</div></div>'
+          ).join("")
+        : "No living goals yet.";
+    }
+
+    function renderApprovals(approvals) {
+      $("approvalList").innerHTML = (approvals && approvals.length)
+        ? approvals.map((a) =>
+            '<div class="step-row"><div><span class="badge warn">' + esc(a.tool) + '</span> ' + esc(a.summary) + '</div>' +
+            '<div class="row" style="margin-top:6px">' +
+            '<button class="primary" data-approval-ok="' + esc(a.id) + '">Approve</button>' +
+            '<button data-approval-no="' + esc(a.id) + '">Reject</button></div></div>'
+          ).join("")
+        : "No pending approvals.";
+      for (const el of document.querySelectorAll("[data-approval-ok]")) {
+        el.onclick = async () => {
+          try { await api("/v1/sessions/" + state.sessionId + "/approvals/" + el.dataset.approvalOk, { method: "POST", body: JSON.stringify({ approved: true }) }); await refreshGoalsAndApprovals(); } catch (e) { alert(e.message); }
+        };
+      }
+      for (const el of document.querySelectorAll("[data-approval-no]")) {
+        el.onclick = async () => {
+          try { await api("/v1/sessions/" + state.sessionId + "/approvals/" + el.dataset.approvalNo, { method: "POST", body: JSON.stringify({ approved: false }) }); await refreshGoalsAndApprovals(); } catch (e) { alert(e.message); }
+        };
+      }
+    }
+
+    async function refreshGoalsAndApprovals() {
+      if (!state.sessionId) return;
+      try {
+        const [goals, approvals] = await Promise.all([
+          api("/v1/sessions/" + state.sessionId + "/goals").catch(() => []),
+          api("/v1/sessions/" + state.sessionId + "/approvals").catch(() => []),
+        ]);
+        renderGoals(goals);
+        renderApprovals((approvals || []).filter((a) => a.status === "pending"));
+      } catch {}
+    }
+
     function renderEvents() {
       const rows = state.events.slice(-60).reverse().map((ev) =>
         '<div class="event-row ' + esc(ev.sourceClient) + '">' +
@@ -250,6 +314,8 @@ export function renderMonitorHtml(): string {
         const data = JSON.parse(msg.data);
         if (data.result && data.result.taskRoute) {
           renderTaskRoute(data.result.taskRoute);
+          renderGoals(data.result.goals || []);
+          renderApprovals(data.result.pendingApprovals || []);
           state.events = data.result.events || [];
           renderEvents();
           refreshNodes();
@@ -257,14 +323,38 @@ export function renderMonitorHtml(): string {
           if (data.payload.event) state.events.push(data.payload.event);
           if (data.payload.taskRoute) renderTaskRoute(data.payload.taskRoute);
           renderEvents();
-          if (data.payload.event && data.payload.event.eventType === "NODE_ACTIVITY") refreshNodes();
+          const et = data.payload.event && data.payload.event.eventType;
+          if (et === "NODE_ACTIVITY") refreshNodes();
+          if (et && (et.startsWith("GOAL_") || et.startsWith("APPROVAL_"))) refreshGoalsAndApprovals();
         }
       };
       refreshNodes();
+      refreshGoalsAndApprovals();
     }
 
     $("refreshBtn").onclick = () => loadOverview().catch((e) => alert(e.message));
     $("refreshProposalsBtn").onclick = () => loadProposals().catch((e) => alert(e.message));
+    $("addGoalBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        const title = $("goalInput").value.trim();
+        if (!title) return;
+        await api("/v1/sessions/" + state.sessionId + "/goals", {
+          method: "POST",
+          body: JSON.stringify({ goals: [{ title, verifierAgent: $("goalVerifierSelect").value }], syncTasks: true }),
+        });
+        $("goalInput").value = "";
+        await refreshGoalsAndApprovals();
+      } catch (e) { alert(e.message); }
+    };
+    $("verifyGoalsBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        const results = await api("/v1/sessions/" + state.sessionId + "/goals/verify", { method: "POST", body: JSON.stringify({}) });
+        alert("Verified " + results.length + " sub-goal(s).");
+        await refreshGoalsAndApprovals();
+      } catch (e) { alert(e.message); }
+    };
     $("proposeBtn").onclick = async () => {
       try {
         if (!state.sessionId) return;

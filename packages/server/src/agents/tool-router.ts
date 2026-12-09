@@ -1,6 +1,12 @@
 import type { AgentDefinition, ExecutionProfile } from "@scrapyard/protocol";
 
-export type ToolBundleName = "refactor" | "git-forensics" | "github" | "interactive-shell" | "mcp";
+export type ToolBundleName =
+  | "refactor"
+  | "git-forensics"
+  | "github"
+  | "goals"
+  | "interactive-shell"
+  | "mcp";
 
 export type ToolRouteInput = {
   definition: AgentDefinition;
@@ -72,6 +78,7 @@ const BUNDLE_TOOLS: Record<ToolBundleName, readonly string[]> = {
     "git.commit",
   ],
   github: ["github.issue_read", "github.pr_checks", "github.pr_create"],
+  goals: ["goals.inspect", "goals.propose_revision", "goals.verify_subgoal"],
   "interactive-shell": ["terminal.session"],
   mcp: ["mcp.call"],
 };
@@ -79,6 +86,7 @@ const BUNDLE_TOOLS: Record<ToolBundleName, readonly string[]> = {
 const REFACTOR_PATTERN = /\b(rename|refactor|move|migrate|rewrite|codemod|extract|reorganize)\b/i;
 const GIT_PATTERN = /\b(git|commit|blame|history|bisect|regression|branch|diff|changelog)\b/i;
 const GITHUB_PATTERN = /\b(github|pull request|\bpr\b|issue\s*#?\d+|ci checks?)\b/i;
+const GOALS_PATTERN = /\b(sub-?goal|goal mode|living goal|revise goal|acceptance criteria)\b/i;
 const INTERACTIVE_SHELL_PATTERN =
   /\b(dev server|watch mode|interactive|pty|repl|tail -f|daemon)\b/i;
 const THOROUGH_PATTERN =
@@ -135,6 +143,9 @@ export class ToolRouter {
     }
     if (input.githubEnabled && GITHUB_PATTERN.test(corpus)) {
       bundles.push("github");
+    }
+    if (GOALS_PATTERN.test(corpus)) {
+      bundles.push("goals");
     }
     if (INTERACTIVE_SHELL_PATTERN.test(corpus)) {
       bundles.push("interactive-shell");

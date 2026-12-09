@@ -32,6 +32,9 @@ toolNames:
   - terminal.session
   - skills.activate
   - mcp.call
+  - goals.inspect
+  - goals.propose_revision
+  - goals.verify_subgoal
 modelRoute: coder
 maxParallel: 2
 bestOfN: 2

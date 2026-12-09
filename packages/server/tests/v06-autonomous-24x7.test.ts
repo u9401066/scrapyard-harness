@@ -39,7 +39,7 @@ describe("v0.6 autonomous 24/7 closed-loop harness", () => {
     const session = await services.engine.createSession("demo");
     await fs.writeFile(
       path.join(session.worktreePath, "scrapyard.manifest.yaml"),
-      `version: "0.6.0"
+      `version: "0.7.0"
 kv_cache_policy:
   freeze_system_prefix: true
   compaction_trigger_ratio: 0.75

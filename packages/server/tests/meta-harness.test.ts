@@ -12,7 +12,7 @@ describe("MetaHarness", () => {
     fixture = await fixtureWorkspace();
     await fs.writeFile(
       path.join(fixture.repoPath, "scrapyard.manifest.yaml"),
-      `version: "0.6.0"
+      `version: "0.7.0"
 routing:
   explorer:
     max_parallel: 4

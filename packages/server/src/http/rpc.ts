@@ -6,12 +6,14 @@ import {
   type JsonRpcResponse,
   jsonRpcRequestSchema,
   jsonRpcResponseSchema,
+  reviseGoalsRequestSchema,
   sessionParamsSchema,
   steeringRequestSchema,
 } from "@scrapyard/protocol";
 import type { WebSocket } from "ws";
 import type { ExternalCapabilityProvider } from "../plugins/core-plugins.js";
 import type { Services } from "../services.js";
+import { projectUiNotification } from "./ui-projection.js";
 
 type PendingRequest = {
   resolve: (value: unknown) => void;
@@ -275,6 +277,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
                 event: "event.stream",
                 payload: {
                   event,
+                  ui: projectUiNotification(event),
                   taskRoute: this.services.engine.taskRoute(sessionId),
                 },
               }),
@@ -310,6 +313,29 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
           ? checkpointSchema.shape.sha.parse(params.checkpointSha)
           : undefined;
       return this.services.engine.forkSession(sessionId, checkpointSha);
+    }
+    if (method === "goals.list") {
+      if (!this.services.goals) {
+        throw new Error("scrapyard-goal-mode plugin is not installed");
+      }
+      return this.services.goals.listGoals(sessionId);
+    }
+    if (method === "goals.revise") {
+      if (!this.services.goals) {
+        throw new Error("scrapyard-goal-mode plugin is not installed");
+      }
+      const { sessionId: _ignored, ...body } = params;
+      return this.services.goals.reviseGoals(sessionId, reviseGoalsRequestSchema.parse(body));
+    }
+    if (method === "approval.respond") {
+      const approvalId = requiredString(params, "approvalId");
+      const note = typeof params.note === "string" ? params.note : undefined;
+      return this.services.approvals.resolveApproval(
+        sessionId,
+        approvalId,
+        params.approved === true,
+        note,
+      );
     }
     if (method === "session.sync_to_node") {
       return this.syncSessionToNode(sessionId);
@@ -350,6 +376,8 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       session: this.services.store.getSession(sessionId),
       events: this.services.store.listEvents(sessionId, 0, 500),
       tasks: this.services.store.listTasks(sessionId),
+      goals: this.services.goals?.listGoals(sessionId) ?? [],
+      pendingApprovals: this.services.approvals.listPending(sessionId),
       taskRoute: this.services.engine.taskRoute(sessionId),
       checkpoints: this.services.store.listCheckpoints(sessionId),
       connectedNodes: this.listConnectedNodes(sessionId),

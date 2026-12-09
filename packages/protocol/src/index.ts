@@ -2,12 +2,13 @@ import { z } from "zod";
 
 export * from "./tools/code-search.js";
 export * from "./tools/git-workflow.js";
+export * from "./tools/goals.js";
 export * from "./tools/hygiene.js";
 export * from "./tools/lsp-verify.js";
 export * from "./tools/mutate.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.6.0" as const;
+export const HARNESS_VERSION = "0.7.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -48,6 +49,13 @@ export const eventTypeSchema = z.enum([
   "PLAN_CREATED",
   "PLAN_APPROVED",
   "PLAN_REJECTED",
+  "GOAL_CREATED",
+  "GOAL_REVISED",
+  "GOAL_REVISION_PROPOSED",
+  "GOAL_VERIFIED",
+  "GOAL_SUPERSEDED",
+  "APPROVAL_REQUESTED",
+  "APPROVAL_RESOLVED",
   "USER_STEERED",
   "MODE_CHANGED",
   "TOOL_PROPOSED",
@@ -322,7 +330,7 @@ export const agentDefinitionSchema = z
     role: agentRoleSchema,
     description: z.string().trim().min(1).max(2_000),
     toolGroups: z.array(toolGroupSchema).max(6),
-    toolNames: z.array(z.string().min(1)).max(24).default([]),
+    toolNames: z.array(z.string().min(1)).max(32).default([]),
     modelRoute: z.string().trim().min(1).max(200),
     systemPrompt: z.string().trim().min(1).max(20_000),
     maxParallel: z.number().int().positive().max(32).default(1),

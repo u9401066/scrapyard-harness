@@ -6,12 +6,23 @@ import type { ILlamaContextEngine } from "../context/llama.js";
 import { OpenAICompatibleAgentModel } from "./openai-agent.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "./types.js";
 
+const harnessProfileSchema = z
+  .object({
+    maxTools: z.number().int().min(4).max(24).optional(),
+    patchStyle: z.enum(["auto", "search-replace", "unified"]).optional(),
+    maxRepairRounds: z.number().int().min(0).max(5).optional(),
+    compactionTriggerRatio: z.number().min(0.3).max(0.95).optional(),
+  })
+  .strict();
+export type ModelHarnessProfile = z.infer<typeof harnessProfileSchema>;
+
 const routeTargetSchema = z
   .object({
     provider: z.enum(["auto", "openai", "llama-cpp"]).optional(),
     baseUrl: z.string().url().optional(),
     model: z.string().min(1),
     apiKey: z.string().min(1).optional(),
+    harnessProfile: harnessProfileSchema.optional(),
   })
   .strict();
 
@@ -20,6 +31,7 @@ const routesSchema = z.record(z.string().min(1), routeTargetSchema);
 export class RoutedAgentModel implements AgentModel {
   readonly modelId: string;
   private readonly routes = new Map<string, AgentModel>();
+  private readonly profiles = new Map<string, ModelHarnessProfile>();
 
   constructor(
     private readonly fallback: AgentModel,
@@ -52,11 +64,18 @@ export class RoutedAgentModel implements AgentModel {
           settings.modelStreaming,
         ),
       );
+      if (target.harnessProfile) {
+        this.profiles.set(routeName, target.harnessProfile);
+      }
     }
   }
 
   hasRoute(routeName: string): boolean {
     return this.routes.has(routeName);
+  }
+
+  profileForRoute(routeName: string): ModelHarnessProfile | null {
+    return this.profiles.get(routeName) ?? null;
   }
 
   modelForRoute(routeName: string): AgentModel {
@@ -70,6 +89,21 @@ export class RoutedAgentModel implements AgentModel {
     signal?: AbortSignal,
   ): Promise<AgentStepGeneration> {
     const selected = this.modelForRoute(definition.modelRoute);
-    return selected.step(definition, turn, tools, signal);
+    const profile = this.profileForRoute(definition.modelRoute);
+    const boundedTools =
+      profile?.maxTools && tools.length > profile.maxTools
+        ? tools.slice(0, profile.maxTools)
+        : tools;
+    const enrichedTurn =
+      profile?.patchStyle && profile.patchStyle !== "auto"
+        ? {
+            ...turn,
+            artifacts: {
+              ...turn.artifacts,
+              preferredPatchStyle: profile.patchStyle,
+            },
+          }
+        : turn;
+    return selected.step(definition, enrichedTurn, boundedTools, signal);
   }
 }

@@ -17,7 +17,7 @@ const hookSpecSchema = z
 
 const manifestSchema = z
   .object({
-    version: z.string().default("0.6.0"),
+    version: z.string().default("0.7.0"),
     hooks: z
       .object({
         pre_tool_use: z.array(hookSpecSchema).default([]),

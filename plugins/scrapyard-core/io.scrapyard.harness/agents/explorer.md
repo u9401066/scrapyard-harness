@@ -23,6 +23,8 @@ toolNames:
   - github.pr_checks
   - lsp.call
   - skills.activate
+  - goals.inspect
+  - goals.propose_revision
 modelRoute: explorer
 maxParallel: 4
 bestOfN: 1

@@ -3,6 +3,7 @@ import path from "node:path";
 import { AgentPluginRegistry, PluginBus } from "@scrapyard/plugins";
 import { AgentDefinitionRegistry } from "./agents/definitions.js";
 import { MultiAgentScheduler } from "./agents/multi-agent.js";
+import { InteractiveApprovalGate } from "./approvals/gate.js";
 import { GitWorktreeBackend } from "./backends/git-worktree.js";
 import { RepositoryRegistry } from "./backends/repository-registry.js";
 import { CodeHygieneService } from "./code-hygiene/service.js";
@@ -15,6 +16,7 @@ import { type Settings, shouldUseLlamaContext } from "./config.js";
 import { LlamaContextEngine } from "./context/llama.js";
 import { GitWorkflowService } from "./git-workflow/service.js";
 import { GithubCollaborationService } from "./github/service.js";
+import { LivingGoalService } from "./goals/service.js";
 import { HookRunner } from "./hooks.js";
 import { InstructionLoader } from "./instructions.js";
 import { LspProviderRegistry } from "./lsp/registry.js";
@@ -32,6 +34,7 @@ import { registerCodeMutationPlugin } from "./plugins/code-mutate.js";
 import { CapabilityRouter, registerCorePlugins } from "./plugins/core-plugins.js";
 import { registerGitWorkflowPlugin } from "./plugins/git-workflow.js";
 import { registerGithubPlugin } from "./plugins/github.js";
+import { registerGoalModePlugin } from "./plugins/goal-mode.js";
 import { registerLspVerifyPlugin } from "./plugins/lsp-verify.js";
 import { registerSmartTerminalPlugin } from "./plugins/smart-terminal.js";
 import { ToolPolicy } from "./policy.js";
@@ -57,6 +60,8 @@ export type Services = {
   metaHarness: MetaHarness;
   mcpHub: McpHub;
   policy: ToolPolicy;
+  approvals: InteractiveApprovalGate;
+  goals: LivingGoalService | null;
   codeSearch: CodeSearchService | null;
   codeMutation: CodeMutationService | null;
   lspVerify: LspVerifyService | null;
@@ -155,7 +160,23 @@ export function createServices(
     prompts.registerPlugin(plugin);
   }
   const policy = new ToolPolicy();
+  const approvals = new InteractiveApprovalGate(store);
   const engine = new WorkflowEngine(store, registry, backend, hookRunner, model, policy);
+  const subagentModel =
+    agentModel ??
+    new RoutedAgentModel(
+      new OpenAICompatibleAgentModel(
+        settings.modelBaseUrl,
+        settings.modelName,
+        settings.modelApiKey,
+        settings.modelTimeoutSeconds,
+        modelContext,
+        settings.modelStreaming,
+      ),
+      settings.modelRoutesJson,
+      settings,
+      llamaContext,
+    );
   const codeSearch = agentPlugins.get("scrapyard-code-search")
     ? new CodeSearchService(store, lspProviders, skills)
     : null;
@@ -194,6 +215,20 @@ export function createServices(
   if (github) {
     registerGithubPlugin(pluginBus, github);
   }
+  const goals = agentPlugins.get("scrapyard-goal-mode")
+    ? new LivingGoalService(
+        store,
+        backend,
+        agentDefinitions,
+        pluginBus,
+        subagentModel,
+        structuralDiff,
+        approvals,
+      )
+    : null;
+  if (goals) {
+    registerGoalModePlugin(pluginBus, goals);
+  }
   const typeScriptService = new TypeScriptLanguageService();
   const diagnosticVerifier = new DiagnosticVerifier(
     store,
@@ -214,21 +249,6 @@ export function createServices(
     registerCodeMutationPlugin(pluginBus, codeMutation);
   }
   validateClientExtensions(agentPlugins, pluginBus);
-  const subagentModel =
-    agentModel ??
-    new RoutedAgentModel(
-      new OpenAICompatibleAgentModel(
-        settings.modelBaseUrl,
-        settings.modelName,
-        settings.modelApiKey,
-        settings.modelTimeoutSeconds,
-        modelContext,
-        settings.modelStreaming,
-      ),
-      settings.modelRoutesJson,
-      settings,
-      llamaContext,
-    );
   const hasMcpServers =
     agentPlugins.list().some((plugin) => plugin.mcpServers.length > 0) ||
     (settings.mcpServersJson.trim() !== "" && settings.mcpServersJson.trim() !== "[]");
@@ -269,6 +289,8 @@ export function createServices(
     metaHarness,
     mcpHub,
     policy,
+    approvals,
+    goals,
     prompts,
     lspProviders,
     codeSearch,

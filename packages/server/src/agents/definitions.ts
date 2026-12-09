@@ -26,6 +26,8 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
       "github.pr_checks",
       "lsp.call",
       "skills.activate",
+      "goals.inspect",
+      "goals.propose_revision",
     ],
     modelRoute: "explorer",
     systemPrompt:
@@ -62,6 +64,9 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
       "terminal.session",
       "skills.activate",
       "mcp.call",
+      "goals.inspect",
+      "goals.propose_revision",
+      "goals.verify_subgoal",
     ],
     modelRoute: "coder",
     systemPrompt:
@@ -89,6 +94,9 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
       "terminal.exec",
       "code_hygiene",
       "skills.activate",
+      "goals.inspect",
+      "goals.propose_revision",
+      "goals.verify_subgoal",
     ],
     modelRoute: "verifier",
     systemPrompt:

@@ -22,8 +22,10 @@ import {
   type Session,
   type SessionStatus,
   type SteeringMessage,
+  type SubGoal,
   sessionSchema,
   steeringMessageSchema,
+  subGoalSchema,
   type TaskRecord,
   type TaskStatus,
   taskSchema,
@@ -1042,6 +1044,164 @@ export class EventStore {
       label: row.label,
       eventSeq: row.event_seq,
       createdAt: row.created_at,
+    });
+  }
+
+  upsertGoal(goal: SubGoal): SubGoal {
+    const parsed = subGoalSchema.parse(goal);
+    this.database
+      .prepare(
+        `INSERT INTO goals (
+          id, session_id, title, acceptance_criteria_json, priority, verifier_agent,
+          depends_on_json, status, revision, authored_by, superseded_by,
+          verification_note, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title = excluded.title,
+          acceptance_criteria_json = excluded.acceptance_criteria_json,
+          priority = excluded.priority,
+          verifier_agent = excluded.verifier_agent,
+          depends_on_json = excluded.depends_on_json,
+          status = excluded.status,
+          revision = excluded.revision,
+          superseded_by = excluded.superseded_by,
+          verification_note = excluded.verification_note,
+          updated_at = excluded.updated_at`,
+      )
+      .run(
+        parsed.id,
+        parsed.sessionId,
+        parsed.title,
+        canonicalJson(parsed.acceptanceCriteria),
+        parsed.priority,
+        parsed.verifierAgent,
+        canonicalJson(parsed.dependsOn),
+        parsed.status,
+        parsed.revision,
+        parsed.authoredBy,
+        parsed.supersededBy,
+        parsed.verificationNote,
+        parsed.createdAt,
+        parsed.updatedAt,
+      );
+    return parsed;
+  }
+
+  listGoals(sessionId: string): SubGoal[] {
+    const rows = this.database
+      .prepare("SELECT * FROM goals WHERE session_id = ? ORDER BY created_at, id")
+      .all(sessionId) as {
+      id: string;
+      session_id: string;
+      title: string;
+      acceptance_criteria_json: string;
+      priority: string;
+      verifier_agent: string;
+      depends_on_json: string;
+      status: string;
+      revision: number;
+      authored_by: string;
+      superseded_by: string | null;
+      verification_note: string | null;
+      created_at: number;
+      updated_at: number;
+    }[];
+    return rows.map((row) =>
+      subGoalSchema.parse({
+        id: row.id,
+        sessionId: row.session_id,
+        title: row.title,
+        acceptanceCriteria: JSON.parse(row.acceptance_criteria_json),
+        priority: row.priority,
+        verifierAgent: row.verifier_agent,
+        dependsOn: JSON.parse(row.depends_on_json),
+        status: row.status,
+        revision: row.revision,
+        authoredBy: row.authored_by,
+        supersededBy: row.superseded_by,
+        verificationNote: row.verification_note,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }),
+    );
+  }
+
+  getGoal(sessionId: string, goalId: string): SubGoal {
+    const goal = this.listGoals(sessionId).find((candidate) => candidate.id === goalId);
+    if (!goal) {
+      throw new StoreError(
+        `goal ${JSON.stringify(goalId)} was not found in session ${JSON.stringify(sessionId)}`,
+      );
+    }
+    return goal;
+  }
+
+  /**
+   * Non-destructively mirrors active living sub-goals into the runnable `tasks`
+   * queue without touching already-DONE tasks.
+   */
+  syncGoalTasks(sessionId: string, goals: readonly SubGoal[]): void {
+    this.transaction(() => {
+      const existingTasks = new Map(this.listTasks(sessionId).map((task) => [task.id, task]));
+      const now = Date.now();
+      for (const [index, goal] of goals.entries()) {
+        const existing = existingTasks.get(goal.id);
+        if (goal.status === "SUPERSEDED") {
+          if (existing && existing.status === "PENDING") {
+            this.database
+              .prepare(
+                "UPDATE tasks SET status = 'BLOCKED', error = ?, updated_at = ? WHERE id = ?",
+              )
+              .run("goal superseded", now + index, goal.id);
+          }
+          continue;
+        }
+        if (goal.status === "VERIFIED") {
+          continue;
+        }
+        const verification = goal.acceptanceCriteria.join("; ");
+        if (!existing) {
+          this.database
+            .prepare(
+              `INSERT INTO tasks (
+                id, session_id, assigned_run_id, title, status,
+                artifact_json, attempt, error, updated_at
+              ) VALUES (?, ?, NULL, ?, 'PENDING', ?, 0, NULL, ?)`,
+            )
+            .run(
+              goal.id,
+              sessionId,
+              goal.title,
+              canonicalJson({ verification, goalId: goal.id, verifierAgent: goal.verifierAgent }),
+              now + index,
+            );
+        } else if (existing.status === "PENDING") {
+          this.database
+            .prepare("UPDATE tasks SET title = ?, artifact_json = ?, updated_at = ? WHERE id = ?")
+            .run(
+              goal.title,
+              canonicalJson({ verification, goalId: goal.id, verifierAgent: goal.verifierAgent }),
+              now + index,
+              goal.id,
+            );
+        }
+      }
+      const taskIds = new Set(this.listTasks(sessionId).map((t) => t.id));
+      for (const goal of goals) {
+        if (!taskIds.has(goal.id)) {
+          continue;
+        }
+        this.database.prepare("DELETE FROM task_dependencies WHERE task_id = ?").run(goal.id);
+        for (const dep of goal.dependsOn) {
+          if (taskIds.has(dep) && dep !== goal.id) {
+            this.database
+              .prepare(
+                "INSERT OR IGNORE INTO task_dependencies (task_id, depends_on) VALUES (?, ?)",
+              )
+              .run(goal.id, dep);
+          }
+        }
+      }
     });
   }
 
