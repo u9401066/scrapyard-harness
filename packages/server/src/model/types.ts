@@ -18,6 +18,7 @@ export type AgentToolDescriptor = {
   group: string;
   description: string;
   readOnly: boolean;
+  inputSchema?: Record<string, unknown>;
 };
 
 export type AgentStepGeneration = {

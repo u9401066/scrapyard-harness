@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "1",
+  "displayName": "Scrapyard LSP Verify",
+  "tools": [
+    {
+      "name": "lsp_check",
+      "group": "lsp",
+      "readOnly": true,
+      "roles": ["explorer", "coder", "verifier"],
+      "implementation": "scrapyard.lsp_verify.check"
+    },
+    {
+      "name": "lsp_refactor",
+      "group": "lsp",
+      "readOnly": false,
+      "roles": ["coder"],
+      "implementation": "scrapyard.lsp_verify.refactor"
+    }
+  ],
+  "prompts": ["prompts/verify-introduced-errors.md"],
+  "agents": [],
+  "lspProviders": []
+}

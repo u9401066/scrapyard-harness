@@ -11,6 +11,13 @@ services:
       - "--no-webui"
       - "--parallel"
       - "4"
+      - "--ctx-size"
+      - "524288"
+      - "-fa"
+      - "-ctk"
+      - "q8_0"
+      - "-ctv"
+      - "q8_0"
     ports:
       - "8081:8081"
     volumes:
@@ -34,6 +41,10 @@ services:
       SCRAPYARD_CONTINUOUS_INTERVAL_MS: "${SCRAPYARD_CONTINUOUS_INTERVAL_MS:-5000}"
       SCRAPYARD_EVOLUTION_INTERVAL_MS: "${SCRAPYARD_EVOLUTION_INTERVAL_MS:-3600000}"
       SCRAPYARD_MCP_SERVERS_JSON: "${SCRAPYARD_MCP_SERVERS_JSON:-[]}"
+      SCRAPYARD_PLUGIN_PATHS: "${SCRAPYARD_PLUGIN_PATHS:-/app/plugins}"
+      SCRAPYARD_LLAMA_CPP_ENDPOINT: "${SCRAPYARD_LLAMA_CPP_ENDPOINT:-http://llama-server:8081}"
+      SCRAPYARD_LLAMA_ORCHESTRATOR_SLOT: "${SCRAPYARD_LLAMA_ORCHESTRATOR_SLOT:-0}"
+      SCRAPYARD_LLAMA_SUBAGENT_SLOTS: "${SCRAPYARD_LLAMA_SUBAGENT_SLOTS:-1,2,3}"
     volumes:
       - "${SCRAPYARD_REPOSITORY_ROOT_HOST:-./repos}:/repos"
       - "scrapyard-data:/data"

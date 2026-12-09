@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "1",
+  "displayName": "Scrapyard Smart Terminal",
+  "tools": [
+    {
+      "name": "terminal.exec",
+      "group": "shell",
+      "readOnly": false,
+      "roles": ["coder", "verifier"],
+      "implementation": "scrapyard.terminal.exec"
+    },
+    {
+      "name": "terminal.session",
+      "group": "shell",
+      "readOnly": false,
+      "roles": ["coder", "verifier"],
+      "implementation": "scrapyard.terminal.session"
+    }
+  ],
+  "prompts": ["prompts/terminal-safety.md"],
+  "agents": [],
+  "lspProviders": []
+}

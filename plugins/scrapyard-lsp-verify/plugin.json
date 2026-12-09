@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "scrapyard-lsp-verify",
+  "version": "0.3.0",
+  "description": "Diagnostic diffing and compiler-driven refactors for Scrapyard coding agents.",
+  "author": {
+    "name": "Scrapyard Harness Contributors"
+  },
+  "license": "Apache-2.0",
+  "keywords": ["agent-plugins", "lsp", "diagnostics", "refactor"],
+  "extensions": {
+    "io.scrapyard.harness": {
+      "entrypoint": "io.scrapyard.harness/extension.json"
+    }
+  }
+}

@@ -1,22 +1,44 @@
 import {
+  type ActivatedPrompt,
+  type ActivatedSkill,
+  type ApplyPatchInput,
+  type AstRewriteInput,
+  activatedPromptSchema,
+  activatedSkillSchema,
   type EventRecord,
   type EvolutionMetrics,
   type EvolutionProposal,
   eventSchema,
   evolutionMetricSchema,
   evolutionProposalSchema,
+  type InstalledPlugin,
+  installedPluginSchema,
   type JsonRpcRequest,
   type JsonRpcResponse,
   jsonRpcResponseSchema,
+  type LspCheckInput,
+  type LspRefactorInput,
   type MultiAgentResult,
+  type MutationResult,
   multiAgentResultSchema,
+  mutationResultSchema,
   type PlanSpec,
+  type PromptCatalogEntry,
   planSpecSchema,
+  promptCatalogEntrySchema,
   type Session,
+  type SkillCatalogEntry,
   type SteeringMessage,
   sessionSchema,
+  skillCatalogEntrySchema,
   steeringMessageSchema,
+  type TaskRoute,
+  type TermExecInput,
+  type TerminalResult,
+  type TermSessionInput,
   type ToolResult,
+  taskRouteSchema,
+  terminalResultSchema,
   toolResultSchema,
 } from "@scrapyard/protocol";
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -80,6 +102,84 @@ export class ScrapyardClient {
   async act(sessionId: string): Promise<MultiAgentResult> {
     return this.request(`/v1/sessions/${sessionId}/act`, multiAgentResultSchema, {
       method: "POST",
+    });
+  }
+
+  async taskRoute(sessionId: string): Promise<TaskRoute> {
+    return this.request(`/v1/sessions/${sessionId}/task-route`, taskRouteSchema, {});
+  }
+
+  async applyCodePatch(sessionId: string, input: ApplyPatchInput): Promise<MutationResult> {
+    return this.request(`/v1/sessions/${sessionId}/code/apply-patch`, mutationResultSchema, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async astRewrite(sessionId: string, input: AstRewriteInput): Promise<MutationResult> {
+    return this.request(`/v1/sessions/${sessionId}/code/ast-rewrite`, mutationResultSchema, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async lspCheck(sessionId: string, input: LspCheckInput): Promise<unknown> {
+    return this.request(
+      `/v1/sessions/${sessionId}/lsp/check`,
+      { parse: (value: unknown) => value },
+      { method: "POST", body: JSON.stringify(input) },
+    );
+  }
+
+  async lspRefactor(sessionId: string, input: LspRefactorInput): Promise<unknown> {
+    return this.request(
+      `/v1/sessions/${sessionId}/lsp/refactor`,
+      { parse: (value: unknown) => value },
+      { method: "POST", body: JSON.stringify(input) },
+    );
+  }
+
+  async terminalExec(sessionId: string, input: TermExecInput): Promise<TerminalResult> {
+    return this.request(`/v1/sessions/${sessionId}/terminal/exec`, terminalResultSchema, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async terminalSession(sessionId: string, input: TermSessionInput): Promise<TerminalResult> {
+    return this.request(`/v1/sessions/${sessionId}/terminal/session`, terminalResultSchema, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async plugins(): Promise<InstalledPlugin[]> {
+    return this.request("/v1/plugins", installedPluginSchema.array(), {});
+  }
+
+  async skills(sessionId?: string): Promise<SkillCatalogEntry[]> {
+    const query = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : "";
+    return this.request(`/v1/skills${query}`, skillCatalogEntrySchema.array(), {});
+  }
+
+  async activateSkill(name: string, sessionId?: string): Promise<ActivatedSkill> {
+    return this.request("/v1/skills/activate", activatedSkillSchema, {
+      method: "POST",
+      body: JSON.stringify({
+        name,
+        ...(sessionId ? { sessionId } : {}),
+      }),
+    });
+  }
+
+  async prompts(): Promise<PromptCatalogEntry[]> {
+    return this.request("/v1/prompts", promptCatalogEntrySchema.array(), {});
+  }
+
+  async activatePrompt(id: string): Promise<ActivatedPrompt> {
+    return this.request("/v1/prompts/activate", activatedPromptSchema, {
+      method: "POST",
+      body: JSON.stringify({ id }),
     });
   }
 

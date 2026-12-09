@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "1",
+  "displayName": "Scrapyard Code Mutate",
+  "tools": [
+    {
+      "name": "apply_patch",
+      "group": "filesystem",
+      "readOnly": false,
+      "roles": ["coder"],
+      "implementation": "scrapyard.code_mutate.apply_patch"
+    },
+    {
+      "name": "ast_rewrite",
+      "group": "filesystem",
+      "readOnly": false,
+      "roles": ["coder"],
+      "implementation": "scrapyard.code_mutate.ast_rewrite"
+    }
+  ],
+  "prompts": ["prompts/mutate-safely.md"],
+  "agents": [],
+  "lspProviders": []
+}

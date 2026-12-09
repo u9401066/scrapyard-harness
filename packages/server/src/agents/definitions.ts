@@ -1,4 +1,4 @@
-import { promises as fs } from "node:fs";
+import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 import { type AgentDefinition, type AgentRole, agentDefinitionSchema } from "@scrapyard/protocol";
 import { parse } from "yaml";
@@ -10,6 +10,12 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
     description:
       "Read-only OpenCode-style reconnaissance: map dependencies, risks, and verification surfaces.",
     toolGroups: ["filesystem", "git", "search", "lsp"],
+    toolNames: [
+      "code_search.repo_map",
+      "code_search.search",
+      "code_search.symbol_nav",
+      "code_search.read_symbol",
+    ],
     modelRoute: "explorer",
     systemPrompt:
       "Explore independently and return only a structured summary, relevant files, and risks. Never propose or apply a patch. Keep the evidence bounded.",
@@ -22,6 +28,14 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
     description:
       "Codex-style patch-first implementation on an isolated worktree, with deterministic hooks.",
     toolGroups: ["filesystem", "git", "shell", "search", "lsp"],
+    toolNames: [
+      "code_search.search",
+      "code_search.read_symbol",
+      "apply_patch",
+      "ast_rewrite",
+      "lsp_refactor",
+      "terminal.exec",
+    ],
     modelRoute: "coder",
     systemPrompt:
       "Implement the assigned task in the provided isolated worktree. Return one apply_patch-compatible diff. Do not access network, credentials, or unrelated paths.",
@@ -34,6 +48,13 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
     description:
       "Independent verifier that reviews diff, diagnostics, and test evidence without coder reasoning.",
     toolGroups: ["filesystem", "git", "shell", "lsp", "search"],
+    toolNames: [
+      "git.diff",
+      "code_search.symbol_nav",
+      "lsp_check",
+      "terminal.exec",
+      "skills.activate",
+    ],
     modelRoute: "verifier",
     systemPrompt:
       "Review only the final diff, diagnostics, and deterministic test result. Report concrete correctness, scope, and safety failures. Do not rewrite history.",
@@ -46,6 +67,7 @@ export class AgentDefinitionRegistry {
   private readonly defaults = new Map<string, AgentDefinition>(
     DEFAULT_DEFINITIONS.map((definition) => [definition.name, definition]),
   );
+  private readonly installed = new Map<string, AgentDefinition>();
 
   get(name: string, projectDefinitions: readonly AgentDefinition[] = []): AgentDefinition {
     const definitions = this.merged(projectDefinitions);
@@ -94,8 +116,21 @@ export class AgentDefinitionRegistry {
     return definitions;
   }
 
+  loadInstalledDefinitions(filePaths: readonly string[]): AgentDefinition[] {
+    const definitions: AgentDefinition[] = [];
+    for (const filePath of filePaths) {
+      const definition = parseDefinition(readFileSync(filePath, "utf8"), filePath);
+      this.installed.set(definition.name, definition);
+      definitions.push(definition);
+    }
+    return definitions;
+  }
+
   private merged(projectDefinitions: readonly AgentDefinition[]): AgentDefinition[] {
     const definitions = new Map(this.defaults);
+    for (const definition of this.installed.values()) {
+      definitions.set(definition.name, definition);
+    }
     for (const definition of projectDefinitions) {
       definitions.set(definition.name, definition);
     }

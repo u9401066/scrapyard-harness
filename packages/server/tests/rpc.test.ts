@@ -66,6 +66,22 @@ describe("VS Code JSON-RPC node", () => {
         );
         return;
       }
+      if (
+        decoded.method === "node.lsp_refactor" &&
+        (typeof decoded.id === "number" || typeof decoded.id === "string")
+      ) {
+        socket.send(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: decoded.id,
+            result: {
+              action: "rename_symbol",
+              files: ["file:///workspace/src/example.ts"],
+            },
+          }),
+        );
+        return;
+      }
       if (decoded.jsonrpc === "2.0" && typeof decoded.id === "number") {
         handlers.get(decoded.id)?.(decoded as JsonRpcResponse);
       }
@@ -83,7 +99,13 @@ describe("VS Code JSON-RPC node", () => {
 
     const attached = await request("session.attach", { sessionId: session.id });
     expect(attached.error).toBeUndefined();
-    expect(attached.result).toMatchObject({ session: { id: session.id } });
+    expect(attached.result).toMatchObject({
+      session: { id: session.id },
+      taskRoute: {
+        sessionId: session.id,
+        steps: expect.any(Array),
+      },
+    });
     const registered = await request("node.register", {
       nodeId: "vscode-test-node",
       sessionId: session.id,
@@ -128,6 +150,23 @@ describe("VS Code JSON-RPC node", () => {
     });
     expect(localExecution.statusCode).toBe(200);
     expect(localExecution.json()).toEqual({ exitCode: 0, stdout: "ok", stderr: "" });
+
+    const refactored = await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${session.id}/node/lsp_refactor`,
+      payload: {
+        action: "rename_symbol",
+        filePath: "file:///workspace/src/example.ts",
+        line: 1,
+        character: 2,
+        newName: "renamed",
+      },
+    });
+    expect(refactored.statusCode).toBe(200);
+    expect(refactored.json()).toMatchObject({
+      action: "rename_symbol",
+      files: ["file:///workspace/src/example.ts"],
+    });
 
     socket.close();
     await new Promise<void>((resolve) => socket.once("close", () => resolve()));

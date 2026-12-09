@@ -16,6 +16,8 @@
   },
   "dependencies": {
     "@scrapyard/kernel": "0.3.0",
-    "@scrapyard/protocol": "0.3.0"
+    "@scrapyard/protocol": "0.3.0",
+    "yaml": "^2.8.0",
+    "zod": "^4.1.12"
   }
 }

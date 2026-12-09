@@ -3,6 +3,7 @@ import path from "node:path";
 import type { DshPlugin, PluginBus, ToolScope } from "@scrapyard/plugins";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import type { HookRunner } from "../hooks.js";
+import type { SkillRuntime } from "../skills/runtime.js";
 import type { EventStore } from "../store/event-store.js";
 
 export type ExternalCapabilityProvider = {
@@ -35,11 +36,24 @@ export class CapabilityRouter implements ExternalCapabilityProvider {
   }
 }
 
+function objectSchema(
+  properties: Record<string, Record<string, unknown>>,
+  required: string[] = [],
+): Record<string, unknown> {
+  return {
+    type: "object",
+    additionalProperties: false,
+    required,
+    properties,
+  };
+}
+
 export function registerCorePlugins(
   bus: PluginBus,
   backend: GitWorktreeBackend,
   store: EventStore,
   hookRunner: HookRunner,
+  skills: SkillRuntime,
   capabilityProvider?: ExternalCapabilityProvider,
 ): void {
   bus.register(filesystemPlugin(store));
@@ -48,6 +62,7 @@ export function registerCorePlugins(
   bus.register(shellPlugin(backend, hookRunner, store));
   bus.register(externalPlugin("lsp", capabilityProvider));
   bus.register(externalPlugin("mcp", capabilityProvider));
+  bus.register(skillPlugin(skills, store));
 }
 
 function filesystemPlugin(store: EventStore): DshPlugin {
@@ -57,9 +72,16 @@ function filesystemPlugin(store: EventStore): DshPlugin {
     tools: [
       {
         name: "filesystem.read_file",
+        implementation: "scrapyard.filesystem.read_file",
         group: "filesystem",
         description: "Read one UTF-8 file inside the isolated session worktree",
         readOnly: true,
+        inputSchema: objectSchema(
+          {
+            path: { type: "string", minLength: 1 },
+          },
+          ["path"],
+        ),
         execute: async (arguments_, scope) => {
           const worktreePath = scopeWorktree(store, scope);
           const relativePath = requiredString(arguments_, "path");
@@ -90,9 +112,17 @@ function searchPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin
     tools: [
       {
         name: "search.literal",
+        implementation: "scrapyard.search.literal",
         group: "search",
         description: "Search bounded tracked text files for a literal query",
         readOnly: true,
+        inputSchema: objectSchema(
+          {
+            query: { type: "string", minLength: 1 },
+            limit: { type: "integer", minimum: 1, maximum: 200 },
+          },
+          ["query"],
+        ),
         execute: async (arguments_, scope) => {
           const query = requiredString(arguments_, "query");
           const limit = Math.max(1, Math.min(200, Number(arguments_.limit ?? 50)));
@@ -111,9 +141,11 @@ function gitPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin {
     tools: [
       {
         name: "git.status",
+        implementation: "scrapyard.git.status",
         group: "git",
         description: "Return porcelain status for the isolated worktree",
         readOnly: true,
+        inputSchema: objectSchema({}),
         execute: async (_arguments, scope) => {
           const result = await backend.runCommand(scopeWorktree(store, scope), [
             "git",
@@ -126,9 +158,11 @@ function gitPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin {
       },
       {
         name: "git.diff",
+        implementation: "scrapyard.git.diff",
         group: "git",
         description: "Return the current tracked diff",
         readOnly: true,
+        inputSchema: objectSchema({}),
         execute: async (_arguments, scope) => {
           const result = await backend.runCommand(scopeWorktree(store, scope), [
             "git",
@@ -154,10 +188,12 @@ function shellPlugin(
     tools: [
       {
         name: "shell.verify",
+        implementation: "scrapyard.shell.verify",
         group: "shell",
         description: "Run repository-declared OnStop verification hooks",
         readOnly: false,
         roles: ["coder", "verifier"],
+        inputSchema: objectSchema({}),
         execute: async (_arguments, scope) => {
           const worktreePath = scopeWorktree(store, scope);
           const results = await hookRunner.run(worktreePath, "on_stop", "on_stop", {
@@ -172,6 +208,33 @@ function shellPlugin(
   };
 }
 
+function skillPlugin(skills: SkillRuntime, store: EventStore): DshPlugin {
+  return {
+    name: "scrapyard.skills",
+    version: "0.3.0",
+    tools: [
+      {
+        name: "skills.activate",
+        implementation: "scrapyard.skills.activate",
+        group: "search",
+        description: "Load one installed Agent Skill body by its catalog name",
+        readOnly: true,
+        inputSchema: objectSchema(
+          {
+            name: { type: "string", minLength: 1, maxLength: 64 },
+          },
+          ["name"],
+        ),
+        execute: async (arguments_, scope) => {
+          const name = requiredString(arguments_, "name");
+          const run = store.getAgentRun(scope.agentRunId);
+          return skills.activate(name, run.worktreePath ?? undefined);
+        },
+      },
+    ],
+  };
+}
+
 function externalPlugin(group: "lsp" | "mcp", provider?: ExternalCapabilityProvider): DshPlugin {
   return {
     name: `scrapyard.${group}`,
@@ -179,13 +242,22 @@ function externalPlugin(group: "lsp" | "mcp", provider?: ExternalCapabilityProvi
     tools: [
       {
         name: `${group}.call`,
+        implementation: `scrapyard.${group}.call`,
         group,
         description: `Invoke a reverse-RPC ${group.toUpperCase()} capability`,
         readOnly: group === "lsp",
+        inputSchema: objectSchema(
+          {
+            method: { type: "string", minLength: 1 },
+            parameters: { type: "object", additionalProperties: true },
+          },
+          ["method"],
+        ),
         execute: async (arguments_, scope) => {
           if (!provider) {
             throw new Error(`no ${group.toUpperCase()} capability node is attached`);
           }
+
           const method = requiredString(arguments_, "method");
           const parameters =
             arguments_.parameters &&

@@ -1,0 +1,76 @@
+{
+  "schemaVersion": "1",
+  "displayName": "Scrapyard Core DSH",
+  "tools": [
+    {
+      "name": "filesystem.read_file",
+      "group": "filesystem",
+      "readOnly": true,
+      "implementation": "scrapyard.filesystem.read_file"
+    },
+    {
+      "name": "search.literal",
+      "group": "search",
+      "readOnly": true,
+      "implementation": "scrapyard.search.literal"
+    },
+    {
+      "name": "git.status",
+      "group": "git",
+      "readOnly": true,
+      "implementation": "scrapyard.git.status"
+    },
+    {
+      "name": "git.diff",
+      "group": "git",
+      "readOnly": true,
+      "implementation": "scrapyard.git.diff"
+    },
+    {
+      "name": "shell.verify",
+      "group": "shell",
+      "readOnly": false,
+      "roles": ["coder", "verifier"],
+      "implementation": "scrapyard.shell.verify"
+    },
+    {
+      "name": "lsp.call",
+      "group": "lsp",
+      "readOnly": true,
+      "implementation": "scrapyard.lsp.call"
+    },
+    {
+      "name": "mcp.call",
+      "group": "mcp",
+      "readOnly": false,
+      "implementation": "scrapyard.mcp.call"
+    },
+    {
+      "name": "skills.activate",
+      "group": "search",
+      "readOnly": true,
+      "implementation": "scrapyard.skills.activate"
+    }
+  ],
+  "prompts": [
+    "prompts/orchestrator.md",
+    "prompts/explorer.md",
+    "prompts/coder.md",
+    "prompts/verifier.md"
+  ],
+  "agents": [
+    "agents/orchestrator.md",
+    "agents/explorer.md",
+    "agents/coder.md",
+    "agents/verifier.md"
+  ],
+  "lspProviders": [
+    {
+      "id": "vscode-native",
+      "kind": "vscode-node",
+      "languages": ["*"],
+      "operations": ["getDiagnostics", "getDefinition", "findReferences", "hoverType"],
+      "priority": 10
+    }
+  ]
+}

@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+export * from "./tools/code-search.js";
+export * from "./tools/lsp-verify.js";
+export * from "./tools/mutate.js";
+export * from "./tools/terminal.js";
+
 export const HARNESS_VERSION = "0.3.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
@@ -138,6 +143,32 @@ export const agentRunSchema = z
   .strict();
 export type AgentRunRecord = z.infer<typeof agentRunSchema>;
 
+export const taskRouteSchema = z
+  .object({
+    sessionId: z.string().uuid(),
+    workflowMode: workflowModeSchema,
+    status: sessionStatusSchema,
+    objective: z.string().nullable(),
+    steps: z.array(
+      z
+        .object({
+          id: z.string().uuid(),
+          title: z.string(),
+          status: taskStatusSchema,
+          verification: z.string().nullable(),
+          dependencies: z.array(z.string().uuid()),
+          assignedRunId: z.string().uuid().nullable(),
+          attempt: z.number().int().nonnegative(),
+          error: z.string().nullable(),
+        })
+        .strict(),
+    ),
+    agentRuns: z.array(agentRunSchema),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type TaskRoute = z.infer<typeof taskRouteSchema>;
+
 export const checkpointSchema = z
   .object({
     id: z.string().uuid(),
@@ -191,6 +222,39 @@ export const toolResultSchema = z
   .strict();
 export type ToolResult = z.infer<typeof toolResultSchema>;
 
+export const mutationResultSchema = z
+  .object({
+    toolResult: toolResultSchema.nullable(),
+    introducedDiagnostics: z.array(
+      z
+        .object({
+          file: z.string(),
+          line: z.number().int(),
+          character: z.number().int(),
+          message: z.string(),
+          category: z.enum(["error", "warning", "suggestion", "message"]),
+          code: z.number().int(),
+        })
+        .strict(),
+    ),
+    files: z.array(z.string()),
+    dryRun: z.boolean(),
+    preview: z.string().optional(),
+  })
+  .strict();
+export type MutationResult = z.infer<typeof mutationResultSchema>;
+
+export const lspRefactorResultSchema = z
+  .object({
+    toolResult: toolResultSchema,
+    title: z.string(),
+    files: z.array(z.string()),
+    changes: z.number().int().nonnegative(),
+    introducedDiagnostics: mutationResultSchema.shape.introducedDiagnostics,
+  })
+  .strict();
+export type LspRefactorApiResult = z.infer<typeof lspRefactorResultSchema>;
+
 export const multiAgentResultSchema = z
   .object({
     sessionId: z.string().uuid(),
@@ -210,6 +274,7 @@ export const agentDefinitionSchema = z
     role: agentRoleSchema,
     description: z.string().trim().min(1).max(2_000),
     toolGroups: z.array(toolGroupSchema).max(6),
+    toolNames: z.array(z.string().min(1)).max(10).default([]),
     modelRoute: z.string().trim().min(1).max(200),
     systemPrompt: z.string().trim().min(1).max(20_000),
     maxParallel: z.number().int().positive().max(32).default(1),
@@ -296,6 +361,14 @@ export const ideQuerySchema = z.discriminatedUnion("operation", [
     .object({
       operation: z.literal("getDiagnostics"),
       uri: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal("getDefinition"),
+      uri: z.string(),
+      line: z.number().int().nonnegative(),
+      character: z.number().int().nonnegative(),
     })
     .strict(),
   z
@@ -394,9 +467,102 @@ export const rpcMethodSchema = z.enum([
   "checkpoint.restore",
   "approval.resolve",
   "node.ide_query",
+  "node.lsp_refactor",
   "node.apply_patch",
   "node.exec_sandbox",
 ]);
+
+export const pluginDiagnosticSchema = z
+  .object({
+    severity: z.enum(["warning", "error"]),
+    component: z.enum(["plugin", "skills", "mcp", "extension"]),
+    code: z.string(),
+    path: z.string().optional(),
+    message: z.string(),
+  })
+  .strict();
+
+export const installedPluginSchema = z
+  .object({
+    name: z.string(),
+    version: z.string().nullable(),
+    description: z.string().nullable(),
+    root: z.string(),
+    skills: z.array(z.string()),
+    mcpServers: z.array(z.string()),
+    tools: z.array(
+      z
+        .object({
+          name: z.string(),
+          group: toolGroupSchema,
+          readOnly: z.boolean(),
+          implementation: z.string(),
+        })
+        .strict(),
+    ),
+    diagnostics: z.array(pluginDiagnosticSchema),
+  })
+  .strict();
+export type InstalledPlugin = z.infer<typeof installedPluginSchema>;
+
+export const skillCatalogEntrySchema = z
+  .object({
+    name: z.string(),
+    description: z.string(),
+    plugin: z.string(),
+    location: z.string(),
+  })
+  .strict();
+export type SkillCatalogEntry = z.infer<typeof skillCatalogEntrySchema>;
+
+export const activatedSkillSchema = z
+  .object({
+    name: z.string(),
+    description: z.string(),
+    plugin: z.string(),
+    instructions: z.string(),
+  })
+  .strict();
+export type ActivatedSkill = z.infer<typeof activatedSkillSchema>;
+
+export const promptCatalogEntrySchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    plugin: z.string(),
+    path: z.string(),
+  })
+  .strict();
+export type PromptCatalogEntry = z.infer<typeof promptCatalogEntrySchema>;
+
+export const activatedPromptSchema = promptCatalogEntrySchema.extend({
+  content: z.string(),
+});
+export type ActivatedPrompt = z.infer<typeof activatedPromptSchema>;
+
+export const lspProviderCatalogSchema = z
+  .object({
+    id: z.string(),
+    kind: z.enum(["vscode-node", "stdio"]),
+    languages: z.array(z.string()),
+    operations: z.array(z.enum(["getDiagnostics", "getDefinition", "findReferences", "hoverType"])),
+    priority: z.number().int(),
+  })
+  .strict();
+export type LspProviderCatalogEntry = z.infer<typeof lspProviderCatalogSchema>;
+
+export const activateSkillRequestSchema = z
+  .object({
+    name: z.string().min(1).max(64),
+    sessionId: z.string().uuid().optional(),
+  })
+  .strict();
+
+export const activatePromptRequestSchema = z
+  .object({
+    id: z.string().min(1).max(200),
+  })
+  .strict();
 
 export const createSessionRequestSchema = z
   .object({

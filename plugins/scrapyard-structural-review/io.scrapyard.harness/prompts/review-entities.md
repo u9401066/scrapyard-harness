@@ -1,0 +1,1 @@
+Review the structural entity report before the raw line diff. Ignore formatting-only files. For each modified, moved, or renamed entity, verify the signature, call/dependency direction, and diagnostic delta.

@@ -1,8 +1,16 @@
 import websocket from "@fastify/websocket";
+import type { NodeIncomingMessageLike } from "@modelcontextprotocol/node";
+import type { ToolScope } from "@scrapyard/plugins";
 import {
+  activatedPromptSchema,
+  activatedSkillSchema,
+  activatePromptRequestSchema,
+  activateSkillRequestSchema,
   agentRunSchema,
+  applyPatchInputSchema,
   applyPatchRequestSchema,
   approvalRequestSchema,
+  astRewriteInputSchema,
   chatCompletionRequestSchema,
   checkpointSchema,
   createSessionRequestSchema,
@@ -15,16 +23,29 @@ import {
   generatePlanRequestSchema,
   HARNESS_VERSION,
   ideQuerySchema,
+  installedPluginSchema,
+  lspCheckInputSchema,
+  lspProviderCatalogSchema,
+  lspRefactorInputSchema,
+  lspRefactorResultSchema,
   multiAgentResultSchema,
+  mutationResultSchema,
   nodeExecRequestSchema,
   planSpecSchema,
+  pluginDiagnosticSchema,
+  promptCatalogEntrySchema,
   restoreCheckpointRequestSchema,
   sessionParamsSchema,
   sessionSchema,
+  skillCatalogEntrySchema,
   steeringMessageSchema,
   steeringRequestSchema,
   submitPlanRequestSchema,
+  taskRouteSchema,
   taskSchema,
+  termExecInputSchema,
+  terminalResultSchema,
+  termSessionInputSchema,
   toolResultSchema,
 } from "@scrapyard/protocol";
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -49,6 +70,7 @@ import {
 import type { PlanningModel } from "../model/types.js";
 import { ContinuousRunner } from "../persistence/continuous-runner.js";
 import { createServices, type Services } from "../services.js";
+import { createScrapyardMcpNodeHandler } from "./mcp-server.js";
 import { OpenAiCompatibilityGateway, openAiCompletion, openAiSse } from "./openai-gateway.js";
 import { JsonRpcHost } from "./rpc.js";
 
@@ -83,7 +105,11 @@ declare module "fastify" {
 
 export function createApp(settings: Settings, planningModel?: PlanningModel): FastifyInstance {
   const services = createServices(settings, planningModel);
-  const openAiGateway = new OpenAiCompatibilityGateway(services.store, services.engine);
+  const openAiGateway = new OpenAiCompatibilityGateway(
+    services.store,
+    services.engine,
+    services.skills,
+  );
   const continuousRunner = settings.continuousEnabled
     ? new ContinuousRunner(services.store, services.multiAgent, {
         intervalMs: settings.continuousIntervalMs,
@@ -100,16 +126,37 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
     .withTypeProvider<ZodTypeProvider>();
   app.decorate("services", services);
   const rpc = new JsonRpcHost(services);
-  services.capabilityRouter.setProvider("lsp", rpc);
+  for (const plugin of services.agentPlugins.list()) {
+    for (const provider of plugin.harnessExtension?.lspProviders ?? []) {
+      if (provider.kind !== "vscode-node") {
+        continue;
+      }
+      services.lspProviders.register({
+        ...provider,
+        invoke: (query, scope) => rpc.callNode(scope.sessionId, "node.ide_query", { ...query }),
+      });
+    }
+  }
   app.addHook("onClose", async () => {
     await continuousRunner?.stop();
     rpc.close();
+    await services.mcpHub.close();
+    await services.lspProviders.close();
+    await services.smartTerminal?.close();
     services.store.close();
   });
   app.addHook("onReady", async () => {
     continuousRunner?.start();
   });
   registerErrorHandler(app);
+  const mcpNodeHandler = createScrapyardMcpNodeHandler(services);
+  app.all("/mcp", async (request, reply) => {
+    reply.hijack();
+    if (!request.raw.method) {
+      request.raw.method = request.method;
+    }
+    await mcpNodeHandler(request.raw as NodeIncomingMessageLike, reply.raw, request.body);
+  });
 
   app.register(async (instance) => {
     await instance.register(websocket);
@@ -160,6 +207,20 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
         return rpc.callNode(request.params.sessionId, "node.exec_sandbox", request.body);
       },
     );
+
+    app.post(
+      "/v1/sessions/:sessionId/node/lsp_refactor",
+      {
+        schema: {
+          params: sessionParamsSchema,
+          body: lspRefactorInputSchema,
+        },
+      },
+      async (request) => {
+        services.policy.requireApplyPatch(services.engine.getSession(request.params.sessionId));
+        return rpc.callNode(request.params.sessionId, "node.lsp_refactor", request.body);
+      },
+    );
   });
 
   app.get(
@@ -180,6 +241,27 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
       harnessVersion: HARNESS_VERSION,
       database: settings.databasePath,
     }),
+  );
+
+  app.get(
+    "/v1/llama/slots/:slotId",
+    {
+      schema: {
+        params: z.object({ slotId: z.coerce.number().int().nonnegative() }).strict(),
+        response: {
+          200: z
+            .object({
+              slotId: z.number().int(),
+              nPast: z.number().int().nullable(),
+              cacheTokens: z.number().int().nullable(),
+              contextSize: z.number().int().nullable(),
+              isProcessing: z.boolean(),
+            })
+            .strict(),
+        },
+      },
+    },
+    async (request) => services.llamaContext.inspectSlotHealth(request.params.slotId),
   );
 
   app.get("/v1/models", { schema: { response: { 200: modelsSchema } } }, async () => ({
@@ -371,6 +453,242 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
   );
 
   app.get(
+    "/v1/sessions/:sessionId/task-route",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        response: { 200: taskRouteSchema },
+      },
+    },
+    async (request) => services.engine.taskRoute(request.params.sessionId),
+  );
+
+  app.get(
+    "/v1/plugins",
+    { schema: { response: { 200: z.array(installedPluginSchema) } } },
+    async () =>
+      services.agentPlugins.list().map((plugin) => ({
+        name: plugin.manifest.name,
+        version: plugin.manifest.version ?? null,
+        description: plugin.manifest.description ?? null,
+        root: plugin.root,
+        skills: plugin.skills.map((skill) => skill.name),
+        mcpServers: plugin.mcpServers.map((server) => server.name),
+        tools:
+          plugin.harnessExtension?.tools.map((tool) => ({
+            name: tool.name,
+            group: tool.group,
+            readOnly: tool.readOnly,
+            implementation: tool.implementation,
+          })) ?? [],
+        diagnostics: plugin.diagnostics,
+      })),
+  );
+
+  app.get(
+    "/v1/plugins/diagnostics",
+    { schema: { response: { 200: z.array(pluginDiagnosticSchema) } } },
+    async () => services.agentPlugins.diagnostics(),
+  );
+
+  app.get(
+    "/v1/skills",
+    {
+      schema: {
+        querystring: z.object({ sessionId: z.string().uuid().optional() }).strict(),
+        response: { 200: z.array(skillCatalogEntrySchema) },
+      },
+    },
+    async (request) => {
+      const worktree = request.query.sessionId
+        ? services.engine.getSession(request.query.sessionId).worktreePath
+        : undefined;
+      return services.skills.catalog(worktree).map((skill) => ({
+        name: skill.name,
+        description: skill.description,
+        plugin: skill.source,
+        location: skill.location,
+      }));
+    },
+  );
+
+  app.post(
+    "/v1/skills/activate",
+    {
+      schema: {
+        body: activateSkillRequestSchema,
+        response: { 200: activatedSkillSchema },
+      },
+    },
+    async (request) => {
+      const worktree = request.body.sessionId
+        ? services.engine.getSession(request.body.sessionId).worktreePath
+        : undefined;
+      const skill = services.skills.activate(request.body.name, worktree);
+      return {
+        name: skill.name,
+        description: skill.description,
+        plugin: skill.source,
+        instructions: skill.instructions,
+      };
+    },
+  );
+
+  app.get(
+    "/v1/prompts",
+    { schema: { response: { 200: z.array(promptCatalogEntrySchema) } } },
+    async () => services.prompts.list(),
+  );
+
+  app.get(
+    "/v1/lsp-providers",
+    { schema: { response: { 200: z.array(lspProviderCatalogSchema) } } },
+    async () => services.lspProviders.catalog(),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/terminal/exec",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: termExecInputSchema,
+        response: { 200: terminalResultSchema },
+      },
+    },
+    async (request) => {
+      if (!services.smartTerminal) {
+        throw new WorkflowConflictError("Smart Terminal plugin is not installed");
+      }
+      const agentRunId = services.store.getOrchestratorRunId(request.params.sessionId);
+      return services.smartTerminal.exec(
+        {
+          sessionId: request.params.sessionId,
+          agentRunId,
+          role: "orchestrator",
+          groups: ["shell"],
+        },
+        request.body,
+      );
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/terminal/session",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: termSessionInputSchema,
+        response: { 200: terminalResultSchema },
+      },
+    },
+    async (request) => {
+      if (!services.smartTerminal) {
+        throw new WorkflowConflictError("Smart Terminal plugin is not installed");
+      }
+      const agentRunId = services.store.getOrchestratorRunId(request.params.sessionId);
+      return services.smartTerminal.session(
+        {
+          sessionId: request.params.sessionId,
+          agentRunId,
+          role: "orchestrator",
+          groups: ["shell"],
+        },
+        request.body,
+      );
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/code/apply-patch",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: applyPatchInputSchema,
+        response: { 200: mutationResultSchema },
+      },
+    },
+    async (request) => {
+      if (!services.codeMutation) {
+        throw new WorkflowConflictError("code-mutate plugin is not installed");
+      }
+      return services.codeMutation.applyPatch(
+        serviceScope(services, request.params.sessionId),
+        request.body,
+      );
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/code/ast-rewrite",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: astRewriteInputSchema,
+        response: { 200: mutationResultSchema },
+      },
+    },
+    async (request) => {
+      if (!services.codeMutation) {
+        throw new WorkflowConflictError("code-mutate plugin is not installed");
+      }
+      return services.codeMutation.astRewrite(
+        serviceScope(services, request.params.sessionId),
+        request.body,
+      );
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/lsp/check",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: lspCheckInputSchema,
+      },
+    },
+    async (request) => {
+      if (!services.lspVerify) {
+        throw new WorkflowConflictError("lsp-verify plugin is not installed");
+      }
+      return services.lspVerify.check(
+        serviceScope(services, request.params.sessionId),
+        request.body,
+      );
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/lsp/refactor",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: lspRefactorInputSchema,
+        response: { 200: lspRefactorResultSchema },
+      },
+    },
+    async (request) => {
+      if (!services.lspVerify) {
+        throw new WorkflowConflictError("lsp-verify plugin is not installed");
+      }
+      return services.lspVerify.refactor(
+        serviceScope(services, request.params.sessionId),
+        request.body,
+      );
+    },
+  );
+
+  app.post(
+    "/v1/prompts/activate",
+    {
+      schema: {
+        body: activatePromptRequestSchema,
+        response: { 200: activatedPromptSchema },
+      },
+    },
+    async (request) => services.prompts.activate(request.body.id),
+  );
+
+  app.get(
     "/v1/sessions/:sessionId/agent-runs",
     {
       schema: {
@@ -512,4 +830,13 @@ function sendError(
   error: Error,
 ): FastifyReply {
   return reply.code(statusCode).send(errorSchema.parse({ error: error.message, kind }));
+}
+
+function serviceScope(services: Services, sessionId: string): ToolScope {
+  return {
+    sessionId,
+    agentRunId: services.store.getOrchestratorRunId(sessionId),
+    role: "coder",
+    groups: ["filesystem", "lsp"],
+  };
 }

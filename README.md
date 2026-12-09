@@ -30,6 +30,14 @@ packages/
 ├── client/          # Typed REST client + browser/VS Code JSON-RPC client
 ├── server/          # Stateful control plane and all execution backends
 └── vscode-client/   # Thin VS Code node: LSP, native diff, patch/terminal approval
+
+plugins/
+├── scrapyard-core/          # Agent Plugins 1.0 Skills + MCP control plane
+├── scrapyard-code-search/   # Repo map, search, graph, and symbol navigation
+├── scrapyard-code-mutate/   # Atomic fuzzy patch and AST rewrite
+├── scrapyard-lsp-verify/    # Diagnostic delta and compiler refactors
+├── scrapyard-structural-review/ # Agent-first entity diff and merge
+└── scrapyard-smart-terminal/ # Finite exec and persistent PTY sessions
 ```
 
 Server modules:
@@ -67,6 +75,21 @@ store/         SQLite WAL Event Store and task/lease/evolution tables
   separate worktree shadows/replays successful patch traces; only a verified
   proposal can be applied, and `EVOLUTION_ACCEPTED` is explicit. It never pushes
   Git automatically.
+- **Portable plugins:** `plugin.json`, `skills/*/SKILL.md`, and optional
+  `mcp.json` are validated by the Agent Plugins 1.0 loader. Client-owned
+  agents, prompts, tools, hooks, terminal, and LSP providers stay under
+  `io.scrapyard.harness/`.
+- **Project instructions and skills:** `.agents/skills/`,
+  `.scrapyard/skills/`, and scoped `AGENTS.md` are loaded on demand without
+  changing the stable system prefix.
+- **Coding intelligence:** TypeScript Repo Map/graph, ripgrep, ast-grep,
+  Orama hybrid search, TypeScript LanguageService, LSP, and Git co-change.
+- **Coding mutation and verification:** fuzzy `apply_patch`, `ast_rewrite`,
+  diagnostic-delta checks, safe rename, quick fix, and organize-import edits.
+- **Structural review:** Verifier receives compact TS/JS entity diffs; disjoint
+  candidate edits can be three-way merged at entity boundaries.
+- **Task Route:** REST/Open WebUI and VS Code consume one task DAG, dependency
+  status, and agent-run evidence contract.
 
 See [Spec v0.3 coverage](docs/spec-v0.3-coverage.md) for exact implementation
 boundaries and non-goals.

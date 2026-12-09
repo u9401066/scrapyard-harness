@@ -2,75 +2,73 @@ version: 1
 mode: public-concept-reference-only
 note: >
   No upstream source code is copied. Public repository concepts are implemented
-  independently in TypeScript under Apache-2.0.
+  independently in TypeScript under Apache-2.0. Runtime references are limited
+  to MIT or Apache-2.0 projects; normative standard documents may be read but
+  are not copied into runtime code.
 
 references:
-  - name: pi
+  - name: agent-plugins-spec
+    repository: https://github.com/agentplugins/agent-plugins-spec
+    revision: 68f7a78ff1fe9f6702832a286ceb378667224169
+    license: Apache-2.0-code-CC-BY-4.0-docs
     extraction_scope:
-      - stable microkernel loop
-      - bounded tool observations
-    current_adaptation: packages/kernel
-    adaptation_decision: independent-typeScript-implementation
-    source_policy: public-reference-only-no-copy
-
-  - name: opencode
-    extraction_scope:
-      - read-only exploration
-      - repository/LSP investigation patterns
+      - Agent Plugins 1.0 plugin.json and mcp.json contracts
+      - fixed skill/MCP discovery
+      - path containment and client conformance
     current_adaptation:
-      - .scrapyard/agents/explorer.md
-      - packages/server/src/agents
-    adaptation_decision: independent-typeScript-implementation
+      - packages/plugins/src/agent-plugin.ts
+      - plugins/
+    adaptation_decision: normative-interface-reference
     source_policy: public-reference-only-no-copy
 
-  - name: codex
+  - name: agentskills
+    repository: https://github.com/agentskills/agentskills
+    revision: 83021e2be457a9b6679148719c1f6074f0ad975e
+    license: Apache-2.0
     extraction_scope:
-      - patch-first implementation
-      - isolated worktree validation
+      - SKILL.md frontmatter
+      - progressive disclosure
+      - project/global skill discovery
     current_adaptation:
-      - .scrapyard/agents/coder.md
-      - packages/server/src/backends/git-worktree.ts
-    adaptation_decision: independent-typeScript-adapter-and-contract
+      - packages/plugins/src/agent-plugin.ts
+      - packages/server/src/skills/runtime.ts
+    adaptation_decision: independent-typeScript-implementation
     source_policy: public-reference-only-no-copy
 
-  - name: cline
+  - name: agents-md
+    repository: https://github.com/agentsmd/agents.md
+    revision: d001185d792eb6402a58e4cbef1c228b309ec25d
+    license: MIT
     extraction_scope:
-      - Plan/Act
-      - checkpoints
-      - Memory Bank
-      - approval policy
+      - predictable AGENTS.md project instructions
+      - scoped nested instructions
     current_adaptation:
-      - packages/server/src/workflow
-      - packages/server/src/store
-      - .scrapyard/memory
+      - AGENTS.md
+      - packages/server/src/instructions.ts
     adaptation_decision: independent-typeScript-implementation
     source_policy: public-reference-only-no-copy
 
-  - name: openclaw
+  - name: modelcontextprotocol-typescript-sdk
+    repository: https://github.com/modelcontextprotocol/typescript-sdk
+    revision: afbf9de8303246c7af7a60fa5baa5c85fe6e20db
+    license: Apache-2.0
     extraction_scope:
-      - persistent scheduler
-      - heartbeat and lease recovery
-    current_adaptation: packages/server/src/persistence
-    adaptation_decision: independent-typeScript-implementation
-    source_policy: public-reference-only-no-copy
-
-  - name: claude-code
-    extraction_scope:
-      - isolated subagents
-      - shared tasks
-      - deterministic hooks
-      - declarative agents
+      - MCP client stdio/Streamable HTTP lifecycle
+      - server tool registration
+      - transport isolation
     current_adaptation:
-      - packages/server/src/agents
-      - .scrapyard/agents
-    adaptation_decision: public-workflow-concepts-only
-    source_policy: proprietary-or-private-source-is-not-used
+      - packages/server/src/mcp/hub.ts
+      - packages/server/src/http/mcp-server.ts
+    adaptation_decision: dependency-use-plus-independent-integration
+    source_policy: Apache-2.0-npm-dependency-no-source-copy
 
-  - name: harness2
+  - name: difftastic
+    repository: https://github.com/Wilfred/difftastic
+    revision: 6201bc988aba1f5fc49cd0799461fba2aed5e0cf
+    license: MIT
     extraction_scope:
-      - trace analysis
-      - shadow replay
-      - manifest evolution
-    current_adaptation: packages/server/src/meta-harness.ts
-    adaptation_decision: independent-typeScript-implementation
-    source_policy: no-upstream-source-claim
+      - structural syntax diff
+      - formatting-noise reduction
+    current_adaptation: packages/server/src/code-review
+    adaptation_decision: independently-implemented-TS-entity-review
+    source_policy: no-binary-bundle-no-source-copy

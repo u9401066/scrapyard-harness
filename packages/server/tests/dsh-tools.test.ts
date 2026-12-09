@@ -14,7 +14,16 @@ describe("DSH core tools", () => {
     await fs.writeFile(path.join(fixture.repoPath, ".env"), "SECRET=do-not-expose\n");
     await fs.writeFile(path.join(fixture.root, "outside.txt"), "outside secret\n");
     await fs.symlink(path.join(fixture.root, "outside.txt"), path.join(fixture.repoPath, "link"));
-    await execa("git", ["add", "-f", ".env", "link"], { cwd: fixture.repoPath });
+    await fs.mkdir(path.join(fixture.repoPath, ".agents", "skills", "project-check"), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(fixture.repoPath, ".agents", "skills", "project-check", "SKILL.md"),
+      "---\nname: project-check\ndescription: Run the project-specific verification checklist.\n---\nRead this repository AGENTS.md first, then run the narrow test.\n",
+    );
+    await execa("git", ["add", "-f", ".env", "link", ".agents"], {
+      cwd: fixture.repoPath,
+    });
     await execa("git", ["commit", "-m", "sensitive fixture"], {
       cwd: fixture.repoPath,
     });
@@ -80,6 +89,29 @@ describe("DSH core tools", () => {
         turn,
       ),
     ).resolves.toEqual([]);
+    const skill = await scoped.execute(
+      {
+        id: randomUUID(),
+        name: "skills.activate",
+        group: "search",
+        arguments: { name: "project-check" },
+      },
+      turn,
+    );
+    expect(skill).toMatchObject({
+      name: "project-check",
+      source: "project",
+      instructions: expect.stringContaining("AGENTS.md"),
+    });
+    expect(
+      services.agentPlugins.diagnostics().filter((diagnostic) => diagnostic.severity === "error"),
+    ).toEqual([]);
+    expect(services.prompts.list()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "code-localization" }),
+        expect.objectContaining({ name: "terminal-safety" }),
+      ]),
+    );
     services.store.close();
   });
 });

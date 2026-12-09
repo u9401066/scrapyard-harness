@@ -1,19 +1,24 @@
 import type { KernelTurn, ToolExecutor } from "@scrapyard/kernel";
 import type { AgentRole, ToolGroup, ToolRequest } from "@scrapyard/protocol";
 
+export * from "./agent-plugin.js";
+
 export type ToolScope = {
   sessionId: string;
   agentRunId: string;
   role: AgentRole;
   groups: readonly ToolGroup[];
+  toolNames?: readonly string[];
 };
 
 export type DshTool = {
   name: string;
   group: ToolGroup;
   description: string;
+  implementation?: string;
   readOnly: boolean;
   roles?: readonly AgentRole[];
+  inputSchema?: Record<string, unknown>;
   execute: (arguments_: Record<string, unknown>, scope: ToolScope) => Promise<unknown>;
 };
 
@@ -77,6 +82,7 @@ export class PluginBus implements ToolExecutor {
     }
     return (
       this.scope.groups.includes(tool.group) &&
+      (this.scope.toolNames === undefined || this.scope.toolNames.includes(tool.name)) &&
       (tool.roles === undefined || tool.roles.includes(this.scope.role))
     );
   }

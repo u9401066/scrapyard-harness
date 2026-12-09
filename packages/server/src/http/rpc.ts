@@ -82,7 +82,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
 
   async callNode(
     sessionId: string,
-    method: "node.ide_query" | "node.apply_patch" | "node.exec_sandbox",
+    method: "node.ide_query" | "node.lsp_refactor" | "node.apply_patch" | "node.exec_sandbox",
     parameters: Record<string, unknown>,
   ): Promise<unknown> {
     const state = this.sessionNodes.get(sessionId);
@@ -203,6 +203,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       session: this.services.store.getSession(sessionId),
       events: this.services.store.listEvents(sessionId, 0, 500),
       tasks: this.services.store.listTasks(sessionId),
+      taskRoute: this.services.engine.taskRoute(sessionId),
       checkpoints: this.services.store.listCheckpoints(sessionId),
     };
   }
@@ -218,7 +219,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
               event: "event.stream",
               payload: {
                 event,
-                tasks: this.services.store.listTasks(sessionId),
+                taskRoute: this.services.engine.taskRoute(sessionId),
               },
             }),
           );

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "scrapyard-core",
+  "version": "0.3.0",
+  "description": "Portable skills and MCP access for the scrapyard-harness coding control plane.",
+  "author": {
+    "name": "Scrapyard Harness Contributors"
+  },
+  "homepage": "https://github.com/u9401066/scrapyard-harness",
+  "repository": "https://github.com/u9401066/scrapyard-harness",
+  "license": "Apache-2.0",
+  "keywords": ["agent-plugins", "coding-agent", "mcp", "skills", "scrapyard"],
+  "extensions": {
+    "io.scrapyard.harness": {
+      "entrypoint": "io.scrapyard.harness/extension.json"
+    }
+  }
+}

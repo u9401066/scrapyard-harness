@@ -5,12 +5,14 @@ import type {
   PlanSpec,
   Session,
   SteeringMessage,
+  TaskRoute,
   ToolResult,
 } from "@scrapyard/protocol";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import type { RepositoryRegistry } from "../backends/repository-registry.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { HookRunner } from "../hooks.js";
+import { InstructionLoader } from "../instructions.js";
 import type { PlanningModel } from "../model/types.js";
 import { ToolPolicy } from "../policy.js";
 import type { EventStore } from "../store/event-store.js";
@@ -25,6 +27,7 @@ export class WorkflowEngine {
     private readonly hookRunner: HookRunner,
     private readonly planningModel: PlanningModel,
     private readonly policy: ToolPolicy = new ToolPolicy(),
+    private readonly instructions = new InstructionLoader(),
   ) {}
 
   async createSession(repoId: string, externalChatId?: string): Promise<Session> {
@@ -51,6 +54,29 @@ export class WorkflowEngine {
 
   listSessions(): Session[] {
     return this.store.listSessions();
+  }
+
+  taskRoute(sessionId: string): TaskRoute {
+    const session = this.store.getSession(sessionId);
+    return {
+      sessionId,
+      workflowMode: session.workflowMode,
+      status: session.status,
+      objective: session.plan?.objective ?? null,
+      steps: this.store.listTasks(sessionId).map((task) => ({
+        id: task.id,
+        title: task.title,
+        status: task.status,
+        verification:
+          typeof task.artifact?.verification === "string" ? task.artifact.verification : null,
+        dependencies: task.dependencies,
+        assignedRunId: task.assignedRunId,
+        attempt: task.attempt,
+        error: task.error,
+      })),
+      agentRuns: this.store.listAgentRuns(sessionId),
+      updatedAt: session.updatedAt,
+    };
   }
 
   async steer(
@@ -92,7 +118,13 @@ export class WorkflowEngine {
       const started = performance.now();
       try {
         const summary = await this.backend.repositorySummary(session.worktreePath);
-        const generation = await this.planningModel.generatePlan(objective, summary);
+        const instructions = this.instructions.load(session.worktreePath);
+        const generation = await this.planningModel.generatePlan(
+          objective,
+          instructions.content
+            ? `${summary}\n\nAGENTS.md instructions:\n${instructions.content}`
+            : summary,
+        );
         this.store.recordPlan(sessionId, runId, generation.plan);
         this.store.finishAgentRun(runId, {
           status: "completed",

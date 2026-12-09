@@ -64,6 +64,16 @@ describe("HTTP control plane", () => {
     });
     expect(resumed.statusCode).toBe(200);
     expect(resumed.json()).toEqual({ state: "idle", toolResult: null });
+    const route = await app.inject({
+      method: "GET",
+      url: `/v1/sessions/${session.id}/task-route`,
+    });
+    expect(route.statusCode).toBe(200);
+    expect(route.json()).toMatchObject({
+      sessionId: session.id,
+      workflowMode: "ACT",
+      steps: [expect.objectContaining({ status: "PENDING" })],
+    });
     await app.close();
   });
 
@@ -108,6 +118,45 @@ describe("HTTP control plane", () => {
     });
     expect(approval.statusCode).toBe(200);
     expect(approval.json().choices[0].message.content).toContain("ACT");
+
+    const tasks = await app.inject({
+      method: "POST",
+      url: "/v1/chat/completions",
+      payload: {
+        model: "scrapyard/demo (remote)",
+        chat_id: "webui-chat-1",
+        stream: false,
+        messages: [{ role: "user", content: "/tasks" }],
+      },
+    });
+    expect(tasks.statusCode).toBe(200);
+    expect(tasks.json().choices[0].message.content).toContain("Update hello.txt");
+
+    const skills = await app.inject({
+      method: "POST",
+      url: "/v1/chat/completions",
+      payload: {
+        model: "scrapyard/demo (remote)",
+        chat_id: "webui-chat-1",
+        stream: false,
+        messages: [{ role: "user", content: "/skills" }],
+      },
+    });
+    expect(skills.statusCode).toBe(200);
+    expect(skills.json().choices[0].message.content).toContain("scrapyard-code-search");
+
+    const activated = await app.inject({
+      method: "POST",
+      url: "/v1/chat/completions",
+      payload: {
+        model: "scrapyard/demo (remote)",
+        chat_id: "webui-chat-1",
+        stream: false,
+        messages: [{ role: "user", content: "/skill code-search" }],
+      },
+    });
+    expect(activated.statusCode).toBe(200);
+    expect(activated.json().choices[0].message.content).toContain("Activated skill");
 
     const status = await app.inject({
       method: "POST",

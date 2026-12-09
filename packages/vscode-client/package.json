@@ -16,7 +16,8 @@
     "onCommand:scrapyard.attachSession",
     "onCommand:scrapyard.steerSession",
     "onCommand:scrapyard.approvePlan",
-    "onCommand:scrapyard.restoreCheckpoint"
+    "onCommand:scrapyard.restoreCheckpoint",
+    "onView:scrapyard.taskRoute"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -38,6 +39,14 @@
         "title": "Scrapyard: Restore Checkpoint"
       }
     ],
+    "views": {
+      "explorer": [
+        {
+          "id": "scrapyard.taskRoute",
+          "name": "Scrapyard Task Route"
+        }
+      ]
+    },
     "configuration": {
       "title": "Scrapyard Harness",
       "properties": {

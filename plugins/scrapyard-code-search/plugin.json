@@ -1,0 +1,18 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "scrapyard-code-search",
+  "version": "0.3.0",
+  "description": "Graph-guided TypeScript code localization for low-context coding agents.",
+  "author": {
+    "name": "Scrapyard Harness Contributors"
+  },
+  "homepage": "https://github.com/u9401066/scrapyard-harness",
+  "repository": "https://github.com/u9401066/scrapyard-harness",
+  "license": "Apache-2.0",
+  "keywords": ["coding-agent", "code-search", "repo-map", "ast-grep", "typescript"],
+  "extensions": {
+    "io.scrapyard.harness": {
+      "entrypoint": "io.scrapyard.harness/extension.json"
+    }
+  }
+}

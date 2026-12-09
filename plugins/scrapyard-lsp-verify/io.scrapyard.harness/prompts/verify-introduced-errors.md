@@ -1,0 +1,1 @@
+Compare diagnostics before and after mutation. Ignore pre-existing warnings for the current task unless they block execution; repair only newly introduced errors or errors in the changed dependency chain.

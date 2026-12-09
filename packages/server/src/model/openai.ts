@@ -1,5 +1,6 @@
 import { PLAN_SPEC_JSON_SCHEMA, type PlanSpec, planSpecSchema } from "@scrapyard/protocol";
 import { z } from "zod";
+import type { ILlamaContextEngine } from "../context/llama.js";
 import { ModelError } from "../errors.js";
 import type { PlanGeneration, PlanningModel } from "./types.js";
 
@@ -41,6 +42,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
     modelId: string,
     private readonly apiKey: string,
     private readonly timeoutSeconds: number,
+    private readonly context?: ILlamaContextEngine,
   ) {
     this.modelId = modelId;
   }
@@ -68,6 +70,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
         body: JSON.stringify({
           model: this.modelId,
           temperature: 0.2,
+          ...(this.context?.requestFields("orchestrator") ?? {}),
           stream: false,
           messages: [
             { role: "system", content: STABLE_PLANNING_SYSTEM_PREFIX },

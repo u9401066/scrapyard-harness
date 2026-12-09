@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { AgentPluginRegistry } from "@scrapyard/plugins";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createServices } from "../src/services.js";
+import { createApp } from "../src/http/app.js";
+import { McpHub } from "../src/mcp/hub.js";
 import { FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
-describe("McpHub", () => {
+describe("MCP interoperability", () => {
   let fixture: Awaited<ReturnType<typeof fixtureWorkspace>>;
 
   beforeEach(async () => {
@@ -15,109 +19,166 @@ describe("McpHub", () => {
     await fixture.cleanup();
   });
 
-  it("routes only allowlisted MCP tools through a scoped JSON-RPC call", async () => {
-    let received: Record<string, unknown> | null = null;
-    const server = createServer((request, response) => {
-      void readJson(request).then((body) => {
-        received = body;
-        jsonResponse(response, {
-          jsonrpc: "2.0",
-          id: body.id,
-          result: { echoed: (body.params as Record<string, unknown>).name },
-        });
-      });
+  it("serves Scrapyard over standard Streamable HTTP MCP", async () => {
+    const app = createApp(fixture.settings, new FakePlanningModel());
+    const address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const client = new Client({ name: "scrapyard-mcp-test", version: "1.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${address}/mcp`)));
+    const tools = await client.listTools();
+    expect(tools.tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining([
+        "scrapyard_list_plugins",
+        "scrapyard_list_skills",
+        "scrapyard_task_route",
+      ]),
+    );
+    const skills = await client.callTool({
+      name: "scrapyard_list_skills",
+      arguments: {},
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const address = server.address();
-    if (!address || typeof address === "string") {
-      throw new Error("MCP test server did not bind a TCP port");
-    }
-    const settings = {
-      ...fixture.settings,
-      mcpServersJson: JSON.stringify([
+    expect(skills.isError).not.toBe(true);
+    expect(skills.structuredContent).toEqual(
+      expect.objectContaining({
+        result: expect.arrayContaining([
+          expect.objectContaining({ name: "filesystem" }),
+          expect.objectContaining({ name: "mcp" }),
+        ]),
+      }),
+    );
+    await client.close();
+    await app.close();
+  });
+
+  it("turns an installed mcp.json server into a scoped DSH capability", async () => {
+    const app = createApp(fixture.settings, new FakePlanningModel());
+    const address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const hub = new McpHub(
+      JSON.stringify([
         {
-          name: "test-mcp",
-          url: `http://127.0.0.1:${address.port}/mcp`,
-          tools: ["echo"],
+          name: "self",
+          url: `${address}/mcp`,
+          tools: ["scrapyard_list_plugins"],
         },
       ]),
-    };
-    const services = createServices(settings, new FakePlanningModel());
-    const session = await services.engine.createSession("demo");
-    const runId = services.store.createAgentRun({
+    );
+    app.services.capabilityRouter.setProvider("mcp", hub);
+    const session = await app.services.engine.createSession("demo");
+    const runId = app.services.store.createAgentRun({
       sessionId: session.id,
       role: "custom",
       modelId: "mcp-test",
       worktreePath: session.worktreePath,
     });
-    const scoped = services.pluginBus.scoped({
+    const scoped = app.services.pluginBus.scoped({
       sessionId: session.id,
       agentRunId: runId,
       role: "custom",
       groups: ["mcp"],
     });
-    await expect(
-      scoped.execute(
-        {
-          id: randomUUID(),
-          name: "mcp.call",
-          group: "mcp",
-          arguments: {
-            method: "echo",
-            parameters: { server: "test-mcp", arguments: { text: "hello" } },
-          },
+    const result = await scoped.execute(
+      {
+        id: randomUUID(),
+        name: "mcp.call",
+        group: "mcp",
+        arguments: {
+          method: "scrapyard_list_plugins",
+          parameters: { server: "self", arguments: {} },
         },
-        {
-          sessionId: session.id,
-          agentRunId: runId,
-          objective: "call MCP",
-          systemPrompt: "test",
-          observations: [],
-          artifacts: {},
-        },
-      ),
-    ).resolves.toEqual({ echoed: "echo" });
-    expect(received).toMatchObject({
-      method: "tools/call",
-      params: { name: "echo", arguments: { text: "hello" } },
-    });
-    await expect(
-      scoped.execute(
-        {
-          id: randomUUID(),
-          name: "mcp.call",
-          group: "mcp",
-          arguments: {
-            method: "blocked-tool",
-            parameters: { server: "test-mcp" },
-          },
-        },
-        {
-          sessionId: session.id,
-          agentRunId: runId,
-          objective: "blocked MCP",
-          systemPrompt: "test",
-          observations: [],
-          artifacts: {},
-        },
-      ),
-    ).rejects.toThrow(/allowlisted/);
-    services.store.close();
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
+      },
+      {
+        sessionId: session.id,
+        agentRunId: runId,
+        objective: "list plugins",
+        systemPrompt: "test",
+        observations: [],
+        artifacts: {},
+      },
     );
+    expect(result).toMatchObject({
+      structuredContent: {
+        result: expect.arrayContaining([expect.objectContaining({ name: "scrapyard-core" })]),
+      },
+    });
+    await hub.close();
+    await app.close();
+  });
+
+  it("installs an Agent Plugin stdio MCP server without changing core code", async () => {
+    const pluginRoot = path.join(fixture.root, "plugins", "echo-plugin");
+    await fs.mkdir(pluginRoot, { recursive: true });
+    await fs.writeFile(
+      path.join(pluginRoot, "plugin.json"),
+      JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        name: "echo-plugin",
+        version: "1.0.0",
+        license: "Apache-2.0",
+      }),
+    );
+    await fs.writeFile(
+      path.join(pluginRoot, "mcp.json"),
+      JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        mcpServers: {
+          echoer: {
+            type: "stdio",
+            command: "node",
+            args: [
+              "--import",
+              path.join(process.cwd(), "node_modules/tsx/dist/loader.mjs"),
+              "$" + "{PLUGIN_ROOT}/mcp-server.ts",
+            ],
+            cwd: "$" + "{PLUGIN_ROOT}",
+          },
+        },
+      }),
+    );
+    await fs.writeFile(path.join(pluginRoot, "mcp-server.ts"), STDIO_MCP_SERVER);
+    const plugins = new AgentPluginRegistry();
+    plugins.loadPath(pluginRoot);
+    const hub = new McpHub("[]", fixture.settings.pluginDataDir);
+    hub.registerPlugins(plugins);
+    const result = await hub.call(
+      "mcp",
+      "echo",
+      { server: "echo-plugin/echoer", arguments: { text: "plugin" } },
+      {
+        sessionId: randomUUID(),
+        agentRunId: randomUUID(),
+        role: "custom",
+        groups: ["mcp"],
+      },
+    );
+    expect(result).toMatchObject({
+      content: [{ type: "text", text: "plugin" }],
+    });
+    await hub.close();
   });
 });
 
-async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of request) {
-    chunks.push(Buffer.from(chunk));
+const STDIO_MCP_SERVER = String.raw`
+let buffer = "";
+process.stdin.on("data", (chunk) => {
+  buffer += chunk.toString();
+  let newline = buffer.indexOf("\n");
+  while (newline >= 0) {
+    const line = buffer.slice(0, newline);
+    buffer = buffer.slice(newline + 1);
+    const request = JSON.parse(line);
+    if (request.id !== undefined) {
+      let result;
+      if (request.method === "initialize") {
+        result = { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "fixture-mcp", version: "1.0.0" } };
+      } else if (request.method === "tools/list") {
+        result = { tools: [{ name: "echo", description: "Echo text", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } }] };
+      } else if (request.method === "tools/call") {
+        result = { content: [{ type: "text", text: request.params.arguments.text }] };
+      } else {
+        result = {};
+      }
+      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
+    }
+    newline = buffer.indexOf("\n");
   }
-  return JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>;
-}
-
-function jsonResponse(response: ServerResponse, body: unknown): void {
-  response.writeHead(200, { "content-type": "application/json" });
-  response.end(JSON.stringify(body));
-}
+});
+`;

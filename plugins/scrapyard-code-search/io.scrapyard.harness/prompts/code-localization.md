@@ -1,0 +1,1 @@
+Localize before editing. Build a small repo map, choose one search mode, follow no more than two graph hops, then read only the selected symbol. Prefer deterministic TypeScript/LSP evidence and reduce broad output instead of expanding file reads.

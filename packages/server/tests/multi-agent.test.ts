@@ -43,9 +43,36 @@ describe("MultiAgentScheduler", () => {
     );
     expect(await fs.readFile(path.join(fixture.repoPath, "hello.txt"), "utf8")).toBe("hello\n");
     expect(services.store.listTasks(session.id)[0]?.status).toBe("DONE");
+    expect(services.engine.taskRoute(session.id)).toMatchObject({
+      sessionId: session.id,
+      workflowMode: "ACT",
+      steps: [
+        {
+          status: "DONE",
+          verification: expect.stringContaining("hello.txt"),
+        },
+      ],
+      agentRuns: expect.arrayContaining([
+        expect.objectContaining({ role: "explorer" }),
+        expect.objectContaining({ role: "coder" }),
+        expect.objectContaining({ role: "verifier" }),
+      ]),
+    });
     const events = services.store.listEvents(session.id);
     expect(events.filter((event) => event.eventType === "SUBAGENT_DISPATCHED")).toHaveLength(8);
     expect(events.filter((event) => event.eventType === "SUBAGENT_RESULT")).toHaveLength(8);
+    const coderResults = events.filter(
+      (event) => event.eventType === "SUBAGENT_RESULT" && event.payload.role === "coder",
+    );
+    expect(coderResults).toHaveLength(2);
+    expect(
+      coderResults.every(
+        (event) =>
+          event.payload.structuralDiff &&
+          typeof event.payload.structuralDiff === "object" &&
+          "summary" in event.payload.structuralDiff,
+      ),
+    ).toBe(true);
     expect(
       services.store
         .listAgentRuns(session.id)

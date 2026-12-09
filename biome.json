@@ -1,7 +1,17 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "files": {
-    "includes": ["**", "!node_modules", "!**/dist", "!coverage", "!data", "!models", "!repos"],
+    "includes": [
+      "**",
+      "!node_modules",
+      "!**/dist",
+      "!coverage",
+      "!data",
+      "!models",
+      "!repos",
+      "!**/SKILL.md",
+      "!**/agents/*.md"
+    ],
     "ignoreUnknown": true
   },
   "formatter": {

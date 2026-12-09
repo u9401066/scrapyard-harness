@@ -1,12 +1,22 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { type KernelResult, MicroKernel, type StepModel } from "@scrapyard/kernel";
 import type { PluginBus, ToolScope } from "@scrapyard/plugins";
 import type { AgentDefinition, HookRunResult, Session, TaskRecord } from "@scrapyard/protocol";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
+import { createUnifiedPatch } from "../code-mutate/unified-diff.js";
+import { mergeTypeScriptEntities } from "../code-review/entity-merge.js";
+import type {
+  StructuralDiffReport,
+  StructuralDiffService,
+} from "../code-review/structural-diff.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { HookRunner } from "../hooks.js";
+import { InstructionLoader } from "../instructions.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "../model/types.js";
 import type { ToolPolicy } from "../policy.js";
+import type { SkillRuntime } from "../skills/runtime.js";
 import type { EventStore } from "../store/event-store.js";
 import type { WorkflowEngine } from "../workflow/engine.js";
 import type { AgentDefinitionRegistry } from "./definitions.js";
@@ -28,6 +38,12 @@ export type CandidateResult = {
   approved: boolean;
   verification: string;
   wallTimeMs: number;
+  structuralDiff: StructuralDiffReport;
+  mergeInputs: {
+    file: string;
+    base: string;
+    candidate: string;
+  }[];
 };
 
 export type MultiAgentResult = {
@@ -49,6 +65,9 @@ export class MultiAgentScheduler {
     private readonly policy: ToolPolicy,
     private readonly workflow: WorkflowEngine,
     private readonly model: AgentModel,
+    private readonly skills: SkillRuntime,
+    private readonly structuralDiff: StructuralDiffService | null,
+    private readonly instructions = new InstructionLoader(),
   ) {}
 
   async executeReadyTasks(sessionId: string): Promise<MultiAgentResult> {
@@ -152,7 +171,13 @@ export class MultiAgentScheduler {
     }
     const applied = await this.workflow.applyPatch(session.id, winner.diff);
     if (!applied.ok) {
-      throw new Error(applied.error ?? "verified candidate could not be applied");
+      const mergedPatch = await this.mergeCandidateChanges(session, winner);
+      const retried = await this.workflow.applyPatch(session.id, mergedPatch);
+      if (!retried.ok) {
+        throw new Error(
+          `${applied.error ?? "verified candidate could not be applied"}; entity merge also failed: ${retried.error ?? "unknown error"}`,
+        );
+      }
     }
     this.store.consumeSteering(steering.map((message) => message.id));
     return { winner, candidatesTried: attempts.length };
@@ -313,6 +338,41 @@ export class MultiAgentScheduler {
       if (diffResult.exitCode !== 0) {
         throw new Error(diffResult.stderr);
       }
+      const structuralDiff: StructuralDiffReport = this.structuralDiff
+        ? await this.structuralDiff.compareWorktree(
+            worktreePath,
+            checkpoint.parentSha,
+            checkpoint.sha,
+          )
+        : {
+            base: checkpoint.parentSha,
+            files: [],
+            summary: {
+              added: 0,
+              deleted: 0,
+              modified: 0,
+              moved: 0,
+              renamed: 0,
+              formattingOnlyFiles: 0,
+            },
+            text: "Structural review plugin is not installed; raw diff remains authoritative.",
+          };
+      const mergeInputs = await Promise.all(
+        structuralDiff.files.map(async (file) => {
+          const base = await this.backend.runCommand(worktreePath, [
+            "git",
+            "show",
+            `${checkpoint.parentSha}:${file.file}`,
+          ]);
+          return {
+            file: file.file,
+            base: base.exitCode === 0 ? base.stdout : "",
+            candidate: await fs
+              .readFile(path.join(worktreePath, file.file), "utf8")
+              .catch(() => ""),
+          };
+        }),
+      );
       const verification = await this.verifyCandidate(
         session,
         task,
@@ -320,6 +380,7 @@ export class MultiAgentScheduler {
         worktreePath,
         diffResult.stdout,
         hooks,
+        structuralDiff,
         verifierDefinition,
       );
       this.store.finishAgentRun(runId, {
@@ -333,6 +394,7 @@ export class MultiAgentScheduler {
         taskId: task.id,
         ok: verification.approved,
         verification: verification.reason,
+        structuralDiff,
         diffSha256: stableHash(diffResult.stdout),
       });
       return {
@@ -344,6 +406,8 @@ export class MultiAgentScheduler {
         approved: verification.approved,
         verification: verification.reason,
         wallTimeMs: Math.round(performance.now() - started),
+        structuralDiff,
+        mergeInputs,
       };
     } catch (error) {
       this.store.finishAgentRun(runId, {
@@ -363,6 +427,33 @@ export class MultiAgentScheduler {
     }
   }
 
+  private async mergeCandidateChanges(
+    session: Session,
+    candidate: CandidateResult,
+  ): Promise<string> {
+    const patches: string[] = [];
+    for (const input of candidate.mergeInputs) {
+      if (![".ts", ".tsx", ".js", ".jsx"].includes(path.extname(input.file))) {
+        throw new Error(`entity merge is not available for ${JSON.stringify(input.file)}`);
+      }
+      const currentPath = path.join(session.worktreePath, input.file);
+      const current = await fs.readFile(currentPath, "utf8").catch(() => "");
+      const merged = mergeTypeScriptEntities(input.file, input.base, current, input.candidate);
+      if (!merged.ok || merged.text === null) {
+        throw new Error(
+          `entity merge conflict in ${input.file}: ${merged.conflicts
+            .map((conflict) => conflict.reason)
+            .join("; ")}`,
+        );
+      }
+      patches.push(createUnifiedPatch(`a/${input.file}`, `b/${input.file}`, current, merged.text));
+    }
+    if (patches.length === 0) {
+      throw new Error("candidate had no entity-mergeable changes");
+    }
+    return patches.join("");
+  }
+
   private async verifyCandidate(
     session: Session,
     task: TaskRecord,
@@ -370,6 +461,7 @@ export class MultiAgentScheduler {
     worktreePath: string,
     diff: string,
     hooks: HookRunResult[],
+    structuralDiff: StructuralDiffReport,
     verifierDefinition: AgentDefinition,
   ): Promise<{ approved: boolean; reason: string }> {
     const definition = verifierDefinition;
@@ -392,8 +484,10 @@ export class MultiAgentScheduler {
       const generation = await this.runKernel(session, runId, definition, {
         taskTitle: task.title,
         verification: task.artifact?.verification ?? null,
-        diff,
+        rawDiffBytes: Buffer.byteLength(diff),
+        rawDiffFingerprint: stableHash(diff),
         hookResults: hooks,
+        structuralDiff,
       });
       const approved =
         generation.result.artifact?.approved === true &&
@@ -442,14 +536,20 @@ export class MultiAgentScheduler {
       agentRunId: runId,
       role: definition.role,
       groups: definition.toolGroups,
+      ...(definition.toolNames.length > 0 ? { toolNames: definition.toolNames } : {}),
     };
     const tools = this.plugins.scoped(scope);
-    const descriptors: AgentToolDescriptor[] = tools.list().map((tool) => ({
-      name: tool.name,
-      group: tool.group,
-      description: tool.description,
-      readOnly: tool.readOnly,
-    }));
+    const toolAllowlist = definition.toolNames.length > 0 ? new Set(definition.toolNames) : null;
+    const descriptors: AgentToolDescriptor[] = tools
+      .list()
+      .filter((tool) => !toolAllowlist || toolAllowlist.has(tool.name))
+      .map((tool) => ({
+        name: tool.name,
+        group: tool.group,
+        description: tool.description,
+        readOnly: tool.readOnly,
+        ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
+      }));
     const usage = { promptTokens: 0, cachedTokens: 0, completionTokens: 0 };
     const stepModel: StepModel = {
       next: async (turn) => {
@@ -477,7 +577,11 @@ export class MultiAgentScheduler {
       agentRunId: runId,
       objective: String(artifacts.taskTitle ?? session.plan?.objective ?? "execute task"),
       systemPrompt: definition.systemPrompt,
-      artifacts,
+      artifacts: {
+        ...artifacts,
+        skillsCatalog: this.skills.catalog(session.worktreePath),
+        projectInstructions: this.instructions.load(session.worktreePath).content,
+      },
     });
     return { result, usage };
   }

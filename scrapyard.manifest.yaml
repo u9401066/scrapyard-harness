@@ -28,6 +28,44 @@ routing:
     model: "inking2-mini-26b"
     temperature: 0.0
 
+plugins:
+  paths:
+    - "plugins"
+  agent_plugins_version: "1.0.0"
+  project_skills:
+    - ".agents/skills"
+    - ".scrapyard/skills"
+  client_extension_namespace: "io.scrapyard.harness"
+
+llama_cpp:
+  endpoint: "http://127.0.0.1:8081"
+  default_profile: "normal"
+  slot_affinity:
+    orchestrator: 0
+    subagent_pool: [1, 2, 3]
+  watermarks:
+    sweet_spot_tokens: 64000
+    prune_tool_output_after_turns: 3
+    soft_compaction_ratio: 0.78
+    allow_auto_burst_1m: false
+
+coding_tools:
+  fixed_tools:
+    - "code_search.repo_map"
+    - "code_search.search"
+    - "code_search.symbol_nav"
+    - "code_search.read_symbol"
+  terminal_tools:
+    - "terminal.exec"
+    - "terminal.session"
+  mutation_tools:
+    - "apply_patch"
+    - "ast_rewrite"
+  verification_tools:
+    - "lsp_check"
+    - "lsp_refactor"
+  result_character_budget: 4000
+
 persistence:
   continuous_worker: true
   lease_seconds: 60

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "scrapyard-code-mutate",
+  "version": "0.3.0",
+  "description": "Atomic fuzzy patch and AST rewrite tools for Scrapyard coding agents.",
+  "author": {
+    "name": "Scrapyard Harness Contributors"
+  },
+  "license": "Apache-2.0",
+  "keywords": ["agent-plugins", "patch", "ast", "refactor"],
+  "extensions": {
+    "io.scrapyard.harness": {
+      "entrypoint": "io.scrapyard.harness/extension.json"
+    }
+  }
+}

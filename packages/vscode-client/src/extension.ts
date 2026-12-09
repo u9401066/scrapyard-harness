@@ -2,7 +2,13 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { type RpcSocket, type RpcSocketFactory, ScrapyardRpcClient } from "@scrapyard/client";
-import { ideQuerySchema } from "@scrapyard/protocol";
+import {
+  ideQuerySchema,
+  lspRefactorInputSchema,
+  type TaskRoute,
+  type TaskStatus,
+  taskRouteSchema,
+} from "@scrapyard/protocol";
 import * as vscode from "vscode";
 import { WebSocket } from "ws";
 
@@ -13,6 +19,7 @@ const baseDocuments = new Map<string, string>();
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Scrapyard Harness");
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 20);
+  const taskRoute = new TaskRouteProvider();
   status.command = "scrapyard.attachSession";
   status.show();
   renderStatus(status, "disconnected");
@@ -20,6 +27,8 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     output,
     status,
+    taskRoute,
+    vscode.window.registerTreeDataProvider("scrapyard.taskRoute", taskRoute),
     vscode.commands.registerCommand("scrapyard.attachSession", async () => {
       sessionId =
         (await vscode.window.showInputBox({
@@ -36,13 +45,20 @@ export function activate(context: vscode.ExtensionContext): void {
       rpc?.close();
       rpc = new ScrapyardRpcClient(serverUrl, websocketFactory);
       registerNodeCapabilities(rpc);
-      rpc.onEvent((event) => output.appendLine(JSON.stringify(event)));
+      rpc.onEvent((event) => {
+        output.appendLine(JSON.stringify(event));
+        updateTaskRouteFromEvent(taskRoute, event);
+      });
       await rpc.connect();
       await rpc.call("node.register", {
         nodeId: vscode.env.machineId || randomUUID(),
         sessionId,
       });
       const attached = await rpc.call("session.attach", { sessionId });
+      const parsed = taskRouteSchema.safeParse(isRecord(attached) ? attached.taskRoute : undefined);
+      if (parsed.success) {
+        taskRoute.update(parsed.data);
+      }
       output.appendLine(`Attached: ${JSON.stringify(attached)}`);
       renderStatus(status, sessionId);
       void vscode.window.showInformationMessage(
@@ -115,6 +131,17 @@ function registerNodeCapabilities(client: ScrapyardRpcClient): void {
     }
     const uri = vscode.Uri.parse(query.uri);
     const position = new vscode.Position(query.line, query.character);
+    if (query.operation === "getDefinition") {
+      const definitions = await vscode.commands.executeCommand<vscode.Location[]>(
+        "vscode.executeDefinitionProvider",
+        uri,
+        position,
+      );
+      return {
+        operation: query.operation,
+        definitions: (definitions ?? []).map(serializeLocation),
+      };
+    }
     if (query.operation === "findReferences") {
       const locations = await vscode.commands.executeCommand<vscode.Location[]>(
         "vscode.executeReferenceProvider",
@@ -137,6 +164,77 @@ function registerNodeCapabilities(client: ScrapyardRpcClient): void {
         range: hover.range ? serializeRange(hover.range) : null,
         contents: hover.contents.map(hoverContent),
       })),
+    };
+  });
+
+  client.registerMethod("node.lsp_refactor", async (params) => {
+    const input = lspRefactorInputSchema.parse(params);
+    const uri = input.filePath.startsWith("file:")
+      ? vscode.Uri.parse(input.filePath)
+      : vscode.Uri.joinPath(
+          vscode.workspace.workspaceFolders?.[0]?.uri ?? workspaceUri(),
+          input.filePath,
+        );
+    if (input.action === "rename_symbol") {
+      const edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+        "vscode.executeDocumentRenameProvider",
+        uri,
+        new vscode.Position(input.line ?? 0, input.character ?? 0),
+        input.newName,
+      );
+      if (!edit) {
+        throw new Error("VS Code did not provide a rename edit");
+      }
+      const applied = await vscode.workspace.applyEdit(edit);
+      if (!applied) {
+        throw new Error("VS Code rejected the rename edit");
+      }
+      return {
+        action: input.action,
+        files: edit.entries().map(([entryUri]) => entryUri.toString()),
+      };
+    }
+    const line = input.line ?? 0;
+    const character = input.character ?? 0;
+    const range = new vscode.Range(line, character, line, character);
+    const kind =
+      input.action === "organize_imports"
+        ? vscode.CodeActionKind.SourceOrganizeImports
+        : vscode.CodeActionKind.QuickFix;
+    const actions =
+      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        uri,
+        range,
+        kind.value,
+      )) ?? [];
+    const action =
+      input.action === "apply_quick_fix"
+        ? actions.find(
+            (candidate) =>
+              !input.fixTitleMatch ||
+              candidate.title.toLowerCase().includes(input.fixTitleMatch.toLowerCase()),
+          )
+        : actions[0];
+    if (!action) {
+      throw new Error("VS Code did not provide a matching code action");
+    }
+    if (action.edit) {
+      const applied = await vscode.workspace.applyEdit(action.edit);
+      if (!applied) {
+        throw new Error("VS Code rejected the code action edit");
+      }
+    }
+    if (action.command) {
+      await vscode.commands.executeCommand(
+        action.command.command,
+        ...(action.command.arguments ?? []),
+      );
+    }
+    return {
+      action: input.action,
+      title: action.title,
+      files: action.edit?.entries().map(([entryUri]) => entryUri.toString()) ?? [],
     };
   });
 
@@ -194,7 +292,16 @@ function workspaceRoot(): string {
   if (!folder) {
     throw new Error("VS Code has no workspace folder");
   }
+
   return folder.uri.fsPath;
+}
+
+function workspaceUri(): vscode.Uri {
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  if (!folder) {
+    throw new Error("VS Code has no workspace folder");
+  }
+  return folder.uri;
 }
 
 async function runProcess(
@@ -228,36 +335,6 @@ function renderStatus(status: vscode.StatusBarItem, state: string): void {
   status.text = state === "disconnected" ? "$(rocket) Scrapyard" : `$(rocket) ${state.slice(0, 8)}`;
 }
 
-async function showNativeDiff(cwd: string): Promise<void> {
-  const changed = await runProcess("git", ["diff", "--name-only", "-z"], cwd);
-  if (changed.exitCode !== 0) {
-    throw new Error(changed.stderr);
-  }
-  const files = changed.stdout.split("\0").filter(Boolean).slice(0, 4);
-  for (const relativePath of files) {
-    if (
-      path.posix.isAbsolute(relativePath) ||
-      path.posix.normalize(relativePath).startsWith("../")
-    ) {
-      continue;
-    }
-    const previous = await runProcess("git", ["show", `HEAD:${relativePath}`], cwd);
-    const baseUri = vscode.Uri.from({
-      scheme: "scrapyard-base",
-      path: `/${relativePath}`,
-      query: randomUUID(),
-    });
-    baseDocuments.set(baseUri.path, previous.exitCode === 0 ? previous.stdout : "");
-    const currentUri = vscode.Uri.file(path.join(cwd, relativePath));
-    await vscode.commands.executeCommand(
-      "vscode.diff",
-      baseUri,
-      currentUri,
-      `Scrapyard: ${relativePath}`,
-    );
-  }
-}
-
 function serializeRange(range: vscode.Range): unknown {
   return {
     start: { line: range.start.line, character: range.start.character },
@@ -288,4 +365,147 @@ function requiredString(params: Record<string, unknown>, key: string): string {
     throw new Error(`parameter ${JSON.stringify(key)} must be a string`);
   }
   return value;
+}
+
+async function showNativeDiff(cwd: string): Promise<void> {
+  const changed = await runProcess("git", ["diff", "--name-only", "-z"], cwd);
+  if (changed.exitCode !== 0) {
+    throw new Error(changed.stderr);
+  }
+  const files = changed.stdout.split("\0").filter(Boolean).slice(0, 4);
+  for (const relativePath of files) {
+    if (
+      path.posix.isAbsolute(relativePath) ||
+      path.posix.normalize(relativePath).startsWith("../")
+    ) {
+      continue;
+    }
+    const previous = await runProcess("git", ["show", `HEAD:${relativePath}`], cwd);
+    const baseUri = vscode.Uri.from({
+      scheme: "scrapyard-base",
+      path: `/${relativePath}`,
+      query: randomUUID(),
+    });
+    baseDocuments.set(baseUri.path, previous.exitCode === 0 ? previous.stdout : "");
+    const currentUri = vscode.Uri.file(path.join(cwd, relativePath));
+    await vscode.commands.executeCommand(
+      "vscode.diff",
+      baseUri,
+      currentUri,
+      `Scrapyard: ${relativePath}`,
+    );
+  }
+}
+
+class TaskRouteProvider implements vscode.TreeDataProvider<TaskRouteItem> {
+  private route: TaskRoute | null = null;
+  private readonly changed = new vscode.EventEmitter<TaskRouteItem | undefined | null>();
+  readonly onDidChangeTreeData = this.changed.event;
+
+  update(route: TaskRoute): void {
+    this.route = route;
+    this.changed.fire(undefined);
+  }
+
+  dispose(): void {
+    this.changed.dispose();
+  }
+
+  getTreeItem(element: TaskRouteItem): vscode.TreeItem {
+    return element;
+  }
+
+  getChildren(element?: TaskRouteItem): TaskRouteItem[] {
+    if (!this.route) {
+      const item = new TaskRouteItem("Attach a Scrapyard session to see its task route", "info");
+      return [item];
+    }
+    if (!element) {
+      const summary = new TaskRouteItem(this.route.objective ?? "Scrapyard Task Route", "summary");
+      summary.description = `${this.route.workflowMode} / ${this.route.status}`;
+      summary.tooltip = `${this.route.steps.length} planned steps`;
+      return [summary, ...this.route.steps.map((step) => TaskRouteItem.step(step))];
+    }
+    if (!element.stepId || !this.route) {
+      return [];
+    }
+    const assigned = this.route.steps.find((step) => step.id === element.stepId)?.assignedRunId;
+    if (!assigned) {
+      return [];
+    }
+    return this.route.agentRuns
+      .filter((run) => run.id === assigned || run.parentRunId === assigned)
+      .map((run) => TaskRouteItem.run(run.role, run.status, run.wallTimeMs));
+  }
+}
+
+class TaskRouteItem extends vscode.TreeItem {
+  constructor(
+    label: string,
+    kind: "summary" | "task" | "run" | "info",
+    readonly stepId?: string,
+  ) {
+    super(
+      label,
+      kind === "task"
+        ? vscode.TreeItemCollapsibleState.Collapsed
+        : vscode.TreeItemCollapsibleState.None,
+    );
+  }
+
+  static step(step: TaskRoute["steps"][number]): TaskRouteItem {
+    const item = new TaskRouteItem(step.title, "task", step.id);
+    item.description = step.assignedRunId
+      ? `${step.status} / ${step.assignedRunId.slice(0, 8)}`
+      : step.status;
+    item.iconPath = new vscode.ThemeIcon(statusIcon(step.status));
+    item.tooltip = [
+      `Status: ${step.status}`,
+      `Attempt: ${step.attempt}`,
+      `Verification: ${step.verification ?? "not declared"}`,
+      step.dependencies.length > 0
+        ? `Depends on: ${step.dependencies.join(", ")}`
+        : "No dependencies",
+      step.error ? `Error: ${step.error}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return item;
+  }
+
+  static run(role: string, status: string, wallTimeMs: number): TaskRouteItem {
+    const item = new TaskRouteItem(`${role}: ${status}`, "run");
+    item.description = `${wallTimeMs} ms`;
+    item.iconPath = new vscode.ThemeIcon(
+      status === "completed" ? "check" : status === "failed" ? "error" : "sync~spin",
+    );
+    return item;
+  }
+}
+
+function statusIcon(status: TaskStatus): string {
+  if (status === "DONE") {
+    return "check";
+  }
+  if (status === "IN_PROGRESS") {
+    return "sync~spin";
+  }
+  if (status === "BLOCKED") {
+    return "error";
+  }
+  return "circle-outline";
+}
+
+function updateTaskRouteFromEvent(provider: TaskRouteProvider, event: unknown): void {
+  if (!isRecord(event) || !isRecord(event.payload)) {
+    return;
+  }
+  const route = taskRouteSchema.safeParse(event.payload.taskRoute);
+  if (route.success) {
+    provider.update(route.data);
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

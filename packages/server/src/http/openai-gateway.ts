@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ChatCompletionRequest, Session } from "@scrapyard/protocol";
 import { WorkflowConflictError } from "../errors.js";
+import type { SkillRuntime } from "../skills/runtime.js";
 import type { EventStore } from "../store/event-store.js";
 import type { WorkflowEngine } from "../workflow/engine.js";
 
@@ -14,6 +15,7 @@ export class OpenAiCompatibilityGateway {
   constructor(
     private readonly store: EventStore,
     private readonly workflow: WorkflowEngine,
+    private readonly skills: SkillRuntime,
   ) {}
 
   async handle(request: ChatCompletionRequest): Promise<ChatGatewayResult> {
@@ -78,13 +80,50 @@ export class OpenAiCompatibilityGateway {
     }
     if (trimmed === "/status") {
       const session = this.workflow.getSession(sessionId);
-      const tasks = this.store.listTasks(sessionId);
+      const route = this.workflow.taskRoute(sessionId);
       return {
         session,
         content: details(
           `Session ${session.workflowMode} / ${session.status}`,
-          tasks.map((task) => `- ${task.status}: ${task.title}`).join("\n"),
+          renderTaskRoute(route),
         ),
+      };
+    }
+    if (trimmed === "/skills") {
+      const session = this.workflow.getSession(sessionId);
+      const catalog = this.skills.catalog(session.worktreePath);
+      return {
+        session,
+        content: details(
+          "Installed Agent Skills",
+          catalog
+            .map((skill) => `- ${skill.source}/${skill.name}: ${skill.description}`)
+            .join("\n"),
+        ),
+      };
+    }
+    if (trimmed.startsWith("/skill")) {
+      const name = trimmed.replace(/^\/skill\s*/, "").trim();
+      if (!name) {
+        throw new WorkflowConflictError("/skill requires an installed skill name");
+      }
+      const current = this.workflow.getSession(sessionId);
+      const skill = this.skills.activate(name, current.worktreePath);
+      await this.workflow.steer(
+        sessionId,
+        `<activated-skill name="${skill.name}" source="${skill.source}">\n${skill.instructions}\n</activated-skill>`,
+        "OPEN_WEBUI",
+      );
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: details(`Activated skill: ${skill.source}/${skill.name}`, skill.description),
+      };
+    }
+    if (trimmed === "/tasks") {
+      const session = this.workflow.getSession(sessionId);
+      return {
+        session,
+        content: details("Task route", renderTaskRoute(this.workflow.taskRoute(sessionId))),
       };
     }
 
@@ -157,4 +196,19 @@ function latestUserContent(messages: ChatCompletionRequest["messages"]): string 
 
 function details(summary: string, body: string): string {
   return `<details><summary>${summary}</summary>\n\n${body}\n\n</details>`;
+}
+
+function renderTaskRoute(route: ReturnType<WorkflowEngine["taskRoute"]>): string {
+  const steps = route.steps.map((step) => {
+    const dependencies =
+      step.dependencies.length > 0 ? ` (depends on ${step.dependencies.join(", ")})` : "";
+    const assigned = step.assignedRunId ? ` [run ${step.assignedRunId.slice(0, 8)}]` : "";
+    return `- [${step.status}] ${step.title}${assigned}${dependencies}\n  Verify: ${
+      step.verification ?? "declared by the orchestrator"
+    }`;
+  });
+  if (steps.length === 0) {
+    return "No tasks are planned yet.";
+  }
+  return steps.join("\n");
 }

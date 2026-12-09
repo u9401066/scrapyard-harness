@@ -135,6 +135,11 @@ export async function fixtureWorkspace(): Promise<{
       continuousIntervalMs: 5_000,
       evolutionIntervalMs: 3_600_000,
       mcpServersJson: "[]",
+      pluginPaths: [path.join(process.cwd(), "plugins")],
+      pluginDataDir: path.join(dataDir, "plugin-data"),
+      llamaCppEndpoint: "http://127.0.0.1:8081",
+      llamaOrchestratorSlot: 0,
+      llamaSubagentSlots: [1, 2, 3],
     },
     cleanup: async () => {
       await fs.rm(root, { recursive: true, force: true });

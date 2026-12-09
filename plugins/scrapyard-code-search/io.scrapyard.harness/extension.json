@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "1",
+  "displayName": "Scrapyard Graph-Guided Code Search",
+  "tools": [
+    {
+      "name": "code_search.repo_map",
+      "group": "search",
+      "readOnly": true,
+      "implementation": "scrapyard.code_search.repo_map"
+    },
+    {
+      "name": "code_search.search",
+      "group": "search",
+      "readOnly": true,
+      "implementation": "scrapyard.code_search.search"
+    },
+    {
+      "name": "code_search.symbol_nav",
+      "group": "lsp",
+      "readOnly": true,
+      "implementation": "scrapyard.code_search.symbol_nav"
+    },
+    {
+      "name": "code_search.read_symbol",
+      "group": "filesystem",
+      "readOnly": true,
+      "implementation": "scrapyard.code_search.read_symbol"
+    }
+  ],
+  "prompts": ["prompts/code-localization.md"],
+  "agents": [],
+  "lspProviders": []
+}

@@ -19,11 +19,32 @@ const settingsSchema = z.object({
   continuousIntervalMs: z.coerce.number().int().min(100).max(3_600_000).default(5_000),
   evolutionIntervalMs: z.coerce.number().int().min(1_000).max(86_400_000).default(3_600_000),
   mcpServersJson: z.string().default("[]"),
+  pluginPaths: z
+    .string()
+    .default("plugins")
+    .transform((value) =>
+      value
+        .split(path.delimiter)
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+    ),
+  llamaCppEndpoint: z.string().url().default("http://llama-server:8081"),
+  llamaOrchestratorSlot: z.coerce.number().int().nonnegative().default(0),
+  llamaSubagentSlots: z
+    .string()
+    .default("1,2,3")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((entry) => Number(entry.trim()))
+        .filter((entry) => Number.isInteger(entry) && entry >= 0),
+    ),
 });
 
 export type Settings = z.infer<typeof settingsSchema> & {
   databasePath: string;
   worktreeRoot: string;
+  pluginDataDir: string;
 };
 
 export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Settings {
@@ -42,6 +63,10 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     continuousIntervalMs: environment.SCRAPYARD_CONTINUOUS_INTERVAL_MS,
     evolutionIntervalMs: environment.SCRAPYARD_EVOLUTION_INTERVAL_MS,
     mcpServersJson: environment.SCRAPYARD_MCP_SERVERS_JSON,
+    pluginPaths: environment.SCRAPYARD_PLUGIN_PATHS,
+    llamaCppEndpoint: environment.SCRAPYARD_LLAMA_CPP_ENDPOINT,
+    llamaOrchestratorSlot: environment.SCRAPYARD_LLAMA_ORCHESTRATOR_SLOT,
+    llamaSubagentSlots: environment.SCRAPYARD_LLAMA_SUBAGENT_SLOTS,
   });
   const dataDir = path.resolve(parsed.dataDir);
   return {
@@ -50,5 +75,6 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     dataDir,
     databasePath: path.join(dataDir, "scrapyard.sqlite3"),
     worktreeRoot: path.join(dataDir, "worktrees"),
+    pluginDataDir: path.join(dataDir, "plugin-data"),
   };
 }

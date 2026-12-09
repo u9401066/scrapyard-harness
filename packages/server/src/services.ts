@@ -1,18 +1,38 @@
-import { PluginBus } from "@scrapyard/plugins";
+import path from "node:path";
+import { AgentPluginRegistry, PluginBus } from "@scrapyard/plugins";
 import { AgentDefinitionRegistry } from "./agents/definitions.js";
 import { MultiAgentScheduler } from "./agents/multi-agent.js";
 import { GitWorktreeBackend } from "./backends/git-worktree.js";
 import { RepositoryRegistry } from "./backends/repository-registry.js";
+import { CodeMutationService } from "./code-mutate/service.js";
+import { StructuralDiffService } from "./code-review/structural-diff.js";
+import { registerCodeSearchPlugin } from "./code-search/plugin.js";
+import { CodeSearchService } from "./code-search/service.js";
+import { TypeScriptLanguageService } from "./code-search/typescript-language-service.js";
 import type { Settings } from "./config.js";
+import { LlamaContextEngine } from "./context/llama.js";
 import { HookRunner } from "./hooks.js";
+import { LspProviderRegistry } from "./lsp/registry.js";
+import { StdioLspProvider } from "./lsp/stdio-provider.js";
+import { DiagnosticVerifier } from "./lsp-verify/diagnostic-diff.js";
+import { LspVerifyService } from "./lsp-verify/service.js";
 import { McpHub } from "./mcp/hub.js";
 import { MetaHarness } from "./meta-harness.js";
 import { OpenAICompatiblePlanningModel } from "./model/openai.js";
 import { OpenAICompatibleAgentModel } from "./model/openai-agent.js";
 import type { AgentModel, PlanningModel } from "./model/types.js";
+import { registerCodeMutationPlugin } from "./plugins/code-mutate.js";
 import { CapabilityRouter, registerCorePlugins } from "./plugins/core-plugins.js";
+import { registerLspVerifyPlugin } from "./plugins/lsp-verify.js";
+import { registerSmartTerminalPlugin } from "./plugins/smart-terminal.js";
 import { ToolPolicy } from "./policy.js";
+import { PromptRegistry } from "./prompts/registry.js";
+import { SkillRuntime } from "./skills/runtime.js";
 import { EventStore } from "./store/event-store.js";
+import { RemoteTerminalBackend } from "./terminal/backend.js";
+import { TerminalExecRunner } from "./terminal/exec-runner.js";
+import { PtySessionManager } from "./terminal/pty-manager.js";
+import { SmartTerminalService } from "./terminal/service.js";
 import { WorkflowEngine } from "./workflow/engine.js";
 
 export type Services = {
@@ -22,11 +42,21 @@ export type Services = {
   engine: WorkflowEngine;
   agentDefinitions: AgentDefinitionRegistry;
   pluginBus: PluginBus;
+  agentPlugins: AgentPluginRegistry;
   capabilityRouter: CapabilityRouter;
   multiAgent: MultiAgentScheduler;
   metaHarness: MetaHarness;
   mcpHub: McpHub;
   policy: ToolPolicy;
+  codeSearch: CodeSearchService | null;
+  codeMutation: CodeMutationService | null;
+  lspVerify: LspVerifyService | null;
+  prompts: PromptRegistry;
+  lspProviders: LspProviderRegistry;
+  skills: SkillRuntime;
+  smartTerminal: SmartTerminalService | null;
+  llamaContext: LlamaContextEngine;
+  structuralDiff: StructuralDiffService | null;
 };
 
 export function createServices(
@@ -38,6 +68,11 @@ export function createServices(
   store.initialize();
   const registry = new RepositoryRegistry(settings.repositoryRoot);
   const backend = new GitWorktreeBackend(settings.worktreeRoot, settings.commandTimeoutSeconds);
+  const llamaContext = new LlamaContextEngine(
+    settings.llamaCppEndpoint,
+    settings.llamaOrchestratorSlot,
+    settings.llamaSubagentSlots,
+  );
   const model =
     planningModel ??
     new OpenAICompatiblePlanningModel(
@@ -45,16 +80,100 @@ export function createServices(
       settings.modelName,
       settings.modelApiKey,
       settings.modelTimeoutSeconds,
+      llamaContext,
     );
   const hookRunner = new HookRunner(backend, settings.manifestMaxBytes);
+  const agentPlugins = new AgentPluginRegistry();
+  for (const location of settings.pluginPaths) {
+    agentPlugins.loadLocation(
+      path.isAbsolute(location) ? location : path.resolve(process.cwd(), location),
+    );
+  }
+  const structuralDiff = agentPlugins
+    .get("scrapyard-structural-review")
+    ?.harnessExtension?.reviewProviders.some((provider) => provider.kind === "typescript-symbol")
+    ? new StructuralDiffService(backend)
+    : null;
   const pluginBus = new PluginBus();
   const capabilityRouter = new CapabilityRouter();
-  const mcpHub = new McpHub(settings.mcpServersJson);
+  const mcpHub = new McpHub(settings.mcpServersJson, settings.pluginDataDir);
+  mcpHub.registerPlugins(agentPlugins);
+  const lspProviders = new LspProviderRegistry();
+  capabilityRouter.setProvider("lsp", lspProviders);
+  for (const plugin of agentPlugins.list()) {
+    for (const provider of plugin.harnessExtension?.lspProviders ?? []) {
+      if (provider.kind !== "stdio" || !provider.command) {
+        continue;
+      }
+      lspProviders.register(
+        new StdioLspProvider(
+          {
+            id: provider.id,
+            languages: provider.languages,
+            operations: provider.operations,
+            priority: provider.priority,
+            command: provider.command,
+            args: provider.args ?? [],
+            ...(provider.env ? { environment: provider.env } : {}),
+            pluginRoot: plugin.root,
+            pluginDataDir: path.join(settings.pluginDataDir, plugin.manifest.name, provider.id),
+          },
+          store,
+        ),
+      );
+    }
+  }
   capabilityRouter.setProvider("mcp", mcpHub);
-  registerCorePlugins(pluginBus, backend, store, hookRunner, capabilityRouter);
+  const skills = new SkillRuntime(agentPlugins);
+  registerCorePlugins(pluginBus, backend, store, hookRunner, skills, capabilityRouter);
   const agentDefinitions = new AgentDefinitionRegistry();
+  const prompts = new PromptRegistry();
+  for (const plugin of agentPlugins.list()) {
+    if (plugin.harnessExtension) {
+      agentDefinitions.loadInstalledDefinitions(plugin.harnessExtension.agentPaths);
+    }
+    prompts.registerPlugin(plugin);
+  }
   const policy = new ToolPolicy();
   const engine = new WorkflowEngine(store, registry, backend, hookRunner, model, policy);
+  const codeSearch = agentPlugins.get("scrapyard-code-search")
+    ? new CodeSearchService(store, lspProviders, skills)
+    : null;
+  if (codeSearch) {
+    registerCodeSearchPlugin(pluginBus, codeSearch);
+  }
+  const smartTerminal = agentPlugins.get("scrapyard-smart-terminal")
+    ? new SmartTerminalService(
+        store,
+        new RemoteTerminalBackend(
+          new TerminalExecRunner(path.join(settings.dataDir, "terminal-logs")),
+          new PtySessionManager(),
+        ),
+      )
+    : null;
+  if (smartTerminal) {
+    registerSmartTerminalPlugin(pluginBus, smartTerminal);
+  }
+  const typeScriptService = new TypeScriptLanguageService();
+  const diagnosticVerifier = new DiagnosticVerifier(
+    store,
+    backend,
+    lspProviders,
+    typeScriptService,
+  );
+  const lspVerify = agentPlugins.get("scrapyard-lsp-verify")
+    ? new LspVerifyService(store, engine, diagnosticVerifier, typeScriptService)
+    : null;
+  const codeMutation = agentPlugins.get("scrapyard-code-mutate")
+    ? new CodeMutationService(store, engine, diagnosticVerifier, typeScriptService)
+    : null;
+  if (lspVerify) {
+    registerLspVerifyPlugin(pluginBus, lspVerify);
+  }
+  if (codeMutation) {
+    registerCodeMutationPlugin(pluginBus, codeMutation);
+  }
+  validateClientExtensions(agentPlugins, pluginBus);
   const subagentModel =
     agentModel ??
     new OpenAICompatibleAgentModel(
@@ -62,6 +181,7 @@ export function createServices(
       settings.modelName,
       settings.modelApiKey,
       settings.modelTimeoutSeconds,
+      llamaContext,
     );
   const multiAgent = new MultiAgentScheduler(
     store,
@@ -72,6 +192,8 @@ export function createServices(
     policy,
     engine,
     subagentModel,
+    skills,
+    structuralDiff,
   );
   const metaHarness = new MetaHarness(store, backend, hookRunner, policy, engine);
   return {
@@ -82,9 +204,51 @@ export function createServices(
     agentDefinitions,
     pluginBus,
     capabilityRouter,
+    agentPlugins,
     multiAgent,
     metaHarness,
     mcpHub,
     policy,
+    prompts,
+    lspProviders,
+    codeSearch,
+    skills,
+    smartTerminal,
+    lspVerify,
+    codeMutation,
+    llamaContext,
+    structuralDiff,
   };
+}
+
+function validateClientExtensions(plugins: AgentPluginRegistry, bus: PluginBus): void {
+  const available = new Map(bus.list().map((tool) => [tool.name, tool] as const));
+  for (const plugin of plugins.list()) {
+    for (const declared of plugin.harnessExtension?.tools ?? []) {
+      const runtime = available.get(declared.name);
+      if (!runtime) {
+        plugins.addDiagnostic(plugin.manifest.name, {
+          severity: "error",
+          component: "extension",
+          code: "missing-runtime-tool",
+          ...(plugin.harnessExtension?.root ? { path: plugin.harnessExtension.root } : {}),
+          message: `declared tool ${declared.name} has no registered DSH implementation`,
+        });
+        continue;
+      }
+      if (
+        runtime.group !== declared.group ||
+        runtime.readOnly !== declared.readOnly ||
+        runtime.implementation !== declared.implementation
+      ) {
+        plugins.addDiagnostic(plugin.manifest.name, {
+          severity: "error",
+          component: "extension",
+          code: "runtime-tool-mismatch",
+          ...(plugin.harnessExtension?.root ? { path: plugin.harnessExtension.root } : {}),
+          message: `declared tool ${declared.name} differs from its DSH runtime contract`,
+        });
+      }
+    }
+  }
 }

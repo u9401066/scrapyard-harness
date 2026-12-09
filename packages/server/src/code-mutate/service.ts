@@ -1,0 +1,106 @@
+import path from "node:path";
+import type { ToolScope } from "@scrapyard/plugins";
+import type { ApplyPatchInput, AstRewriteInput, ToolResult } from "@scrapyard/protocol";
+import type { TypeScriptLanguageService } from "../code-search/typescript-language-service.js";
+import type { DiagnosticVerifier } from "../lsp-verify/diagnostic-diff.js";
+import type { EventStore } from "../store/event-store.js";
+import type { WorkflowEngine } from "../workflow/engine.js";
+import { prepareAstRewrite } from "./ast-rewrite.js";
+import { prepareFuzzyPatch } from "./fuzzy-patch.js";
+
+export type MutationResult = {
+  toolResult: ToolResult | null;
+  introducedDiagnostics: Awaited<ReturnType<DiagnosticVerifier["snapshot"]>>["diagnostics"];
+  files: string[];
+  dryRun: boolean;
+  preview?: string;
+};
+
+export class CodeMutationService {
+  constructor(
+    private readonly store: EventStore,
+    private readonly workflow: WorkflowEngine,
+    private readonly diagnostics: DiagnosticVerifier,
+    private readonly typescript: TypeScriptLanguageService,
+  ) {}
+
+  async applyPatch(scope: ToolScope, input: ApplyPatchInput): Promise<MutationResult> {
+    const session = this.store.getSession(scope.sessionId);
+    const before =
+      input.action === "create"
+        ? { diagnostics: [], capturedAt: Date.now() }
+        : await this.diagnostics.snapshot(scope, {
+            scope: "file",
+            filePath: input.filePath,
+            severity: "error",
+          });
+    if (input.action === "delete") {
+      const references = await this.deleteReferences(session.worktreePath, input.filePath);
+      if (references.length > 0) {
+        throw new Error(
+          `refusing to delete ${input.filePath}; ${references.length} external reference(s) remain: ${references
+            .slice(0, 10)
+            .map(
+              (reference) => `${reference.file}:${reference.line + 1}:${reference.character + 1}`,
+            )
+            .join(", ")}`,
+        );
+      }
+    }
+    const prepared = await prepareFuzzyPatch(session.worktreePath, input);
+    const result = await this.workflow.applyPatch(session.id, prepared.patch);
+    this.typescript.clear(session.worktreePath);
+    const after =
+      input.action === "delete"
+        ? { diagnostics: [], capturedAt: Date.now() }
+        : await this.diagnostics.snapshot(scope, {
+            scope: "file",
+            filePath: input.filePath,
+            severity: "error",
+          });
+    return {
+      toolResult: result,
+      introducedDiagnostics: this.diagnostics.diff(before, after),
+      files: [input.filePath],
+      dryRun: false,
+    };
+  }
+
+  async astRewrite(scope: ToolScope, input: AstRewriteInput): Promise<MutationResult> {
+    const session = this.store.getSession(scope.sessionId);
+    const preview = await prepareAstRewrite(session.worktreePath, input);
+    if (input.dryRun || preview.matchCount === 0) {
+      return {
+        toolResult: null,
+        introducedDiagnostics: [],
+        files: preview.files,
+        dryRun: true,
+        preview: preview.patch,
+      };
+    }
+    const before = await this.diagnostics.snapshot(scope, {
+      scope: "modified_files",
+      severity: "error",
+    });
+    const result = await this.workflow.applyPatch(session.id, preview.patch);
+    this.typescript.clear(session.worktreePath);
+    const after = await this.diagnostics.snapshot(scope, {
+      scope: "modified_files",
+      severity: "error",
+    });
+    return {
+      toolResult: result,
+      introducedDiagnostics: this.diagnostics.diff(before, after),
+      files: preview.files,
+      dryRun: false,
+    };
+  }
+
+  private async deleteReferences(worktreePath: string, filePath: string) {
+    const extension = path.extname(filePath);
+    if (![".ts", ".tsx", ".js", ".jsx"].includes(extension)) {
+      return [];
+    }
+    return this.typescript.externalReferences(worktreePath, filePath);
+  }
+}

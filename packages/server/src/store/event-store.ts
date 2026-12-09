@@ -576,6 +576,21 @@ export class EventStore {
     options: { artifact?: Record<string, unknown>; error?: string } = {},
   ): EventRecord {
     return this.transaction(() => {
+      const current = this.database
+        .prepare("SELECT artifact_json FROM tasks WHERE id = ? AND session_id = ?")
+        .get(taskId, sessionId) as { artifact_json: string | null } | undefined;
+      if (!current) {
+        throw new StoreError(
+          `task ${JSON.stringify(taskId)} does not belong to session ${JSON.stringify(sessionId)}`,
+        );
+      }
+      const existingArtifact = current.artifact_json
+        ? (JSON.parse(current.artifact_json) as Record<string, unknown>)
+        : {};
+      const mergedArtifact =
+        options.artifact || Object.keys(existingArtifact).length > 0
+          ? { ...existingArtifact, ...(options.artifact ?? {}) }
+          : null;
       const update = this.database
         .prepare(
           `UPDATE tasks
@@ -586,7 +601,7 @@ export class EventStore {
         .run(
           status,
           agentRunId,
-          options.artifact ? canonicalJson(options.artifact) : null,
+          mergedArtifact ? canonicalJson(mergedArtifact) : null,
           options.error ?? null,
           Date.now(),
           taskId,

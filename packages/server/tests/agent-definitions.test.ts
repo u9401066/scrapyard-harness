@@ -37,5 +37,8 @@ Project-specific immutable prompt.
     const project = await registry.loadProjectDefinitions(root);
     expect(registry.forRole("coder", project).bestOfN).toBe(4);
     expect(registry.forRole("coder").bestOfN).toBe(2);
+    expect(registry.forRole("coder").toolNames).toHaveLength(6);
+    expect(registry.forRole("explorer").toolNames).toHaveLength(4);
+    expect(registry.forRole("verifier").toolNames).toHaveLength(5);
   });
 });

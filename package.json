@@ -16,7 +16,8 @@
     "typecheck": "tsc -b --pretty false && tsc -p tsconfig.tests.json --pretty false",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "precommit": "npm run lint && npm run typecheck && npm test && npm audit",
+    "plugins:validate": "tsx packages/plugins/src/validate-cli.ts plugins",
+    "precommit": "npm run plugins:validate && npm run lint && npm run typecheck && npm test && npm audit",
     "test": "npm run build && vitest run --config packages/server/vitest.config.ts",
     "dev": "npm run dev --workspace @scrapyard/server"
   },

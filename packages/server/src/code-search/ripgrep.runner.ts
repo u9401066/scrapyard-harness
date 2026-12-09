@@ -1,0 +1,139 @@
+import { rgPath } from "@vscode/ripgrep";
+import { execa } from "execa";
+
+export type TextMatch = {
+  file: string;
+  line: number;
+  column: number;
+  text: string;
+  scope?: string;
+};
+
+export type TextSearchResult = {
+  matches: TextMatch[];
+  matchCount: number;
+  fileCount: number;
+  truncated: boolean;
+  directoryCounts?: {
+    directory: string;
+    count: number;
+  }[];
+};
+
+type RipgrepJsonMessage = {
+  type?: string;
+  data?: {
+    path?: { text?: string };
+    lines?: { text?: string };
+    line_number?: number;
+    submatches?: {
+      start?: number;
+      match?: { text?: string };
+    }[];
+  };
+};
+
+export async function searchText(
+  worktreePath: string,
+  query: string,
+  options: {
+    scope?: string;
+    maxResults: number;
+    maxCharacters?: number;
+  },
+): Promise<TextSearchResult> {
+  const argv = [
+    "--json",
+    "--line-number",
+    "--column",
+    "--color",
+    "never",
+    "--hidden",
+    "--glob",
+    "!.git/**",
+    "--glob",
+    "!node_modules/**",
+    "--glob",
+    "!dist/**",
+    "--glob",
+    "!.env",
+    "--glob",
+    "!.env.*",
+    "--glob",
+    "!**/.env",
+    "--glob",
+    "!**/.env.*",
+    "--max-count",
+    String(Math.max(100, options.maxResults * 8)),
+  ];
+  if (options.scope) {
+    argv.push("--glob", options.scope);
+  }
+  argv.push("--", query, ".");
+  const processResult = await execa(rgPath, argv, {
+    cwd: worktreePath,
+    reject: false,
+    stripFinalNewline: false,
+    maxBuffer: 2 * 1024 * 1024,
+  });
+  if (processResult.exitCode !== 0 && processResult.exitCode !== 1) {
+    throw new Error(processResult.stderr || `ripgrep exited ${processResult.exitCode}`);
+  }
+
+  const matches: TextMatch[] = [];
+  const fileCounts = new Map<string, number>();
+  for (const line of processResult.stdout.split("\n")) {
+    if (!line.trim()) {
+      continue;
+    }
+    let decoded: RipgrepJsonMessage;
+    try {
+      decoded = JSON.parse(line) as RipgrepJsonMessage;
+    } catch {
+      continue;
+    }
+    if (decoded.type !== "match" || !decoded.data?.path?.text) {
+      continue;
+    }
+    const file = decoded.data.path.text.replace(/^\.\//, "");
+    const text = decoded.data.lines?.text?.replace(/\n$/, "") ?? "";
+    const submatch = decoded.data.submatches?.[0];
+    fileCounts.set(file, (fileCounts.get(file) ?? 0) + 1);
+    matches.push({
+      file,
+      line: decoded.data.line_number ?? 1,
+      column: (submatch?.start ?? 0) + 1,
+      text: text.slice(0, 500),
+    });
+    if (matches.length >= options.maxResults * 10) {
+      break;
+    }
+  }
+
+  const selected = matches.slice(0, options.maxResults);
+  const maxCharacters = options.maxCharacters ?? 4_000;
+  const rawCharacters = selected.reduce((total, match) => total + JSON.stringify(match).length, 0);
+  if (rawCharacters > maxCharacters) {
+    const directories = new Map<string, number>();
+    for (const [file, count] of fileCounts) {
+      const directory = file.includes("/") ? file.split("/").slice(0, -1).join("/") : ".";
+      directories.set(directory, (directories.get(directory) ?? 0) + count);
+    }
+    return {
+      matches: [],
+      matchCount: matches.length,
+      fileCount: fileCounts.size,
+      truncated: true,
+      directoryCounts: [...directories]
+        .map(([directory, count]) => ({ directory, count }))
+        .sort((left, right) => right.count - left.count)
+        .slice(0, 30),
+    };
+  }
+  return {
+    matches: selected,
+    matchCount: matches.length,
+    fileCount: fileCounts.size,
+    truncated: matches.length < fileCounts.size || matches.length > options.maxResults,
+  };
+}

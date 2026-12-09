@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "1",
+  "displayName": "Scrapyard Structural Review",
+  "tools": [],
+  "prompts": ["prompts/review-entities.md"],
+  "agents": [],
+  "lspProviders": [],
+  "reviewProviders": [
+    {
+      "id": "typescript-symbol",
+      "kind": "typescript-symbol",
+      "priority": 10
+    }
+  ],
+  "mergeProviders": [
+    {
+      "id": "typescript-entity-merge",
+      "kind": "typescript-entity",
+      "priority": 10
+    }
+  ]
+}

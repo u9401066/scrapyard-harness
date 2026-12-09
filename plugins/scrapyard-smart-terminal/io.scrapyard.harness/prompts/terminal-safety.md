@@ -1,0 +1,1 @@
+Prefer structured argv and `shell: false`. Use non-PTY execution for finite work and PTY sessions for interaction only. Wait on deterministic output markers, inspect a clean snapshot, and terminate the session when finished. Never retry a blocked or approval-required command by changing its spelling.

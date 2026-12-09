@@ -1,6 +1,7 @@
 import type { KernelTurn } from "@scrapyard/kernel";
 import { type AgentDefinition, type KernelStep, kernelStepSchema } from "@scrapyard/protocol";
 import { z } from "zod";
+import type { ILlamaContextEngine } from "../context/llama.js";
 import { ModelError } from "../errors.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "./types.js";
 
@@ -37,6 +38,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     modelId: string,
     private readonly apiKey: string,
     private readonly timeoutSeconds: number,
+    private readonly context?: ILlamaContextEngine,
   ) {
     this.modelId = modelId;
   }
@@ -49,6 +51,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     const request = {
       model: this.modelId,
       temperature: definition.role === "verifier" ? 0 : 0.15,
+      ...(this.context?.requestFields(definition.role, turn.agentRunId) ?? {}),
       stream: false,
       messages: [
         {
