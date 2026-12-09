@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   completion_tokens INTEGER NOT NULL DEFAULT 0,
   wall_time_ms INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL,
+  lease_expires_at INTEGER,
+  last_heartbeat_at INTEGER,
   created_at INTEGER NOT NULL,
   FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT,
   FOREIGN KEY (parent_run_id) REFERENCES agent_runs (id) ON DELETE RESTRICT
@@ -64,6 +66,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   artifact_json TEXT,
   attempt INTEGER NOT NULL DEFAULT 0,
   error TEXT,
+  lease_expires_at INTEGER,
   updated_at INTEGER NOT NULL,
   FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT,
   FOREIGN KEY (assigned_run_id) REFERENCES agent_runs (id) ON DELETE RESTRICT
@@ -91,7 +94,46 @@ CREATE TABLE IF NOT EXISTS checkpoints (
   FOREIGN KEY (event_seq) REFERENCES events (seq) ON DELETE RESTRICT
 );
 
+CREATE TABLE IF NOT EXISTS steering_messages (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  source_client TEXT NOT NULL,
+  content TEXT NOT NULL,
+  consumed_at INTEGER,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS evolution_proposals (
+  id TEXT PRIMARY KEY,
+  session_id TEXT,
+  title TEXT NOT NULL,
+  baseline_manifest_json TEXT NOT NULL,
+  proposed_manifest_json TEXT NOT NULL,
+  rationale TEXT NOT NULL,
+  metrics_json TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS evolution_replays (
+  id TEXT PRIMARY KEY,
+  proposal_id TEXT NOT NULL,
+  session_id TEXT,
+  baseline_result_json TEXT NOT NULL,
+  candidate_result_json TEXT NOT NULL,
+  passed INTEGER NOT NULL,
+  wall_time_ms INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (proposal_id) REFERENCES evolution_proposals (id) ON DELETE RESTRICT,
+  FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_session_seq ON events (session_id, session_seq);
 CREATE INDEX IF NOT EXISTS idx_tasks_session_status ON tasks (session_id, status);
 CREATE INDEX IF NOT EXISTS idx_checkpoints_session ON checkpoints (session_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_steering_session ON steering_messages (session_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_evolution_status ON evolution_proposals (status, updated_at);
 `;

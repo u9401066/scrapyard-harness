@@ -14,12 +14,16 @@
     "start": "node dist/server.js"
   },
   "dependencies": {
+    "@scrapyard/kernel": "0.3.0",
+    "@scrapyard/plugins": "0.3.0",
     "@scrapyard/protocol": "0.3.0",
     "commander": "^14.0.0",
     "execa": "^9.6.0",
     "fastify": "^5.4.0",
     "fastify-type-provider-zod": "^5.0.1",
+    "@fastify/websocket": "^11.2.0",
     "tsx": "^4.20.3",
+    "ws": "^8.18.3",
     "yaml": "^2.8.0",
     "zod": "^4.1.12"
   }

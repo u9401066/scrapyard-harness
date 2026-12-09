@@ -10,13 +10,20 @@ import {
   checkpointSchema,
   type EventRecord,
   type EventType,
+  type EvolutionMetrics,
+  type EvolutionProposal,
+  type EvolutionReplay,
   eventSchema,
+  evolutionProposalSchema,
+  evolutionReplaySchema,
   HARNESS_VERSION,
   type PlanSpec,
   planSpecSchema,
   type Session,
   type SessionStatus,
+  type SteeringMessage,
   sessionSchema,
+  steeringMessageSchema,
   type TaskRecord,
   type TaskStatus,
   taskSchema,
@@ -53,6 +60,7 @@ type CreateAgentRunInput = {
   modelId: string;
   parentRunId?: string;
   worktreePath?: string;
+  leaseDurationMs?: number;
 };
 
 type SessionRow = {
@@ -95,6 +103,7 @@ type TaskRow = {
   attempt: number;
   error: string | null;
   updated_at: number;
+  lease_expires_at: number | null;
 };
 
 type AgentRunRow = {
@@ -109,6 +118,8 @@ type AgentRunRow = {
   completion_tokens: number;
   wall_time_ms: number;
   status: string;
+  lease_expires_at: number | null;
+  last_heartbeat_at: number | null;
   created_at: number;
 };
 
@@ -121,6 +132,19 @@ type CheckpointRow = {
   label: string;
   event_seq: number | null;
   created_at: number;
+};
+
+type EvolutionProposalRow = {
+  id: string;
+  session_id: string | null;
+  title: string;
+  baseline_manifest_json: string;
+  proposed_manifest_json: string;
+  rationale: string;
+  metrics_json: string;
+  status: string;
+  created_at: number;
+  updated_at: number;
 };
 
 export class EventStore {
@@ -136,6 +160,12 @@ export class EventStore {
     this.database.exec("PRAGMA foreign_keys = ON");
     this.database.exec("PRAGMA busy_timeout = 5000");
     this.database.exec(SCHEMA_SQL);
+    this.ensureColumn("agent_runs", "lease_expires_at", "INTEGER");
+    this.ensureColumn("agent_runs", "last_heartbeat_at", "INTEGER");
+    this.ensureColumn("tasks", "lease_expires_at", "INTEGER");
+    this.database.exec(
+      "CREATE INDEX IF NOT EXISTS idx_agent_runs_lease ON agent_runs (status, lease_expires_at)",
+    );
     this.database
       .prepare("INSERT OR REPLACE INTO schema_migrations (version, applied_at) VALUES (?, ?)")
       .run(SCHEMA_VERSION, Date.now());
@@ -223,6 +253,125 @@ export class EventStore {
     return rows.map((row) => this.sessionFromRow(row));
   }
 
+  getSessionByExternalChatId(externalChatId: string): Session | null {
+    const row = this.database
+      .prepare("SELECT * FROM sessions WHERE external_chat_id = ?")
+      .get(externalChatId) as SessionRow | undefined;
+    return row ? this.sessionFromRow(row) : null;
+  }
+
+  listEvolutionProposals(): EvolutionProposal[] {
+    const rows = this.database
+      .prepare("SELECT * FROM evolution_proposals ORDER BY created_at DESC")
+      .all() as EvolutionProposalRow[];
+    return rows.map((row) => this.evolutionProposalFromRow(row));
+  }
+
+  getEvolutionProposal(proposalId: string): EvolutionProposal {
+    const row = this.database
+      .prepare("SELECT * FROM evolution_proposals WHERE id = ?")
+      .get(proposalId) as EvolutionProposalRow | undefined;
+    if (!row) {
+      throw new StoreError(`evolution proposal ${JSON.stringify(proposalId)} was not found`);
+    }
+    return this.evolutionProposalFromRow(row);
+  }
+
+  createEvolutionProposal(input: {
+    sessionId: string | null;
+    title: string;
+    baselineManifest: Record<string, unknown>;
+    proposedManifest: Record<string, unknown>;
+    rationale: string;
+    metrics: EvolutionMetrics;
+  }): EvolutionProposal {
+    const now = Date.now();
+    const proposal = evolutionProposalSchema.parse({
+      id: randomUUID(),
+      sessionId: input.sessionId,
+      title: input.title,
+      baselineManifest: input.baselineManifest,
+      proposedManifest: input.proposedManifest,
+      rationale: input.rationale,
+      metrics: input.metrics,
+      status: "proposed",
+      createdAt: now,
+      updatedAt: now,
+    });
+    this.database
+      .prepare(
+        `INSERT INTO evolution_proposals (
+          id, session_id, title, baseline_manifest_json, proposed_manifest_json,
+          rationale, metrics_json, status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        proposal.id,
+        proposal.sessionId,
+        proposal.title,
+        canonicalJson(proposal.baselineManifest),
+        canonicalJson(proposal.proposedManifest),
+        proposal.rationale,
+        canonicalJson(proposal.metrics),
+        proposal.status,
+        proposal.createdAt,
+        proposal.updatedAt,
+      );
+    if (proposal.sessionId) {
+      this.appendEvent(
+        proposal.sessionId,
+        this.getOrchestratorRunId(proposal.sessionId),
+        "EVOLUTION_PROPOSED",
+        {
+          proposalId: proposal.id,
+          title: proposal.title,
+          status: proposal.status,
+          metrics: proposal.metrics,
+        },
+      );
+    }
+    return proposal;
+  }
+
+  updateEvolutionProposalStatus(
+    proposalId: string,
+    status: EvolutionProposal["status"],
+  ): EvolutionProposal {
+    const update = this.database
+      .prepare("UPDATE evolution_proposals SET status = ?, updated_at = ? WHERE id = ?")
+      .run(status, Date.now(), proposalId);
+    if (update.changes !== 1) {
+      throw new StoreError(`evolution proposal ${JSON.stringify(proposalId)} was not found`);
+    }
+    return this.getEvolutionProposal(proposalId);
+  }
+
+  saveEvolutionReplay(input: Omit<EvolutionReplay, "id" | "createdAt">): EvolutionReplay {
+    const replay = evolutionReplaySchema.parse({
+      id: randomUUID(),
+      ...input,
+      createdAt: Date.now(),
+    });
+    this.database
+      .prepare(
+        `INSERT INTO evolution_replays (
+          id, proposal_id, session_id, baseline_result_json,
+          candidate_result_json, passed, wall_time_ms, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        replay.id,
+        replay.proposalId,
+        replay.sessionId,
+        canonicalJson(replay.baselineResult),
+        canonicalJson(replay.candidateResult),
+        replay.passed ? 1 : 0,
+        replay.wallTimeMs,
+        replay.createdAt,
+      );
+    return replay;
+  }
+
   appendEvent(
     sessionId: string,
     agentRunId: string,
@@ -278,13 +427,15 @@ export class EventStore {
 
   createAgentRun(input: CreateAgentRunInput): string {
     const runId = randomUUID();
+    const now = Date.now();
+    const leaseExpiresAt = input.leaseDurationMs ? now + input.leaseDurationMs : null;
     this.database
       .prepare(
         `INSERT INTO agent_runs (
           id, session_id, parent_run_id, role, worktree_path, model_id,
           prompt_tokens, cached_tokens, completion_tokens, wall_time_ms,
-          status, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 'running', ?)`,
+          status, lease_expires_at, last_heartbeat_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 'running', ?, ?, ?)`,
       )
       .run(
         runId,
@@ -293,7 +444,9 @@ export class EventStore {
         input.role,
         input.worktreePath ?? null,
         input.modelId,
-        Date.now(),
+        leaseExpiresAt,
+        input.leaseDurationMs ? now : null,
+        now,
       );
     return runId;
   }
@@ -311,7 +464,7 @@ export class EventStore {
     const update = this.database
       .prepare(
         `UPDATE agent_runs
-         SET status = ?, wall_time_ms = ?, prompt_tokens = ?,
+         SET status = ?, lease_expires_at = NULL, wall_time_ms = ?, prompt_tokens = ?,
            cached_tokens = ?, completion_tokens = ?
          WHERE id = ?`,
       )
@@ -393,8 +546,11 @@ export class EventStore {
     const rows = this.database
       .prepare("SELECT * FROM tasks WHERE session_id = ? ORDER BY updated_at, id")
       .all(sessionId) as TaskRow[];
-    return rows.map((row) =>
-      taskSchema.parse({
+    return rows.map((row) => {
+      const dependencyRows = this.database
+        .prepare("SELECT depends_on FROM task_dependencies WHERE task_id = ? ORDER BY depends_on")
+        .all(row.id) as { depends_on: string }[];
+      return taskSchema.parse({
         id: row.id,
         sessionId: row.session_id,
         assignedRunId: row.assigned_run_id,
@@ -403,9 +559,11 @@ export class EventStore {
         artifact: row.artifact_json ? JSON.parse(row.artifact_json) : null,
         attempt: row.attempt,
         error: row.error,
+        dependencies: dependencyRows.map(({ depends_on }) => depends_on),
+        leaseExpiresAt: row.lease_expires_at,
         updatedAt: row.updated_at,
-      }),
-    );
+      });
+    });
   }
 
   updateTask(
@@ -477,9 +635,203 @@ export class EventStore {
         completionTokens: row.completion_tokens,
         wallTimeMs: row.wall_time_ms,
         status: row.status,
+        leaseExpiresAt: row.lease_expires_at,
+        lastHeartbeatAt: row.last_heartbeat_at,
         createdAt: row.created_at,
       }),
     );
+  }
+
+  getAgentRun(runId: string): AgentRunRecord {
+    const row = this.database.prepare("SELECT * FROM agent_runs WHERE id = ?").get(runId) as
+      | AgentRunRow
+      | undefined;
+    if (!row) {
+      throw new StoreError(`agent run ${JSON.stringify(runId)} was not found`);
+    }
+    return this.agentRunFromRow(row);
+  }
+
+  updateAgentRunWorktree(runId: string, worktreePath: string): void {
+    const update = this.database
+      .prepare("UPDATE agent_runs SET worktree_path = ? WHERE id = ?")
+      .run(worktreePath, runId);
+    if (update.changes !== 1) {
+      throw new StoreError(`agent run ${JSON.stringify(runId)} was not found`);
+    }
+  }
+
+  appendSteering(
+    sessionId: string,
+    sourceClient: "OPEN_WEBUI" | "VSCODE" | "SYSTEM",
+    content: string,
+  ): SteeringMessage {
+    const id = randomUUID();
+    const createdAt = Date.now();
+    return this.transaction(() => {
+      this.database
+        .prepare(
+          `INSERT INTO steering_messages (
+            id, session_id, source_client, content, consumed_at, created_at
+          ) VALUES (?, ?, ?, ?, NULL, ?)`,
+        )
+        .run(id, sessionId, sourceClient, content, createdAt);
+      this.appendEventLocked(
+        sessionId,
+        this.getOrchestratorRunId(sessionId),
+        "USER_STEERED",
+        { steeringId: id, sourceClient, content },
+        { sourceClient },
+      );
+      return steeringMessageSchema.parse({
+        id,
+        sessionId,
+        sourceClient,
+        content,
+        consumedAt: null,
+        createdAt,
+      });
+    });
+  }
+
+  listSteering(sessionId: string, onlyUnconsumed = false): SteeringMessage[] {
+    const rows = this.database
+      .prepare(
+        `SELECT * FROM steering_messages
+         WHERE session_id = ? ${onlyUnconsumed ? "AND consumed_at IS NULL" : ""}
+         ORDER BY created_at`,
+      )
+      .all(sessionId) as {
+      id: string;
+      session_id: string;
+      source_client: string;
+      content: string;
+      consumed_at: number | null;
+      created_at: number;
+    }[];
+    return rows.map((row) =>
+      steeringMessageSchema.parse({
+        id: row.id,
+        sessionId: row.session_id,
+        sourceClient: row.source_client,
+        content: row.content,
+        consumedAt: row.consumed_at,
+        createdAt: row.created_at,
+      }),
+    );
+  }
+
+  consumeSteering(ids: string[]): void {
+    if (ids.length === 0) {
+      return;
+    }
+    const placeholders = ids.map(() => "?").join(", ");
+    this.database
+      .prepare(
+        `UPDATE steering_messages SET consumed_at = ?
+         WHERE id IN (${placeholders}) AND consumed_at IS NULL`,
+      )
+      .run(Date.now(), ...ids);
+  }
+
+  renewAgentRunLease(runId: string, leaseDurationMs: number): AgentRunRecord {
+    const now = Date.now();
+    const update = this.database
+      .prepare(
+        `UPDATE agent_runs
+         SET lease_expires_at = ?, last_heartbeat_at = ?
+         WHERE id = ? AND status = 'running'`,
+      )
+      .run(now + leaseDurationMs, now, runId);
+    if (update.changes !== 1) {
+      throw new StoreError(`running agent run ${JSON.stringify(runId)} was not found`);
+    }
+    const row = this.database
+      .prepare("SELECT * FROM agent_runs WHERE id = ?")
+      .get(runId) as AgentRunRow;
+    return this.agentRunFromRow(row);
+  }
+
+  claimReadyTask(sessionId: string, runId: string, leaseDurationMs: number): TaskRecord | null {
+    return this.transaction(() => {
+      const row = this.database
+        .prepare(
+          `SELECT t.id FROM tasks t
+           WHERE t.session_id = ?
+             AND t.status = 'PENDING'
+             AND NOT EXISTS (
+               SELECT 1
+               FROM task_dependencies td
+               JOIN tasks dependency ON dependency.id = td.depends_on
+               WHERE td.task_id = t.id AND dependency.status != 'DONE'
+             )
+           ORDER BY t.updated_at, t.id
+           LIMIT 1`,
+        )
+        .get(sessionId) as { id: string } | undefined;
+      if (!row) {
+        return null;
+      }
+      this.database
+        .prepare(
+          `UPDATE tasks
+           SET status = 'IN_PROGRESS', assigned_run_id = ?, attempt = attempt + 1,
+             lease_expires_at = ?, error = NULL, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(runId, Date.now() + leaseDurationMs, Date.now(), row.id);
+      const event = this.appendEventLocked(sessionId, runId, "TASK_CLAIMED", {
+        taskId: row.id,
+        leaseDurationMs,
+      });
+      this.database
+        .prepare("UPDATE tasks SET updated_at = ? WHERE id = ?")
+        .run(event.createdAt, row.id);
+      return this.listTasks(sessionId).find((task) => task.id === row.id) ?? null;
+    });
+  }
+
+  listExpiredAgentRuns(now = Date.now()): AgentRunRecord[] {
+    const rows = this.database
+      .prepare(
+        `SELECT * FROM agent_runs
+         WHERE status = 'running'
+           AND lease_expires_at IS NOT NULL
+           AND lease_expires_at < ?
+         ORDER BY lease_expires_at`,
+      )
+      .all(now) as AgentRunRow[];
+    return rows.map((row) => this.agentRunFromRow(row));
+  }
+
+  recoverExpiredAgentRun(runId: string): void {
+    this.transaction(() => {
+      const row = this.database
+        .prepare("SELECT * FROM agent_runs WHERE id = ? AND status = 'running'")
+        .get(runId) as AgentRunRow | undefined;
+      if (!row) {
+        return;
+      }
+      this.database
+        .prepare(
+          `UPDATE agent_runs
+           SET status = 'failed', lease_expires_at = NULL
+           WHERE id = ?`,
+        )
+        .run(runId);
+      this.database
+        .prepare(
+          `UPDATE tasks
+           SET status = 'PENDING', assigned_run_id = NULL, lease_expires_at = NULL,
+             error = 'recovered after expired lease', updated_at = ?
+           WHERE assigned_run_id = ? AND status = 'IN_PROGRESS'`,
+        )
+        .run(Date.now(), runId);
+      this.appendEventLocked(row.session_id, runId, "AGENT_RECOVERED", {
+        previousStatus: "running",
+        reason: "lease_expired",
+      });
+    });
   }
 
   private appendEventLocked(
@@ -566,6 +918,34 @@ export class EventStore {
     }
   }
 
+  private agentRunFromRow(row: AgentRunRow): AgentRunRecord {
+    return agentRunSchema.parse({
+      id: row.id,
+      sessionId: row.session_id,
+      parentRunId: row.parent_run_id,
+      role: row.role,
+      worktreePath: row.worktree_path,
+      modelId: row.model_id,
+      promptTokens: row.prompt_tokens,
+      cachedTokens: row.cached_tokens,
+      completionTokens: row.completion_tokens,
+      wallTimeMs: row.wall_time_ms,
+      status: row.status,
+      leaseExpiresAt: row.lease_expires_at,
+      lastHeartbeatAt: row.last_heartbeat_at,
+      createdAt: row.created_at,
+    });
+  }
+
+  private ensureColumn(table: string, column: string, declaration: string): void {
+    const columns = this.database.prepare(`PRAGMA table_info(${table})`).all() as {
+      name: string;
+    }[];
+    if (!columns.some((candidate) => candidate.name === column)) {
+      this.database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${declaration}`);
+    }
+  }
+
   private sessionFromRow(row: SessionRow): Session {
     return sessionSchema.parse({
       id: row.id,
@@ -610,6 +990,21 @@ export class EventStore {
       label: row.label,
       eventSeq: row.event_seq,
       createdAt: row.created_at,
+    });
+  }
+
+  private evolutionProposalFromRow(row: EvolutionProposalRow): EvolutionProposal {
+    return evolutionProposalSchema.parse({
+      id: row.id,
+      sessionId: row.session_id,
+      title: row.title,
+      baselineManifest: JSON.parse(row.baseline_manifest_json),
+      proposedManifest: JSON.parse(row.proposed_manifest_json),
+      rationale: row.rationale,
+      metrics: JSON.parse(row.metrics_json),
+      status: row.status,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
     });
   }
 }

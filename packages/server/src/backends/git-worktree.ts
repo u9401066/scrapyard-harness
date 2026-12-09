@@ -198,6 +198,7 @@ async function runProcess(
     const processOptions = {
       cwd: options.cwd,
       reject: false,
+      stripFinalNewline: false,
       timeout: options.timeoutSeconds * 1_000,
       ...(options.input !== undefined ? { input: options.input } : {}),
       ...(options.env ? { env: options.env } : {}),

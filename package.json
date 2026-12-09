@@ -11,8 +11,8 @@
   },
   "packageManager": "npm@11.6.0",
   "scripts": {
-    "build": "tsc -b packages/protocol packages/server",
-    "typecheck": "tsc -b packages/protocol packages/server --pretty false && tsc -p packages/server/tsconfig.test.json --pretty false",
+    "build": "tsc -b && npm run bundle --workspace @scrapyard/vscode-client",
+    "typecheck": "tsc -b --pretty false && tsc -p tsconfig.tests.json --pretty false",
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "npm run build && vitest run --config packages/server/vitest.config.ts",
@@ -21,6 +21,8 @@
   "devDependencies": {
     "@biomejs/biome": "^2.3.10",
     "@types/node": "^22.15.30",
+    "@types/ws": "^8.18.1",
+    "esbuild": "^0.28.2",
     "tsx": "^4.20.3",
     "typescript": "^5.8.3",
     "vitest": "^4.1.12"

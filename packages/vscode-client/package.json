@@ -1,0 +1,59 @@
+{
+  "name": "@scrapyard/vscode-client",
+  "displayName": "Scrapyard Harness",
+  "description": "Native VS Code node for scrapyard-harness sessions",
+  "version": "0.3.0",
+  "private": true,
+  "publisher": "scrapyard",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:scrapyard.attachSession",
+    "onCommand:scrapyard.steerSession",
+    "onCommand:scrapyard.approvePlan"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "scrapyard.attachSession",
+        "title": "Scrapyard: Attach Session"
+      },
+      {
+        "command": "scrapyard.steerSession",
+        "title": "Scrapyard: Steer Session"
+      },
+      {
+        "command": "scrapyard.approvePlan",
+        "title": "Scrapyard: Approve Plan"
+      }
+    ],
+    "configuration": {
+      "title": "Scrapyard Harness",
+      "properties": {
+        "scrapyard.serverUrl": {
+          "type": "string",
+          "default": "ws://127.0.0.1:8080/v1/ws",
+          "description": "scrapyard-server WebSocket endpoint"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -b && npm run bundle",
+    "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=dist/extension.js",
+    "typecheck": "tsc -b --pretty false"
+  },
+  "dependencies": {
+    "@scrapyard/client": "0.3.0",
+    "@scrapyard/protocol": "0.3.0",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.100.0"
+  }
+}

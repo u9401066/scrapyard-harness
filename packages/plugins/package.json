@@ -1,0 +1,20 @@
+{
+  "name": "@scrapyard/plugins",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b --pretty false"
+  },
+  "dependencies": {
+    "@scrapyard/kernel": "0.3.0",
+    "@scrapyard/protocol": "0.3.0"
+  }
+}

@@ -4,6 +4,7 @@ import type {
   HookRunResult,
   PlanSpec,
   Session,
+  SteeringMessage,
   ToolResult,
 } from "@scrapyard/protocol";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
@@ -50,6 +51,20 @@ export class WorkflowEngine {
 
   listSessions(): Session[] {
     return this.store.listSessions();
+  }
+
+  async steer(
+    sessionId: string,
+    content: string,
+    sourceClient: "OPEN_WEBUI" | "VSCODE" | "SYSTEM" = "SYSTEM",
+  ): Promise<SteeringMessage> {
+    return this.withSessionLock(sessionId, async () => {
+      const session = this.store.getSession(sessionId);
+      if (session.status === "COMPLETED") {
+        throw new WorkflowConflictError("completed sessions cannot accept steering");
+      }
+      return this.store.appendSteering(sessionId, sourceClient, content);
+    });
   }
 
   listEvents(sessionId: string, afterSeq = 0, limit = 500): EventRecord[] {

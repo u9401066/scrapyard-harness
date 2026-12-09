@@ -1,0 +1,279 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import type { DshPlugin, PluginBus, ToolScope } from "@scrapyard/plugins";
+import type { GitWorktreeBackend } from "../backends/git-worktree.js";
+import type { HookRunner } from "../hooks.js";
+import type { EventStore } from "../store/event-store.js";
+
+export type ExternalCapabilityProvider = {
+  call(
+    capability: "lsp" | "mcp",
+    method: string,
+    parameters: Record<string, unknown>,
+    scope: ToolScope,
+  ): Promise<unknown>;
+};
+
+export class CapabilityRouter implements ExternalCapabilityProvider {
+  private provider: ExternalCapabilityProvider | null = null;
+
+  setProvider(provider: ExternalCapabilityProvider): void {
+    this.provider = provider;
+  }
+
+  async call(
+    capability: "lsp" | "mcp",
+    method: string,
+    parameters: Record<string, unknown>,
+    scope: ToolScope,
+  ): Promise<unknown> {
+    if (!this.provider) {
+      throw new Error(`no ${capability.toUpperCase()} capability node is attached`);
+    }
+    return this.provider.call(capability, method, parameters, scope);
+  }
+}
+
+export function registerCorePlugins(
+  bus: PluginBus,
+  backend: GitWorktreeBackend,
+  store: EventStore,
+  hookRunner: HookRunner,
+  capabilityProvider?: ExternalCapabilityProvider,
+): void {
+  bus.register(filesystemPlugin(store));
+  bus.register(searchPlugin(store));
+  bus.register(gitPlugin(backend, store));
+  bus.register(shellPlugin(backend, hookRunner, store));
+  bus.register(externalPlugin("lsp", capabilityProvider));
+  bus.register(externalPlugin("mcp", capabilityProvider));
+}
+
+function filesystemPlugin(store: EventStore): DshPlugin {
+  return {
+    name: "scrapyard.filesystem",
+    version: "0.3.0",
+    tools: [
+      {
+        name: "filesystem.read_file",
+        group: "filesystem",
+        description: "Read one UTF-8 file inside the isolated session worktree",
+        readOnly: true,
+        execute: async (arguments_, scope) => {
+          const worktreePath = scopeWorktree(store, scope);
+          const relativePath = requiredString(arguments_, "path");
+          const filePath = safeWorktreePath(worktreePath, relativePath);
+          const stats = await fs.stat(filePath);
+          if (!stats.isFile()) {
+            throw new Error(`path ${JSON.stringify(relativePath)} is not a file`);
+          }
+          if (stats.size > 262_144) {
+            throw new Error(`file ${JSON.stringify(relativePath)} exceeds 256 KiB`);
+          }
+          return fs.readFile(filePath, "utf8");
+        },
+      },
+    ],
+  };
+}
+
+function searchPlugin(store: EventStore): DshPlugin {
+  return {
+    name: "scrapyard.search",
+    version: "0.3.0",
+    tools: [
+      {
+        name: "search.literal",
+        group: "search",
+        description: "Search bounded tracked text files for a literal query",
+        readOnly: true,
+        execute: async (arguments_, scope) => {
+          const query = requiredString(arguments_, "query");
+          const limit = Math.max(1, Math.min(200, Number(arguments_.limit ?? 50)));
+          const result = await literalSearch(scopeWorktree(store, scope), query, limit);
+          return result;
+        },
+      },
+    ],
+  };
+}
+
+function gitPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin {
+  return {
+    name: "scrapyard.git",
+    version: "0.3.0",
+    tools: [
+      {
+        name: "git.status",
+        group: "git",
+        description: "Return porcelain status for the isolated worktree",
+        readOnly: true,
+        execute: async (_arguments, scope) => {
+          const result = await backend.runCommand(scopeWorktree(store, scope), [
+            "git",
+            "status",
+            "--short",
+          ]);
+          requireCommandSuccess(result.exitCode, result.stderr);
+          return result.stdout;
+        },
+      },
+      {
+        name: "git.diff",
+        group: "git",
+        description: "Return the current tracked diff",
+        readOnly: true,
+        execute: async (_arguments, scope) => {
+          const result = await backend.runCommand(scopeWorktree(store, scope), [
+            "git",
+            "diff",
+            "--binary",
+          ]);
+          requireCommandSuccess(result.exitCode, result.stderr);
+          return result.stdout;
+        },
+      },
+    ],
+  };
+}
+
+function shellPlugin(
+  backend: GitWorktreeBackend,
+  hookRunner: HookRunner,
+  store: EventStore,
+): DshPlugin {
+  return {
+    name: "scrapyard.shell",
+    version: "0.3.0",
+    tools: [
+      {
+        name: "shell.verify",
+        group: "shell",
+        description: "Run repository-declared OnStop verification hooks",
+        readOnly: false,
+        roles: ["coder", "verifier"],
+        execute: async (_arguments, scope) => {
+          const worktreePath = scopeWorktree(store, scope);
+          const results = await hookRunner.run(worktreePath, "on_stop", "on_stop", {
+            sessionId: scope.sessionId,
+            agentRunId: scope.agentRunId,
+          });
+          const gitStatus = await backend.runCommand(worktreePath, ["git", "status", "--short"]);
+          return { hooks: results, status: gitStatus.stdout };
+        },
+      },
+    ],
+  };
+}
+
+function externalPlugin(group: "lsp" | "mcp", provider?: ExternalCapabilityProvider): DshPlugin {
+  return {
+    name: `scrapyard.${group}`,
+    version: "0.3.0",
+    tools: [
+      {
+        name: `${group}.call`,
+        group,
+        description: `Invoke a reverse-RPC ${group.toUpperCase()} capability`,
+        readOnly: group === "lsp",
+        execute: async (arguments_, scope) => {
+          if (!provider) {
+            throw new Error(`no ${group.toUpperCase()} capability node is attached`);
+          }
+          const method = requiredString(arguments_, "method");
+          const parameters =
+            arguments_.parameters &&
+            typeof arguments_.parameters === "object" &&
+            !Array.isArray(arguments_.parameters)
+              ? (arguments_.parameters as Record<string, unknown>)
+              : {};
+          return provider.call(group, method, parameters, scope);
+        },
+      },
+    ],
+  };
+}
+
+function safeWorktreePath(worktreePath: string, relativePath: string): string {
+  if (
+    relativePath.includes("\\") ||
+    path.posix.isAbsolute(relativePath) ||
+    path.posix.normalize(relativePath).startsWith("../")
+  ) {
+    throw new Error("path must stay inside the worktree");
+  }
+  const resolved = path.resolve(worktreePath, relativePath);
+  const relative = path.relative(worktreePath, resolved);
+  if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new Error("path escapes the worktree");
+  }
+  return resolved;
+}
+
+function scopeWorktree(store: EventStore, scope: ToolScope): string {
+  const run = store.getAgentRun(scope.agentRunId);
+  if (!run.worktreePath) {
+    throw new Error(`agent run ${JSON.stringify(scope.agentRunId)} has no worktree`);
+  }
+  return run.worktreePath;
+}
+
+async function literalSearch(
+  worktreePath: string,
+  query: string,
+  limit: number,
+): Promise<{ path: string; line: number; text: string }[]> {
+  const matches: { path: string; line: number; text: string }[] = [];
+  const pending = [worktreePath];
+  let visited = 0;
+  while (pending.length > 0 && matches.length < limit && visited < 5_000) {
+    const directory = pending.pop();
+    if (!directory) {
+      break;
+    }
+    const entries = await fs.readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name === ".git" || entry.name === "node_modules") {
+        continue;
+      }
+      const fullPath = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        pending.push(fullPath);
+        continue;
+      }
+      visited += 1;
+      const stats = await fs.stat(fullPath);
+      if (stats.size > 262_144) {
+        continue;
+      }
+      const text = await fs.readFile(fullPath, "utf8").catch(() => "");
+      if (!text || text.includes("\0")) {
+        continue;
+      }
+      text.split("\n").forEach((line, index) => {
+        if (matches.length < limit && line.includes(query)) {
+          matches.push({
+            path: path.relative(worktreePath, fullPath),
+            line: index + 1,
+            text: line.slice(0, 500),
+          });
+        }
+      });
+    }
+  }
+  return matches;
+}
+
+function requiredString(arguments_: Record<string, unknown>, key: string): string {
+  const value = arguments_[key];
+  if (typeof value !== "string" || !value) {
+    throw new Error(`argument ${JSON.stringify(key)} must be a non-empty string`);
+  }
+  return value;
+}
+
+function requireCommandSuccess(exitCode: number, stderr: string): void {
+  if (exitCode !== 0) {
+    throw new Error(stderr || `command failed with exit code ${exitCode}`);
+  }
+}

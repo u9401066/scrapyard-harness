@@ -5,7 +5,19 @@
       "path": "./packages/protocol"
     },
     {
+      "path": "./packages/kernel"
+    },
+    {
+      "path": "./packages/plugins"
+    },
+    {
+      "path": "./packages/client"
+    },
+    {
       "path": "./packages/server"
+    },
+    {
+      "path": "./packages/vscode-client"
     }
   ]
 }

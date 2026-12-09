@@ -23,12 +23,22 @@ export const eventTypeSchema = z.enum([
   "PLAN_CREATED",
   "PLAN_APPROVED",
   "PLAN_REJECTED",
+  "USER_STEERED",
+  "MODE_CHANGED",
   "TOOL_PROPOSED",
   "TOOL_RESULT",
   "HOOK_RESULT",
   "CHECKPOINT_CREATED",
   "CHECKPOINT_RESTORED",
   "TASK_UPDATED",
+  "TASK_CLAIMED",
+  "SUBAGENT_DISPATCHED",
+  "SUBAGENT_RESULT",
+  "LEASE_RENEWED",
+  "AGENT_RECOVERED",
+  "EVOLUTION_PROPOSED",
+  "EVOLUTION_REPLAYED",
+  "EVOLUTION_ACCEPTED",
   "COMPLETED",
   "FAILED",
 ]);
@@ -101,6 +111,8 @@ export const taskSchema = z
     artifact: z.record(z.string(), z.unknown()).nullable(),
     attempt: z.number().int().nonnegative(),
     error: z.string().nullable(),
+    dependencies: z.array(z.string().uuid()),
+    leaseExpiresAt: z.number().int().nonnegative().nullable(),
     updatedAt: z.number().int().nonnegative(),
   })
   .strict();
@@ -119,6 +131,8 @@ export const agentRunSchema = z
     completionTokens: z.number().int().nonnegative(),
     wallTimeMs: z.number().int().nonnegative(),
     status: z.enum(["running", "completed", "failed"]),
+    leaseExpiresAt: z.number().int().nonnegative().nullable(),
+    lastHeartbeatAt: z.number().int().nonnegative().nullable(),
     createdAt: z.number().int().nonnegative(),
   })
   .strict();
@@ -176,6 +190,213 @@ export const toolResultSchema = z
   })
   .strict();
 export type ToolResult = z.infer<typeof toolResultSchema>;
+
+export const multiAgentResultSchema = z
+  .object({
+    sessionId: z.string().uuid(),
+    completedTaskIds: z.array(z.string().uuid()),
+    blockedTaskIds: z.array(z.string().uuid()),
+    candidatesTried: z.number().int().nonnegative(),
+  })
+  .strict();
+export type MultiAgentResult = z.infer<typeof multiAgentResultSchema>;
+
+export const toolGroupSchema = z.enum(["filesystem", "git", "shell", "lsp", "mcp", "search"]);
+export type ToolGroup = z.infer<typeof toolGroupSchema>;
+
+export const agentDefinitionSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    role: agentRoleSchema,
+    description: z.string().trim().min(1).max(2_000),
+    toolGroups: z.array(toolGroupSchema).max(6),
+    modelRoute: z.string().trim().min(1).max(200),
+    systemPrompt: z.string().trim().min(1).max(20_000),
+    maxParallel: z.number().int().positive().max(32).default(1),
+    bestOfN: z.number().int().positive().max(16).default(1),
+  })
+  .strict();
+export type AgentDefinition = z.infer<typeof agentDefinitionSchema>;
+
+export const steeringMessageSchema = z
+  .object({
+    id: z.string().uuid(),
+    sessionId: z.string().uuid(),
+    sourceClient: z.enum(["OPEN_WEBUI", "VSCODE", "SYSTEM"]),
+    content: z.string().trim().min(1).max(20_000),
+    consumedAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type SteeringMessage = z.infer<typeof steeringMessageSchema>;
+
+export const steeringRequestSchema = z
+  .object({
+    content: z.string().trim().min(1).max(20_000),
+    sourceClient: z.enum(["OPEN_WEBUI", "VSCODE", "SYSTEM"]).default("SYSTEM"),
+  })
+  .strict();
+
+export const toolRequestSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: z.string().min(1).max(200),
+    group: toolGroupSchema,
+    arguments: z.record(z.string(), z.unknown()).default({}),
+  })
+  .strict();
+export type ToolRequest = z.infer<typeof toolRequestSchema>;
+
+export const kernelStepSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("tool"),
+      call: toolRequestSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("final"),
+      content: z.string(),
+      artifact: z.record(z.string(), z.unknown()).nullable().default(null),
+    })
+    .strict(),
+]);
+export type KernelStep = z.infer<typeof kernelStepSchema>;
+
+export const jsonRpcRequestSchema = z
+  .object({
+    jsonrpc: z.literal("2.0"),
+    id: z.union([z.string(), z.number()]),
+    method: z.string().min(1),
+    params: z.record(z.string(), z.unknown()).default({}),
+  })
+  .strict();
+export type JsonRpcRequest = z.infer<typeof jsonRpcRequestSchema>;
+
+export const jsonRpcResponseSchema = z
+  .object({
+    jsonrpc: z.literal("2.0"),
+    id: z.union([z.string(), z.number()]),
+    result: z.unknown().optional(),
+    error: z
+      .object({
+        code: z.number().int(),
+        message: z.string(),
+        data: z.unknown().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type JsonRpcResponse = z.infer<typeof jsonRpcResponseSchema>;
+
+export const ideQuerySchema = z.discriminatedUnion("operation", [
+  z
+    .object({
+      operation: z.literal("getDiagnostics"),
+      uri: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal("findReferences"),
+      uri: z.string(),
+      line: z.number().int().nonnegative(),
+      character: z.number().int().nonnegative(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal("hoverType"),
+      uri: z.string(),
+      line: z.number().int().nonnegative(),
+      character: z.number().int().nonnegative(),
+    })
+    .strict(),
+]);
+export type IdeQuery = z.infer<typeof ideQuerySchema>;
+
+export const evolutionMetricSchema = z
+  .object({
+    passRate: z.number().min(0).max(1),
+    averageWallTimeMs: z.number().nonnegative(),
+    cacheHitRate: z.number().min(0).max(1),
+    sampleCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export type EvolutionMetrics = z.infer<typeof evolutionMetricSchema>;
+
+export const evolutionProposalSchema = z
+  .object({
+    id: z.string().uuid(),
+    sessionId: z.string().uuid().nullable(),
+    title: z.string().min(1).max(200),
+    baselineManifest: z.record(z.string(), z.unknown()),
+    proposedManifest: z.record(z.string(), z.unknown()),
+    rationale: z.string().min(1).max(8_000),
+    metrics: evolutionMetricSchema,
+    status: z.enum(["proposed", "replaying", "verified", "rejected", "applied"]),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type EvolutionProposal = z.infer<typeof evolutionProposalSchema>;
+
+export const evolutionReplaySchema = z
+  .object({
+    id: z.string().uuid(),
+    proposalId: z.string().uuid(),
+    sessionId: z.string().uuid().nullable(),
+    baselineResult: z
+      .object({
+        ok: z.boolean(),
+        wallTimeMs: z.number().int().nonnegative(),
+        error: z.string().nullable(),
+      })
+      .strict(),
+    candidateResult: z
+      .object({
+        ok: z.boolean(),
+        wallTimeMs: z.number().int().nonnegative(),
+        error: z.string().nullable(),
+      })
+      .strict(),
+    passed: z.boolean(),
+    wallTimeMs: z.number().int().nonnegative(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type EvolutionReplay = z.infer<typeof evolutionReplaySchema>;
+
+export const openAiMessageSchema = z
+  .object({
+    role: z.enum(["system", "user", "assistant", "tool"]),
+    content: z.string().min(0).nullable(),
+  })
+  .passthrough();
+
+export const chatCompletionRequestSchema = z
+  .object({
+    model: z.string().min(1),
+    messages: z.array(openAiMessageSchema).min(1),
+    stream: z.boolean().default(false),
+    chat_id: z.string().min(1).max(500).optional(),
+    temperature: z.number().min(0).max(2).optional(),
+  })
+  .passthrough();
+export type ChatCompletionRequest = z.infer<typeof chatCompletionRequestSchema>;
+
+export const rpcMethodSchema = z.enum([
+  "session.attach",
+  "session.set_mode",
+  "session.steer",
+  "checkpoint.restore",
+  "approval.resolve",
+  "node.ide_query",
+  "node.apply_patch",
+  "node.exec_sandbox",
+]);
 
 export const createSessionRequestSchema = z
   .object({

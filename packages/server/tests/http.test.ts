@@ -80,4 +80,49 @@ describe("HTTP control plane", () => {
     });
     await app.close();
   });
+
+  it("binds Open WebUI chat_id and streams slash-command state over SSE", async () => {
+    const app = createApp(fixture.settings, new FakePlanningModel());
+    const plan = await app.inject({
+      method: "POST",
+      url: "/v1/chat/completions",
+      payload: {
+        model: "scrapyard/demo (remote)",
+        chat_id: "webui-chat-1",
+        stream: false,
+        messages: [{ role: "user", content: "/plan Append scrapyard" }],
+      },
+    });
+    expect(plan.statusCode).toBe(200);
+    expect(plan.json().choices[0].message.content).toContain("PlanSpec");
+
+    const approval = await app.inject({
+      method: "POST",
+      url: "/v1/chat/completions",
+      payload: {
+        model: "scrapyard/demo (remote)",
+        chat_id: "webui-chat-1",
+        stream: false,
+        messages: [{ role: "user", content: "/approve" }],
+      },
+    });
+    expect(approval.statusCode).toBe(200);
+    expect(approval.json().choices[0].message.content).toContain("ACT");
+
+    const status = await app.inject({
+      method: "POST",
+      url: "/v1/chat/completions",
+      payload: {
+        model: "scrapyard/demo (remote)",
+        chat_id: "webui-chat-1",
+        stream: true,
+        messages: [{ role: "user", content: "/status" }],
+      },
+    });
+    expect(status.statusCode).toBe(200);
+    expect(status.headers["content-type"]).toContain("text/event-stream");
+    expect(status.body).toContain('"object":"chat.completion.chunk"');
+    expect(status.body).toContain("[DONE]");
+    await app.close();
+  });
 });

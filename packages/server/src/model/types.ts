@@ -1,4 +1,5 @@
-import type { PlanSpec } from "@scrapyard/protocol";
+import type { KernelTurn } from "@scrapyard/kernel";
+import type { AgentDefinition, KernelStep, PlanSpec } from "@scrapyard/protocol";
 
 export type PlanGeneration = {
   plan: PlanSpec;
@@ -10,4 +11,27 @@ export type PlanGeneration = {
 export interface PlanningModel {
   readonly modelId: string;
   generatePlan(objective: string, repositorySummary: string): Promise<PlanGeneration>;
+}
+
+export type AgentToolDescriptor = {
+  name: string;
+  group: string;
+  description: string;
+  readOnly: boolean;
+};
+
+export type AgentStepGeneration = {
+  step: KernelStep;
+  promptTokens: number;
+  cachedTokens: number;
+  completionTokens: number;
+};
+
+export interface AgentModel {
+  readonly modelId: string;
+  step(
+    definition: AgentDefinition,
+    turn: KernelTurn,
+    tools: readonly AgentToolDescriptor[],
+  ): Promise<AgentStepGeneration>;
 }

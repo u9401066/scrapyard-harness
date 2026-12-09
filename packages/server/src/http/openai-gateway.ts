@@ -1,0 +1,155 @@
+import { randomUUID } from "node:crypto";
+import type { ChatCompletionRequest, Session } from "@scrapyard/protocol";
+import { WorkflowConflictError } from "../errors.js";
+import type { EventStore } from "../store/event-store.js";
+import type { WorkflowEngine } from "../workflow/engine.js";
+
+export type ChatGatewayResult = {
+  id: string;
+  session: Session;
+  content: string;
+};
+
+export class OpenAiCompatibilityGateway {
+  constructor(
+    private readonly store: EventStore,
+    private readonly workflow: WorkflowEngine,
+  ) {}
+
+  async handle(request: ChatCompletionRequest): Promise<ChatGatewayResult> {
+    const repoId = repositoryFromModel(request.model);
+    const content = latestUserContent(request.messages);
+    const chatId = request.chat_id ?? `ephemeral:${randomUUID()}`;
+    const existing = this.store.getSessionByExternalChatId(chatId);
+    const session = existing ?? (await this.workflow.createSession(repoId, chatId));
+    const response = await this.executeCommand(session.id, content);
+    return {
+      id: `chatcmpl-${randomUUID()}`,
+      session: response.session,
+      content: response.content,
+    };
+  }
+
+  private async executeCommand(
+    sessionId: string,
+    content: string,
+  ): Promise<{ session: Session; content: string }> {
+    const trimmed = content.trim();
+    if (trimmed.startsWith("/plan")) {
+      const objective = trimmed.replace(/^\/plan(?:\s+|$)/, "").trim();
+      if (!objective) {
+        throw new WorkflowConflictError("/plan requires an objective");
+      }
+      const plan = await this.workflow.generatePlan(sessionId, objective);
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: details(
+          "PlanSpec waiting for approval",
+          plan.tasks.map((task) => `- ${task.title}\n  Verify: ${task.verification}`).join("\n"),
+        ),
+      };
+    }
+    if (trimmed === "/approve" || trimmed === "/act") {
+      const session = await this.workflow.resolveApproval(sessionId, true);
+      return {
+        session,
+        content: "Plan approved. The session is now in **ACT** mode.",
+      };
+    }
+    if (trimmed === "/reject") {
+      const session = await this.workflow.resolveApproval(sessionId, false);
+      return {
+        session,
+        content: "Plan rejected. The session remains in **PLAN** mode.",
+      };
+    }
+    if (trimmed.startsWith("/rollback")) {
+      const sha = trimmed.replace(/^\/rollback\s*/, "").trim();
+      if (!sha) {
+        throw new WorkflowConflictError("/rollback requires a checkpoint SHA");
+      }
+      const session = await this.workflow.restoreCheckpoint(sessionId, sha);
+      return { session, content: `Restored checkpoint \`${sha}\`.` };
+    }
+    if (trimmed === "/status") {
+      const session = this.workflow.getSession(sessionId);
+      const tasks = this.store.listTasks(sessionId);
+      return {
+        session,
+        content: details(
+          `Session ${session.workflowMode} / ${session.status}`,
+          tasks.map((task) => `- ${task.status}: ${task.title}`).join("\n"),
+        ),
+      };
+    }
+
+    const session = this.workflow.getSession(sessionId);
+    if (session.workflowMode === "PLAN" && !session.plan) {
+      const plan = await this.workflow.generatePlan(sessionId, trimmed);
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: details("Draft PlanSpec", plan.summary),
+      };
+    }
+    await this.workflow.steer(sessionId, trimmed, "OPEN_WEBUI");
+    return {
+      session: this.workflow.getSession(sessionId),
+      content: "Steering message recorded; active agents will consume it on the next turn.",
+    };
+  }
+}
+
+export function openAiCompletion(result: ChatGatewayResult): Record<string, unknown> {
+  return {
+    id: result.id,
+    object: "chat.completion",
+    created: Math.floor(Date.now() / 1_000),
+    model: `scrapyard/${result.session.repoId} (remote)`,
+    choices: [
+      {
+        index: 0,
+        message: { role: "assistant", content: result.content },
+        finish_reason: "stop",
+      },
+    ],
+  };
+}
+
+export function openAiSse(result: ChatGatewayResult): string {
+  const chunk = {
+    id: result.id,
+    object: "chat.completion.chunk",
+    created: Math.floor(Date.now() / 1_000),
+    model: `scrapyard/${result.session.repoId} (remote)`,
+    choices: [
+      {
+        index: 0,
+        delta: { role: "assistant", content: result.content },
+        finish_reason: "stop",
+      },
+    ],
+  };
+  return `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`;
+}
+
+function repositoryFromModel(model: string): string {
+  const match = model.match(/^scrapyard\/(.+) \(remote\)$/);
+  if (!match?.[1]) {
+    throw new WorkflowConflictError(
+      "OpenAI model must be in the form scrapyard/<repo_id> (remote)",
+    );
+  }
+  return match[1];
+}
+
+function latestUserContent(messages: ChatCompletionRequest["messages"]): string {
+  const content = [...messages].reverse().find((message) => message.role === "user")?.content;
+  if (!content) {
+    throw new WorkflowConflictError("chat completion requires a user message");
+  }
+  return content;
+}
+
+function details(summary: string, body: string): string {
+  return `<details><summary>${summary}</summary>\n\n${body}\n\n</details>`;
+}

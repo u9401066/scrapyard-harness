@@ -1,0 +1,110 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { type AgentDefinition, type AgentRole, agentDefinitionSchema } from "@scrapyard/protocol";
+import { parse } from "yaml";
+
+const DEFAULT_DEFINITIONS: AgentDefinition[] = [
+  {
+    name: "explorer",
+    role: "explorer",
+    description:
+      "Read-only OpenCode-style reconnaissance: map dependencies, risks, and verification surfaces.",
+    toolGroups: ["filesystem", "git", "search", "lsp"],
+    modelRoute: "explorer",
+    systemPrompt:
+      "Explore independently and return only a structured summary, relevant files, and risks. Never propose or apply a patch. Keep the evidence bounded.",
+    maxParallel: 4,
+    bestOfN: 1,
+  },
+  {
+    name: "coder",
+    role: "coder",
+    description:
+      "Codex-style patch-first implementation on an isolated worktree, with deterministic hooks.",
+    toolGroups: ["filesystem", "git", "shell", "search", "lsp"],
+    modelRoute: "coder",
+    systemPrompt:
+      "Implement the assigned task in the provided isolated worktree. Return one apply_patch-compatible diff. Do not access network, credentials, or unrelated paths.",
+    maxParallel: 2,
+    bestOfN: 2,
+  },
+  {
+    name: "verifier",
+    role: "verifier",
+    description:
+      "Independent verifier that reviews diff, diagnostics, and test evidence without coder reasoning.",
+    toolGroups: ["filesystem", "git", "shell", "lsp", "search"],
+    modelRoute: "verifier",
+    systemPrompt:
+      "Review only the final diff, diagnostics, and deterministic test result. Report concrete correctness, scope, and safety failures. Do not rewrite history.",
+    maxParallel: 1,
+    bestOfN: 1,
+  },
+];
+
+export class AgentDefinitionRegistry {
+  private readonly definitions = new Map<string, AgentDefinition>(
+    DEFAULT_DEFINITIONS.map((definition) => [definition.name, definition]),
+  );
+
+  get(name: string): AgentDefinition {
+    const definition = this.definitions.get(name);
+    if (!definition) {
+      throw new Error(`agent definition ${JSON.stringify(name)} was not found`);
+    }
+    return definition;
+  }
+
+  forRole(role: AgentRole): AgentDefinition {
+    const definition = [...this.definitions.values()].find((candidate) => candidate.role === role);
+    if (!definition) {
+      throw new Error(`agent definition for role ${JSON.stringify(role)} was not found`);
+    }
+    return definition;
+  }
+
+  list(): AgentDefinition[] {
+    return [...this.definitions.values()];
+  }
+
+  async loadProjectDefinitions(worktreePath: string): Promise<AgentDefinition[]> {
+    const directory = path.join(worktreePath, ".scrapyard", "agents");
+    let entries: import("node:fs").Dirent<string>[];
+    try {
+      entries = await fs.readdir(directory, {
+        withFileTypes: true,
+        encoding: "utf8",
+      });
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+        return [];
+      }
+      throw error;
+    }
+    const definitions: AgentDefinition[] = [];
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith(".md")) {
+        continue;
+      }
+      const content = await fs.readFile(path.join(directory, entry.name), "utf8");
+      const parsed = parseDefinition(content, entry.name);
+      this.definitions.set(parsed.name, parsed);
+      definitions.push(parsed);
+    }
+    return definitions;
+  }
+}
+
+function parseDefinition(content: string, fileName: string): AgentDefinition {
+  const match = content.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  if (!match?.[1] || !match[2]?.trim()) {
+    throw new Error(
+      `agent definition ${JSON.stringify(fileName)} requires YAML frontmatter and a prompt`,
+    );
+  }
+  const metadata = parse(match[1]) as Record<string, unknown>;
+  return agentDefinitionSchema.parse({
+    ...metadata,
+    systemPrompt: match[2].trim(),
+  });
+}

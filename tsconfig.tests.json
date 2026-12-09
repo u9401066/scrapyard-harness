@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "types": ["node", "vitest/globals"]
+  },
+  "include": [
+    "packages/protocol/src/**/*.ts",
+    "packages/kernel/**/*.ts",
+    "packages/plugins/**/*.ts",
+    "packages/client/**/*.ts",
+    "packages/server/src/**/*.ts",
+    "packages/server/tests/**/*.ts",
+    "packages/server/vitest.config.ts"
+  ]
+}

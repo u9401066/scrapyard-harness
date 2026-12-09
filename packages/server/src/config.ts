@@ -12,6 +12,12 @@ const settingsSchema = z.object({
   commandTimeoutSeconds: z.coerce.number().positive().max(3_600).default(120),
   modelTimeoutSeconds: z.coerce.number().positive().max(3_600).default(120),
   manifestMaxBytes: z.coerce.number().int().positive().default(262_144),
+  continuousEnabled: z
+    .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
+    .transform((value) => value === true || value === "true" || value === "1")
+    .default(true),
+  continuousIntervalMs: z.coerce.number().int().min(100).max(3_600_000).default(5_000),
+  evolutionIntervalMs: z.coerce.number().int().min(1_000).max(86_400_000).default(3_600_000),
 });
 
 export type Settings = z.infer<typeof settingsSchema> & {
@@ -31,6 +37,9 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     commandTimeoutSeconds: environment.SCRAPYARD_COMMAND_TIMEOUT_SECONDS,
     modelTimeoutSeconds: environment.SCRAPYARD_MODEL_TIMEOUT_SECONDS,
     manifestMaxBytes: environment.SCRAPYARD_MANIFEST_MAX_BYTES,
+    continuousEnabled: environment.SCRAPYARD_CONTINUOUS_ENABLED,
+    continuousIntervalMs: environment.SCRAPYARD_CONTINUOUS_INTERVAL_MS,
+    evolutionIntervalMs: environment.SCRAPYARD_EVOLUTION_INTERVAL_MS,
   });
   const dataDir = path.resolve(parsed.dataDir);
   return {

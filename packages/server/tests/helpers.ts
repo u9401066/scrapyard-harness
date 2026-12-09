@@ -2,10 +2,17 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { PlanSpec } from "@scrapyard/protocol";
+import type { KernelTurn } from "@scrapyard/kernel";
+import type { AgentDefinition, PlanSpec } from "@scrapyard/protocol";
 import { execa } from "execa";
 import type { Settings } from "../src/config.js";
-import type { PlanGeneration, PlanningModel } from "../src/model/types.js";
+import type {
+  AgentModel,
+  AgentStepGeneration,
+  AgentToolDescriptor,
+  PlanGeneration,
+  PlanningModel,
+} from "../src/model/types.js";
 
 export class FakePlanningModel implements PlanningModel {
   readonly modelId = "test-model";
@@ -16,6 +23,51 @@ export class FakePlanningModel implements PlanningModel {
       promptTokens: 100,
       cachedTokens: 60,
       completionTokens: 30,
+    };
+  }
+}
+
+export class FakeAgentModel implements AgentModel {
+  readonly modelId = "test-agent-model";
+
+  async step(
+    definition: AgentDefinition,
+    _turn: KernelTurn,
+    _tools: readonly AgentToolDescriptor[],
+  ): Promise<AgentStepGeneration> {
+    if (definition.role === "coder") {
+      return {
+        step: {
+          type: "final",
+          content: helloPatch(),
+          artifact: { patch: helloPatch() },
+        },
+        promptTokens: 100,
+        cachedTokens: 40,
+        completionTokens: 25,
+      };
+    }
+    if (definition.role === "verifier") {
+      return {
+        step: {
+          type: "final",
+          content: "candidate passed deterministic verification",
+          artifact: { approved: true, reason: "diff and hooks are valid" },
+        },
+        promptTokens: 100,
+        cachedTokens: 50,
+        completionTokens: 10,
+      };
+    }
+    return {
+      step: {
+        type: "final",
+        content: `Explorer ${definition.name} found one bounded task surface.`,
+        artifact: { summary: "hello.txt is the only affected file" },
+      },
+      promptTokens: 80,
+      cachedTokens: 30,
+      completionTokens: 15,
     };
   }
 }
@@ -79,6 +131,9 @@ export async function fixtureWorkspace(): Promise<{
       commandTimeoutSeconds: 30,
       modelTimeoutSeconds: 30,
       manifestMaxBytes: 262_144,
+      continuousEnabled: false,
+      continuousIntervalMs: 5_000,
+      evolutionIntervalMs: 3_600_000,
     },
     cleanup: async () => {
       await fs.rm(root, { recursive: true, force: true });

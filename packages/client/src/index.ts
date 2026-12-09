@@ -1,0 +1,211 @@
+import {
+  type EventRecord,
+  eventSchema,
+  type JsonRpcRequest,
+  type JsonRpcResponse,
+  jsonRpcResponseSchema,
+  type PlanSpec,
+  planSpecSchema,
+  type Session,
+  sessionSchema,
+  type ToolResult,
+  toolResultSchema,
+} from "@scrapyard/protocol";
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+export type RpcSocket = {
+  readonly readyState: number;
+  send(data: string): void;
+  close(): void;
+  addEventListener(
+    type: "open" | "error" | "message",
+    listener: (event: { data?: unknown }) => void,
+    options?: { once?: boolean },
+  ): void;
+};
+
+export type RpcSocketFactory = (url: string) => RpcSocket;
+
+export class ScrapyardClient {
+  constructor(
+    readonly baseUrl: string,
+    private readonly fetchImplementation: FetchLike = fetch,
+  ) {}
+
+  async createSession(repoId: string, externalChatId?: string): Promise<Session> {
+    return this.request("/v1/sessions", sessionSchema, {
+      method: "POST",
+      body: JSON.stringify({
+        repoId,
+        ...(externalChatId ? { externalChatId } : {}),
+      }),
+    });
+  }
+
+  async submitPlan(sessionId: string, plan: PlanSpec): Promise<PlanSpec> {
+    return this.request(`/v1/sessions/${sessionId}/plan/manual`, planSpecSchema, {
+      method: "POST",
+      body: JSON.stringify({ plan }),
+    });
+  }
+
+  async resolveApproval(sessionId: string, approved: boolean): Promise<Session> {
+    return this.request(`/v1/sessions/${sessionId}/approval`, sessionSchema, {
+      method: "POST",
+      body: JSON.stringify({ approved }),
+    });
+  }
+
+  async applyPatch(sessionId: string, patch: string): Promise<ToolResult> {
+    return this.request(`/v1/sessions/${sessionId}/tools/apply_patch`, toolResultSchema, {
+      method: "POST",
+      body: JSON.stringify({ patch }),
+    });
+  }
+
+  async events(sessionId: string, afterSeq = 0): Promise<EventRecord[]> {
+    const response = await this.fetch(`/v1/sessions/${sessionId}/events?afterSeq=${afterSeq}`);
+    const value = (await response.json()) as unknown;
+    return eventSchema.array().parse(value);
+  }
+
+  private async request<T>(
+    path: string,
+    schema: { parse: (value: unknown) => T },
+    init: RequestInit,
+  ): Promise<T> {
+    const response = await this.fetch(path, init);
+    return schema.parse(await response.json());
+  }
+
+  private async fetch(path: string, init: RequestInit = {}): Promise<Response> {
+    const response = await this.fetchImplementation(`${this.baseUrl.replace(/\/$/, "")}${path}`, {
+      ...init,
+      headers: {
+        "content-type": "application/json",
+        ...init.headers,
+      },
+    });
+    if (!response.ok) {
+      throw new Error(`scrapyard request failed with HTTP ${response.status}`);
+    }
+    return response;
+  }
+}
+
+export type RpcEventHandler = (payload: unknown) => void;
+export type RpcMethodHandler = (params: Record<string, unknown>) => Promise<unknown>;
+
+export class ScrapyardRpcClient {
+  private socket: RpcSocket | null = null;
+  private nextId = 1;
+  private readonly pending = new Map<
+    string | number,
+    {
+      resolve: (value: unknown) => void;
+      reject: (reason: unknown) => void;
+    }
+  >();
+  private readonly events = new Set<RpcEventHandler>();
+  private readonly methods = new Map<string, RpcMethodHandler>();
+
+  constructor(
+    readonly websocketUrl: string,
+    private readonly socketFactory: RpcSocketFactory = (url) => new WebSocket(url),
+  ) {}
+
+  async connect(): Promise<void> {
+    if (this.socket && this.socket.readyState === 1) {
+      return;
+    }
+    const socket = this.socketFactory(this.websocketUrl);
+    this.socket = socket;
+    await new Promise<void>((resolve, reject) => {
+      socket.addEventListener("open", () => resolve(), { once: true });
+      socket.addEventListener("error", () => reject(new Error("WebSocket failed")), {
+        once: true,
+      });
+    });
+    socket.addEventListener("message", (event) => {
+      void this.receive(String(event.data ?? ""));
+    });
+  }
+
+  onEvent(handler: RpcEventHandler): () => void {
+    this.events.add(handler);
+    return () => this.events.delete(handler);
+  }
+
+  registerMethod(method: string, handler: RpcMethodHandler): void {
+    this.methods.set(method, handler);
+  }
+
+  async call(method: string, params: Record<string, unknown>): Promise<unknown> {
+    if (this.socket?.readyState !== 1) {
+      throw new Error("WebSocket is not connected");
+    }
+    const id = this.nextId++;
+    const request: JsonRpcRequest = {
+      jsonrpc: "2.0",
+      id,
+      method,
+      params,
+    };
+    const promise = new Promise<unknown>((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+    });
+    this.socket.send(JSON.stringify(request));
+    return promise;
+  }
+
+  close(): void {
+    this.socket?.close();
+    this.socket = null;
+  }
+
+  private async receive(raw: string): Promise<void> {
+    const value: unknown = JSON.parse(raw);
+    const response = jsonRpcResponseSchema.safeParse(value);
+    if (response.success) {
+      const pending = this.pending.get(response.data.id);
+      if (pending) {
+        this.pending.delete(response.data.id);
+        if (response.data.error) {
+          pending.reject(new Error(response.data.error.message));
+        } else {
+          pending.resolve(response.data.result);
+        }
+      }
+      return;
+    }
+    if (value && typeof value === "object" && "event" in value && "payload" in value) {
+      for (const handler of this.events) {
+        handler(value);
+      }
+      return;
+    }
+    const request = value as Partial<JsonRpcRequest>;
+    const handler =
+      typeof request.method === "string" ? this.methods.get(request.method) : undefined;
+    if (handler && (typeof request.id === "string" || typeof request.id === "number")) {
+      let responseValue: JsonRpcResponse;
+      try {
+        responseValue = {
+          jsonrpc: "2.0",
+          id: request.id,
+          result: await handler(request.params ?? {}),
+        };
+      } catch (error) {
+        responseValue = {
+          jsonrpc: "2.0",
+          id: request.id,
+          error: {
+            code: -32603,
+            message: error instanceof Error ? error.message : String(error),
+          },
+        };
+      }
+      this.socket?.send(JSON.stringify(responseValue));
+    }
+  }
+}

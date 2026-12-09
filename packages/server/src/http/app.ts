@@ -1,17 +1,25 @@
+import websocket from "@fastify/websocket";
 import {
   agentRunSchema,
   applyPatchRequestSchema,
   approvalRequestSchema,
+  chatCompletionRequestSchema,
   checkpointSchema,
   createSessionRequestSchema,
   eventQuerySchema,
   eventSchema,
+  evolutionMetricSchema,
+  evolutionProposalSchema,
+  evolutionReplaySchema,
   generatePlanRequestSchema,
   HARNESS_VERSION,
+  multiAgentResultSchema,
   planSpecSchema,
   restoreCheckpointRequestSchema,
   sessionParamsSchema,
   sessionSchema,
+  steeringMessageSchema,
+  steeringRequestSchema,
   submitPlanRequestSchema,
   taskSchema,
   toolResultSchema,
@@ -36,7 +44,10 @@ import {
   WorkflowConflictError,
 } from "../errors.js";
 import type { PlanningModel } from "../model/types.js";
+import { ContinuousRunner } from "../persistence/continuous-runner.js";
 import { createServices, type Services } from "../services.js";
+import { OpenAiCompatibilityGateway, openAiCompletion, openAiSse } from "./openai-gateway.js";
+import { JsonRpcHost } from "./rpc.js";
 
 const errorSchema = z.object({ error: z.string(), kind: z.string() }).strict();
 const modelsSchema = z
@@ -69,6 +80,15 @@ declare module "fastify" {
 
 export function createApp(settings: Settings, planningModel?: PlanningModel): FastifyInstance {
   const services = createServices(settings, planningModel);
+  const openAiGateway = new OpenAiCompatibilityGateway(services.store, services.engine);
+  const continuousRunner = settings.continuousEnabled
+    ? new ContinuousRunner(services.store, services.multiAgent, {
+        intervalMs: settings.continuousIntervalMs,
+        onError: (error) => app.log.error(error),
+        metaHarness: services.metaHarness,
+        evolutionIntervalMs: settings.evolutionIntervalMs,
+      })
+    : null;
   const app = Fastify({
     logger: process.env.NODE_ENV !== "test",
   })
@@ -76,10 +96,24 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
     .setSerializerCompiler(serializerCompiler)
     .withTypeProvider<ZodTypeProvider>();
   app.decorate("services", services);
+  const rpc = new JsonRpcHost(services);
+  services.capabilityRouter.setProvider(rpc);
   app.addHook("onClose", async () => {
+    await continuousRunner?.stop();
+    rpc.close();
     services.store.close();
   });
+  app.addHook("onReady", async () => {
+    continuousRunner?.start();
+  });
   registerErrorHandler(app);
+
+  app.register(async (instance) => {
+    await instance.register(websocket);
+    instance.get("/v1/ws", { websocket: true }, (socket) => {
+      rpc.attach(socket);
+    });
+  });
 
   app.get(
     "/health",
@@ -110,6 +144,25 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
       owned_by: "scrapyard" as const,
     })),
   }));
+
+  app.post(
+    "/v1/chat/completions",
+    {
+      schema: {
+        body: chatCompletionRequestSchema,
+      },
+    },
+    async (request, reply) => {
+      const result = await openAiGateway.handle(request.body);
+      if (request.body.stream) {
+        reply.header("content-type", "text/event-stream");
+        reply.header("cache-control", "no-cache");
+        reply.header("connection", "keep-alive");
+        return reply.send(openAiSse(result));
+      }
+      return openAiCompletion(result);
+    },
+  );
 
   app.post(
     "/v1/sessions",
@@ -176,6 +229,34 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
     },
     async (request) =>
       services.engine.resolveApproval(request.params.sessionId, request.body.approved),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/steer",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: steeringRequestSchema,
+        response: { 200: steeringMessageSchema },
+      },
+    },
+    async (request) =>
+      services.engine.steer(
+        request.params.sessionId,
+        request.body.content,
+        request.body.sourceClient,
+      ),
+  );
+
+  app.get(
+    "/v1/sessions/:sessionId/steering",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        response: { 200: z.array(steeringMessageSchema) },
+      },
+    },
+    async (request) => services.store.listSteering(request.params.sessionId),
   );
 
   app.post(
@@ -279,6 +360,61 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
       },
     },
     async (request) => services.engine.completeSession(request.params.sessionId),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/act",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        response: { 200: multiAgentResultSchema },
+      },
+    },
+    async (request) => services.multiAgent.executeReadyTasks(request.params.sessionId),
+  );
+
+  app.get("/v1/meta/metrics", { schema: { response: { 200: evolutionMetricSchema } } }, async () =>
+    services.metaHarness.metrics(),
+  );
+
+  app.get(
+    "/v1/evolution/proposals",
+    { schema: { response: { 200: z.array(evolutionProposalSchema) } } },
+    async () => services.store.listEvolutionProposals(),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/evolution/propose",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        response: { 200: evolutionProposalSchema.nullable() },
+      },
+    },
+    async (request) => services.metaHarness.propose(request.params.sessionId),
+  );
+
+  const proposalParamsSchema = z.object({ proposalId: z.string().uuid() }).strict();
+  app.post(
+    "/v1/evolution/proposals/:proposalId/replay",
+    {
+      schema: {
+        params: proposalParamsSchema,
+        response: { 200: evolutionReplaySchema },
+      },
+    },
+    async (request) => services.metaHarness.shadowReplay(request.params.proposalId),
+  );
+
+  app.post(
+    "/v1/evolution/proposals/:proposalId/apply",
+    {
+      schema: {
+        params: proposalParamsSchema,
+        response: { 200: evolutionProposalSchema },
+      },
+    },
+    async (request) => services.metaHarness.apply(request.params.proposalId),
   );
 
   return app;

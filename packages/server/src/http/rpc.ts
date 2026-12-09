@@ -1,0 +1,268 @@
+import { randomUUID } from "node:crypto";
+import type { ToolScope } from "@scrapyard/plugins";
+import {
+  checkpointSchema,
+  type JsonRpcRequest,
+  type JsonRpcResponse,
+  jsonRpcRequestSchema,
+  jsonRpcResponseSchema,
+  sessionParamsSchema,
+  steeringRequestSchema,
+} from "@scrapyard/protocol";
+import type { WebSocket } from "ws";
+import type { ExternalCapabilityProvider } from "../plugins/core-plugins.js";
+import type { Services } from "../services.js";
+
+type PendingRequest = {
+  resolve: (value: unknown) => void;
+  reject: (reason: unknown) => void;
+  timeout: NodeJS.Timeout;
+};
+
+type ClientState = {
+  socket: WebSocket;
+  sessionIds: Set<string>;
+  lastSequences: Map<string, number>;
+  poll: NodeJS.Timeout;
+  nodeId: string | null;
+};
+
+export class JsonRpcHost implements ExternalCapabilityProvider {
+  private readonly clients = new Map<WebSocket, ClientState>();
+  private readonly sessionNodes = new Map<string, ClientState>();
+  private readonly nodes = new Map<string, ClientState>();
+  private readonly pending = new Map<string | number, PendingRequest>();
+
+  constructor(private readonly services: Services) {}
+
+  attach(socket: WebSocket): void {
+    const state: ClientState = {
+      socket,
+      sessionIds: new Set(),
+      lastSequences: new Map(),
+      poll: setInterval(() => this.streamEvents(state), 500),
+      nodeId: null,
+    };
+    state.poll.unref();
+    this.clients.set(socket, state);
+    socket.on("message", (data) => {
+      void this.receive(state, data.toString());
+    });
+    socket.on("close", () => this.detach(state));
+    socket.on("error", () => this.detach(state));
+  }
+
+  close(): void {
+    for (const state of this.clients.values()) {
+      clearInterval(state.poll);
+      state.socket.close(1001, "server shutting down");
+    }
+    for (const request of this.pending.values()) {
+      clearTimeout(request.timeout);
+      request.reject(new Error("server shutting down"));
+    }
+    this.pending.clear();
+    this.clients.clear();
+    this.nodes.clear();
+    this.sessionNodes.clear();
+  }
+
+  async call(
+    capability: "lsp" | "mcp",
+    method: string,
+    parameters: Record<string, unknown>,
+    scope: ToolScope,
+  ): Promise<unknown> {
+    const state = this.sessionNodes.get(scope.sessionId);
+    if (!state) {
+      throw new Error(`no VS Code node is attached to session ${scope.sessionId}`);
+    }
+    const rpcMethod = capability === "lsp" ? "node.ide_query" : "node.exec_sandbox";
+    return this.callClient(state, rpcMethod, { ...parameters, method });
+  }
+
+  private async receive(state: ClientState, raw: string): Promise<void> {
+    let decoded: unknown;
+    try {
+      decoded = JSON.parse(raw);
+    } catch {
+      state.socket.send(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: -1,
+          error: { code: -32700, message: "invalid JSON" },
+        } satisfies JsonRpcResponse),
+      );
+      return;
+    }
+    const response = jsonRpcResponseSchema.safeParse(decoded);
+    if (response.success) {
+      const pending = this.pending.get(response.data.id);
+      if (pending) {
+        clearTimeout(pending.timeout);
+        this.pending.delete(response.data.id);
+        if (response.data.error) {
+          pending.reject(new Error(response.data.error.message));
+        } else {
+          pending.resolve(response.data.result);
+        }
+      }
+      return;
+    }
+    const request = jsonRpcRequestSchema.safeParse(decoded);
+    if (!request.success) {
+      state.socket.send(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: -1,
+          error: { code: -32600, message: "invalid JSON-RPC request" },
+        } satisfies JsonRpcResponse),
+      );
+      return;
+    }
+    const result = await this.dispatch(state, request.data);
+    state.socket.send(JSON.stringify(result));
+  }
+
+  private async dispatch(state: ClientState, request: JsonRpcRequest): Promise<JsonRpcResponse> {
+    try {
+      return {
+        jsonrpc: "2.0",
+        id: request.id,
+        result: await this.handle(state, request.method, request.params),
+      };
+    } catch (error) {
+      return {
+        jsonrpc: "2.0",
+        id: request.id,
+        error: {
+          code: -32603,
+          message: error instanceof Error ? error.message : String(error),
+        },
+      };
+    }
+  }
+
+  private async handle(
+    state: ClientState,
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<unknown> {
+    if (method === "node.register") {
+      const nodeId = requiredString(params, "nodeId");
+      state.nodeId = nodeId;
+      this.nodes.set(nodeId, state);
+      const sessionId = typeof params.sessionId === "string" ? params.sessionId : null;
+      if (sessionId) {
+        sessionParamsSchema.parse({ sessionId });
+        this.sessionNodes.set(sessionId, state);
+      }
+      return { nodeId, registered: true };
+    }
+    const sessionId = sessionParamsSchema.parse({ sessionId: params.sessionId }).sessionId;
+    if (method === "session.attach") {
+      this.services.store.getSession(sessionId);
+      state.sessionIds.add(sessionId);
+      state.lastSequences.set(sessionId, 0);
+      this.sessionNodes.set(sessionId, state);
+      return this.snapshot(sessionId);
+    }
+    if (method === "session.set_mode") {
+      if (params.mode !== "ACT") {
+        throw new Error("PLAN mode is entered by rejection or steering, not direct downgrade");
+      }
+      return this.services.engine.resolveApproval(sessionId, true);
+    }
+    if (method === "session.steer") {
+      const input = steeringRequestSchema.parse(params);
+      return this.services.engine.steer(sessionId, input.content, "VSCODE");
+    }
+    if (method === "checkpoint.restore") {
+      const checkpoint = checkpointSchema.shape.sha.parse(params.checkpointSha);
+      return this.services.engine.restoreCheckpoint(sessionId, checkpoint);
+    }
+    if (method === "approval.resolve") {
+      return this.services.engine.resolveApproval(sessionId, params.approved === true);
+    }
+    throw new Error(`unsupported JSON-RPC method ${JSON.stringify(method)}`);
+  }
+
+  private snapshot(sessionId: string): unknown {
+    return {
+      session: this.services.store.getSession(sessionId),
+      events: this.services.store.listEvents(sessionId, 0, 500),
+      tasks: this.services.store.listTasks(sessionId),
+      checkpoints: this.services.store.listCheckpoints(sessionId),
+    };
+  }
+
+  private streamEvents(state: ClientState): void {
+    for (const sessionId of state.sessionIds) {
+      try {
+        const after = state.lastSequences.get(sessionId) ?? 0;
+        const events = this.services.store.listEvents(sessionId, after, 500);
+        for (const event of events) {
+          state.socket.send(
+            JSON.stringify({
+              event: "event.stream",
+              payload: {
+                event,
+                tasks: this.services.store.listTasks(sessionId),
+              },
+            }),
+          );
+          state.lastSequences.set(sessionId, event.seq);
+        }
+      } catch (error) {
+        state.socket.send(
+          JSON.stringify({
+            event: "event.stream.error",
+            payload: { sessionId, error: errorMessage(error) },
+          }),
+        );
+      }
+    }
+  }
+
+  private detach(state: ClientState): void {
+    clearInterval(state.poll);
+    this.clients.delete(state.socket);
+    if (state.nodeId) {
+      this.nodes.delete(state.nodeId);
+    }
+    for (const [sessionId, candidate] of this.sessionNodes) {
+      if (candidate === state) {
+        this.sessionNodes.delete(sessionId);
+      }
+    }
+  }
+
+  private callClient(
+    state: ClientState,
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<unknown> {
+    const id = `${Date.now()}-${randomUUID()}`;
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`client RPC ${method} timed out`));
+      }, 30_000);
+      timeout.unref();
+      this.pending.set(id, { resolve, reject, timeout });
+      state.socket.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+    });
+  }
+}
+
+function requiredString(params: Record<string, unknown>, key: string): string {
+  const value = params[key];
+  if (typeof value !== "string" || !value) {
+    throw new Error(`parameter ${JSON.stringify(key)} must be a non-empty string`);
+  }
+  return value;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
