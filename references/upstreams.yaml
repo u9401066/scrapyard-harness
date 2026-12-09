@@ -1,8 +1,8 @@
 version: 1
-mode: reference-only
+mode: public-concept-reference-only
 note: >
-  Upstream commit and SPDX license must be verified before copying source.
-  Runtime integration is implemented independently through typed adapters.
+  No upstream source code is copied. Public repository concepts are implemented
+  independently in TypeScript under Apache-2.0.
 
 references:
   - name: pi
@@ -10,7 +10,8 @@ references:
       - stable microkernel loop
       - bounded tool observations
     current_adaptation: packages/kernel
-    vendor_decision: do-not-copy-yet
+    adaptation_decision: independent-typeScript-implementation
+    source_policy: public-reference-only-no-copy
 
   - name: opencode
     extraction_scope:
@@ -19,7 +20,8 @@ references:
     current_adaptation:
       - .scrapyard/agents/explorer.md
       - packages/server/src/agents
-    vendor_decision: pinned-reference-after-license-check
+    adaptation_decision: independent-typeScript-implementation
+    source_policy: public-reference-only-no-copy
 
   - name: codex
     extraction_scope:
@@ -28,7 +30,8 @@ references:
     current_adaptation:
       - .scrapyard/agents/coder.md
       - packages/server/src/backends/git-worktree.ts
-    vendor_decision: adapter-and-contract-only
+    adaptation_decision: independent-typeScript-adapter-and-contract
+    source_policy: public-reference-only-no-copy
 
   - name: cline
     extraction_scope:
@@ -40,14 +43,16 @@ references:
       - packages/server/src/workflow
       - packages/server/src/store
       - .scrapyard/memory
-    vendor_decision: pinned-reference-after-license-check
+    adaptation_decision: independent-typeScript-implementation
+    source_policy: public-reference-only-no-copy
 
   - name: openclaw
     extraction_scope:
       - persistent scheduler
       - heartbeat and lease recovery
     current_adaptation: packages/server/src/persistence
-    vendor_decision: pinned-reference-after-license-check
+    adaptation_decision: independent-typeScript-implementation
+    source_policy: public-reference-only-no-copy
 
   - name: claude-code
     extraction_scope:
@@ -58,7 +63,8 @@ references:
     current_adaptation:
       - packages/server/src/agents
       - .scrapyard/agents
-    vendor_decision: compatibility-only-proprietary-source-not-vendored
+    adaptation_decision: public-workflow-concepts-only
+    source_policy: proprietary-or-private-source-is-not-used
 
   - name: harness2
     extraction_scope:
@@ -66,4 +72,5 @@ references:
       - shadow replay
       - manifest evolution
     current_adaptation: packages/server/src/meta-harness.ts
-    vendor_decision: internal-contract-until-public-source-is-confirmed
+    adaptation_decision: independent-typeScript-implementation
+    source_policy: no-upstream-source-claim

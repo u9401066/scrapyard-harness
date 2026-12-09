@@ -85,6 +85,7 @@ npm ci
 npm run lint
 npm run typecheck
 npm test
+npm run precommit
 ```
 
 Register repositories below a server-owned root:
@@ -164,10 +165,10 @@ docker compose up --build
 The image runs as the non-root `node` user. `llama-server` is started with
 `--no-webui --parallel 4`; `scrapyard-server` owns persistence and scheduling.
 
-## Upstream references
+## License and public references
 
-Large agents are intentionally not vendored as full source trees. `vendor/`
-records the licensing and commit-pinning policy; runtime behavior is represented
-by small TypeScript contracts, adapters, deterministic tests, and
-project-declared agent definitions. This is especially important for
-proprietary or observability-only references such as Claude Code.
+The repository is Apache-2.0 licensed. Large agents are **not copied or
+vendored**. `references/` records the clean-room policy for studying public
+projects; runtime behavior is independently implemented in TypeScript through
+small contracts, adapters, deterministic tests, and project-declared agents.
+Product names remain the property of their respective owners.

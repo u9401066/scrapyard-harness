@@ -32,14 +32,14 @@ proposals, and shadow-replay them. It **cannot**:
 - execute local VS Code commands without user confirmation;
 - bypass Plan/Act policy with model output.
 
-## Vendoring estimate
+## Reference/adaptation estimate
 
-| Scope                                           | Expected effort | Repository effect                            |
-| ----------------------------------------------- | --------------- | -------------------------------------------- |
-| Pinned reference manifest + notes               | <1 day          | no runtime dependency                        |
-| One isolated algorithm/transport with tests     | 2–5 days        | small `vendor/` subtree and license file     |
-| MCP/process adapter for one upstream agent      | 3–7 days        | `packages/server` adapter only               |
-| Full OpenCode/Cline/OpenClaw source integration | 4–8+ weeks      | large maintenance/licensing/security surface |
+| Scope                                            | Expected effort | Repository effect                            |
+| ------------------------------------------------ | --------------- | -------------------------------------------- |
+| Public reference ledger + notes                  | <1 day          | no upstream source or runtime dependency     |
+| One independently implemented adapter with tests | 2–5 days        | TypeScript package only                      |
+| MCP/process adapter for one upstream agent       | 3–7 days        | `packages/server` adapter only               |
+| Full OpenCode/Cline/OpenClaw source integration  | 4–8+ weeks      | large maintenance/licensing/security surface |
 
-The recommended v0.3 path is pinned references plus TypeScript adapters, not full
-source-tree convergence. See [vendor policy](../vendor/README.md).
+The v0.3 path is public concept reference plus independent TypeScript
+implementation, not source copying. See [reference policy](../references/README.md).

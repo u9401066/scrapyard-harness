@@ -1,0 +1,36 @@
+# Public references and clean-room adaptation policy
+
+This repository **does not vendor upstream agent source code**. Public projects
+are studied only for concepts, interfaces, failure modes, and operational
+advantages. Every runtime component under `packages/` is independently
+implemented in TypeScript and licensed with this project under Apache-2.0.
+
+## Reference-only rules
+
+1. Record the public repository, relevant commit or release, and observed
+   concept in `upstreams.yaml` when research is performed.
+2. Implement the idea independently from this repository's own protocol,
+   architecture, and tests.
+3. Never copy upstream prompt text, source files, patches, generated output, or
+   proprietary behavior.
+4. Never represent compatibility with a project as redistributed source or
+   upstream endorsement.
+5. Use public documentation and publicly accessible repository behavior only.
+6. Review Apache-2.0 obligations for this project and preserve third-party
+   licenses for normal dependency packages.
+
+## Current strategy
+
+- Pi: independently implement the bounded microkernel loop.
+- OpenCode/Codex: independently implement exploration and patch-first worktree
+  behavior.
+- Cline: independently implement Plan/Act, checkpoints, approvals, and Memory
+  Bank semantics.
+- Claude Code: use only public workflow concepts; no proprietary source claim.
+- OpenClaw: independently implement event persistence, leases, and continuous
+  recovery.
+- Harness²: independently implement trace proposal and shadow replay.
+
+If a future dependency requires actual source distribution, it must become a
+normal package dependency or a separately reviewed Apache-compatible module;
+it must not silently enter this reference ledger.
