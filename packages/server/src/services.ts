@@ -5,6 +5,7 @@ import { GitWorktreeBackend } from "./backends/git-worktree.js";
 import { RepositoryRegistry } from "./backends/repository-registry.js";
 import type { Settings } from "./config.js";
 import { HookRunner } from "./hooks.js";
+import { McpHub } from "./mcp/hub.js";
 import { MetaHarness } from "./meta-harness.js";
 import { OpenAICompatiblePlanningModel } from "./model/openai.js";
 import { OpenAICompatibleAgentModel } from "./model/openai-agent.js";
@@ -24,6 +25,8 @@ export type Services = {
   capabilityRouter: CapabilityRouter;
   multiAgent: MultiAgentScheduler;
   metaHarness: MetaHarness;
+  mcpHub: McpHub;
+  policy: ToolPolicy;
 };
 
 export function createServices(
@@ -46,6 +49,8 @@ export function createServices(
   const hookRunner = new HookRunner(backend, settings.manifestMaxBytes);
   const pluginBus = new PluginBus();
   const capabilityRouter = new CapabilityRouter();
+  const mcpHub = new McpHub(settings.mcpServersJson);
+  capabilityRouter.setProvider("mcp", mcpHub);
   registerCorePlugins(pluginBus, backend, store, hookRunner, capabilityRouter);
   const agentDefinitions = new AgentDefinitionRegistry();
   const policy = new ToolPolicy();
@@ -79,5 +84,7 @@ export function createServices(
     capabilityRouter,
     multiAgent,
     metaHarness,
+    mcpHub,
+    policy,
   };
 }

@@ -134,6 +134,7 @@ export async function fixtureWorkspace(): Promise<{
       continuousEnabled: false,
       continuousIntervalMs: 5_000,
       evolutionIntervalMs: 3_600_000,
+      mcpServersJson: "[]",
     },
     cleanup: async () => {
       await fs.rm(root, { recursive: true, force: true });

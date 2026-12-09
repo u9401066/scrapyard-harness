@@ -8,12 +8,15 @@ import {
   createSessionRequestSchema,
   eventQuerySchema,
   eventSchema,
+  evolutionApplyRequestSchema,
   evolutionMetricSchema,
   evolutionProposalSchema,
   evolutionReplaySchema,
   generatePlanRequestSchema,
   HARNESS_VERSION,
+  ideQuerySchema,
   multiAgentResultSchema,
+  nodeExecRequestSchema,
   planSpecSchema,
   restoreCheckpointRequestSchema,
   sessionParamsSchema,
@@ -97,7 +100,7 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
     .withTypeProvider<ZodTypeProvider>();
   app.decorate("services", services);
   const rpc = new JsonRpcHost(services);
-  services.capabilityRouter.setProvider(rpc);
+  services.capabilityRouter.setProvider("lsp", rpc);
   app.addHook("onClose", async () => {
     await continuousRunner?.stop();
     rpc.close();
@@ -113,6 +116,50 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
     instance.get("/v1/ws", { websocket: true }, (socket) => {
       rpc.attach(socket);
     });
+
+    app.post(
+      "/v1/sessions/:sessionId/node/ide_query",
+      {
+        schema: {
+          params: sessionParamsSchema,
+          body: ideQuerySchema,
+        },
+      },
+      async (request) => rpc.callNode(request.params.sessionId, "node.ide_query", request.body),
+    );
+
+    app.post(
+      "/v1/sessions/:sessionId/node/apply_patch",
+      {
+        schema: {
+          params: sessionParamsSchema,
+          body: applyPatchRequestSchema,
+        },
+      },
+      async (request) => {
+        const session = services.engine.getSession(request.params.sessionId);
+        services.policy.requireApplyPatch(session);
+        services.policy.validatePatch(request.body.patch);
+        return rpc.callNode(request.params.sessionId, "node.apply_patch", {
+          patch: request.body.patch,
+        });
+      },
+    );
+
+    app.post(
+      "/v1/sessions/:sessionId/node/exec_sandbox",
+      {
+        schema: {
+          params: sessionParamsSchema,
+          body: nodeExecRequestSchema,
+        },
+      },
+      async (request) => {
+        const session = services.engine.getSession(request.params.sessionId);
+        services.policy.requireApplyPatch(session);
+        return rpc.callNode(request.params.sessionId, "node.exec_sandbox", request.body);
+      },
+    );
   });
 
   app.get(
@@ -411,6 +458,7 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
     {
       schema: {
         params: proposalParamsSchema,
+        body: evolutionApplyRequestSchema,
         response: { 200: evolutionProposalSchema },
       },
     },

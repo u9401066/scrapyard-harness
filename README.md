@@ -1,40 +1,82 @@
 # scrapyard-harness
 
-Local-first, event-sourced control plane for durable coding-agent sessions. This
-foundation implements the Week 1 vertical slice entirely in **TypeScript**:
+All-TypeScript, local-first control plane for durable coding-agent sessions. The
+system combines an isolated Pi-style kernel, DSH tool scopes, event-sourced
+Plan/Act orchestration, parallel verification, and versioned harness evolution:
 
 ```text
-PLAN → approval → shadow checkpoint → isolated patch → hooks/tests → resume/restore
+Open WebUI / VS Code client
+        ↓
+Fastify control plane + JSON-RPC/SSE
+        ↓
+Plan/Act + shared tasks + scoped DSH plugins
+        ↓
+Pi microkernel → Explorer/Coder/Verifier worktrees → checkpoint/test evidence
+        ↓
+SQLite WAL + Shadow Git + continuous lease recovery + Harness² proposals
 ```
 
-The server, CLI, protocol, guards, and future VS Code Extension use one language
-and one shared Zod contract package. There is no Python runtime, generated DTO
-copy, or queue/database service to operate.
+There is no Python runtime, native database binding, Redis, queue daemon, or
+generated DTO copy. `@scrapyard/protocol` is the shared Zod contract for Server,
+Client, Open WebUI, and VS Code.
 
-## Architecture
+## Monorepo
 
 ```text
 packages/
-├── protocol/                 # @scrapyard/protocol: shared Zod schemas + types
-└── server/
-    ├── http/                 # Fastify routes with Zod validation
-    ├── store/                # node:sqlite WAL Event Store
-    ├── backends/             # Git worktree + shadow checkpoint backend
-    ├── workflow/             # Plan/Act kernel, resume, task orchestration
-    └── model/                # OpenAI-compatible planning adapter
+├── protocol/        # Zod contracts: sessions, tools, JSON-RPC, OpenAI, evolution
+├── kernel/          # Pi-style deterministic agent loop (<300 LoC)
+├── plugins/         # DSH scoped tool bus and plugin contract
+├── client/          # Typed REST client + browser/VS Code JSON-RPC client
+├── server/          # Stateful control plane and all execution backends
+└── vscode-client/   # Thin VS Code node: LSP, native diff, patch/terminal approval
 ```
 
-`node:sqlite` keeps deployment simple and avoids a native database dependency.
-Every durable mutation appends an event with a per-session monotonic version.
-Writes use `BEGIN IMMEDIATE`; restores append `CHECKPOINT_RESTORED` instead of
-rewriting event history.
+Server modules:
+
+```text
+http/          OpenAI-compatible SSE, Fastify API, WebSocket JSON-RPC
+workflow/      Plan/Act and resume
+agents/        Markdown agent registry + Explorer/Coder/Verifier scheduler
+plugins/       filesystem/git/search/shell/LSP/MCP DSH implementations
+persistence/   24-hour lease scan, heartbeat, stale task recovery
+model/         OpenAI-compatible planning and coding-step adapters
+meta-harness.ts Trace metrics, proposal, shadow replay, verified apply
+store/         SQLite WAL Event Store and task/lease/evolution tables
+```
+
+## Implemented v0.3 traits
+
+- **Pi:** stable-prefix microkernel with bounded steps and scoped tool
+  observations.
+- **OpenCode/Codex specialization:** role definitions and patch-first,
+  independent worktree candidates; upstream source is not copied.
+- **OpenClaw-style persistence:** append-only events, steering queue, leases,
+  heartbeat renewal, stale-run recovery, and continuous worker scans.
+- **Claude Code/Cline workflow:** Plan/Act enforcement, shared task board,
+  `.scrapyard/agents/*.md`, parallel subagents, hooks, checkpoints, steering,
+  and Memory Bank templates.
+- **DSH:** one plugin bus with six scoped groups: filesystem, git, shell, LSP,
+  MCP, and search.
+- **Open WebUI:** `/v1/models`, `/v1/chat/completions`, `chat_id` binding, SSE
+  chunks, `/plan`, `/act`, `/approve`, `/reject`, `/rollback`, and `/status`.
+- **VS Code:** JSON-RPC attachment, task/steering controls, server-to-node
+  diagnostics/references/hover, native `vscode.diff`, and modal approval for
+  local patch/terminal operations.
+- **Harness²:** deterministic trace metrics produce a manifest proposal; a
+  separate worktree shadows/replays successful patch traces; only a verified
+  proposal can be applied, and `EVOLUTION_ACCEPTED` is explicit. It never pushes
+  Git automatically.
+
+See [Spec v0.3 coverage](docs/spec-v0.3-coverage.md) for exact implementation
+boundaries and non-goals.
 
 ## Requirements
 
 - Node.js 24 (or Node.js 22.13+)
 - Git
 - npm 11
-- Docker only for the Compose/model deployment
+- Docker for `llama-server`/Compose deployment
 
 ## Local development
 
@@ -45,7 +87,7 @@ npm run typecheck
 npm test
 ```
 
-Register repositories below a directory owned by the server:
+Register repositories below a server-owned root:
 
 ```sh
 mkdir -p repos data
@@ -55,83 +97,63 @@ SCRAPYARD_DATA_DIR="$PWD/data" \
 npm run dev
 ```
 
-`GET /v1/models` treats direct or nested Git repositories below the configured
-root as remote workspaces. Repository IDs are path-safe; traversal and symlinks
-outside that root are rejected.
+`GET /v1/models` treats Git repositories under that root as
+`scrapyard/<repo_id> (remote)`. Repository IDs are path-safe; traversal and
+symlink escape are rejected.
 
-## Minimal control flow
-
-Create an isolated Plan session:
+## Control flow
 
 ```sh
+# Create a durable PLAN session.
 curl -sS -X POST http://127.0.0.1:8080/v1/sessions \
   -H 'content-type: application/json' \
   -d '{"repoId":"project"}'
+
+# Or use the Open WebUI-compatible endpoint.
+curl -sS -X POST http://127.0.0.1:8080/v1/chat/completions \
+  -H 'content-type: application/json' \
+  -d '{
+    "model":"scrapyard/project (remote)",
+    "chat_id":"phone-session",
+    "stream":true,
+    "messages":[{"role":"user","content":"/plan Fix the failing test"}]
+  }'
 ```
 
-Submit a manual `PlanSpec` from `@scrapyard/protocol` while bringing up the
-inference service:
-
-```json
-{
-  "plan": {
-    "objective": "Add a deterministic greeting",
-    "summary": "Change one tracked file and verify it.",
-    "tasks": [
-      {
-        "id": "00000000-0000-4000-8000-000000000001",
-        "title": "Update hello.txt",
-        "verification": "hello.txt contains the expected greeting"
-      }
-    ]
-  }
-}
-```
-
-Then:
+After approval:
 
 ```text
-POST /v1/sessions/:id/plan/manual
-POST /v1/sessions/:id/approval                   {"approved":true}
-POST /v1/sessions/:id/tools/apply_patch         {"patch":"..."}
-GET  /v1/sessions/:id/checkpoints
-POST /v1/sessions/:id/checkpoints/restore      {"checkpointSha":"..."}
+POST /v1/sessions/:id/approval                         {"approved":true}
+POST /v1/sessions/:id/act                              # Explorer/Best-of-N/Verifier
+POST /v1/sessions/:id/steer                            {"content":"..."}
+POST /v1/sessions/:id/checkpoints/restore              {"checkpointSha":"..."}
 POST /v1/sessions/:id/resume
+POST /v1/sessions/:id/evolution/propose
+POST /v1/evolution/proposals/:proposalId/replay
+POST /v1/evolution/proposals/:proposalId/apply          {"approved":true}
 ```
 
-`/v1/sessions/:id/plan` uses the configured OpenAI-compatible endpoint. The
-system prefix, tool payload schema, temperature, and model ID stay at the stable
-prefix boundary to improve KV-cache reuse.
+The WebSocket endpoint is `/v1/ws`; the shared `@scrapyard/client` handles
+client calls and server-to-client node requests.
 
-The same operations are available from the workspace CLI:
+## Deterministic guarantees
 
-```sh
-npx scrapyard session-create project
-npx scrapyard plan <session-id> --from-json plan.json
-npx scrapyard approve <session-id>
-npx scrapyard apply-patch <session-id> change.patch
-npx scrapyard resume <session-id>
-```
-
-## Plan/Act and checkpoint guarantees
-
-- `PLAN` cannot call mutating tools; this is enforced by the server, not by a
-  prompt.
-- `ACT` requires a recorded and approved `PlanSpec`.
-- Patches reject `.env`, credential files, `.git`, SSH/AWS/GPG paths, traversal,
-  and patches larger than 1 MiB.
-- Each successful patch has a durable pre-tool and post-tool shadow commit.
-  Shadow refs do not alter the source branch.
-- A failed hook restores the pre-tool checkpoint before returning a failed tool
-  result.
-- A process restart can detect a `TOOL_PROPOSED` event without a matching
-  `TOOL_RESULT`, restore its pre-tool state, and resume the operation.
-- Restoring a checkpoint resets only the isolated session worktree and appends an
-  immutable restoration event.
+- `PLAN` cannot call mutating tools; `ACT` requires a persisted, approved Plan.
+- Each Coder candidate runs in an independent worktree. Only a Verifier-approved
+  candidate's diff is promoted.
+- Every successful patch has pre/post Shadow Git checkpoints. Hooks and tests are
+  durable evidence in the Event Store.
+- Hook failure restores the candidate/session to its pre-tool checkpoint.
+- A restart recovers pending `TOOL_PROPOSED` work and expired leased tasks.
+- Restores append `CHECKPOINT_RESTORED`; historical events are never rewritten.
+- `.env`, credentials, Git metadata, traversal, and >1 MiB patches are blocked.
+- MCP tools are configured by name/URL and enforced with an explicit tool
+  allowlist.
+- VS Code patch and terminal node calls require a modal user decision.
 
 ## Docker Compose
 
-Copy `.env.example`, point `SCRAPYARD_MODEL_FILE` at a local GGUF file, and place
+Copy `.env.example`, point `SCRAPYARD_MODEL_FILE` at a local GGUF file, and put
 registered repositories under `./repos`:
 
 ```sh
@@ -139,14 +161,13 @@ cp .env.example .env
 docker compose up --build
 ```
 
-The stack starts `llama-server` with `--parallel 4` and the TypeScript
-`scrapyard-server`. Open WebUI is intentionally deferred until the OpenAI
-compatibility gateway is added in Week 2.
+The image runs as the non-root `node` user. `llama-server` is started with
+`--no-webui --parallel 4`; `scrapyard-server` owns persistence and scheduling.
 
-## Current scope and next boundary
+## Upstream references
 
-Week 1 includes RemoteRepo sessions, Plan/Act, model planning, deterministic
-hooks, worktree checkpoints, recovery, HTTP, CLI, Compose, and regression tests.
-VS Code JSON-RPC, multi-agent Best-of-N, Open WebUI chat attachment, MCP Hub, and
-Harness² replay remain explicit later boundaries. Their types will import
-`@scrapyard/protocol` rather than introduce another generated contract system.
+Large agents are intentionally not vendored as full source trees. `vendor/`
+records the licensing and commit-pinning policy; runtime behavior is represented
+by small TypeScript contracts, adapters, deterministic tests, and
+project-declared agent definitions. This is especially important for
+proprietary or observability-only references such as Claude Code.

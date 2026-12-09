@@ -18,6 +18,7 @@ const settingsSchema = z.object({
     .default(true),
   continuousIntervalMs: z.coerce.number().int().min(100).max(3_600_000).default(5_000),
   evolutionIntervalMs: z.coerce.number().int().min(1_000).max(86_400_000).default(3_600_000),
+  mcpServersJson: z.string().default("[]"),
 });
 
 export type Settings = z.infer<typeof settingsSchema> & {
@@ -40,6 +41,7 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     continuousEnabled: environment.SCRAPYARD_CONTINUOUS_ENABLED,
     continuousIntervalMs: environment.SCRAPYARD_CONTINUOUS_INTERVAL_MS,
     evolutionIntervalMs: environment.SCRAPYARD_EVOLUTION_INTERVAL_MS,
+    mcpServersJson: environment.SCRAPYARD_MCP_SERVERS_JSON,
   });
   const dataDir = path.resolve(parsed.dataDir);
   return {

@@ -298,39 +298,41 @@ export class EventStore {
       createdAt: now,
       updatedAt: now,
     });
-    this.database
-      .prepare(
-        `INSERT INTO evolution_proposals (
-          id, session_id, title, baseline_manifest_json, proposed_manifest_json,
-          rationale, metrics_json, status, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        proposal.id,
-        proposal.sessionId,
-        proposal.title,
-        canonicalJson(proposal.baselineManifest),
-        canonicalJson(proposal.proposedManifest),
-        proposal.rationale,
-        canonicalJson(proposal.metrics),
-        proposal.status,
-        proposal.createdAt,
-        proposal.updatedAt,
-      );
-    if (proposal.sessionId) {
-      this.appendEvent(
-        proposal.sessionId,
-        this.getOrchestratorRunId(proposal.sessionId),
-        "EVOLUTION_PROPOSED",
-        {
-          proposalId: proposal.id,
-          title: proposal.title,
-          status: proposal.status,
-          metrics: proposal.metrics,
-        },
-      );
-    }
-    return proposal;
+    return this.transaction(() => {
+      this.database
+        .prepare(
+          `INSERT INTO evolution_proposals (
+            id, session_id, title, baseline_manifest_json, proposed_manifest_json,
+            rationale, metrics_json, status, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          proposal.id,
+          proposal.sessionId,
+          proposal.title,
+          canonicalJson(proposal.baselineManifest),
+          canonicalJson(proposal.proposedManifest),
+          proposal.rationale,
+          canonicalJson(proposal.metrics),
+          proposal.status,
+          proposal.createdAt,
+          proposal.updatedAt,
+        );
+      if (proposal.sessionId) {
+        this.appendEventLocked(
+          proposal.sessionId,
+          this.getOrchestratorRunId(proposal.sessionId),
+          "EVOLUTION_PROPOSED",
+          {
+            proposalId: proposal.id,
+            title: proposal.title,
+            status: proposal.status,
+            metrics: proposal.metrics,
+          },
+        );
+      }
+      return proposal;
+    });
   }
 
   updateEvolutionProposalStatus(

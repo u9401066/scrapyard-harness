@@ -14,7 +14,8 @@
   "activationEvents": [
     "onCommand:scrapyard.attachSession",
     "onCommand:scrapyard.steerSession",
-    "onCommand:scrapyard.approvePlan"
+    "onCommand:scrapyard.approvePlan",
+    "onCommand:scrapyard.restoreCheckpoint"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -30,6 +31,10 @@
       {
         "command": "scrapyard.approvePlan",
         "title": "Scrapyard: Approve Plan"
+      },
+      {
+        "command": "scrapyard.restoreCheckpoint",
+        "title": "Scrapyard: Restore Checkpoint"
       }
     ],
     "configuration": {

@@ -1,13 +1,21 @@
 import {
   type EventRecord,
+  type EvolutionMetrics,
+  type EvolutionProposal,
   eventSchema,
+  evolutionMetricSchema,
+  evolutionProposalSchema,
   type JsonRpcRequest,
   type JsonRpcResponse,
   jsonRpcResponseSchema,
+  type MultiAgentResult,
+  multiAgentResultSchema,
   type PlanSpec,
   planSpecSchema,
   type Session,
+  type SteeringMessage,
   sessionSchema,
+  steeringMessageSchema,
   type ToolResult,
   toolResultSchema,
 } from "@scrapyard/protocol";
@@ -67,6 +75,34 @@ export class ScrapyardClient {
     const response = await this.fetch(`/v1/sessions/${sessionId}/events?afterSeq=${afterSeq}`);
     const value = (await response.json()) as unknown;
     return eventSchema.array().parse(value);
+  }
+
+  async act(sessionId: string): Promise<MultiAgentResult> {
+    return this.request(`/v1/sessions/${sessionId}/act`, multiAgentResultSchema, {
+      method: "POST",
+    });
+  }
+
+  async steer(sessionId: string, content: string): Promise<SteeringMessage> {
+    return this.request(`/v1/sessions/${sessionId}/steer`, steeringMessageSchema, {
+      method: "POST",
+      body: JSON.stringify({ content, sourceClient: "VSCODE" }),
+    });
+  }
+
+  async restoreCheckpoint(sessionId: string, checkpointSha: string): Promise<Session> {
+    return this.request(`/v1/sessions/${sessionId}/checkpoints/restore`, sessionSchema, {
+      method: "POST",
+      body: JSON.stringify({ checkpointSha }),
+    });
+  }
+
+  async evolutionMetrics(): Promise<EvolutionMetrics> {
+    return this.request("/v1/meta/metrics", evolutionMetricSchema, {});
+  }
+
+  async evolutionProposals(): Promise<EvolutionProposal[]> {
+    return this.request("/v1/evolution/proposals", evolutionProposalSchema.array(), {});
   }
 
   private async request<T>(

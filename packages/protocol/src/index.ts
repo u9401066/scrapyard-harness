@@ -424,6 +424,16 @@ export const restoreCheckpointRequestSchema = z
     checkpointSha: z.string().regex(/^[0-9a-f]{40,64}$/),
   })
   .strict();
+export const evolutionApplyRequestSchema = z
+  .object({
+    approved: z.literal(true),
+  })
+  .strict();
+export const nodeExecRequestSchema = z
+  .object({
+    argv: z.array(z.string()).min(1).max(128),
+  })
+  .strict();
 export const sessionParamsSchema = z.object({ sessionId: z.string().uuid() }).strict();
 export const eventQuerySchema = z
   .object({

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EventStore } from "../src/store/event-store.js";
 import { createPlan, fixtureWorkspace } from "./helpers.js";
@@ -68,6 +69,42 @@ describe("EventStore", () => {
       ),
     ).toThrow(/expected 1/);
     expect(store.listEvents(session.id)).toHaveLength(2);
+    store.close();
+  });
+
+  it("migrates a version-one agent/task schema before lease indexing", async () => {
+    await fs.mkdir(path.dirname(fixture.settings.databasePath), { recursive: true });
+    const database = new DatabaseSync(fixture.settings.databasePath);
+    database.exec(`
+      CREATE TABLE agent_runs (
+        id TEXT PRIMARY KEY, session_id TEXT NOT NULL, parent_run_id TEXT,
+        role TEXT NOT NULL, worktree_path TEXT, model_id TEXT NOT NULL,
+        prompt_tokens INTEGER NOT NULL DEFAULT 0,
+        cached_tokens INTEGER NOT NULL DEFAULT 0,
+        completion_tokens INTEGER NOT NULL DEFAULT 0,
+        wall_time_ms INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL, created_at INTEGER NOT NULL
+      );
+      CREATE TABLE tasks (
+        id TEXT PRIMARY KEY, session_id TEXT NOT NULL, assigned_run_id TEXT,
+        title TEXT NOT NULL, status TEXT NOT NULL, artifact_json TEXT,
+        attempt INTEGER NOT NULL DEFAULT 0, error TEXT, updated_at INTEGER NOT NULL
+      );
+    `);
+    database.close();
+
+    const store = new EventStore(fixture.settings.databasePath);
+    expect(() => store.initialize()).not.toThrow();
+    const agentColumns = store.database.prepare("PRAGMA table_info(agent_runs)").all() as {
+      name: string;
+    }[];
+    const taskColumns = store.database.prepare("PRAGMA table_info(tasks)").all() as {
+      name: string;
+    }[];
+    expect(agentColumns.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(["lease_expires_at", "last_heartbeat_at"]),
+    );
+    expect(taskColumns.map(({ name }) => name)).toContain("lease_expires_at");
     store.close();
   });
 });

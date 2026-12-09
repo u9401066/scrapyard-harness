@@ -73,12 +73,23 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     parameters: Record<string, unknown>,
     scope: ToolScope,
   ): Promise<unknown> {
-    const state = this.sessionNodes.get(scope.sessionId);
+    return this.callNode(
+      scope.sessionId,
+      capability === "lsp" ? "node.ide_query" : "node.exec_sandbox",
+      { ...parameters, method },
+    );
+  }
+
+  async callNode(
+    sessionId: string,
+    method: "node.ide_query" | "node.apply_patch" | "node.exec_sandbox",
+    parameters: Record<string, unknown>,
+  ): Promise<unknown> {
+    const state = this.sessionNodes.get(sessionId);
     if (!state) {
-      throw new Error(`no VS Code node is attached to session ${scope.sessionId}`);
+      throw new Error(`no VS Code node is attached to session ${sessionId}`);
     }
-    const rpcMethod = capability === "lsp" ? "node.ide_query" : "node.exec_sandbox";
-    return this.callClient(state, rpcMethod, { ...parameters, method });
+    return this.callClient(state, method, parameters);
   }
 
   private async receive(state: ClientState, raw: string): Promise<void> {

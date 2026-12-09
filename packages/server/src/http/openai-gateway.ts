@@ -21,6 +21,11 @@ export class OpenAiCompatibilityGateway {
     const content = latestUserContent(request.messages);
     const chatId = request.chat_id ?? `ephemeral:${randomUUID()}`;
     const existing = this.store.getSessionByExternalChatId(chatId);
+    if (existing && existing.repoId !== repoId) {
+      throw new WorkflowConflictError(
+        `chat_id is already bound to repository ${JSON.stringify(existing.repoId)}`,
+      );
+    }
     const session = existing ?? (await this.workflow.createSession(repoId, chatId));
     const response = await this.executeCommand(session.id, content);
     return {

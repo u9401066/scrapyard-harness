@@ -24,6 +24,16 @@ describe("VS Code JSON-RPC node", () => {
       payload: { repoId: "demo" },
     });
     const session = created.json<{ id: string }>();
+    await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${session.id}/plan`,
+      payload: { objective: "Enable local node execution" },
+    });
+    await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${session.id}/approval`,
+      payload: { approved: true },
+    });
     const address = await app.listen({ host: "127.0.0.1", port: 0 });
     const socket = new WebSocket(`${address.replace(/^http/, "ws")}/v1/ws`);
     const handlers = new Map<number, (response: JsonRpcResponse) => void>();
@@ -39,6 +49,19 @@ describe("VS Code JSON-RPC node", () => {
             jsonrpc: "2.0",
             id: decoded.id,
             result: { operation: "getDiagnostics", diagnostics: [] },
+          }),
+        );
+        return;
+      }
+      if (
+        decoded.method === "node.exec_sandbox" &&
+        (typeof decoded.id === "number" || typeof decoded.id === "string")
+      ) {
+        socket.send(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: decoded.id,
+            result: { exitCode: 0, stdout: "ok", stderr: "" },
           }),
         );
         return;
@@ -97,6 +120,14 @@ describe("VS Code JSON-RPC node", () => {
         },
       ),
     ).resolves.toEqual({ operation: "getDiagnostics", diagnostics: [] });
+
+    const localExecution = await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${session.id}/node/exec_sandbox`,
+      payload: { argv: ["npm", "test"] },
+    });
+    expect(localExecution.statusCode).toBe(200);
+    expect(localExecution.json()).toEqual({ exitCode: 0, stdout: "ok", stderr: "" });
 
     socket.close();
     await new Promise<void>((resolve) => socket.once("close", () => resolve()));

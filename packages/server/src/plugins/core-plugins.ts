@@ -15,10 +15,10 @@ export type ExternalCapabilityProvider = {
 };
 
 export class CapabilityRouter implements ExternalCapabilityProvider {
-  private provider: ExternalCapabilityProvider | null = null;
+  private readonly providers = new Map<"lsp" | "mcp", ExternalCapabilityProvider>();
 
-  setProvider(provider: ExternalCapabilityProvider): void {
-    this.provider = provider;
+  setProvider(capability: "lsp" | "mcp", provider: ExternalCapabilityProvider): void {
+    this.providers.set(capability, provider);
   }
 
   async call(
@@ -27,10 +27,11 @@ export class CapabilityRouter implements ExternalCapabilityProvider {
     parameters: Record<string, unknown>,
     scope: ToolScope,
   ): Promise<unknown> {
-    if (!this.provider) {
+    const provider = this.providers.get(capability);
+    if (!provider) {
       throw new Error(`no ${capability.toUpperCase()} capability node is attached`);
     }
-    return this.provider.call(capability, method, parameters, scope);
+    return provider.call(capability, method, parameters, scope);
   }
 }
 
@@ -42,7 +43,7 @@ export function registerCorePlugins(
   capabilityProvider?: ExternalCapabilityProvider,
 ): void {
   bus.register(filesystemPlugin(store));
-  bus.register(searchPlugin(store));
+  bus.register(searchPlugin(backend, store));
   bus.register(gitPlugin(backend, store));
   bus.register(shellPlugin(backend, hookRunner, store));
   bus.register(externalPlugin("lsp", capabilityProvider));
@@ -62,6 +63,11 @@ function filesystemPlugin(store: EventStore): DshPlugin {
         execute: async (arguments_, scope) => {
           const worktreePath = scopeWorktree(store, scope);
           const relativePath = requiredString(arguments_, "path");
+          if (isSensitivePath(relativePath)) {
+            throw new Error(
+              `sensitive path ${JSON.stringify(relativePath)} is not readable by agents`,
+            );
+          }
           const filePath = safeWorktreePath(worktreePath, relativePath);
           const stats = await fs.stat(filePath);
           if (!stats.isFile()) {
@@ -77,7 +83,7 @@ function filesystemPlugin(store: EventStore): DshPlugin {
   };
 }
 
-function searchPlugin(store: EventStore): DshPlugin {
+function searchPlugin(backend: GitWorktreeBackend, store: EventStore): DshPlugin {
   return {
     name: "scrapyard.search",
     version: "0.3.0",
@@ -90,7 +96,7 @@ function searchPlugin(store: EventStore): DshPlugin {
         execute: async (arguments_, scope) => {
           const query = requiredString(arguments_, "query");
           const limit = Math.max(1, Math.min(200, Number(arguments_.limit ?? 50)));
-          const result = await literalSearch(scopeWorktree(store, scope), query, limit);
+          const result = await literalSearch(backend, scopeWorktree(store, scope), query, limit);
           return result;
         },
       },
@@ -219,47 +225,42 @@ function scopeWorktree(store: EventStore, scope: ToolScope): string {
 }
 
 async function literalSearch(
+  backend: GitWorktreeBackend,
   worktreePath: string,
   query: string,
   limit: number,
 ): Promise<{ path: string; line: number; text: string }[]> {
   const matches: { path: string; line: number; text: string }[] = [];
-  const pending = [worktreePath];
-  let visited = 0;
-  while (pending.length > 0 && matches.length < limit && visited < 5_000) {
-    const directory = pending.pop();
-    if (!directory) {
+  const tracked = await backend.runCommand(worktreePath, ["git", "ls-files", "-z"]);
+  if (tracked.exitCode !== 0) {
+    throw new Error(tracked.stderr);
+  }
+  const files = tracked.stdout.split("\0").filter(Boolean).slice(0, 5_000);
+  for (const relativePath of files) {
+    if (matches.length >= limit) {
       break;
     }
-    const entries = await fs.readdir(directory, { withFileTypes: true });
-    for (const entry of entries) {
-      if (entry.name === ".git" || entry.name === "node_modules") {
-        continue;
-      }
-      const fullPath = path.join(directory, entry.name);
-      if (entry.isDirectory()) {
-        pending.push(fullPath);
-        continue;
-      }
-      visited += 1;
-      const stats = await fs.stat(fullPath);
-      if (stats.size > 262_144) {
-        continue;
-      }
-      const text = await fs.readFile(fullPath, "utf8").catch(() => "");
-      if (!text || text.includes("\0")) {
-        continue;
-      }
-      text.split("\n").forEach((line, index) => {
-        if (matches.length < limit && line.includes(query)) {
-          matches.push({
-            path: path.relative(worktreePath, fullPath),
-            line: index + 1,
-            text: line.slice(0, 500),
-          });
-        }
-      });
+    if (isSensitivePath(relativePath)) {
+      continue;
     }
+    const fullPath = safeWorktreePath(worktreePath, relativePath);
+    const stats = await fs.stat(fullPath);
+    if (stats.size > 262_144) {
+      continue;
+    }
+    const text = await fs.readFile(fullPath, "utf8").catch(() => "");
+    if (!text || text.includes("\0")) {
+      continue;
+    }
+    text.split("\n").forEach((line, index) => {
+      if (matches.length < limit && line.includes(query)) {
+        matches.push({
+          path: relativePath,
+          line: index + 1,
+          text: line.slice(0, 500),
+        });
+      }
+    });
   }
   return matches;
 }
@@ -269,7 +270,19 @@ function requiredString(arguments_: Record<string, unknown>, key: string): strin
   if (typeof value !== "string" || !value) {
     throw new Error(`argument ${JSON.stringify(key)} must be a non-empty string`);
   }
+
   return value;
+}
+
+function isSensitivePath(relativePath: string): boolean {
+  const normalized = path.posix.normalize(relativePath);
+  const parts = normalized.split("/");
+  const name = parts.at(-1) ?? "";
+  return (
+    parts.some((part) => [".git", ".ssh", ".aws", ".gnupg"].includes(part)) ||
+    [".env", ".npmrc", ".pypirc", "credentials.json"].includes(name) ||
+    name.startsWith(".env.")
+  );
 }
 
 function requireCommandSuccess(exitCode: number, stderr: string): void {

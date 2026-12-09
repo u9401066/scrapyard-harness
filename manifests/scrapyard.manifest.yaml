@@ -28,6 +28,17 @@ routing:
     model: "inking2-mini-26b"
     temperature: 0.0
 
+persistence:
+  continuous_worker: true
+  lease_seconds: 60
+  recovery_scan_seconds: 5
+
+meta_harness:
+  propose_automatically: true
+  shadow_replay_required: true
+  apply_requires_explicit_approval: true
+  auto_push: false
+
 hooks:
   pre_tool_use:
     - matcher: "apply_patch"
@@ -43,4 +54,5 @@ approval_policy:
   read_files: "auto"
   edit_worktree: "auto"
   exec_safe_tests: "auto"
+  mcp_allowlisted: "auto"
   network_or_push: "require_approval"

@@ -3,7 +3,11 @@ FROM node:24-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json tsconfig.base.json ./
 COPY packages/protocol/package.json packages/protocol/package.json
+COPY packages/kernel/package.json packages/kernel/package.json
+COPY packages/plugins/package.json packages/plugins/package.json
+COPY packages/client/package.json packages/client/package.json
 COPY packages/server/package.json packages/server/package.json
+COPY packages/vscode-client/package.json packages/vscode-client/package.json
 RUN npm ci
 
 COPY packages packages

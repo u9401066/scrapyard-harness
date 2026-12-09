@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { type RpcSocket, type RpcSocketFactory, ScrapyardRpcClient } from "@scrapyard/client";
 import { ideQuerySchema } from "@scrapyard/protocol";
 import * as vscode from "vscode";
@@ -7,6 +8,7 @@ import { WebSocket } from "ws";
 
 let rpc: ScrapyardRpcClient | null = null;
 let sessionId: string | null = null;
+const baseDocuments = new Map<string, string>();
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Scrapyard Harness");
@@ -62,6 +64,21 @@ export function activate(context: vscode.ExtensionContext): void {
         sessionId,
         approved: true,
       });
+    }),
+    vscode.commands.registerCommand("scrapyard.restoreCheckpoint", async () => {
+      const checkpointSha = await vscode.window.showInputBox({
+        title: "Restore Scrapyard checkpoint",
+        prompt: "Paste the checkpoint commit SHA",
+      });
+      if (checkpointSha) {
+        await requireSession().call("checkpoint.restore", {
+          sessionId,
+          checkpointSha,
+        });
+      }
+    }),
+    vscode.workspace.registerTextDocumentContentProvider("scrapyard-base", {
+      provideTextDocumentContent: (uri) => baseDocuments.get(uri.path) ?? "",
     }),
   );
 }
@@ -142,6 +159,7 @@ function registerNodeCapabilities(client: ScrapyardRpcClient): void {
     if (applied.exitCode !== 0) {
       throw new Error(applied.stderr);
     }
+    await showNativeDiff(cwd);
     return { ok: true };
   });
 
@@ -208,6 +226,36 @@ async function runProcess(
 
 function renderStatus(status: vscode.StatusBarItem, state: string): void {
   status.text = state === "disconnected" ? "$(rocket) Scrapyard" : `$(rocket) ${state.slice(0, 8)}`;
+}
+
+async function showNativeDiff(cwd: string): Promise<void> {
+  const changed = await runProcess("git", ["diff", "--name-only", "-z"], cwd);
+  if (changed.exitCode !== 0) {
+    throw new Error(changed.stderr);
+  }
+  const files = changed.stdout.split("\0").filter(Boolean).slice(0, 4);
+  for (const relativePath of files) {
+    if (
+      path.posix.isAbsolute(relativePath) ||
+      path.posix.normalize(relativePath).startsWith("../")
+    ) {
+      continue;
+    }
+    const previous = await runProcess("git", ["show", `HEAD:${relativePath}`], cwd);
+    const baseUri = vscode.Uri.from({
+      scheme: "scrapyard-base",
+      path: `/${relativePath}`,
+      query: randomUUID(),
+    });
+    baseDocuments.set(baseUri.path, previous.exitCode === 0 ? previous.stdout : "");
+    const currentUri = vscode.Uri.file(path.join(cwd, relativePath));
+    await vscode.commands.executeCommand(
+      "vscode.diff",
+      baseUri,
+      currentUri,
+      `Scrapyard: ${relativePath}`,
+    );
+  }
 }
 
 function serializeRange(range: vscode.Range): unknown {
