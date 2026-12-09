@@ -58,15 +58,29 @@ meta-harness.ts Trace metrics, proposal, shadow replay, verified apply
 store/         SQLite WAL Event Store with transactional PubSub
 ```
 
-## Implemented v0.4 traits
+## Implemented v0.5 traits
 
-- **Pi:** stable-prefix microkernel with bounded steps, parallel read-only tool
-  batches, live mid-loop steering injection, and deterministic doom-loop guard.
-- **OpenCode/Codex specialization:** role definitions, per-role model routing
-  (`SCRAPYARD_MODEL_ROUTES_JSON`), session token budget cap
-  (`SCRAPYARD_MAX_TOKENS_PER_SESSION`), and patch-first isolated worktree
-  candidates chained across multi-task session branches; upstream source is not
-  copied.
+- **Pi-grade KV-cache purity & microkernel:** immutable head+tail observation
+  formatting (never retroactively mutating earlier messages), parallel read-only
+  tool batches, SSE streaming (`SCRAPYARD_MODEL_STREAMING=true`), broadcast-safe
+  mid-loop steering, `AbortSignal` cancellation (`POST /v1/sessions/:id/cancel`),
+  and deterministic doom-loop protection.
+- **Pre-loop progressive ToolRouter & optional Reflex classifier:** keeps Coder
+  to ≤8 core tools by default to protect small-model attention and KV-cache
+  prefixes, activating `refactor`, `git-forensics`, `github`, `interactive-shell`,
+  or `mcp` capability bundles strictly before step 1.
+- **Adaptive execution (Tier 1→2→3) & on-demand worktrees:** defaults to
+  `SCRAPYARD_EXECUTION_PROFILE=adaptive` — Tier 1 runs directly in the session's
+  single isolated worktree (zero extra `git worktree add`), Tier 2 performs
+  closed-loop Verifier/Hook self-repair in the same worktree using deterministic
+  Event-Sourced + Git + AST working-state projections (`CONTEXT_PROJECTED`), and
+  Tier 3 automatically escalates (`ESCALATED`) to Explorer reconnaissance +
+  multi-worktree Best-of-N + Entity Merge + optional `coder_strong` model route
+  only when needed.
+- **Atomic Session Forking & granular permissions:** `POST /v1/sessions/:id/fork`
+  atomically branches conversation plan/tasks and exact Shadow Git filesystem
+  state into an isolated sibling worktree; `ToolPolicy` supports `allow`/`ask`/`deny`
+  wildcard rules alongside Plan/Act and anti-cheat gates.
 - **OpenClaw-style persistence:** append-only events with instant PubSub push,
   steering queue, leases, heartbeat renewal, stale-run recovery, and continuous
   worker scans.
@@ -175,7 +189,9 @@ After approval:
 
 ```text
 POST /v1/sessions/:id/approval                         {"approved":true}
-POST /v1/sessions/:id/act                              # Explorer/Best-of-N/Verifier
+POST /v1/sessions/:id/act                              {"profile":"adaptive"} # fast | adaptive | thorough
+POST /v1/sessions/:id/cancel                           # Abort in-flight execution cleanly
+POST /v1/sessions/:id/fork                             {"checkpointSha":"..."} # Atomic state + worktree fork
 POST /v1/sessions/:id/steer                            {"content":"..."}
 POST /v1/sessions/:id/node/sync                        # Push verified diff to attached VS Code node
 GET  /v1/sessions/:id/nodes                            # Inspect attached VS Code nodes

@@ -223,11 +223,15 @@ export function createServices(
         settings.modelApiKey,
         settings.modelTimeoutSeconds,
         modelContext,
+        settings.modelStreaming,
       ),
       settings.modelRoutesJson,
       settings,
       llamaContext,
     );
+  const hasMcpServers =
+    agentPlugins.list().some((plugin) => plugin.mcpServers.length > 0) ||
+    (settings.mcpServersJson.trim() !== "" && settings.mcpServersJson.trim() !== "[]");
   const multiAgent = new MultiAgentScheduler(
     store,
     backend,
@@ -240,7 +244,15 @@ export function createServices(
     skills,
     structuralDiff,
     new InstructionLoader(),
-    settings.maxTokensPerSession,
+    {
+      ...(settings.maxTokensPerSession !== undefined
+        ? { maxTokensPerSession: settings.maxTokensPerSession }
+        : {}),
+      defaultProfile: settings.executionProfile,
+      maxRepairRounds: settings.maxRepairRounds,
+      githubEnabled: settings.githubEnabled,
+      hasMcpServers,
+    },
   );
   const metaHarness = new MetaHarness(store, backend, hookRunner, policy, engine);
   return {

@@ -7,7 +7,7 @@ export function createScrapyardMcpNodeHandler(services: Services) {
   const handler = createMcpHandler(() => {
     const server = new McpServer({
       name: "scrapyard-harness",
-      version: "0.4.0",
+      version: "0.5.0",
     });
 
     server.registerTool(

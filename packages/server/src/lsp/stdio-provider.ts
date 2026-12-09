@@ -175,7 +175,7 @@ export class StdioLspProvider implements LspProvider {
     try {
       await connection.sendRequest(InitializeRequest.type, {
         processId: process.pid,
-        clientInfo: { name: "scrapyard-harness", version: "0.4.0" },
+        clientInfo: { name: "scrapyard-harness", version: "0.5.0" },
         rootUri: pathToFileURL(worktreePath).href,
         workspaceFolders: [
           { uri: pathToFileURL(worktreePath).href, name: path.basename(worktreePath) },

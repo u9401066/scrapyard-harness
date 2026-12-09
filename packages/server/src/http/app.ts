@@ -6,6 +6,7 @@ import {
   activatedSkillSchema,
   activatePromptRequestSchema,
   activateSkillRequestSchema,
+  actRequestSchema,
   agentRunSchema,
   applyPatchInputSchema,
   applyPatchRequestSchema,
@@ -20,6 +21,7 @@ import {
   evolutionMetricSchema,
   evolutionProposalSchema,
   evolutionReplaySchema,
+  forkSessionRequestSchema,
   generatePlanRequestSchema,
   githubApprovePushRequestSchema,
   githubPrCreateInputSchema,
@@ -872,10 +874,40 @@ export function createApp(
     {
       schema: {
         params: sessionParamsSchema,
+        body: actRequestSchema.optional(),
         response: { 200: multiAgentResultSchema },
       },
     },
-    async (request) => services.multiAgent.executeReadyTasks(request.params.sessionId),
+    async (request) =>
+      services.multiAgent.executeReadyTasks(
+        request.params.sessionId,
+        request.body?.profile ? { profile: request.body.profile } : undefined,
+      ),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/cancel",
+    {
+      schema: {
+        params: sessionParamsSchema,
+      },
+    },
+    async (request) => services.multiAgent.cancel(request.params.sessionId),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/fork",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: forkSessionRequestSchema.optional(),
+        response: { 201: sessionSchema },
+      },
+    },
+    async (request, reply) => {
+      reply.code(201);
+      return services.engine.forkSession(request.params.sessionId, request.body?.checkpointSha);
+    },
   );
 
   app.get("/v1/meta/metrics", { schema: { response: { 200: evolutionMetricSchema } } }, async () =>

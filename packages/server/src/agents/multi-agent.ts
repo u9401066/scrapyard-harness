@@ -3,7 +3,13 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { type KernelResult, MicroKernel, type StepModel } from "@scrapyard/kernel";
 import type { PluginBus, ToolScope } from "@scrapyard/plugins";
-import type { AgentDefinition, HookRunResult, Session, TaskRecord } from "@scrapyard/protocol";
+import type {
+  AgentDefinition,
+  ExecutionProfile,
+  HookRunResult,
+  Session,
+  TaskRecord,
+} from "@scrapyard/protocol";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import { createUnifiedPatch } from "../code-mutate/unified-diff.js";
 import { mergeTypeScriptEntities } from "../code-review/entity-merge.js";
@@ -11,15 +17,18 @@ import type {
   StructuralDiffReport,
   StructuralDiffService,
 } from "../code-review/structural-diff.js";
+import { projectWorkingState } from "../context/projection.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { HookRunner } from "../hooks.js";
 import { InstructionLoader } from "../instructions.js";
+import { RoutedAgentModel } from "../model/router.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "../model/types.js";
 import type { ToolPolicy } from "../policy.js";
 import type { SkillRuntime } from "../skills/runtime.js";
 import type { EventStore } from "../store/event-store.js";
 import type { WorkflowEngine } from "../workflow/engine.js";
 import type { AgentDefinitionRegistry } from "./definitions.js";
+import { ToolRouter } from "./tool-router.js";
 
 const LEASE_DURATION_MS = 60_000;
 
@@ -51,11 +60,38 @@ export type MultiAgentResult = {
   completedTaskIds: string[];
   blockedTaskIds: string[];
   candidatesTried: number;
+  profile: ExecutionProfile;
+  repairRounds: number;
+  escalations: number;
+};
+
+export type MultiAgentOptions = {
+  maxTokensPerSession?: number;
+  defaultProfile?: ExecutionProfile;
+  maxRepairRounds?: number;
+  githubEnabled?: boolean;
+  hasMcpServers?: boolean;
+  toolRouter?: ToolRouter;
 };
 
 type CandidateAttempt = CandidateResult | null;
 
+type TaskExecutionSummary = {
+  winner: CandidateResult;
+  candidatesTried: number;
+  repairRounds: number;
+  escalated: boolean;
+};
+
 export class MultiAgentScheduler {
+  private readonly activeControllers = new Map<string, AbortController>();
+  private readonly toolRouter: ToolRouter;
+  private readonly defaultProfile: ExecutionProfile;
+  private readonly maxRepairRounds: number;
+  private readonly maxTokensPerSession: number | undefined;
+  private readonly githubEnabled: boolean;
+  private readonly hasMcpServers: boolean;
+
   constructor(
     private readonly store: EventStore,
     private readonly backend: GitWorktreeBackend,
@@ -68,77 +104,511 @@ export class MultiAgentScheduler {
     private readonly skills: SkillRuntime,
     private readonly structuralDiff: StructuralDiffService | null,
     private readonly instructions = new InstructionLoader(),
-    private readonly maxTokensPerSession?: number,
-  ) {}
+    options: MultiAgentOptions = {},
+  ) {
+    this.maxTokensPerSession = options.maxTokensPerSession;
+    this.defaultProfile = options.defaultProfile ?? "adaptive";
+    this.maxRepairRounds = options.maxRepairRounds ?? 2;
+    this.githubEnabled = options.githubEnabled ?? false;
+    this.hasMcpServers = options.hasMcpServers ?? false;
+    this.toolRouter = options.toolRouter ?? new ToolRouter();
+  }
 
-  async executeReadyTasks(sessionId: string): Promise<MultiAgentResult> {
+  cancel(sessionId: string): { sessionId: string; cancelled: boolean } {
+    this.store.getSession(sessionId);
+    const controller = this.activeControllers.get(sessionId);
+    if (!controller) {
+      return { sessionId, cancelled: false };
+    }
+    controller.abort(new Error("session execution cancelled by user"));
+    this.store.appendEvent(
+      sessionId,
+      this.store.getOrchestratorRunId(sessionId),
+      "SESSION_CANCELLED",
+      { reason: "user_requested" },
+    );
+    return { sessionId, cancelled: true };
+  }
+
+  async executeReadyTasks(
+    sessionId: string,
+    requestOptions: { profile?: ExecutionProfile } = {},
+  ): Promise<MultiAgentResult> {
     const session = this.store.getSession(sessionId);
     if (session.workflowMode !== "ACT") {
       throw new WorkflowConflictError("multi-agent execution requires ACT mode");
     }
+    const profile = requestOptions.profile ?? this.defaultProfile;
+    const controller = new AbortController();
+    this.activeControllers.set(sessionId, controller);
+
     const completedTaskIds: string[] = [];
     const blockedTaskIds: string[] = [];
     let candidatesTried = 0;
-    while (true) {
-      const orchestratorRunId = this.store.createAgentRun({
-        sessionId,
-        role: "orchestrator",
-        modelId: this.model.modelId,
-        parentRunId: this.store.getOrchestratorRunId(sessionId),
-        worktreePath: session.worktreePath,
-        leaseDurationMs: LEASE_DURATION_MS,
-      });
-      const task = this.store.claimReadyTask(sessionId, orchestratorRunId, LEASE_DURATION_MS);
-      if (!task) {
-        this.store.finishAgentRun(orchestratorRunId, {
-          status: "completed",
-          wallTimeMs: 0,
+    let repairRounds = 0;
+    let escalations = 0;
+
+    try {
+      while (!controller.signal.aborted) {
+        const orchestratorRunId = this.store.createAgentRun({
+          sessionId,
+          role: "orchestrator",
+          modelId: this.model.modelId,
+          parentRunId: this.store.getOrchestratorRunId(sessionId),
+          worktreePath: session.worktreePath,
+          leaseDurationMs: LEASE_DURATION_MS,
         });
-        break;
+        const task = this.store.claimReadyTask(sessionId, orchestratorRunId, LEASE_DURATION_MS);
+        if (!task) {
+          this.store.finishAgentRun(orchestratorRunId, {
+            status: "completed",
+            wallTimeMs: 0,
+          });
+          break;
+        }
+        const started = performance.now();
+        try {
+          const result = await this.executeTask(
+            session,
+            task,
+            orchestratorRunId,
+            profile,
+            controller.signal,
+          );
+          candidatesTried += result.candidatesTried;
+          repairRounds += result.repairRounds;
+          if (result.escalated) {
+            escalations += 1;
+          }
+          completedTaskIds.push(task.id);
+          this.store.updateTask(task.id, sessionId, "DONE", orchestratorRunId, {
+            artifact: result,
+          });
+          this.store.finishAgentRun(orchestratorRunId, {
+            status: "completed",
+            wallTimeMs: Math.round(performance.now() - started),
+          });
+        } catch (error) {
+          const message = errorMessage(error);
+          blockedTaskIds.push(task.id);
+          this.store.updateTask(task.id, sessionId, "BLOCKED", orchestratorRunId, {
+            error: message,
+          });
+          this.store.finishAgentRun(orchestratorRunId, {
+            status: "failed",
+            wallTimeMs: Math.round(performance.now() - started),
+          });
+          break;
+        }
       }
-      const started = performance.now();
-      try {
-        const result = await this.executeTask(session, task, orchestratorRunId);
-        candidatesTried += result.candidatesTried;
-        completedTaskIds.push(task.id);
-        this.store.updateTask(task.id, sessionId, "DONE", orchestratorRunId, { artifact: result });
-        this.store.finishAgentRun(orchestratorRunId, {
-          status: "completed",
-          wallTimeMs: Math.round(performance.now() - started),
-        });
-      } catch (error) {
-        const message = errorMessage(error);
-        blockedTaskIds.push(task.id);
-        this.store.updateTask(task.id, sessionId, "BLOCKED", orchestratorRunId, {
-          error: message,
-        });
-        this.store.finishAgentRun(orchestratorRunId, {
-          status: "failed",
-          wallTimeMs: Math.round(performance.now() - started),
-        });
-        break;
+      return {
+        sessionId,
+        completedTaskIds,
+        blockedTaskIds,
+        candidatesTried,
+        profile,
+        repairRounds,
+        escalations,
+      };
+    } finally {
+      if (this.activeControllers.get(sessionId) === controller) {
+        this.activeControllers.delete(sessionId);
       }
     }
-    return { sessionId, completedTaskIds, blockedTaskIds, candidatesTried };
   }
 
   private async executeTask(
     session: Session,
     task: TaskRecord,
     parentRunId: string,
-  ): Promise<{ winner: CandidateResult; candidatesTried: number }> {
+    profile: ExecutionProfile,
+    signal: AbortSignal,
+  ): Promise<TaskExecutionSummary> {
     const projectDefinitions = await this.definitions.loadProjectDefinitions(session.worktreePath);
-    const steering = this.store.listSteering(session.id, true);
     const explorerDefinition = this.definitions.forRole("explorer", projectDefinitions);
+    const coderDefinition = this.definitions.forRole("coder", projectDefinitions);
+    const verifierDefinition = this.definitions.forRole("verifier", projectDefinitions);
+
+    if (profile === "thorough") {
+      const thorough = await this.executeThorough(
+        session,
+        task,
+        parentRunId,
+        explorerDefinition,
+        coderDefinition,
+        verifierDefinition,
+        signal,
+      );
+      return { ...thorough, repairRounds: 0, escalated: false };
+    }
+
+    const steering = this.store.listSteering(session.id, true);
+    const route = await this.toolRouter.route({
+      definition: coderDefinition,
+      objective: session.plan?.objective ?? task.title,
+      taskTitle: task.title,
+      verification:
+        typeof task.artifact?.verification === "string" ? task.artifact.verification : null,
+      steering: steering.map((message) => message.content),
+      githubEnabled: this.githubEnabled,
+      hasMcpServers: this.hasMcpServers,
+    });
+
+    if (profile === "adaptive" && route.recommendedProfile === "thorough") {
+      this.store.appendEvent(session.id, parentRunId, "ESCALATED", {
+        taskId: task.id,
+        from: "adaptive",
+        to: "thorough",
+        reason: "task complexity triggered direct thorough escalation",
+      });
+      const thorough = await this.executeThorough(
+        session,
+        task,
+        parentRunId,
+        explorerDefinition,
+        this.escalatedCoderDefinition(coderDefinition),
+        verifierDefinition,
+        signal,
+      );
+      return { ...thorough, repairRounds: 0, escalated: true };
+    }
+
+    const fastAttempt = await this.executeSingleWorktreeWithRepair(
+      session,
+      task,
+      parentRunId,
+      coderDefinition,
+      verifierDefinition,
+      signal,
+    );
+    if (fastAttempt.ok) {
+      return {
+        winner: fastAttempt.winner,
+        candidatesTried: fastAttempt.attempts,
+        repairRounds: fastAttempt.repairRounds,
+        escalated: false,
+      };
+    }
+    if (signal.aborted || profile === "fast") {
+      throw new Error(fastAttempt.reason);
+    }
+
+    // Tier 3 Escalation: roll back was already performed; escalate to Explorer + Best-of-N
+    this.store.appendEvent(session.id, parentRunId, "ESCALATED", {
+      taskId: task.id,
+      from: "single-worktree",
+      to: "multi-worktree-best-of-n",
+      repairRoundsTried: fastAttempt.repairRounds,
+      reason: fastAttempt.reason,
+    });
+    const thorough = await this.executeThorough(
+      session,
+      task,
+      parentRunId,
+      explorerDefinition,
+      this.escalatedCoderDefinition(coderDefinition),
+      verifierDefinition,
+      signal,
+    );
+    return {
+      winner: thorough.winner,
+      candidatesTried: fastAttempt.attempts + thorough.candidatesTried,
+      repairRounds: fastAttempt.repairRounds,
+      escalated: true,
+    };
+  }
+
+  /**
+   * Tier 1 + Tier 2: Single-worktree execution directly inside `session.worktreePath`
+   * (zero extra `git worktree add`), guarded by a pre-task Shadow Git checkpoint and
+   * up to `maxRepairRounds` closed-loop Verifier/Hook self-repair iterations.
+   */
+  private async executeSingleWorktreeWithRepair(
+    session: Session,
+    task: TaskRecord,
+    parentRunId: string,
+    coderDefinition: AgentDefinition,
+    verifierDefinition: AgentDefinition,
+    signal: AbortSignal,
+  ): Promise<
+    | { ok: true; winner: CandidateResult; attempts: number; repairRounds: number }
+    | { ok: false; reason: string; attempts: number; repairRounds: number }
+  > {
+    const preTaskCheckpoint = this.store.saveCheckpoint(
+      await this.backend.createCheckpoint(
+        session.worktreePath,
+        session.id,
+        `pre-task:${task.id.slice(0, 8)}`,
+      ),
+      parentRunId,
+    );
+    const totalBudget = 1 + this.maxRepairRounds;
+    let lastFailure = "single-worktree candidate failed";
+    let repairRounds = 0;
+    let attempts = 0;
+
+    for (let round = 0; round < totalBudget; round += 1) {
+      if (signal.aborted) {
+        await this.backend.restoreCheckpoint(session.worktreePath, preTaskCheckpoint.sha);
+        return { ok: false, reason: "session execution was cancelled", attempts, repairRounds };
+      }
+      attempts += 1;
+      const isRepair = round > 0;
+      let repairContext: Record<string, unknown> | undefined;
+      if (isRepair) {
+        repairRounds += 1;
+        const projection = await projectWorkingState(
+          session.worktreePath,
+          this.backend,
+          this.structuralDiff,
+          {
+            baseSha: preTaskCheckpoint.sha,
+            taskTitle: task.title,
+            verification:
+              typeof task.artifact?.verification === "string" ? task.artifact.verification : null,
+            recentFailures: [lastFailure],
+            steering: this.store.listSteering(session.id, true).map((m) => m.content),
+          },
+        );
+        this.store.appendEvent(session.id, parentRunId, "CONTEXT_PROJECTED", {
+          taskId: task.id,
+          round,
+          changedFiles: projection.changedFiles,
+          structuralSummary: projection.structuralSummary,
+        });
+        this.store.appendEvent(session.id, parentRunId, "REPAIR_ATTEMPTED", {
+          taskId: task.id,
+          round,
+          reason: lastFailure,
+        });
+        repairContext = {
+          round,
+          previousFailure: lastFailure,
+          workingStateProjection: projection.rendered,
+        };
+      }
+
+      const runId = this.store.createAgentRun({
+        sessionId: session.id,
+        role: "coder",
+        modelId: this.modelIdFor(coderDefinition),
+        parentRunId,
+        worktreePath: session.worktreePath,
+        leaseDurationMs: LEASE_DURATION_MS,
+      });
+      const started = performance.now();
+      const hooks: HookRunResult[] = [];
+      try {
+        this.store.appendEvent(session.id, runId, "SUBAGENT_DISPATCHED", {
+          definition: coderDefinition.name,
+          role: "coder",
+          attempt: round + 1,
+          taskId: task.id,
+          worktreePath: session.worktreePath,
+          singleWorktree: true,
+        });
+        const generated = await this.runKernel(
+          session,
+          runId,
+          session.worktreePath,
+          coderDefinition,
+          {
+            taskTitle: task.title,
+            verification: task.artifact?.verification ?? null,
+            executionTier: isRepair ? "tier-2-self-repair" : "tier-1-fast",
+            ...(repairContext ? { repairBrief: repairContext } : {}),
+          },
+          signal,
+        );
+        const diffBeforeApply = await this.backend.runCommand(session.worktreePath, [
+          "git",
+          "diff",
+          "--binary",
+          preTaskCheckpoint.sha,
+        ]);
+        const statusResult = await this.backend.runCommand(session.worktreePath, [
+          "git",
+          "status",
+          "--porcelain",
+        ]);
+        const hasPendingChanges =
+          (statusResult.exitCode === 0 && statusResult.stdout.trim().length > 0) ||
+          (diffBeforeApply.exitCode === 0 && diffBeforeApply.stdout.trim().length > 0);
+
+        let patch = "";
+        const extractedArtifactPatch = tryExtractPatch(generated.result);
+        if (extractedArtifactPatch) {
+          patch = extractedArtifactPatch;
+          this.policy.validatePatch(patch);
+          const preHooks = await this.hookRunner.run(
+            session.worktreePath,
+            "pre_tool_use",
+            "apply_patch",
+            { sessionId: session.id, toolCallId: runId, patch },
+          );
+          hooks.push(...preHooks);
+          try {
+            await this.backend.applyPatch(session.worktreePath, patch);
+          } catch {
+            // If a prior repair round left edits in the worktree, cleanly apply against pre-task base
+            await this.backend.restoreCheckpoint(session.worktreePath, preTaskCheckpoint.sha);
+            await this.backend.applyPatch(session.worktreePath, patch);
+          }
+          const postHooks = await this.hookRunner.run(
+            session.worktreePath,
+            "post_tool_use",
+            "apply_patch",
+            { sessionId: session.id, toolCallId: runId },
+          );
+          hooks.push(...postHooks);
+        } else if (!hasPendingChanges) {
+          throw new Error("coder did not produce any file modifications or apply_patch diff");
+        }
+
+        const onStopHooks = await this.hookRunner.run(session.worktreePath, "on_stop", "on_stop", {
+          sessionId: session.id,
+          agentRunId: runId,
+        });
+        hooks.push(...onStopHooks);
+
+        const checkpoint = this.store.saveCheckpoint(
+          await this.backend.createCheckpoint(
+            session.worktreePath,
+            session.id,
+            `fast:${runId.slice(0, 8)}`,
+          ),
+          runId,
+        );
+        const diffResult = await this.backend.runCommand(session.worktreePath, [
+          "git",
+          "diff",
+          "--binary",
+          preTaskCheckpoint.sha,
+          checkpoint.sha,
+        ]);
+        if (diffResult.exitCode !== 0 || !diffResult.stdout.trim()) {
+          throw new Error(diffResult.stderr || "candidate produced an empty diff");
+        }
+        this.policy.validatePatch(diffResult.stdout);
+        patch = diffResult.stdout;
+
+        const structuralDiff: StructuralDiffReport = this.structuralDiff
+          ? await this.structuralDiff.compareWorktree(
+              session.worktreePath,
+              preTaskCheckpoint.sha,
+              checkpoint.sha,
+            )
+          : emptyStructuralDiff(preTaskCheckpoint.sha);
+
+        const verification = await this.verifyCandidate(
+          session,
+          task,
+          runId,
+          session.worktreePath,
+          diffResult.stdout,
+          hooks,
+          structuralDiff,
+          verifierDefinition,
+          signal,
+        );
+        const wallTimeMs = Math.round(performance.now() - started);
+        this.store.finishAgentRun(runId, {
+          status: verification.approved ? "completed" : "failed",
+          wallTimeMs,
+          ...generated.usage,
+        });
+        this.store.appendEvent(session.id, runId, "SUBAGENT_RESULT", {
+          definition: coderDefinition.name,
+          role: "coder",
+          taskId: task.id,
+          ok: verification.approved,
+          verification: verification.reason,
+          hooksPassed: hooks.every((hook) => !hook.result || hook.result.exitCode === 0),
+          structuralDiff,
+          singleWorktree: true,
+        });
+        if (verification.approved) {
+          await this.backend.commitWorktree(
+            session.worktreePath,
+            `scrapyard(task): ${task.title.slice(0, 120)}`,
+          );
+          const pending = this.store.listSteering(session.id, true);
+          this.store.consumeSteering(pending.map((message) => message.id));
+          return {
+            ok: true,
+            attempts,
+            repairRounds,
+            winner: {
+              agentRunId: runId,
+              worktreePath: session.worktreePath,
+              patch,
+              diff: diffResult.stdout,
+              hooks,
+              approved: true,
+              verification: verification.reason,
+              wallTimeMs,
+              structuralDiff,
+              mergeInputs: [],
+            },
+          };
+        }
+        lastFailure = `verifier rejected candidate: ${verification.reason}`;
+      } catch (error) {
+        const message = errorMessage(error);
+        lastFailure = message;
+        this.store.finishAgentRun(runId, {
+          status: "failed",
+          wallTimeMs: Math.round(performance.now() - started),
+        });
+        this.store.appendEvent(session.id, runId, "SUBAGENT_RESULT", {
+          definition: coderDefinition.name,
+          role: "coder",
+          taskId: task.id,
+          ok: false,
+          error: message,
+          singleWorktree: true,
+        });
+        // Budget exceeded or abort should halt immediately without repair or escalation
+        if (signal.aborted || /token budget exceeded/i.test(message)) {
+          await this.backend.restoreCheckpoint(session.worktreePath, preTaskCheckpoint.sha);
+          throw error;
+        }
+        // Restore clean state before repair if patch/hook threw mid-mutation
+        await this.backend.restoreCheckpoint(session.worktreePath, preTaskCheckpoint.sha);
+      }
+    }
+
+    await this.backend.restoreCheckpoint(session.worktreePath, preTaskCheckpoint.sha);
+    return {
+      ok: false,
+      reason: `single-worktree execution failed after ${attempts} attempt(s): ${lastFailure}`,
+      attempts,
+      repairRounds,
+    };
+  }
+
+  /**
+   * Tier 3 / Thorough: Parallel Explorer reconnaissance + multi-worktree Best-of-N
+   * candidates + Entity Merge + independent Verifier.
+   */
+  private async executeThorough(
+    session: Session,
+    task: TaskRecord,
+    parentRunId: string,
+    explorerDefinition: AgentDefinition,
+    coderDefinition: AgentDefinition,
+    verifierDefinition: AgentDefinition,
+    signal: AbortSignal,
+  ): Promise<{ winner: CandidateResult; candidatesTried: number }> {
+    const steering = this.store.listSteering(session.id, true);
     const explorerSummaries = await this.explore(
       session,
       task,
       parentRunId,
       explorerDefinition,
       steering.map((message) => message.content),
+      signal,
     );
-    const coderDefinition = this.definitions.forRole("coder", projectDefinitions);
-    const verifierDefinition = this.definitions.forRole("verifier", projectDefinitions);
     const attempts = await Promise.allSettled(
       Array.from({ length: coderDefinition.bestOfN }, (_, index) =>
         this.runCandidate(
@@ -149,6 +619,7 @@ export class MultiAgentScheduler {
           verifierDefinition,
           explorerSummaries,
           index,
+          signal,
         ),
       ),
     );
@@ -184,8 +655,23 @@ export class MultiAgentScheduler {
       session.worktreePath,
       `scrapyard(task): ${task.title.slice(0, 120)}`,
     );
-    this.store.consumeSteering(steering.map((message) => message.id));
+    const allPending = this.store.listSteering(session.id, true);
+    this.store.consumeSteering(allPending.map((message) => message.id));
     return { winner, candidatesTried: attempts.length };
+  }
+
+  private escalatedCoderDefinition(definition: AgentDefinition): AgentDefinition {
+    if (this.model instanceof RoutedAgentModel && this.model.hasRoute("coder_strong")) {
+      return { ...definition, modelRoute: "coder_strong" };
+    }
+    return definition;
+  }
+
+  private modelIdFor(definition: AgentDefinition): string {
+    if (this.model instanceof RoutedAgentModel) {
+      return this.model.modelForRoute(definition.modelRoute).modelId;
+    }
+    return this.model.modelId;
   }
 
   private async explore(
@@ -194,6 +680,7 @@ export class MultiAgentScheduler {
     parentRunId: string,
     definition: AgentDefinition,
     steering: string[],
+    signal: AbortSignal,
   ): Promise<ExplorerSummary[]> {
     const lenses = [
       "entry points and public API",
@@ -209,6 +696,7 @@ export class MultiAgentScheduler {
           parentRunId,
           definition,
           `${lens}; steering: ${steering.join(" | ") || "none"}; lane=${index + 1}`,
+          signal,
         ),
       ),
     );
@@ -220,11 +708,12 @@ export class MultiAgentScheduler {
     parentRunId: string,
     definition: AgentDefinition,
     focus: string,
+    signal: AbortSignal,
   ): Promise<ExplorerSummary> {
     const runId = this.store.createAgentRun({
       sessionId: session.id,
       role: "explorer",
-      modelId: this.model.modelId,
+      modelId: this.modelIdFor(definition),
       parentRunId,
       worktreePath: session.worktreePath,
       leaseDurationMs: LEASE_DURATION_MS,
@@ -237,27 +726,34 @@ export class MultiAgentScheduler {
     });
     const started = performance.now();
     try {
-      const result = await this.runKernel(session, runId, session.worktreePath, definition, {
-        taskTitle: task.title,
-        verification: task.artifact?.verification ?? null,
-        focus,
-      });
+      const generation = await this.runKernel(
+        session,
+        runId,
+        session.worktreePath,
+        definition,
+        {
+          taskTitle: task.title,
+          verification: task.artifact?.verification ?? null,
+          focus,
+        },
+        signal,
+      );
       this.store.finishAgentRun(runId, {
         status: "completed",
         wallTimeMs: Math.round(performance.now() - started),
-        ...result.usage,
+        ...generation.usage,
       });
       this.store.appendEvent(session.id, runId, "SUBAGENT_RESULT", {
         definition: definition.name,
         role: "explorer",
         taskId: task.id,
         ok: true,
-        content: result.result.content.slice(0, 8_000),
+        summary: generation.result.content,
       });
       return {
         agentRunId: runId,
-        content: result.result.content,
-        artifact: result.result.artifact,
+        content: generation.result.content,
+        artifact: generation.result.artifact,
       };
     } catch (error) {
       this.store.finishAgentRun(runId, {
@@ -283,11 +779,12 @@ export class MultiAgentScheduler {
     verifierDefinition: AgentDefinition,
     explorerSummaries: ExplorerSummary[],
     index: number,
+    signal: AbortSignal,
   ): Promise<CandidateAttempt> {
     const runId = this.store.createAgentRun({
       sessionId: session.id,
       role: "coder",
-      modelId: this.model.modelId,
+      modelId: this.modelIdFor(definition),
       parentRunId,
       leaseDurationMs: LEASE_DURATION_MS,
     });
@@ -305,12 +802,19 @@ export class MultiAgentScheduler {
         taskId: task.id,
         worktreePath,
       });
-      const generated = await this.runKernel(session, runId, worktreePath, definition, {
-        taskTitle: task.title,
-        verification: task.artifact?.verification ?? null,
-        explorerSummaries,
-        candidate: index + 1,
-      });
+      const generated = await this.runKernel(
+        session,
+        runId,
+        worktreePath,
+        definition,
+        {
+          taskTitle: task.title,
+          verification: task.artifact?.verification ?? null,
+          explorerSummaries,
+          candidate: index + 1,
+        },
+        signal,
+      );
       const statusResult = await this.backend.runCommand(worktreePath, [
         "git",
         "status",
@@ -363,19 +867,7 @@ export class MultiAgentScheduler {
             checkpoint.parentSha,
             checkpoint.sha,
           )
-        : {
-            base: checkpoint.parentSha,
-            files: [],
-            summary: {
-              added: 0,
-              deleted: 0,
-              modified: 0,
-              moved: 0,
-              renamed: 0,
-              formattingOnlyFiles: 0,
-            },
-            text: "Structural review plugin is not installed; raw diff remains authoritative.",
-          };
+        : emptyStructuralDiff(checkpoint.parentSha);
       const mergeInputs = await Promise.all(
         structuralDiff.files.map(async (file) => {
           const base = await this.backend.runCommand(worktreePath, [
@@ -383,12 +875,15 @@ export class MultiAgentScheduler {
             "show",
             `${checkpoint.parentSha}:${file.file}`,
           ]);
+          const candidate = await this.backend.runCommand(worktreePath, [
+            "git",
+            "show",
+            `${checkpoint.sha}:${file.file}`,
+          ]);
           return {
             file: file.file,
             base: base.exitCode === 0 ? base.stdout : "",
-            candidate: await fs
-              .readFile(path.join(worktreePath, file.file), "utf8")
-              .catch(() => ""),
+            candidate: candidate.exitCode === 0 ? candidate.stdout : "",
           };
         }),
       );
@@ -401,10 +896,12 @@ export class MultiAgentScheduler {
         hooks,
         structuralDiff,
         verifierDefinition,
+        signal,
       );
+      const wallTimeMs = Math.round(performance.now() - started);
       this.store.finishAgentRun(runId, {
         status: verification.approved ? "completed" : "failed",
-        wallTimeMs: Math.round(performance.now() - started),
+        wallTimeMs,
         ...generated.usage,
       });
       this.store.appendEvent(session.id, runId, "SUBAGENT_RESULT", {
@@ -413,8 +910,8 @@ export class MultiAgentScheduler {
         taskId: task.id,
         ok: verification.approved,
         verification: verification.reason,
+        hooksPassed: hooks.every((hook) => !hook.result || hook.result.exitCode === 0),
         structuralDiff,
-        diffSha256: stableHash(diffResult.stdout),
       });
       return {
         agentRunId: runId,
@@ -424,7 +921,7 @@ export class MultiAgentScheduler {
         hooks,
         approved: verification.approved,
         verification: verification.reason,
-        wallTimeMs: Math.round(performance.now() - started),
+        wallTimeMs,
         structuralDiff,
         mergeInputs,
       };
@@ -482,12 +979,13 @@ export class MultiAgentScheduler {
     hooks: HookRunResult[],
     structuralDiff: StructuralDiffReport,
     verifierDefinition: AgentDefinition,
+    signal: AbortSignal,
   ): Promise<{ approved: boolean; reason: string }> {
     const definition = verifierDefinition;
     const runId = this.store.createAgentRun({
       sessionId: session.id,
       role: "verifier",
-      modelId: this.model.modelId,
+      modelId: this.modelIdFor(definition),
       parentRunId,
       worktreePath,
       leaseDurationMs: LEASE_DURATION_MS,
@@ -500,14 +998,21 @@ export class MultiAgentScheduler {
     });
     const started = performance.now();
     try {
-      const generation = await this.runKernel(session, runId, worktreePath, definition, {
-        taskTitle: task.title,
-        verification: task.artifact?.verification ?? null,
-        rawDiffBytes: Buffer.byteLength(diff),
-        rawDiffFingerprint: stableHash(diff),
-        hookResults: hooks,
-        structuralDiff,
-      });
+      const generation = await this.runKernel(
+        session,
+        runId,
+        worktreePath,
+        definition,
+        {
+          taskTitle: task.title,
+          verification: task.artifact?.verification ?? null,
+          rawDiffBytes: Buffer.byteLength(diff),
+          rawDiffFingerprint: stableHash(diff),
+          hookResults: hooks,
+          structuralDiff,
+        },
+        signal,
+      );
       const approved =
         generation.result.artifact?.approved === true &&
         generation.result.artifact.failedChecks === undefined;
@@ -543,6 +1048,7 @@ export class MultiAgentScheduler {
     worktreePath: string,
     definition: AgentDefinition,
     artifacts: Record<string, unknown>,
+    signal: AbortSignal,
   ): Promise<{
     result: KernelResult;
     usage: {
@@ -551,15 +1057,26 @@ export class MultiAgentScheduler {
       completionTokens: number;
     };
   }> {
+    const taskTitle = String(artifacts.taskTitle ?? session.plan?.objective ?? "execute task");
+    const routeDecision = await this.toolRouter.route({
+      definition,
+      objective: session.plan?.objective ?? taskTitle,
+      taskTitle,
+      verification: typeof artifacts.verification === "string" ? artifacts.verification : null,
+      steering: this.store.listSteering(session.id, true).map((item) => item.content),
+      githubEnabled: this.githubEnabled,
+      hasMcpServers: this.hasMcpServers,
+    });
+    const routedToolNames = routeDecision.toolNames;
     const scope: ToolScope = {
       sessionId: session.id,
       agentRunId: runId,
       role: definition.role,
       groups: definition.toolGroups,
-      ...(definition.toolNames.length > 0 ? { toolNames: definition.toolNames } : {}),
+      ...(routedToolNames.length > 0 ? { toolNames: routedToolNames } : {}),
     };
     const tools = this.plugins.scoped(scope);
-    const toolAllowlist = definition.toolNames.length > 0 ? new Set(definition.toolNames) : null;
+    const toolAllowlist = routedToolNames.length > 0 ? new Set(routedToolNames) : null;
     const descriptors: AgentToolDescriptor[] = tools
       .list()
       .filter((tool) => !toolAllowlist || toolAllowlist.has(tool.name))
@@ -571,8 +1088,9 @@ export class MultiAgentScheduler {
         ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
       }));
     const usage = { promptTokens: 0, cachedTokens: 0, completionTokens: 0 };
+    const seenSteeringIds = new Set<string>();
     const stepModel: StepModel = {
-      next: async (turn) => {
+      next: async (turn, stepSignal) => {
         if (this.maxTokensPerSession !== undefined) {
           const priorTokens = this.store
             .listAgentRuns(session.id)
@@ -593,6 +1111,7 @@ export class MultiAgentScheduler {
           definition,
           turn,
           descriptors,
+          stepSignal,
         )) as AgentStepGeneration;
         usage.promptTokens += generation.promptTokens;
         usage.cachedTokens += generation.cachedTokens;
@@ -607,18 +1126,25 @@ export class MultiAgentScheduler {
     };
     const result = await new MicroKernel(stepModel, tools, {
       maxSteps: 16,
+      signal,
       onBeforeStep: () => {
-        const pendingSteering = this.store.listSteering(session.id, true);
+        // Broadcast-safe steering: track seen IDs per run instead of destructively
+        // consuming steering while parallel candidates may still be active.
+        const pendingSteering = this.store
+          .listSteering(session.id, true)
+          .filter((item) => !seenSteeringIds.has(item.id));
         if (pendingSteering.length === 0) {
           return undefined;
         }
-        this.store.consumeSteering(pendingSteering.map((item) => item.id));
+        for (const item of pendingSteering) {
+          seenSteeringIds.add(item.id);
+        }
         return pendingSteering.map((item) => item.content);
       },
     }).run({
       sessionId: session.id,
       agentRunId: runId,
-      objective: String(artifacts.taskTitle ?? session.plan?.objective ?? "execute task"),
+      objective: taskTitle,
       systemPrompt: definition.systemPrompt,
       artifacts: {
         ...artifacts,
@@ -627,6 +1153,30 @@ export class MultiAgentScheduler {
       },
     });
     return { result, usage };
+  }
+}
+
+function emptyStructuralDiff(base: string): StructuralDiffReport {
+  return {
+    base,
+    files: [],
+    text: "",
+    summary: {
+      added: 0,
+      deleted: 0,
+      modified: 0,
+      moved: 0,
+      renamed: 0,
+      formattingOnlyFiles: 0,
+    },
+  };
+}
+
+function tryExtractPatch(result: KernelResult): string | null {
+  try {
+    return extractPatch(result);
+  } catch {
+    return null;
   }
 }
 

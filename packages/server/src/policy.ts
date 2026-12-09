@@ -1,11 +1,63 @@
 import path from "node:path";
-import type { Session } from "@scrapyard/protocol";
+import type { PermissionAction, PermissionRule, Session } from "@scrapyard/protocol";
 import { PolicyViolationError } from "./errors.js";
 
 const SENSITIVE_NAMES = new Set([".env", ".npmrc", ".pypirc", "credentials.json"]);
 const SENSITIVE_DIRECTORIES = new Set([".git", ".ssh", ".aws", ".gnupg"]);
 
+const DEFAULT_PERMISSION_RULES: readonly PermissionRule[] = [
+  {
+    tool: "github.pr_create",
+    action: "ask",
+    reason: "pushing and creating a PR requires approval",
+  },
+  { tool: "git.push", action: "ask", reason: "remote git push requires approval" },
+  {
+    tool: "filesystem.*",
+    pattern: "**/.env*",
+    action: "deny",
+    reason: "sensitive environment file",
+  },
+  { tool: "filesystem.*", pattern: "**/.git/**", action: "deny", reason: "protected git metadata" },
+  { tool: "code_search.*", action: "allow" },
+  { tool: "filesystem.read_file", action: "allow" },
+  { tool: "filesystem.list_dir", action: "allow" },
+  { tool: "git.status", action: "allow" },
+  { tool: "git.diff", action: "allow" },
+  { tool: "git.log", action: "allow" },
+  { tool: "git.show", action: "allow" },
+  { tool: "git.blame", action: "allow" },
+  { tool: "git.branch_diff", action: "allow" },
+  { tool: "apply_patch", action: "allow" },
+  { tool: "ast_rewrite", action: "allow" },
+  { tool: "terminal.exec", action: "allow" },
+];
+
+export type PermissionDecision = {
+  action: PermissionAction;
+  matchedRule: PermissionRule | null;
+};
+
 export class ToolPolicy {
+  private readonly rules: PermissionRule[];
+
+  constructor(customRules: readonly PermissionRule[] = []) {
+    this.rules = [...customRules, ...DEFAULT_PERMISSION_RULES];
+  }
+
+  evaluatePermission(toolName: string, target?: string): PermissionDecision {
+    for (const rule of this.rules) {
+      if (!matchesWildcard(rule.tool, toolName)) {
+        continue;
+      }
+      if (rule.pattern && (!target || !matchesWildcard(rule.pattern, target))) {
+        continue;
+      }
+      return { action: rule.action, matchedRule: rule };
+    }
+    return { action: "ask", matchedRule: null };
+  }
+
   requireApplyPatch(session: Session): void {
     if (session.workflowMode !== "ACT") {
       throw new PolicyViolationError("apply_patch is blocked until the Plan is approved");
@@ -38,6 +90,15 @@ export class ToolPolicy {
       validatePath(target);
     }
   }
+}
+
+function matchesWildcard(pattern: string, value: string): boolean {
+  const escaped = pattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*/g, "__DOUBLE_STAR__")
+    .replace(/\*/g, pattern.includes("/") ? "[^/]*" : ".*")
+    .replace(/__DOUBLE_STAR__/g, ".*");
+  return new RegExp(`^${escaped}$`).test(value);
 }
 
 function pathsFromPatch(patch: string): Set<string> {

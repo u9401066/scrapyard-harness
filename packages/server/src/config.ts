@@ -15,6 +15,12 @@ const settingsSchema = z.object({
   modelApiKey: z.string().min(1).default("local"),
   modelRoutesJson: z.string().default("{}"),
   maxTokensPerSession: z.coerce.number().int().positive().optional(),
+  executionProfile: z.enum(["adaptive", "fast", "thorough"]).default("adaptive"),
+  maxRepairRounds: z.coerce.number().int().min(0).max(5).default(2),
+  modelStreaming: z
+    .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
+    .transform((value) => value === true || value === "true" || value === "1")
+    .default(false),
   githubEnabled: z
     .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
     .transform((value) => value === true || value === "true" || value === "1")
@@ -73,6 +79,9 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     modelApiKey: environment.SCRAPYARD_MODEL_API_KEY,
     modelRoutesJson: environment.SCRAPYARD_MODEL_ROUTES_JSON,
     maxTokensPerSession: environment.SCRAPYARD_MAX_TOKENS_PER_SESSION || undefined,
+    executionProfile: environment.SCRAPYARD_EXECUTION_PROFILE,
+    maxRepairRounds: environment.SCRAPYARD_MAX_REPAIR_ROUNDS,
+    modelStreaming: environment.SCRAPYARD_MODEL_STREAMING,
     githubEnabled: environment.SCRAPYARD_GITHUB_ENABLED,
     apiToken: environment.SCRAPYARD_API_TOKEN || undefined,
     host: environment.SCRAPYARD_HOST,

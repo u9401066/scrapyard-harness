@@ -32,7 +32,11 @@ export class GitWorktreeBackend {
     return worktreePath;
   }
 
-  async createSessionWorktree(repoPath: string, sessionId: string): Promise<string> {
+  async createSessionWorktree(
+    repoPath: string,
+    sessionId: string,
+    baseRef = "HEAD",
+  ): Promise<string> {
     await fs.mkdir(this.worktreeRoot, { recursive: true });
     const worktreePath = path.resolve(this.worktreeRoot, sessionId);
     if (path.dirname(worktreePath) !== path.resolve(this.worktreeRoot)) {
@@ -47,7 +51,7 @@ export class GitWorktreeBackend {
       }
     }
     const branchName = `scrapyard/session/${sessionId}`;
-    await this.git(repoPath, ["worktree", "add", "-B", branchName, worktreePath, "HEAD"]);
+    await this.git(repoPath, ["worktree", "add", "-B", branchName, worktreePath, baseRef]);
     return worktreePath;
   }
 

@@ -292,7 +292,24 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       return this.services.engine.generatePlan(sessionId, objective);
     }
     if (method === "session.act") {
-      return this.services.multiAgent.executeReadyTasks(sessionId);
+      const profile =
+        params.profile === "adaptive" || params.profile === "fast" || params.profile === "thorough"
+          ? params.profile
+          : undefined;
+      return this.services.multiAgent.executeReadyTasks(
+        sessionId,
+        profile ? { profile } : undefined,
+      );
+    }
+    if (method === "session.cancel") {
+      return this.services.multiAgent.cancel(sessionId);
+    }
+    if (method === "session.fork") {
+      const checkpointSha =
+        typeof params.checkpointSha === "string" && params.checkpointSha
+          ? checkpointSchema.shape.sha.parse(params.checkpointSha)
+          : undefined;
+      return this.services.engine.forkSession(sessionId, checkpointSha);
     }
     if (method === "session.sync_to_node") {
       return this.syncSessionToNode(sessionId);

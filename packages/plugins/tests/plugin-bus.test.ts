@@ -8,7 +8,7 @@ describe("PluginBus", () => {
     const bus = new PluginBus();
     bus.register({
       name: "core",
-      version: "0.4.0",
+      version: "0.5.0",
       tools: [
         {
           name: "git.diff",

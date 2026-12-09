@@ -7,7 +7,7 @@ export * from "./tools/lsp-verify.js";
 export * from "./tools/mutate.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.4.0" as const;
+export const HARNESS_VERSION = "0.5.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -18,6 +18,22 @@ export type SessionStatus = z.infer<typeof sessionStatusSchema>;
 export const executionModeSchema = z.enum(["REMOTE_REPO", "VSCODE_LOCAL"]);
 export type ExecutionMode = z.infer<typeof executionModeSchema>;
 
+export const executionProfileSchema = z.enum(["adaptive", "fast", "thorough"]);
+export type ExecutionProfile = z.infer<typeof executionProfileSchema>;
+
+export const permissionActionSchema = z.enum(["allow", "ask", "deny"]);
+export type PermissionAction = z.infer<typeof permissionActionSchema>;
+
+export const permissionRuleSchema = z
+  .object({
+    tool: z.string().trim().min(1).max(200),
+    pattern: z.string().trim().min(1).max(500).optional(),
+    action: permissionActionSchema,
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type PermissionRule = z.infer<typeof permissionRuleSchema>;
+
 export const taskStatusSchema = z.enum(["PENDING", "IN_PROGRESS", "BLOCKED", "DONE"]);
 export type TaskStatus = z.infer<typeof taskStatusSchema>;
 
@@ -26,6 +42,8 @@ export type AgentRole = z.infer<typeof agentRoleSchema>;
 
 export const eventTypeSchema = z.enum([
   "SESSION_CREATED",
+  "SESSION_FORKED",
+  "SESSION_CANCELLED",
   "MODEL_REQUESTED",
   "PLAN_CREATED",
   "PLAN_APPROVED",
@@ -41,6 +59,9 @@ export const eventTypeSchema = z.enum([
   "TASK_CLAIMED",
   "SUBAGENT_DISPATCHED",
   "SUBAGENT_RESULT",
+  "REPAIR_ATTEMPTED",
+  "ESCALATED",
+  "CONTEXT_PROJECTED",
   "LEASE_RENEWED",
   "AGENT_RECOVERED",
   "EVOLUTION_PROPOSED",
@@ -261,12 +282,32 @@ export const lspRefactorResultSchema = z
   .strict();
 export type LspRefactorApiResult = z.infer<typeof lspRefactorResultSchema>;
 
+export const actRequestSchema = z
+  .object({
+    profile: executionProfileSchema.optional(),
+  })
+  .strict();
+export type ActRequest = z.infer<typeof actRequestSchema>;
+
+export const forkSessionRequestSchema = z
+  .object({
+    checkpointSha: z
+      .string()
+      .regex(/^[0-9a-f]{7,64}$/)
+      .optional(),
+  })
+  .strict();
+export type ForkSessionRequest = z.infer<typeof forkSessionRequestSchema>;
+
 export const multiAgentResultSchema = z
   .object({
     sessionId: z.string().uuid(),
     completedTaskIds: z.array(z.string().uuid()),
     blockedTaskIds: z.array(z.string().uuid()),
     candidatesTried: z.number().int().nonnegative(),
+    profile: executionProfileSchema.optional(),
+    repairRounds: z.number().int().nonnegative().optional(),
+    escalations: z.number().int().nonnegative().optional(),
   })
   .strict();
 export type MultiAgentResult = z.infer<typeof multiAgentResultSchema>;

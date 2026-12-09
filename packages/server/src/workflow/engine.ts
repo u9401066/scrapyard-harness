@@ -50,6 +50,68 @@ export class WorkflowEngine {
     }
   }
 
+  /**
+   * Atomically forks a session (conversation plan/tasks + exact Shadow Git
+   * filesystem state) into an isolated sibling branch and worktree.
+   */
+  async forkSession(sessionId: string, checkpointSha?: string): Promise<Session> {
+    return this.withSessionLock(sessionId, async () => {
+      const parent = this.store.getSession(sessionId);
+      const sourceSha = checkpointSha
+        ? this.store.getCheckpoint(sessionId, checkpointSha).sha
+        : (await this.backend.createCheckpoint(parent.worktreePath, parent.id, "fork-snapshot"))
+            .sha;
+      const forkedId = randomUUID();
+      const baseHead = await this.backend.headSha(parent.worktreePath);
+      const worktreePath = await this.backend.createSessionWorktree(
+        parent.repoPath,
+        forkedId,
+        baseHead,
+      );
+      try {
+        await this.backend.restoreCheckpoint(worktreePath, sourceSha);
+        this.store.createSession({
+          id: forkedId,
+          repoId: parent.repoId,
+          repoPath: parent.repoPath,
+          worktreePath,
+        });
+        const forkedOrchestratorRunId = this.store.getOrchestratorRunId(forkedId);
+        if (parent.plan) {
+          const clonedPlan: PlanSpec = {
+            ...parent.plan,
+            tasks: parent.plan.tasks.map((task) => ({
+              ...task,
+              id: randomUUID(),
+            })),
+          };
+          await this.submitPlan(forkedId, clonedPlan);
+          if (parent.workflowMode === "ACT") {
+            await this.resolveApproval(forkedId, true);
+          }
+        }
+        this.store.appendEvent(
+          parent.id,
+          this.store.getOrchestratorRunId(parent.id),
+          "SESSION_FORKED",
+          {
+            forkedSessionId: forkedId,
+            sourceSha,
+          },
+        );
+        this.store.appendEvent(forkedId, forkedOrchestratorRunId, "SESSION_FORKED", {
+          parentSessionId: parent.id,
+          sourceSha,
+        });
+        return this.store.getSession(forkedId);
+      } catch (error) {
+        await this.backend.removeWorktree(parent.repoPath, worktreePath);
+        await this.backend.removeBranch(parent.repoPath, `scrapyard/session/${forkedId}`);
+        throw error;
+      }
+    });
+  }
+
   getSession(sessionId: string): Session {
     return this.store.getSession(sessionId);
   }

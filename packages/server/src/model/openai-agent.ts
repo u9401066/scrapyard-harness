@@ -7,9 +7,9 @@ import { ModelError } from "../errors.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "./types.js";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_RECENT_OBSERVATIONS = 6;
-const MAX_RECENT_OBSERVATION_CHARS = 12_000;
-const MAX_AGED_OBSERVATION_CHARS = 1_200;
+const MAX_OBSERVATION_CHARS = 8_000;
+const OBSERVATION_HEAD_CHARS = 4_500;
+const OBSERVATION_TAIL_CHARS = 3_300;
 const MAX_REPAIR_ATTEMPTS = 2;
 
 const toolCallSchema = z
@@ -78,6 +78,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     private readonly apiKey: string,
     private readonly timeoutSeconds: number,
     private readonly context?: ILlamaContextEngine,
+    private readonly streaming = false,
   ) {
     this.modelId = modelId;
   }
@@ -86,6 +87,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     definition: AgentDefinition,
     turn: KernelTurn,
     tools: readonly AgentToolDescriptor[],
+    signal?: AbortSignal,
   ): Promise<AgentStepGeneration> {
     const encodedToDescriptor = new Map<string, AgentToolDescriptor>();
     const nameToDescriptor = new Map<string, AgentToolDescriptor>();
@@ -114,11 +116,12 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         model: this.modelId,
         temperature: definition.role === "verifier" ? 0 : 0.15,
         ...(this.context?.requestFields(definition.role, turn.agentRunId) ?? {}),
-        stream: false,
+        stream: this.streaming,
+        ...(this.streaming ? { stream_options: { include_usage: true } } : {}),
         messages,
         ...(openAiTools.length > 0 ? { tools: openAiTools, tool_choice: "auto" } : {}),
       };
-      const decoded = await this.invoke(request);
+      const decoded = await this.invoke(request, signal);
       totalPromptTokens += decoded.usage?.prompt_tokens ?? 0;
       totalCachedTokens += decoded.usage?.prompt_tokens_details?.cached_tokens ?? 0;
       totalCompletionTokens += decoded.usage?.completion_tokens ?? 0;
@@ -151,7 +154,12 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     throw new ModelError(`agent model returned an invalid kernel step: ${lastError}`);
   }
 
-  private async invoke(request: Record<string, unknown>): Promise<z.infer<typeof responseSchema>> {
+  private async invoke(
+    request: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<z.infer<typeof responseSchema>> {
+    const timeoutSignal = AbortSignal.timeout(this.timeoutSeconds * 1_000);
+    const combinedSignal = signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal;
     let response: Response;
     try {
       response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
@@ -160,7 +168,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
           authorization: `Bearer ${this.apiKey}`,
           "content-type": "application/json",
         },
-        signal: AbortSignal.timeout(this.timeoutSeconds * 1_000),
+        signal: combinedSignal,
         body: JSON.stringify(request),
       });
     } catch (error) {
@@ -170,6 +178,10 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       throw new ModelError(
         `agent model request failed with HTTP ${response.status}: ${await response.text()}`,
       );
+    }
+    const contentType = response.headers.get("content-type") ?? "";
+    if (this.streaming || contentType.includes("text/event-stream")) {
+      return parseSseCompletion(await response.text());
     }
     let body: unknown;
     try {
@@ -183,6 +195,85 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     }
     return payload.data;
   }
+}
+
+function parseSseCompletion(rawSse: string): z.infer<typeof responseSchema> {
+  let content = "";
+  const toolCalls = new Map<number, { id: string; name: string; arguments: string }>();
+  let usage: z.infer<typeof responseSchema>["usage"];
+
+  for (const rawLine of rawSse.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line.startsWith("data:")) {
+      continue;
+    }
+    const data = line.slice("data:".length).trim();
+    if (!data || data === "[DONE]") {
+      continue;
+    }
+    let chunk: Record<string, unknown>;
+    try {
+      chunk = JSON.parse(data) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if (isRecord(chunk.usage)) {
+      usage = chunk.usage as z.infer<typeof responseSchema>["usage"];
+    }
+    const choices = Array.isArray(chunk.choices) ? chunk.choices : [];
+    const delta = isRecord(choices[0]) && isRecord(choices[0].delta) ? choices[0].delta : null;
+    if (!delta) {
+      continue;
+    }
+    if (typeof delta.content === "string") {
+      content += delta.content;
+    }
+    if (Array.isArray(delta.tool_calls)) {
+      for (const item of delta.tool_calls) {
+        if (!isRecord(item)) {
+          continue;
+        }
+        const index = typeof item.index === "number" ? item.index : 0;
+        const entry = toolCalls.get(index) ?? { id: "", name: "", arguments: "" };
+        if (typeof item.id === "string" && item.id) {
+          entry.id = item.id;
+        }
+        if (isRecord(item.function)) {
+          if (typeof item.function.name === "string") {
+            entry.name += item.function.name;
+          }
+          if (typeof item.function.arguments === "string") {
+            entry.arguments += item.function.arguments;
+          }
+        }
+        toolCalls.set(index, entry);
+      }
+    }
+  }
+
+  const orderedCalls = [...toolCalls.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([, entry]) => ({
+      id: entry.id || randomUUID(),
+      type: "function",
+      function: {
+        name: entry.name,
+        arguments: entry.arguments || "{}",
+      },
+    }))
+    .filter((call) => call.function.name.length > 0);
+
+  return responseSchema.parse({
+    choices: [
+      {
+        message: {
+          content: content || null,
+          ...(orderedCalls.length > 0 ? { tool_calls: orderedCalls } : {}),
+        },
+      },
+    ],
+    ...(usage ? { usage } : {}),
+  });
 }
 
 function buildStableMessages(definition: AgentDefinition, turn: KernelTurn): ChatMessage[] {
@@ -201,25 +292,24 @@ function buildStableMessages(definition: AgentDefinition, turn: KernelTurn): Cha
       }),
     },
   ];
-  const recentThreshold = Math.max(0, turn.observations.length - MAX_RECENT_OBSERVATIONS);
   let cursor = 0;
   while (cursor < turn.observations.length) {
     const first = turn.observations[cursor] as ToolObservation;
-    const group: { obs: ToolObservation; index: number }[] = [{ obs: first, index: cursor }];
+    const group: ToolObservation[] = [first];
     cursor += 1;
     if (first.stepIndex !== undefined) {
       while (
         cursor < turn.observations.length &&
         turn.observations[cursor]?.stepIndex === first.stepIndex
       ) {
-        group.push({ obs: turn.observations[cursor] as ToolObservation, index: cursor });
+        group.push(turn.observations[cursor] as ToolObservation);
         cursor += 1;
       }
     }
     messages.push({
       role: "assistant",
       content: null,
-      tool_calls: group.map(({ obs }) => ({
+      tool_calls: group.map((obs) => ({
         id: obs.callId,
         type: "function" as const,
         function: {
@@ -228,11 +318,11 @@ function buildStableMessages(definition: AgentDefinition, turn: KernelTurn): Cha
         },
       })),
     });
-    for (const { obs, index } of group) {
+    for (const obs of group) {
       messages.push({
         role: "tool",
         tool_call_id: obs.callId,
-        content: formatObservation(obs, index >= recentThreshold),
+        content: formatObservationImmutable(obs),
       });
     }
   }
@@ -245,18 +335,22 @@ function buildStableMessages(definition: AgentDefinition, turn: KernelTurn): Cha
   return messages;
 }
 
-function formatObservation(observation: ToolObservation, isRecent: boolean): string {
-  const limit = isRecent ? MAX_RECENT_OBSERVATION_CHARS : MAX_AGED_OBSERVATION_CHARS;
+/**
+ * Formats a tool observation once with deterministic head+tail preservation.
+ * Because earlier observations are never retroactively rewritten as the loop
+ * advances, KV-cache prefixes stay valid across steps.
+ */
+function formatObservationImmutable(observation: ToolObservation): string {
   const serialized = JSON.stringify({
     ok: observation.ok,
     output: observation.output,
     ...(observation.error ? { error: observation.error } : {}),
   });
-  if (serialized.length <= limit) {
+  if (serialized.length <= MAX_OBSERVATION_CHARS) {
     return serialized;
   }
-  const suffix = `...[truncated ${serialized.length - limit} chars]`;
-  return `${serialized.slice(0, Math.max(0, limit - suffix.length))}${suffix}`;
+  const omitted = serialized.length - OBSERVATION_HEAD_CHARS - OBSERVATION_TAIL_CHARS;
+  return `${serialized.slice(0, OBSERVATION_HEAD_CHARS)}\n...[omitted ${omitted} chars; middle truncated to preserve KV-cache stability]...\n${serialized.slice(-OBSERVATION_TAIL_CHARS)}`;
 }
 
 function parseAgentStep(

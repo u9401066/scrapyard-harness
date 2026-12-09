@@ -49,9 +49,14 @@ export class RoutedAgentModel implements AgentModel {
           target.apiKey ?? settings.modelApiKey,
           settings.modelTimeoutSeconds,
           useLlama ? llamaContext : undefined,
+          settings.modelStreaming,
         ),
       );
     }
+  }
+
+  hasRoute(routeName: string): boolean {
+    return this.routes.has(routeName);
   }
 
   modelForRoute(routeName: string): AgentModel {
@@ -62,8 +67,9 @@ export class RoutedAgentModel implements AgentModel {
     definition: AgentDefinition,
     turn: KernelTurn,
     tools: readonly AgentToolDescriptor[],
+    signal?: AbortSignal,
   ): Promise<AgentStepGeneration> {
     const selected = this.modelForRoute(definition.modelRoute);
-    return selected.step(definition, turn, tools);
+    return selected.step(definition, turn, tools, signal);
   }
 }

@@ -22,7 +22,7 @@ export type KernelTurn = {
 };
 
 export interface StepModel {
-  next(turn: KernelTurn): Promise<KernelStep>;
+  next(turn: KernelTurn, signal?: AbortSignal): Promise<KernelStep>;
 }
 
 export interface ToolExecutor {
@@ -74,7 +74,10 @@ export class MicroKernel {
       if (incoming && incoming.length > 0) {
         steering.push(...incoming);
       }
-      const step = kernelStepSchema.parse(await this.model.next(current));
+      const step = kernelStepSchema.parse(await this.model.next(current, this.options.signal));
+      if (this.options.signal?.aborted) {
+        throw new Error("kernel execution was aborted");
+      }
       await this.options.onStep?.(step, current);
       if (step.type === "final") {
         return {

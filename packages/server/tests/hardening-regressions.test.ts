@@ -120,7 +120,11 @@ describe("P0/P1 architectural hardening regressions", () => {
       },
     };
 
-    const services = createServices(fixture.settings, new FakePlanningModel(), toolDrivingModel);
+    const services = createServices(
+      { ...fixture.settings, executionProfile: "thorough" },
+      new FakePlanningModel(),
+      toolDrivingModel,
+    );
     const session = await services.engine.createSession("demo");
     sessionWorktreePath = session.worktreePath;
     await services.engine.generatePlan(session.id, "Update hello.txt via tools");

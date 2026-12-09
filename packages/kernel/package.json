@@ -1,6 +1,6 @@
 {
   "name": "@scrapyard/kernel",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -15,6 +15,6 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@scrapyard/protocol": "0.4.0"
+    "@scrapyard/protocol": "0.5.0"
   }
 }

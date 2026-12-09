@@ -34,5 +34,6 @@ export interface AgentModel {
     definition: AgentDefinition,
     turn: KernelTurn,
     tools: readonly AgentToolDescriptor[],
+    signal?: AbortSignal,
   ): Promise<AgentStepGeneration>;
 }

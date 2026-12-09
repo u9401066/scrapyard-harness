@@ -6,7 +6,7 @@ import type { SmartTerminalService } from "../terminal/service.js";
 export function registerSmartTerminalPlugin(bus: PluginBus, terminal: SmartTerminalService): void {
   bus.register({
     name: "scrapyard.smart-terminal",
-    version: "0.4.0",
+    version: "0.5.0",
     tools: [
       {
         name: "terminal.exec",

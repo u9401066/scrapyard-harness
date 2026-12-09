@@ -416,13 +416,13 @@ export class EventStore {
         ) VALUES (?, ?, NULL, ?, 'PENDING', ?, 0, NULL, ?)`,
       );
       const now = Date.now();
-      for (const task of plan.tasks) {
+      for (const [index, task] of plan.tasks.entries()) {
         statement.run(
           task.id,
           sessionId,
           task.title,
           canonicalJson({ verification: task.verification }),
-          now,
+          now + index,
         );
       }
       return event;

@@ -21,7 +21,7 @@ describe("MultiAgentScheduler", () => {
 
   it("runs explorers and Best-of-N candidates without polluting the source repo", async () => {
     const services = createServices(
-      fixture.settings,
+      { ...fixture.settings, executionProfile: "thorough" },
       new FakePlanningModel(),
       new FakeAgentModel(),
     );
@@ -158,7 +158,11 @@ describe("MultiAgentScheduler", () => {
         };
       },
     };
-    const services = createServices(fixture.settings, new FakePlanningModel(), candidateModel);
+    const services = createServices(
+      { ...fixture.settings, executionProfile: "thorough" },
+      new FakePlanningModel(),
+      candidateModel,
+    );
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Add methods");
     await services.engine.resolveApproval(session.id, true);
