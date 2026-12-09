@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChatCompletionRequest, Session } from "@scrapyard/protocol";
+import type { MultiAgentScheduler } from "../agents/multi-agent.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { SkillRuntime } from "../skills/runtime.js";
 import type { EventStore } from "../store/event-store.js";
@@ -16,12 +17,13 @@ export class OpenAiCompatibilityGateway {
     private readonly store: EventStore,
     private readonly workflow: WorkflowEngine,
     private readonly skills: SkillRuntime,
+    private readonly multiAgent?: MultiAgentScheduler,
   ) {}
 
-  async handle(request: ChatCompletionRequest): Promise<ChatGatewayResult> {
+  async handle(request: ChatCompletionRequest, headerChatId?: string): Promise<ChatGatewayResult> {
     const repoId = repositoryFromModel(request.model);
     const content = latestUserContent(request.messages);
-    const chatId = request.chat_id ?? `ephemeral:${randomUUID()}`;
+    const chatId = resolveChatId(request, repoId, headerChatId);
     const existing = this.store.getSessionByExternalChatId(chatId);
     if (existing && existing.repoId !== repoId) {
       throw new WorkflowConflictError(
@@ -42,6 +44,27 @@ export class OpenAiCompatibilityGateway {
     content: string,
   ): Promise<{ session: Session; content: string }> {
     const trimmed = content.trim();
+    if (trimmed === "/sessions") {
+      const current = this.workflow.getSession(sessionId);
+      const sessions = this.workflow
+        .listSessions()
+        .filter((candidate) => candidate.repoId === current.repoId)
+        .slice(0, 20);
+      return {
+        session: current,
+        content: details(
+          `Sessions for ${current.repoId}`,
+          sessions
+            .map(
+              (item) =>
+                `- \`${item.id}\` [${item.workflowMode} / ${item.status}]${
+                  item.id === sessionId ? " (current)" : ""
+                }`,
+            )
+            .join("\n"),
+        ),
+      };
+    }
     if (trimmed.startsWith("/plan")) {
       const objective = trimmed.replace(/^\/plan(?:\s+|$)/, "").trim();
       if (!objective) {
@@ -51,23 +74,48 @@ export class OpenAiCompatibilityGateway {
       return {
         session: this.workflow.getSession(sessionId),
         content: details(
-          "PlanSpec waiting for approval",
-          plan.tasks.map((task) => `- ${task.title}\n  Verify: ${task.verification}`).join("\n"),
+          `PlanSpec waiting for approval (Session ${sessionId.slice(0, 8)})`,
+          [
+            `Session ID: \`${sessionId}\``,
+            ...plan.tasks.map((task) => `- ${task.title}\n  Verify: ${task.verification}`),
+          ].join("\n"),
         ),
       };
     }
-    if (trimmed === "/approve" || trimmed === "/act") {
+    if (trimmed === "/approve") {
       const session = await this.workflow.resolveApproval(sessionId, true);
       return {
         session,
-        content: "Plan approved. The session is now in **ACT** mode.",
+        content: `Plan approved. Session \`${session.id}\` is now in **ACT** mode.`,
+      };
+    }
+    if (trimmed === "/act") {
+      let session = this.workflow.getSession(sessionId);
+      if (session.workflowMode === "PLAN" && session.status === "WAITING_APPROVAL") {
+        session = await this.workflow.resolveApproval(sessionId, true);
+      }
+      if (!this.multiAgent) {
+        return {
+          session,
+          content: `Session \`${session.id}\` is in **ACT** mode.`,
+        };
+      }
+      const execution = await this.multiAgent.executeReadyTasks(sessionId);
+      const updated = this.workflow.getSession(sessionId);
+      const route = this.workflow.taskRoute(sessionId);
+      return {
+        session: updated,
+        content: details(
+          `ACT finished (${execution.completedTaskIds.length} completed, ${execution.blockedTaskIds.length} blocked)`,
+          [`Session ID: \`${sessionId}\``, renderTaskRoute(route)].join("\n"),
+        ),
       };
     }
     if (trimmed === "/reject") {
       const session = await this.workflow.resolveApproval(sessionId, false);
       return {
         session,
-        content: "Plan rejected. The session remains in **PLAN** mode.",
+        content: `Plan rejected. Session \`${session.id}\` remains in **PLAN** mode.`,
       };
     }
     if (trimmed.startsWith("/rollback")) {
@@ -76,7 +124,7 @@ export class OpenAiCompatibilityGateway {
         throw new WorkflowConflictError("/rollback requires a checkpoint SHA");
       }
       const session = await this.workflow.restoreCheckpoint(sessionId, sha);
-      return { session, content: `Restored checkpoint \`${sha}\`.` };
+      return { session, content: `Restored checkpoint \`${sha}\` on session \`${session.id}\`.` };
     }
     if (trimmed === "/status") {
       const session = this.workflow.getSession(sessionId);
@@ -85,7 +133,7 @@ export class OpenAiCompatibilityGateway {
         session,
         content: details(
           `Session ${session.workflowMode} / ${session.status}`,
-          renderTaskRoute(route),
+          [`Session ID: \`${session.id}\``, renderTaskRoute(route)].join("\n"),
         ),
       };
     }
@@ -123,7 +171,13 @@ export class OpenAiCompatibilityGateway {
       const session = this.workflow.getSession(sessionId);
       return {
         session,
-        content: details("Task route", renderTaskRoute(this.workflow.taskRoute(sessionId))),
+        content: details(
+          "Task route",
+          [
+            `Session ID: \`${session.id}\``,
+            renderTaskRoute(this.workflow.taskRoute(sessionId)),
+          ].join("\n"),
+        ),
       };
     }
 
@@ -132,15 +186,36 @@ export class OpenAiCompatibilityGateway {
       const plan = await this.workflow.generatePlan(sessionId, trimmed);
       return {
         session: this.workflow.getSession(sessionId),
-        content: details("Draft PlanSpec", plan.summary),
+        content: details("Draft PlanSpec", `Session ID: \`${session.id}\`\n\n${plan.summary}`),
       };
     }
     await this.workflow.steer(sessionId, trimmed, "OPEN_WEBUI");
     return {
       session: this.workflow.getSession(sessionId),
-      content: "Steering message recorded; active agents will consume it on the next turn.",
+      content: `Steering message recorded for session \`${session.id}\`; active agents will consume it on the next turn.`,
     };
   }
+}
+
+function resolveChatId(
+  request: ChatCompletionRequest,
+  repoId: string,
+  headerChatId?: string,
+): string {
+  if (request.chat_id) {
+    return request.chat_id;
+  }
+  const metadataChatId = request.metadata?.chat_id;
+  if (typeof metadataChatId === "string" && metadataChatId.trim()) {
+    return metadataChatId.trim();
+  }
+  if (headerChatId?.trim()) {
+    return headerChatId.trim();
+  }
+  if (request.user?.trim()) {
+    return `user:${request.user.trim()}:${repoId}`;
+  }
+  return `ephemeral:${randomUUID()}`;
 }
 
 export function openAiCompletion(result: ChatGatewayResult): Record<string, unknown> {

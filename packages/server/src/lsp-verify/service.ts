@@ -41,7 +41,7 @@ export class LspVerifyService {
   }
 
   async refactor(scope: ToolScope, input: LspRefactorInput): Promise<LspRefactorResult> {
-    const session = this.store.getSession(scope.sessionId);
+    const worktreePath = this.worktree(scope);
     const extension = path.extname(input.filePath).toLowerCase();
     if (![".ts", ".tsx", ".js", ".jsx"].includes(extension)) {
       throw new Error(
@@ -58,27 +58,32 @@ export class LspVerifyService {
       if (input.line === undefined || input.character === undefined || !input.newName) {
         throw new Error("rename_symbol requires line, character, and newName");
       }
-      refactor = await this.typescript.rename(session.worktreePath, {
+      refactor = await this.typescript.rename(worktreePath, {
         filePath: input.filePath,
         line: input.line,
         character: input.character,
         newName: input.newName,
       });
     } else if (input.action === "organize_imports") {
-      refactor = await this.typescript.organizeImports(session.worktreePath, input.filePath);
+      refactor = await this.typescript.organizeImports(worktreePath, input.filePath);
     } else {
       if (input.line === undefined || input.character === undefined) {
         throw new Error("apply_quick_fix requires line and character");
       }
-      refactor = await this.typescript.quickFix(session.worktreePath, {
+      refactor = await this.typescript.quickFix(worktreePath, {
         filePath: input.filePath,
         line: input.line,
         character: input.character,
         ...(input.fixTitleMatch ? { fixTitleMatch: input.fixTitleMatch } : {}),
       });
     }
-    const toolResult = await this.workflow.applyPatch(session.id, refactor.patch);
-    this.typescript.clear(session.worktreePath);
+    const toolResult = await this.workflow.applyPatchForRun(
+      scope.sessionId,
+      scope.agentRunId,
+      worktreePath,
+      refactor.patch,
+    );
+    this.typescript.clear(worktreePath);
     const after = await this.diagnostics.snapshot(scope, {
       scope: "modified_files",
       severity: "error",
@@ -90,5 +95,13 @@ export class LspVerifyService {
       changes: refactor.changes,
       introducedDiagnostics: this.diagnostics.diff(before, after),
     };
+  }
+
+  private worktree(scope: ToolScope): string {
+    const run = this.store.getAgentRun(scope.agentRunId);
+    if (run.worktreePath) {
+      return run.worktreePath;
+    }
+    return this.store.getSession(scope.sessionId).worktreePath;
   }
 }

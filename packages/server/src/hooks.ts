@@ -51,7 +51,8 @@ export class HookRunner {
     const results: HookRunResult[] = [];
     const callId = typeof payload.toolCallId === "string" ? payload.toolCallId : undefined;
     if (this.hygiene && phase === "pre_tool_use" && toolName === "apply_patch" && callId) {
-      await this.hygiene.capture(worktreePath, callId);
+      const patch = typeof payload.patch === "string" ? payload.patch : "";
+      await this.hygiene.capture(worktreePath, callId, patchTargetFiles(patch));
     }
     if (this.hygiene && phase === "post_tool_use" && toolName === "apply_patch") {
       try {
@@ -180,6 +181,24 @@ function parseCommand(command: string): string[] {
     throw new HookError("shell operators are not allowed in hook commands");
   }
   return argv;
+}
+
+function patchTargetFiles(patch: string): string[] {
+  const files = new Set<string>();
+  for (const line of patch.split("\n")) {
+    if (!line.startsWith("--- ") && !line.startsWith("+++ ")) {
+      continue;
+    }
+    const raw = line.slice(4).split("\t", 1)[0]?.trim() ?? "";
+    if (!raw || raw === "/dev/null" || raw === "dev/null") {
+      continue;
+    }
+    const normalized = raw.startsWith("a/") || raw.startsWith("b/") ? raw.slice(2) : raw;
+    if (normalized && !normalized.startsWith("/") && !normalized.includes("..")) {
+      files.add(normalized);
+    }
+  }
+  return [...files];
 }
 
 function errorMessage(error: unknown): string {

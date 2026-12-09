@@ -4,6 +4,7 @@ import { type KernelStep, kernelStepSchema, type ToolRequest } from "@scrapyard/
 export type ToolObservation = {
   callId: string;
   name: string;
+  arguments?: Record<string, unknown>;
   output: unknown;
   ok: boolean;
   error?: string;
@@ -69,6 +70,7 @@ export class MicroKernel {
         observations.push({
           callId: step.call.id,
           name: step.call.name,
+          arguments: step.call.arguments,
           ok: false,
           output: null,
           error: "tool is not available in this scoped context",
@@ -80,6 +82,7 @@ export class MicroKernel {
         observations.push({
           callId: step.call.id || randomUUID(),
           name: step.call.name,
+          arguments: step.call.arguments,
           output,
           ok: true,
         });
@@ -87,6 +90,7 @@ export class MicroKernel {
         observations.push({
           callId: step.call.id,
           name: step.call.name,
+          arguments: step.call.arguments,
           output: null,
           ok: false,
           error: error instanceof Error ? error.message : String(error),

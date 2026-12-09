@@ -5,7 +5,7 @@ import { resolveWorkspacePath, trackedSourceFiles } from "./workspace.js";
 export type RepoMapEntity = {
   file: string;
   name: string;
-  kind: "class" | "function" | "interface" | "type" | "enum" | "method";
+  kind: "class" | "function" | "interface" | "type" | "enum" | "method" | "const";
   line: number;
   signature: string;
 };
@@ -84,6 +84,27 @@ function statementEntities(
       false);
   if (!isExported) {
     return [];
+  }
+  if (ts.isVariableStatement(node)) {
+    const entities: RepoMapEntity[] = [];
+    for (const declaration of node.declarationList.declarations) {
+      if (!ts.isIdentifier(declaration.name)) {
+        continue;
+      }
+      const line = source.getLineAndCharacterOfPosition(declaration.getStart(source)).line + 1;
+      const isFunctionLike =
+        declaration.initializer !== undefined &&
+        (ts.isArrowFunction(declaration.initializer) ||
+          ts.isFunctionExpression(declaration.initializer));
+      entities.push({
+        file,
+        name: declaration.name.text,
+        kind: isFunctionLike ? "function" : "const",
+        line,
+        signature: variableSignature(declaration, source),
+      });
+    }
+    return entities;
   }
   const name = declarationName(node);
   if (!name) {
@@ -164,6 +185,25 @@ function signatureLine(node: ts.Node, source: ts.SourceFile): string {
   const text = node.getText(source);
   const first = text.split("\n", 1)[0]?.trim() ?? "";
   return first.replace(/\{$/, "").trim().slice(0, 220);
+}
+
+function variableSignature(declaration: ts.VariableDeclaration, source: ts.SourceFile): string {
+  const name = declaration.name.getText(source);
+  const typeText = declaration.type ? `: ${declaration.type.getText(source)}` : "";
+  if (
+    declaration.initializer &&
+    (ts.isArrowFunction(declaration.initializer) ||
+      ts.isFunctionExpression(declaration.initializer))
+  ) {
+    const params = declaration.initializer.parameters
+      .map((parameter) => parameter.getText(source))
+      .join(", ");
+    const returnType = declaration.initializer.type
+      ? `: ${declaration.initializer.type.getText(source)}`
+      : "";
+    return `export const ${name}${typeText} = (${params})${returnType} => ...`.slice(0, 180);
+  }
+  return `export const ${name}${typeText}`.slice(0, 180);
 }
 
 function scriptKind(file: string): ts.ScriptKind {

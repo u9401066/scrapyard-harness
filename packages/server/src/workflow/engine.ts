@@ -216,6 +216,29 @@ export class WorkflowEngine {
     });
   }
 
+  async applyPatchForRun(
+    sessionId: string,
+    agentRunId: string,
+    worktreePath: string,
+    patch: string,
+  ): Promise<ToolResult> {
+    const session = this.store.getSession(sessionId);
+    if (worktreePath === session.worktreePath) {
+      return this.applyPatch(sessionId, patch);
+    }
+    this.policy.requireApplyPatch(session);
+    this.policy.validatePatch(patch);
+    const toolCallId = randomUUID();
+    this.store.appendEvent(sessionId, agentRunId, "TOOL_PROPOSED", {
+      tool: "apply_patch",
+      toolCallId,
+      worktreePath,
+      patch,
+      patchSha256: createHash("sha256").update(patch).digest("hex"),
+    });
+    return this.executeIsolatedPatch(session, agentRunId, worktreePath, toolCallId, patch);
+  }
+
   async restoreCheckpoint(sessionId: string, checkpointSha: string): Promise<Session> {
     return this.withSessionLock(sessionId, async () => {
       const session = this.store.getSession(sessionId);
@@ -413,6 +436,87 @@ export class WorkflowEngine {
       status: failure ? "failed" : "completed",
       wallTimeMs: elapsedMs(started),
     });
+    return result;
+  }
+
+  private async executeIsolatedPatch(
+    session: Session,
+    runId: string,
+    worktreePath: string,
+    toolCallId: string,
+    patch: string,
+  ): Promise<ToolResult> {
+    const hooks: HookRunResult[] = [];
+    let beforeCheckpointSha: string | null = null;
+    let afterCheckpointSha: string | null = null;
+    let failure: string | null = null;
+    try {
+      const before = this.store.saveCheckpoint(
+        await this.backend.createCheckpoint(worktreePath, session.id, `before-tool:${toolCallId}`),
+        runId,
+      );
+      beforeCheckpointSha = before.sha;
+
+      const preHooks = await this.hookRunner.run(worktreePath, "pre_tool_use", "apply_patch", {
+        sessionId: session.id,
+        toolCallId,
+        patch,
+      });
+      hooks.push(...preHooks);
+      this.recordHookResults(session.id, runId, preHooks);
+
+      await this.backend.applyPatch(worktreePath, patch);
+      const postHooks = await this.hookRunner.run(worktreePath, "post_tool_use", "apply_patch", {
+        sessionId: session.id,
+        toolCallId,
+      });
+      hooks.push(...postHooks);
+      this.recordHookResults(session.id, runId, postHooks);
+    } catch (error) {
+      failure = errorMessage(error);
+      if (beforeCheckpointSha) {
+        try {
+          await this.backend.restoreCheckpoint(worktreePath, beforeCheckpointSha);
+          this.store.appendEvent(
+            session.id,
+            runId,
+            "CHECKPOINT_RESTORED",
+            { sha: beforeCheckpointSha, worktreePath, reason: "tool_failure_rollback" },
+            { checkpointSha: beforeCheckpointSha },
+          );
+        } catch (restoreError) {
+          failure = `${failure}; rollback also failed: ${errorMessage(restoreError)}`;
+        }
+      }
+    }
+
+    if (!failure) {
+      const after = this.store.saveCheckpoint(
+        await this.backend.createCheckpoint(worktreePath, session.id, `after-tool:${toolCallId}`),
+        runId,
+      );
+      afterCheckpointSha = after.sha;
+    }
+    const result: ToolResult = {
+      toolCallId,
+      ok: failure === null,
+      beforeCheckpointSha,
+      afterCheckpointSha,
+      hooks,
+      error: failure,
+      resumed: false,
+    };
+    this.store.appendEvent(
+      session.id,
+      runId,
+      "TOOL_RESULT",
+      { ...result, worktreePath },
+      {
+        ...(afterCheckpointSha || beforeCheckpointSha
+          ? { checkpointSha: (afterCheckpointSha ?? beforeCheckpointSha) as string }
+          : {}),
+      },
+    );
     return result;
   }
 

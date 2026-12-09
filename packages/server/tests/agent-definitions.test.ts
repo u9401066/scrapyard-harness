@@ -37,8 +37,36 @@ Project-specific immutable prompt.
     const project = await registry.loadProjectDefinitions(root);
     expect(registry.forRole("coder", project).bestOfN).toBe(4);
     expect(registry.forRole("coder").bestOfN).toBe(2);
-    expect(registry.forRole("coder").toolNames).toHaveLength(6);
-    expect(registry.forRole("explorer").toolNames).toHaveLength(4);
-    expect(registry.forRole("verifier").toolNames).toHaveLength(5);
+    expect(registry.forRole("coder").toolNames).toEqual(
+      expect.arrayContaining([
+        "apply_patch",
+        "ast_rewrite",
+        "lsp_check",
+        "lsp_refactor",
+        "code_hygiene",
+        "terminal.exec",
+        "terminal.session",
+        "skills.activate",
+        "mcp.call",
+      ]),
+    );
+    expect(registry.forRole("explorer").toolNames).toEqual(
+      expect.arrayContaining([
+        "code_search.repo_map",
+        "filesystem.read_file",
+        "git.status",
+        "lsp.call",
+        "skills.activate",
+      ]),
+    );
+    expect(registry.forRole("verifier").toolNames).toEqual(
+      expect.arrayContaining([
+        "git.diff",
+        "lsp_check",
+        "terminal.exec",
+        "code_hygiene",
+        "skills.activate",
+      ]),
+    );
   });
 });

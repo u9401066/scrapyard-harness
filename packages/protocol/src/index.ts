@@ -45,6 +45,7 @@ export const eventTypeSchema = z.enum([
   "EVOLUTION_PROPOSED",
   "EVOLUTION_REPLAYED",
   "EVOLUTION_ACCEPTED",
+  "NODE_ACTIVITY",
   "COMPLETED",
   "FAILED",
 ]);
@@ -275,7 +276,7 @@ export const agentDefinitionSchema = z
     role: agentRoleSchema,
     description: z.string().trim().min(1).max(2_000),
     toolGroups: z.array(toolGroupSchema).max(6),
-    toolNames: z.array(z.string().min(1)).max(10).default([]),
+    toolNames: z.array(z.string().min(1)).max(16).default([]),
     modelRoute: z.string().trim().min(1).max(200),
     systemPrompt: z.string().trim().min(1).max(20_000),
     maxParallel: z.number().int().positive().max(32).default(1),
@@ -456,17 +457,26 @@ export const chatCompletionRequestSchema = z
     messages: z.array(openAiMessageSchema).min(1),
     stream: z.boolean().default(false),
     chat_id: z.string().min(1).max(500).optional(),
+    user: z.string().min(1).max(500).optional(),
+    metadata: z.record(z.string(), z.unknown()).optional(),
     temperature: z.number().min(0).max(2).optional(),
   })
   .passthrough();
 export type ChatCompletionRequest = z.infer<typeof chatCompletionRequestSchema>;
 
 export const rpcMethodSchema = z.enum([
+  "session.list",
+  "session.create",
+  "session.plan",
+  "session.act",
   "session.attach",
   "session.set_mode",
   "session.steer",
+  "session.sync_to_node",
   "checkpoint.restore",
   "approval.resolve",
+  "node.register",
+  "node.activity",
   "node.ide_query",
   "node.lsp_refactor",
   "node.apply_patch",

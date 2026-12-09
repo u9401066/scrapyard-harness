@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { TermExecInput, TerminalResult } from "@scrapyard/protocol";
 import { resolveWorkspacePath } from "../code-search/workspace.js";
+import { sanitizedChildEnv } from "./env.js";
 import { foldOutput } from "./output-folder.js";
 
 const MAX_RAW_BYTES = 2 * 1024 * 1024;
@@ -63,7 +64,7 @@ async function spawnCommand(
     shell: false,
     detached: process.platform !== "win32",
     stdio: ["ignore", "pipe", "pipe"],
-    env: process.env,
+    env: sanitizedChildEnv(),
   });
   let bytes = 0;
   const pendingWrites: Promise<void>[] = [];

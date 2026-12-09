@@ -12,6 +12,10 @@ toolNames:
   - code_search.search
   - code_search.symbol_nav
   - code_search.read_symbol
+  - filesystem.read_file
+  - git.status
+  - lsp.call
+  - skills.activate
 modelRoute: explorer
 maxParallel: 4
 bestOfN: 1

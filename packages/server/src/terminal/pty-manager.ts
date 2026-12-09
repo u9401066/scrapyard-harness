@@ -2,10 +2,22 @@ import { createHash, randomUUID } from "node:crypto";
 import type { TerminalResult, TermSessionInput } from "@scrapyard/protocol";
 import xtermHeadless from "@xterm/headless";
 import type { IPty } from "node-pty";
-import { spawn } from "node-pty";
 import { resolveWorkspacePath } from "../code-search/workspace.js";
+import { sanitizedChildEnv } from "./env.js";
 
 const { Terminal } = xtermHeadless;
+
+type NodePtyModule = typeof import("node-pty");
+
+async function loadNodePty(): Promise<NodePtyModule> {
+  try {
+    return await import("node-pty");
+  } catch (error) {
+    throw new Error(
+      `node-pty native module is unavailable; run "npm rebuild node-pty" or "npx node-gyp rebuild -C node_modules/node-pty": ${errorMessage(error)}`,
+    );
+  }
+}
 
 type PtySession = {
   id: string;
@@ -28,6 +40,7 @@ export class PtySessionManager {
     worktreePath: string,
     input: Extract<TermSessionInput, { action: "spawn" }>,
   ): Promise<TerminalResult> {
+    const { spawn } = await loadNodePty();
     const cwd = input.cwd ? await resolveWorkspacePath(worktreePath, input.cwd) : worktreePath;
     const id = randomUUID();
     const terminal = new Terminal({
@@ -40,7 +53,7 @@ export class PtySessionManager {
     });
     const pty = spawn(input.command, input.args, {
       cwd,
-      env: process.env,
+      env: sanitizedChildEnv(),
       cols: 120,
       rows: 40,
       name: "xterm-256color",

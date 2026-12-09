@@ -67,10 +67,11 @@ import {
   StoreError,
   WorkflowConflictError,
 } from "../errors.js";
-import type { PlanningModel } from "../model/types.js";
+import type { AgentModel, PlanningModel } from "../model/types.js";
 import { ContinuousRunner } from "../persistence/continuous-runner.js";
 import { createServices, type Services } from "../services.js";
 import { createScrapyardMcpNodeHandler } from "./mcp-server.js";
+import { renderMonitorHtml } from "./monitor.js";
 import { OpenAiCompatibilityGateway, openAiCompletion, openAiSse } from "./openai-gateway.js";
 import { JsonRpcHost } from "./rpc.js";
 
@@ -103,12 +104,17 @@ declare module "fastify" {
   }
 }
 
-export function createApp(settings: Settings, planningModel?: PlanningModel): FastifyInstance {
-  const services = createServices(settings, planningModel);
+export function createApp(
+  settings: Settings,
+  planningModel?: PlanningModel,
+  agentModel?: AgentModel,
+): FastifyInstance {
+  const services = createServices(settings, planningModel, agentModel);
   const openAiGateway = new OpenAiCompatibilityGateway(
     services.store,
     services.engine,
     services.skills,
+    services.multiAgent,
   );
   const continuousRunner = settings.continuousEnabled
     ? new ContinuousRunner(services.store, services.multiAgent, {
@@ -125,6 +131,28 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
     .setSerializerCompiler(serializerCompiler)
     .withTypeProvider<ZodTypeProvider>();
   app.decorate("services", services);
+  if (settings.apiToken) {
+    const expectedToken = settings.apiToken;
+    app.addHook("onRequest", async (request, reply) => {
+      const pathname = request.url.split("?", 1)[0] ?? "";
+      if (pathname === "/health" || pathname === "/monitor" || pathname === "/") {
+        return;
+      }
+      const header = request.headers.authorization;
+      const queryToken =
+        typeof (request.query as Record<string, unknown> | undefined)?.token === "string"
+          ? ((request.query as Record<string, unknown>).token as string)
+          : undefined;
+      const bearer = header?.startsWith("Bearer ")
+        ? header.slice("Bearer ".length).trim()
+        : undefined;
+      if (bearer !== expectedToken && queryToken !== expectedToken) {
+        return reply
+          .code(401)
+          .send(errorSchema.parse({ error: "unauthorized", kind: "auth_error" }));
+      }
+    });
+  }
   const rpc = new JsonRpcHost(services);
   for (const plugin of services.agentPlugins.list()) {
     for (const provider of plugin.harnessExtension?.lspProviders ?? []) {
@@ -149,6 +177,11 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
     continuousRunner?.start();
   });
   registerErrorHandler(app);
+  app.get("/", async (_request, reply) => reply.redirect("/monitor"));
+  app.get("/monitor", async (_request, reply) => {
+    reply.header("content-type", "text/html; charset=utf-8");
+    return reply.send(renderMonitorHtml());
+  });
   const mcpNodeHandler = createScrapyardMcpNodeHandler(services);
   app.all("/mcp", async (request, reply) => {
     reply.hijack();
@@ -221,6 +254,29 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
         return rpc.callNode(request.params.sessionId, "node.lsp_refactor", request.body);
       },
     );
+
+    app.get(
+      "/v1/sessions/:sessionId/nodes",
+      {
+        schema: {
+          params: sessionParamsSchema,
+        },
+      },
+      async (request) => {
+        services.engine.getSession(request.params.sessionId);
+        return rpc.listConnectedNodes(request.params.sessionId);
+      },
+    );
+
+    app.post(
+      "/v1/sessions/:sessionId/node/sync",
+      {
+        schema: {
+          params: sessionParamsSchema,
+        },
+      },
+      async (request) => rpc.syncSessionToNode(request.params.sessionId),
+    );
   });
 
   app.get(
@@ -282,7 +338,13 @@ export function createApp(settings: Settings, planningModel?: PlanningModel): Fa
       },
     },
     async (request, reply) => {
-      const result = await openAiGateway.handle(request.body);
+      const headerChatId =
+        typeof request.headers["x-openwebui-chat-id"] === "string"
+          ? request.headers["x-openwebui-chat-id"]
+          : typeof request.headers["x-chat-id"] === "string"
+            ? request.headers["x-chat-id"]
+            : undefined;
+      const result = await openAiGateway.handle(request.body, headerChatId);
       if (request.body.stream) {
         reply.header("content-type", "text/event-stream");
         reply.header("cache-control", "no-cache");

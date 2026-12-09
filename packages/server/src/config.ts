@@ -1,12 +1,19 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
+
+const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_DEFAULT_PLUGINS_DIR = path.resolve(MODULE_DIR, "../../../plugins");
 
 const settingsSchema = z.object({
   repositoryRoot: z.string().min(1).default("/repos"),
   dataDir: z.string().min(1).default("/data"),
+  modelProvider: z.enum(["auto", "openai", "llama-cpp"]).default("auto"),
   modelBaseUrl: z.string().url().default("http://llama-server:8081/v1"),
   modelName: z.string().min(1).default("inking2-mini-26b"),
   modelApiKey: z.string().min(1).default("local"),
+  apiToken: z.string().min(1).optional(),
   host: z.string().min(1).default("127.0.0.1"),
   port: z.coerce.number().int().min(1).max(65_535).default(8080),
   commandTimeoutSeconds: z.coerce.number().positive().max(3_600).default(120),
@@ -21,13 +28,16 @@ const settingsSchema = z.object({
   mcpServersJson: z.string().default("[]"),
   pluginPaths: z
     .string()
-    .default("plugins")
-    .transform((value) =>
-      value
+    .optional()
+    .transform((value) => {
+      if (value === undefined) {
+        return [defaultPluginsDirectory()];
+      }
+      return value
         .split(path.delimiter)
         .map((entry) => entry.trim())
-        .filter(Boolean),
-    ),
+        .filter(Boolean);
+    }),
   llamaCppEndpoint: z.string().url().default("http://llama-server:8081"),
   llamaOrchestratorSlot: z.coerce.number().int().nonnegative().default(0),
   llamaSubagentSlots: z
@@ -51,9 +61,11 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
   const parsed = settingsSchema.parse({
     repositoryRoot: environment.SCRAPYARD_REPOSITORY_ROOT,
     dataDir: environment.SCRAPYARD_DATA_DIR,
+    modelProvider: environment.SCRAPYARD_MODEL_PROVIDER,
     modelBaseUrl: environment.SCRAPYARD_MODEL_BASE_URL,
     modelName: environment.SCRAPYARD_MODEL_NAME,
     modelApiKey: environment.SCRAPYARD_MODEL_API_KEY,
+    apiToken: environment.SCRAPYARD_API_TOKEN || undefined,
     host: environment.SCRAPYARD_HOST,
     port: environment.SCRAPYARD_PORT,
     commandTimeoutSeconds: environment.SCRAPYARD_COMMAND_TIMEOUT_SECONDS,
@@ -77,4 +89,33 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     worktreeRoot: path.join(dataDir, "worktrees"),
     pluginDataDir: path.join(dataDir, "plugin-data"),
   };
+}
+
+export function shouldUseLlamaContext(
+  settings: Pick<Settings, "modelProvider" | "modelBaseUrl" | "llamaCppEndpoint">,
+): boolean {
+  if (settings.modelProvider === "llama-cpp") {
+    return true;
+  }
+  if (settings.modelProvider === "openai") {
+    return false;
+  }
+  try {
+    const modelOrigin = new URL(settings.modelBaseUrl).origin;
+    const llamaOrigin = new URL(settings.llamaCppEndpoint).origin;
+    return modelOrigin === llamaOrigin;
+  } catch {
+    return false;
+  }
+}
+
+function defaultPluginsDirectory(): string {
+  const cwdPlugins = path.resolve(process.cwd(), "plugins");
+  if (existsSync(cwdPlugins)) {
+    return cwdPlugins;
+  }
+  if (existsSync(REPO_DEFAULT_PLUGINS_DIR)) {
+    return REPO_DEFAULT_PLUGINS_DIR;
+  }
+  return cwdPlugins;
 }

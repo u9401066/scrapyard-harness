@@ -25,7 +25,7 @@ export class CodeMutationService {
   ) {}
 
   async applyPatch(scope: ToolScope, input: ApplyPatchInput): Promise<MutationResult> {
-    const session = this.store.getSession(scope.sessionId);
+    const worktreePath = this.worktree(scope);
     const before =
       input.action === "create"
         ? { diagnostics: [], capturedAt: Date.now() }
@@ -35,7 +35,7 @@ export class CodeMutationService {
             severity: "error",
           });
     if (input.action === "delete") {
-      const references = await this.deleteReferences(session.worktreePath, input.filePath);
+      const references = await this.deleteReferences(worktreePath, input.filePath);
       if (references.length > 0) {
         throw new Error(
           `refusing to delete ${input.filePath}; ${references.length} external reference(s) remain: ${references
@@ -47,9 +47,14 @@ export class CodeMutationService {
         );
       }
     }
-    const prepared = await prepareFuzzyPatch(session.worktreePath, input);
-    const result = await this.workflow.applyPatch(session.id, prepared.patch);
-    this.typescript.clear(session.worktreePath);
+    const prepared = await prepareFuzzyPatch(worktreePath, input);
+    const result = await this.workflow.applyPatchForRun(
+      scope.sessionId,
+      scope.agentRunId,
+      worktreePath,
+      prepared.patch,
+    );
+    this.typescript.clear(worktreePath);
     const after =
       input.action === "delete"
         ? { diagnostics: [], capturedAt: Date.now() }
@@ -67,8 +72,8 @@ export class CodeMutationService {
   }
 
   async astRewrite(scope: ToolScope, input: AstRewriteInput): Promise<MutationResult> {
-    const session = this.store.getSession(scope.sessionId);
-    const preview = await prepareAstRewrite(session.worktreePath, input);
+    const worktreePath = this.worktree(scope);
+    const preview = await prepareAstRewrite(worktreePath, input);
     if (input.dryRun || preview.matchCount === 0) {
       return {
         toolResult: null,
@@ -82,8 +87,13 @@ export class CodeMutationService {
       scope: "modified_files",
       severity: "error",
     });
-    const result = await this.workflow.applyPatch(session.id, preview.patch);
-    this.typescript.clear(session.worktreePath);
+    const result = await this.workflow.applyPatchForRun(
+      scope.sessionId,
+      scope.agentRunId,
+      worktreePath,
+      preview.patch,
+    );
+    this.typescript.clear(worktreePath);
     const after = await this.diagnostics.snapshot(scope, {
       scope: "modified_files",
       severity: "error",
@@ -94,6 +104,14 @@ export class CodeMutationService {
       files: preview.files,
       dryRun: false,
     };
+  }
+
+  private worktree(scope: ToolScope): string {
+    const run = this.store.getAgentRun(scope.agentRunId);
+    if (run.worktreePath) {
+      return run.worktreePath;
+    }
+    return this.store.getSession(scope.sessionId).worktreePath;
   }
 
   private async deleteReferences(worktreePath: string, filePath: string) {

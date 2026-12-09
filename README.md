@@ -121,8 +121,16 @@ mkdir -p repos data
 git clone https://github.com/example/project.git repos/project
 SCRAPYARD_REPOSITORY_ROOT="$PWD/repos" \
 SCRAPYARD_DATA_DIR="$PWD/data" \
+SCRAPYARD_MODEL_PROVIDER="openai" \
+SCRAPYARD_MODEL_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai" \
+SCRAPYARD_MODEL_NAME="<model-id>" \
+SCRAPYARD_MODEL_API_KEY="$GEMINI_API_KEY" \
 npm run dev
 ```
+
+For local `llama-server`, leave `SCRAPYARD_MODEL_PROVIDER=auto` (or `llama-cpp`) to enable `id_slot` + `cache_prompt` slot affinity. Set `SCRAPYARD_API_TOKEN` whenever binding to a non-loopback host (`0.0.0.0`).
+
+Open `http://127.0.0.1:8080/monitor` for the built-in live remote monitor (sessions, connected VS Code nodes, task route DAG, live event stream, and one-click sync to VS Code).
 
 `GET /v1/models` treats Git repositories under that root as
 `scrapyard/<repo_id> (remote)`. Repository IDs are path-safe; traversal and
@@ -153,6 +161,8 @@ After approval:
 POST /v1/sessions/:id/approval                         {"approved":true}
 POST /v1/sessions/:id/act                              # Explorer/Best-of-N/Verifier
 POST /v1/sessions/:id/steer                            {"content":"..."}
+POST /v1/sessions/:id/node/sync                        # Push verified diff to attached VS Code node
+GET  /v1/sessions/:id/nodes                            # Inspect attached VS Code nodes
 POST /v1/sessions/:id/checkpoints/restore              {"checkpointSha":"..."}
 POST /v1/sessions/:id/resume
 POST /v1/sessions/:id/evolution/propose

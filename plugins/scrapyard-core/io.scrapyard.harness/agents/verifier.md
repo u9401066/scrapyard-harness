@@ -9,11 +9,14 @@ toolGroups:
   - search
   - lsp
 toolNames:
+  - git.status
   - git.diff
+  - filesystem.read_file
   - code_search.symbol_nav
   - lsp_check
   - terminal.exec
   - code_hygiene
+  - skills.activate
 modelRoute: verifier
 maxParallel: 1
 bestOfN: 1

@@ -92,6 +92,59 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     return this.callClient(state, method, parameters);
   }
 
+  listConnectedNodes(sessionId?: string): { nodeId: string; sessionIds: string[] }[] {
+    const result: { nodeId: string; sessionIds: string[] }[] = [];
+    for (const [nodeId, state] of this.nodes) {
+      const boundSessions = [...this.sessionNodes.entries()]
+        .filter(([, candidate]) => candidate === state)
+        .map(([id]) => id);
+      if (sessionId && !boundSessions.includes(sessionId)) {
+        continue;
+      }
+      result.push({ nodeId, sessionIds: boundSessions });
+    }
+    return result;
+  }
+
+  async syncSessionToNode(
+    sessionId: string,
+  ): Promise<{ synced: boolean; bytes: number; result?: unknown }> {
+    const session = this.services.engine.getSession(sessionId);
+    this.services.policy.requireApplyPatch(session);
+    const checkpoint = await this.services.backend.createCheckpoint(
+      session.worktreePath,
+      session.id,
+      "node-sync",
+    );
+    const diff = await this.services.backend.runCommand(session.worktreePath, [
+      "git",
+      "diff",
+      "--binary",
+      checkpoint.parentSha,
+      checkpoint.sha,
+    ]);
+    if (diff.exitCode !== 0) {
+      throw new Error(diff.stderr || "could not compute session diff for VS Code sync");
+    }
+    const patch = diff.stdout;
+    if (!patch.trim()) {
+      return { synced: false, bytes: 0 };
+    }
+    this.services.policy.validatePatch(patch);
+    const result = await this.callNode(sessionId, "node.apply_patch", { patch });
+    this.services.store.appendEvent(
+      sessionId,
+      this.services.store.getOrchestratorRunId(sessionId),
+      "NODE_ACTIVITY",
+      {
+        kind: "sync_applied",
+        bytes: Buffer.byteLength(patch),
+      },
+      { sourceClient: "VSCODE" },
+    );
+    return { synced: true, bytes: Buffer.byteLength(patch), result };
+  }
+
   private async receive(state: ClientState, raw: string): Promise<void> {
     let decoded: unknown;
     try {
@@ -159,6 +212,21 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     method: string,
     params: Record<string, unknown>,
   ): Promise<unknown> {
+    if (method === "session.list") {
+      return {
+        sessions: this.services.engine.listSessions(),
+        repositories: await this.services.registry.list(),
+        nodes: this.listConnectedNodes(),
+      };
+    }
+    if (method === "session.create") {
+      const repoId = requiredString(params, "repoId");
+      const externalChatId =
+        typeof params.externalChatId === "string" && params.externalChatId
+          ? params.externalChatId
+          : undefined;
+      return this.services.engine.createSession(repoId, externalChatId);
+    }
     if (method === "node.register") {
       const nodeId = requiredString(params, "nodeId");
       state.nodeId = nodeId;
@@ -167,6 +235,13 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       if (sessionId) {
         sessionParamsSchema.parse({ sessionId });
         this.sessionNodes.set(sessionId, state);
+        this.services.store.appendEvent(
+          sessionId,
+          this.services.store.getOrchestratorRunId(sessionId),
+          "NODE_ACTIVITY",
+          { kind: "node_connected", nodeId },
+          { sourceClient: "VSCODE" },
+        );
       }
       return { nodeId, registered: true };
     }
@@ -175,8 +250,31 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       this.services.store.getSession(sessionId);
       state.sessionIds.add(sessionId);
       state.lastSequences.set(sessionId, 0);
-      this.sessionNodes.set(sessionId, state);
+      if (state.nodeId || params.role === "node") {
+        this.sessionNodes.set(sessionId, state);
+      }
       return this.snapshot(sessionId);
+    }
+    if (method === "session.plan") {
+      const objective = requiredString(params, "objective");
+      return this.services.engine.generatePlan(sessionId, objective);
+    }
+    if (method === "session.act") {
+      return this.services.multiAgent.executeReadyTasks(sessionId);
+    }
+    if (method === "session.sync_to_node") {
+      return this.syncSessionToNode(sessionId);
+    }
+    if (method === "node.activity") {
+      const kind = requiredString(params, "kind");
+      const detail = typeof params.detail === "string" ? params.detail.slice(0, 2_000) : "";
+      return this.services.store.appendEvent(
+        sessionId,
+        this.services.store.getOrchestratorRunId(sessionId),
+        "NODE_ACTIVITY",
+        { kind, detail, nodeId: state.nodeId },
+        { sourceClient: "VSCODE" },
+      );
     }
     if (method === "session.set_mode") {
       if (params.mode !== "ACT") {
@@ -205,6 +303,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       tasks: this.services.store.listTasks(sessionId),
       taskRoute: this.services.engine.taskRoute(sessionId),
       checkpoints: this.services.store.listCheckpoints(sessionId),
+      connectedNodes: this.listConnectedNodes(sessionId),
     };
   }
 

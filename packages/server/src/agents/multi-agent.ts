@@ -232,7 +232,7 @@ export class MultiAgentScheduler {
     });
     const started = performance.now();
     try {
-      const result = await this.runKernel(session, runId, definition, {
+      const result = await this.runKernel(session, runId, session.worktreePath, definition, {
         taskTitle: task.title,
         verification: task.artifact?.verification ?? null,
         focus,
@@ -299,26 +299,35 @@ export class MultiAgentScheduler {
         taskId: task.id,
         worktreePath,
       });
-      const generated = await this.runKernel(session, runId, definition, {
+      const generated = await this.runKernel(session, runId, worktreePath, definition, {
         taskTitle: task.title,
         verification: task.artifact?.verification ?? null,
         explorerSummaries,
         candidate: index + 1,
       });
-      const patch = extractPatch(generated.result);
-      this.policy.validatePatch(patch);
-      const preHooks = await this.hookRunner.run(worktreePath, "pre_tool_use", "apply_patch", {
-        sessionId: session.id,
-        toolCallId: runId,
-        patch,
-      });
-      hooks.push(...preHooks);
-      await this.backend.applyPatch(worktreePath, patch);
-      const postHooks = await this.hookRunner.run(worktreePath, "post_tool_use", "apply_patch", {
-        sessionId: session.id,
-        toolCallId: runId,
-      });
-      hooks.push(...postHooks);
+      const statusResult = await this.backend.runCommand(worktreePath, [
+        "git",
+        "status",
+        "--porcelain",
+      ]);
+      const mutatedViaTools = statusResult.exitCode === 0 && statusResult.stdout.trim().length > 0;
+      let patch = "";
+      if (!mutatedViaTools) {
+        patch = extractPatch(generated.result);
+        this.policy.validatePatch(patch);
+        const preHooks = await this.hookRunner.run(worktreePath, "pre_tool_use", "apply_patch", {
+          sessionId: session.id,
+          toolCallId: runId,
+          patch,
+        });
+        hooks.push(...preHooks);
+        await this.backend.applyPatch(worktreePath, patch);
+        const postHooks = await this.hookRunner.run(worktreePath, "post_tool_use", "apply_patch", {
+          sessionId: session.id,
+          toolCallId: runId,
+        });
+        hooks.push(...postHooks);
+      }
       const onStopHooks = await this.hookRunner.run(worktreePath, "on_stop", "on_stop", {
         sessionId: session.id,
         agentRunId: runId,
@@ -337,6 +346,10 @@ export class MultiAgentScheduler {
       ]);
       if (diffResult.exitCode !== 0) {
         throw new Error(diffResult.stderr);
+      }
+      if (mutatedViaTools) {
+        this.policy.validatePatch(diffResult.stdout);
+        patch = diffResult.stdout;
       }
       const structuralDiff: StructuralDiffReport = this.structuralDiff
         ? await this.structuralDiff.compareWorktree(
@@ -481,7 +494,7 @@ export class MultiAgentScheduler {
     });
     const started = performance.now();
     try {
-      const generation = await this.runKernel(session, runId, definition, {
+      const generation = await this.runKernel(session, runId, worktreePath, definition, {
         taskTitle: task.title,
         verification: task.artifact?.verification ?? null,
         rawDiffBytes: Buffer.byteLength(diff),
@@ -521,6 +534,7 @@ export class MultiAgentScheduler {
   private async runKernel(
     session: Session,
     runId: string,
+    worktreePath: string,
     definition: AgentDefinition,
     artifacts: Record<string, unknown>,
   ): Promise<{
@@ -579,8 +593,8 @@ export class MultiAgentScheduler {
       systemPrompt: definition.systemPrompt,
       artifacts: {
         ...artifacts,
-        skillsCatalog: this.skills.catalog(session.worktreePath),
-        projectInstructions: this.instructions.load(session.worktreePath).content,
+        skillsCatalog: this.skills.catalog(worktreePath),
+        projectInstructions: this.instructions.load(worktreePath).content,
       },
     });
     return { result, usage };

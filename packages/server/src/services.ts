@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { AgentPluginRegistry, PluginBus } from "@scrapyard/plugins";
 import { AgentDefinitionRegistry } from "./agents/definitions.js";
@@ -10,7 +11,7 @@ import { StructuralDiffService } from "./code-review/structural-diff.js";
 import { registerCodeSearchPlugin } from "./code-search/plugin.js";
 import { CodeSearchService } from "./code-search/service.js";
 import { TypeScriptLanguageService } from "./code-search/typescript-language-service.js";
-import type { Settings } from "./config.js";
+import { type Settings, shouldUseLlamaContext } from "./config.js";
 import { LlamaContextEngine } from "./context/llama.js";
 import { HookRunner } from "./hooks.js";
 import { LspProviderRegistry } from "./lsp/registry.js";
@@ -76,6 +77,7 @@ export function createServices(
     settings.llamaOrchestratorSlot,
     settings.llamaSubagentSlots,
   );
+  const modelContext = shouldUseLlamaContext(settings) ? llamaContext : undefined;
   const model =
     planningModel ??
     new OpenAICompatiblePlanningModel(
@@ -83,15 +85,21 @@ export function createServices(
       settings.modelName,
       settings.modelApiKey,
       settings.modelTimeoutSeconds,
-      llamaContext,
+      modelContext,
     );
   const codeHygiene = new CodeHygieneService(backend);
   const hookRunner = new HookRunner(backend, settings.manifestMaxBytes, codeHygiene);
   const agentPlugins = new AgentPluginRegistry();
   for (const location of settings.pluginPaths) {
-    agentPlugins.loadLocation(
-      path.isAbsolute(location) ? location : path.resolve(process.cwd(), location),
-    );
+    const resolvedLocation = path.isAbsolute(location)
+      ? location
+      : path.resolve(process.cwd(), location);
+    if (!existsSync(resolvedLocation)) {
+      throw new Error(
+        `configured plugin path does not exist: ${JSON.stringify(resolvedLocation)} (set SCRAPYARD_PLUGIN_PATHS to a valid plugins directory)`,
+      );
+    }
+    agentPlugins.loadLocation(resolvedLocation);
   }
   const structuralDiff = agentPlugins
     .get("scrapyard-structural-review")
@@ -188,7 +196,7 @@ export function createServices(
       settings.modelName,
       settings.modelApiKey,
       settings.modelTimeoutSeconds,
-      llamaContext,
+      modelContext,
     );
   const multiAgent = new MultiAgentScheduler(
     store,

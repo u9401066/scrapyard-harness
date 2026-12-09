@@ -1,0 +1,272 @@
+export function renderMonitorHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Scrapyard Harness — Remote Monitor</title>
+  <style>
+    :root {
+      --bg: #0d1117; --panel: #161b22; --border: #30363d; --text: #e6edf3;
+      --muted: #8b949e; --accent: #58a6ff; --ok: #3fb950; --warn: #d29922; --err: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel); gap: 12px; flex-wrap: wrap; }
+    header h1 { margin: 0; font-size: 16px; letter-spacing: 0.3px; }
+    .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    input, select, button { background: #0d1117; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 13px; }
+    button { cursor: pointer; background: #21262d; }
+    button.primary { background: #1f6feb; border-color: #388bfd; }
+    button:hover { filter: brightness(1.12); }
+    main { display: grid; grid-template-columns: 320px 1fr; height: calc(100vh - 57px); }
+    aside { border-right: 1px solid var(--border); padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+    section { padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+    .card h2 { margin: 0 0 10px 0; font-size: 13px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.6px; }
+    .session-item { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; margin-bottom: 6px; }
+    .session-item.active { border-color: var(--accent); background: rgba(88,166,255,0.08); }
+    .badge { display: inline-block; padding: 2px 6px; border-radius: 10px; font-size: 11px; border: 1px solid var(--border); margin-right: 4px; }
+    .badge.ok { border-color: var(--ok); color: var(--ok); }
+    .badge.warn { border-color: var(--warn); color: var(--warn); }
+    .badge.err { border-color: var(--err); color: var(--err); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .events { max-height: 44vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+    .event-row { padding: 6px 8px; border-left: 3px solid var(--border); background: #0d1117; border-radius: 4px; }
+    .event-row.VSCODE { border-left-color: var(--accent); }
+    .event-row.OPEN_WEBUI { border-left-color: var(--ok); }
+    .step-row { padding: 8px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .grow { flex: 1; min-width: 180px; }
+    pre { margin: 4px 0 0 0; white-space: pre-wrap; word-break: break-word; color: var(--muted); }
+    @media (max-width: 860px) { main { grid-template-columns: 1fr; height: auto; } aside { border-right: none; border-bottom: 1px solid var(--border); } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Scrapyard Harness · Live Remote Monitor</h1>
+    <div class="controls">
+      <input id="token" type="password" placeholder="Optional API Token" />
+      <button id="refreshBtn">Refresh</button>
+      <span id="wsState" class="badge warn">WS: idle</span>
+    </div>
+  </header>
+  <main>
+    <aside>
+      <div class="card">
+        <h2>New Session</h2>
+        <div class="row">
+          <select id="repoSelect" class="grow"></select>
+          <button id="createBtn" class="primary">Create</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Sessions</h2>
+        <div id="sessionList" class="mono">Loading...</div>
+      </div>
+      <div class="card">
+        <h2>Connected VS Code Nodes</h2>
+        <div id="nodeList" class="mono">None attached</div>
+      </div>
+    </aside>
+    <section>
+      <div class="card">
+        <h2>Session Control</h2>
+        <div id="sessionMeta" class="mono" style="margin-bottom:10px;color:var(--muted)">Select a session on the left.</div>
+        <div class="row" style="margin-bottom:8px">
+          <input id="planInput" class="grow" placeholder="Plan objective (PLAN mode)..." />
+          <button id="planBtn">Plan</button>
+          <button id="approveBtn" class="primary">Approve</button>
+          <button id="actBtn" class="primary">Run ACT</button>
+          <button id="syncBtn">Sync to VS Code</button>
+        </div>
+        <div class="row">
+          <input id="steerInput" class="grow" placeholder="Steer active session..." />
+          <button id="steerBtn">Steer</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Task Route &amp; Agent Runs</h2>
+        <div id="taskRoute" class="mono">No session selected.</div>
+      </div>
+      <div class="card">
+        <h2>Live Event Stream (VS Code + WebUI + Agents)</h2>
+        <div id="eventStream" class="events mono">Waiting for events...</div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const state = { sessionId: null, ws: null, rpcId: 1, events: [] };
+    const $ = (id) => document.getElementById(id);
+
+    function headers() {
+      const h = { "content-type": "application/json" };
+      const t = $("token").value.trim();
+      if (t) h.authorization = "Bearer " + t;
+      return h;
+    }
+
+    async function api(path, options = {}) {
+      const res = await fetch(path, { ...options, headers: { ...headers(), ...(options.headers || {}) } });
+      const text = await res.text();
+      if (!res.ok) throw new Error(res.status + ": " + text);
+      return text ? JSON.parse(text) : null;
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    }
+
+    async function loadOverview() {
+      const [models, sessions] = await Promise.all([api("/v1/models"), api("/v1/sessions")]);
+      const repos = (models.data || []).map((m) => m.id.replace(/^scrapyard\\//, "").replace(/ \\(remote\\)$/, ""));
+      $("repoSelect").innerHTML = repos.length
+        ? repos.map((r) => '<option value="' + esc(r) + '">' + esc(r) + "</option>").join("")
+        : '<option value="">No repos registered</option>';
+      $("sessionList").innerHTML = sessions.length
+        ? sessions.map((s) =>
+            '<div class="session-item ' + (s.id === state.sessionId ? "active" : "") + '" data-id="' + esc(s.id) + '">' +
+            '<div><strong>' + esc(s.repoId) + '</strong> <span class="badge">' + esc(s.workflowMode) + '</span><span class="badge">' + esc(s.status) + '</span></div>' +
+            '<div style="color:var(--muted);font-size:11px">' + esc(s.id) + "</div></div>"
+          ).join("")
+        : "No sessions yet.";
+      for (const el of document.querySelectorAll(".session-item")) {
+        el.onclick = () => attachSession(el.dataset.id);
+      }
+      if (!state.sessionId && sessions.length > 0) {
+        attachSession(sessions[0].id);
+      }
+    }
+
+    async function refreshNodes() {
+      if (!state.sessionId) return;
+      try {
+        const nodes = await api("/v1/sessions/" + state.sessionId + "/nodes");
+        $("nodeList").innerHTML = nodes.length
+          ? nodes.map((n) => '<div><span class="badge ok">VS Code</span> ' + esc(n.nodeId) + "</div>").join("")
+          : "No VS Code node attached to this session.";
+      } catch (e) {
+        $("nodeList").textContent = String(e);
+      }
+    }
+
+    function renderTaskRoute(route) {
+      if (!route) return;
+      $("sessionMeta").innerHTML =
+        'Session <strong>' + esc(route.sessionId) + '</strong> · Mode: <span class="badge">' + esc(route.workflowMode) +
+        '</span> · Status: <span class="badge">' + esc(route.status) + '</span>' +
+        (route.objective ? " · " + esc(route.objective) : "");
+      const steps = (route.steps || []).map((step) =>
+        '<div class="step-row"><div><span class="badge ' +
+        (step.status === "DONE" ? "ok" : step.status === "BLOCKED" ? "err" : "warn") + '">' + esc(step.status) +
+        '</span> <strong>' + esc(step.title) + '</strong></div>' +
+        '<div style="color:var(--muted);font-size:11px">Verify: ' + esc(step.verification || "n/a") +
+        (step.error ? " | Error: " + esc(step.error) : "") + "</div></div>"
+      ).join("");
+      const runs = (route.agentRuns || []).slice(-8).map((r) =>
+        '<span class="badge ' + (r.status === "completed" ? "ok" : r.status === "failed" ? "err" : "warn") + '">' +
+        esc(r.role) + ":" + esc(r.status) + " (" + r.wallTimeMs + "ms)</span>"
+      ).join(" ");
+      $("taskRoute").innerHTML = (steps || "<div>No planned tasks yet.</div>") + '<div style="margin-top:8px">' + runs + "</div>";
+    }
+
+    function renderEvents() {
+      const rows = state.events.slice(-60).reverse().map((ev) =>
+        '<div class="event-row ' + esc(ev.sourceClient) + '">' +
+        '<div><strong>#' + ev.sessionSeq + ' ' + esc(ev.eventType) + '</strong> <span class="badge">' + esc(ev.sourceClient) + '</span> ' +
+        '<span style="color:var(--muted)">' + new Date(ev.createdAt).toLocaleTimeString() + '</span></div>' +
+        '<pre>' + esc(JSON.stringify(ev.payload)).slice(0, 600) + '</pre></div>'
+      ).join("");
+      $("eventStream").innerHTML = rows || "No events yet.";
+    }
+
+    function attachSession(id) {
+      state.sessionId = id;
+      state.events = [];
+      for (const el of document.querySelectorAll(".session-item")) {
+        el.classList.toggle("active", el.dataset.id === id);
+      }
+      if (state.ws) { try { state.ws.close(); } catch {} }
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const token = $("token").value.trim();
+      const wsUrl = proto + "//" + location.host + "/v1/ws" + (token ? "?token=" + encodeURIComponent(token) : "");
+      const ws = new WebSocket(wsUrl);
+      state.ws = ws;
+      $("wsState").textContent = "WS: connecting";
+      ws.onopen = () => {
+        $("wsState").textContent = "WS: live";
+        $("wsState").className = "badge ok";
+        ws.send(JSON.stringify({ jsonrpc: "2.0", id: state.rpcId++, method: "session.attach", params: { sessionId: id } }));
+      };
+      ws.onclose = () => {
+        $("wsState").textContent = "WS: closed";
+        $("wsState").className = "badge warn";
+      };
+      ws.onmessage = (msg) => {
+        const data = JSON.parse(msg.data);
+        if (data.result && data.result.taskRoute) {
+          renderTaskRoute(data.result.taskRoute);
+          state.events = data.result.events || [];
+          renderEvents();
+          refreshNodes();
+        } else if (data.event === "event.stream" && data.payload) {
+          if (data.payload.event) state.events.push(data.payload.event);
+          if (data.payload.taskRoute) renderTaskRoute(data.payload.taskRoute);
+          renderEvents();
+          if (data.payload.event && data.payload.event.eventType === "NODE_ACTIVITY") refreshNodes();
+        }
+      };
+      refreshNodes();
+    }
+
+    $("refreshBtn").onclick = () => loadOverview().catch((e) => alert(e.message));
+    $("createBtn").onclick = async () => {
+      try {
+        const repoId = $("repoSelect").value;
+        if (!repoId) return;
+        const created = await api("/v1/sessions", { method: "POST", body: JSON.stringify({ repoId }) });
+        await loadOverview();
+        attachSession(created.id);
+      } catch (e) { alert(e.message); }
+    };
+    $("planBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        await api("/v1/sessions/" + state.sessionId + "/plan", { method: "POST", body: JSON.stringify({ objective: $("planInput").value.trim() }) });
+        $("planInput").value = "";
+      } catch (e) { alert(e.message); }
+    };
+    $("approveBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        await api("/v1/sessions/" + state.sessionId + "/approval", { method: "POST", body: JSON.stringify({ approved: true }) });
+      } catch (e) { alert(e.message); }
+    };
+    $("actBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        await api("/v1/sessions/" + state.sessionId + "/act", { method: "POST" });
+      } catch (e) { alert(e.message); }
+    };
+    $("syncBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        const res = await api("/v1/sessions/" + state.sessionId + "/node/sync", { method: "POST" });
+        alert(res.synced ? "Synced " + res.bytes + " bytes to VS Code." : "No pending diff to sync.");
+      } catch (e) { alert(e.message); }
+    };
+    $("steerBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        const content = $("steerInput").value.trim();
+        if (!content) return;
+        await api("/v1/sessions/" + state.sessionId + "/steer", { method: "POST", body: JSON.stringify({ content, sourceClient: "OPEN_WEBUI" }) });
+        $("steerInput").value = "";
+      } catch (e) { alert(e.message); }
+    };
+
+    loadOverview().catch((e) => { $("sessionList").textContent = String(e); });
+  </script>
+</body>
+</html>`;
+}

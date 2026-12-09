@@ -36,17 +36,28 @@ export class DiagnosticVerifier {
       ) {
         continue;
       }
-      const extension = path.extname(file);
+      const extension = path.extname(file).toLowerCase();
       if ([".ts", ".tsx", ".js", ".jsx"].includes(extension)) {
         diagnostics.push(...(await this.typescript.diagnostics(worktreePath, [file])));
       } else {
-        const result = await this.lsp.call(
-          "lsp",
-          "getDiagnostics",
-          { uri: pathToFileURL(path.join(worktreePath, file)).href },
-          scope,
-        );
-        diagnostics.push(...normalizeExternalDiagnostics(file, result));
+        const language = languageForExtension(extension);
+        if (!language || !this.hasDiagnosticProvider(language)) {
+          continue;
+        }
+        try {
+          const result = await this.lsp.call(
+            "lsp",
+            "getDiagnostics",
+            { uri: pathToFileURL(path.join(worktreePath, file)).href, language },
+            scope,
+          );
+          diagnostics.push(...normalizeExternalDiagnostics(file, result));
+        } catch (error) {
+          if (isUnattachedNodeError(error)) {
+            continue;
+          }
+          throw error;
+        }
       }
     }
     const filtered = diagnostics.filter(
@@ -59,8 +70,22 @@ export class DiagnosticVerifier {
   }
 
   diff(before: DiagnosticSnapshot, after: DiagnosticSnapshot): DiagnosticResult[] {
-    const baseline = new Set(before.diagnostics.map(diagnosticKey));
-    return after.diagnostics.filter((diagnostic) => !baseline.has(diagnosticKey(diagnostic)));
+    const remaining = new Map<string, number>();
+    for (const diagnostic of before.diagnostics) {
+      const key = stableDiagnosticKey(diagnostic);
+      remaining.set(key, (remaining.get(key) ?? 0) + 1);
+    }
+    const introduced: DiagnosticResult[] = [];
+    for (const diagnostic of after.diagnostics) {
+      const key = stableDiagnosticKey(diagnostic);
+      const count = remaining.get(key) ?? 0;
+      if (count > 0) {
+        remaining.set(key, count - 1);
+      } else {
+        introduced.push(diagnostic);
+      }
+    }
+    return introduced;
   }
 
   clear(worktreePath?: string): void {
@@ -106,6 +131,43 @@ export class DiagnosticVerifier {
           file && [".ts", ".tsx", ".js", ".jsx", ".py", ".rs", ".go"].includes(path.extname(file)),
       );
   }
+
+  private hasDiagnosticProvider(language: string): boolean {
+    return this.lsp
+      .catalog()
+      .some(
+        (provider) =>
+          provider.operations.includes("getDiagnostics") &&
+          (provider.languages.includes("*") || provider.languages.includes(language)),
+      );
+  }
+}
+
+function languageForExtension(extension: string): string | null {
+  switch (extension) {
+    case ".py":
+      return "python";
+    case ".rs":
+      return "rust";
+    case ".go":
+      return "go";
+    case ".java":
+      return "java";
+    case ".c":
+    case ".h":
+      return "c";
+    case ".cc":
+    case ".cpp":
+    case ".hpp":
+      return "cpp";
+    default:
+      return null;
+  }
+}
+
+function isUnattachedNodeError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /no VS Code node is attached|no LSP provider supports/.test(message);
 }
 
 export function diagnosticKey(diagnostic: DiagnosticResult): string {
@@ -116,6 +178,10 @@ export function diagnosticKey(diagnostic: DiagnosticResult): string {
     diagnostic.code,
     diagnostic.message,
   ].join(":");
+}
+
+function stableDiagnosticKey(diagnostic: DiagnosticResult): string {
+  return [diagnostic.file, diagnostic.code, diagnostic.message].join(":");
 }
 
 function normalizeExternalDiagnostics(file: string, result: unknown): DiagnosticResult[] {

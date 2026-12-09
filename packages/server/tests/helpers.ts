@@ -123,6 +123,7 @@ export async function fixtureWorkspace(): Promise<{
       dataDir,
       databasePath: path.join(dataDir, "scrapyard.sqlite3"),
       worktreeRoot: path.join(dataDir, "worktrees"),
+      modelProvider: "auto",
       modelBaseUrl: "http://127.0.0.1:8081/v1",
       modelName: "test-model",
       modelApiKey: "local",

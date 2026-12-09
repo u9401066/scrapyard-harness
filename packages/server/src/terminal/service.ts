@@ -14,7 +14,7 @@ export class SmartTerminalService {
   ) {}
 
   async exec(scope: ToolScope, input: TermExecInput): Promise<TerminalResult> {
-    const session = this.requireActSession(scope);
+    const { session, worktreePath } = this.requireActWorktree(scope);
     const callId = randomUUID();
     this.store.appendEvent(session.id, scope.agentRunId, "TOOL_PROPOSED", {
       tool: "term_exec",
@@ -22,11 +22,12 @@ export class SmartTerminalService {
       command: input.command,
       args: input.args,
       cwd: input.cwd ?? ".",
+      worktreePath,
     });
     let result: TerminalResult;
     try {
       this.approval.validate(input.command, input.args);
-      result = await this.backend.exec(session.worktreePath, scope, input);
+      result = await this.backend.exec(worktreePath, scope, input);
     } catch (error) {
       this.store.appendEvent(session.id, scope.agentRunId, "TOOL_RESULT", {
         tool: "term_exec",
@@ -46,20 +47,21 @@ export class SmartTerminalService {
   }
 
   async session(scope: ToolScope, input: TermSessionInput): Promise<TerminalResult> {
-    const session = this.requireActSession(scope);
+    const { session, worktreePath } = this.requireActWorktree(scope);
     const callId = randomUUID();
     this.store.appendEvent(session.id, scope.agentRunId, "TOOL_PROPOSED", {
       tool: "term_session",
       toolCallId: callId,
       action: input.action,
       sessionId: "sessionId" in input ? input.sessionId : undefined,
+      worktreePath,
     });
     let result: TerminalResult;
     try {
       if (input.action === "spawn") {
         this.approval.validate(input.command, input.args);
       }
-      result = await this.backend.session(session.worktreePath, scope, input);
+      result = await this.backend.session(worktreePath, scope, input);
     } catch (error) {
       this.store.appendEvent(session.id, scope.agentRunId, "TOOL_RESULT", {
         tool: "term_session",
@@ -84,11 +86,15 @@ export class SmartTerminalService {
     await this.backend.close();
   }
 
-  private requireActSession(scope: ToolScope) {
+  private requireActWorktree(scope: ToolScope) {
     const session = this.store.getSession(scope.sessionId);
     if (session.workflowMode !== "ACT") {
       throw new Error("terminal tools are hidden until Plan approval enters ACT mode");
     }
-    return session;
+    const run = this.store.getAgentRun(scope.agentRunId);
+    return {
+      session,
+      worktreePath: run.worktreePath ?? session.worktreePath,
+    };
   }
 }

@@ -59,11 +59,25 @@ export class CodeHygieneService {
     private readonly timeoutMs = 3_000,
   ) {}
 
-  async capture(worktreePath: string, key: string): Promise<void> {
-    const adapters = await this.detect(worktreePath);
-    const files = await this.modifiedFiles(worktreePath);
+  async capture(
+    worktreePath: string,
+    key: string,
+    targetFiles: readonly string[] = [],
+  ): Promise<void> {
+    const config = await this.config(worktreePath);
+    const modified = await this.modifiedFiles(worktreePath);
+    const files = [...new Set([...modified, ...targetFiles])].sort();
+    const existingFiles: string[] = [];
+    for (const file of files) {
+      if (await fileExists(path.join(worktreePath, file))) {
+        existingFiles.push(file);
+      }
+    }
+    const adapters = await this.detect(worktreePath, existingFiles, config.timeoutMs);
     const issues = (
-      await Promise.all(adapters.map((adapter) => adapter.check(files.filter(adapter.matches))))
+      await Promise.all(
+        adapters.map((adapter) => adapter.check(existingFiles.filter(adapter.matches))),
+      )
     ).flat();
     this.baselines.set(key, new Set(issues.map((issue) => issueKey(issue))));
   }
@@ -83,7 +97,7 @@ export class CodeHygieneService {
     }
     const started = performance.now();
     const files = await this.modifiedFiles(worktreePath, input.scope);
-    const adapters = await this.detect(worktreePath);
+    const adapters = await this.detect(worktreePath, files, config.timeoutMs);
     let timedOut = false;
     let fixedFiles: string[] = [];
     if (input.action === "fix_modified" && files.length > 0) {
@@ -104,7 +118,7 @@ export class CodeHygieneService {
           column: 0,
           severity: "error",
           rule: "hygiene-timeout",
-          message: `hygiene exceeded ${this.timeoutMs} ms`,
+          message: `hygiene exceeded ${config.timeoutMs} ms`,
         },
       ];
     }
@@ -169,18 +183,18 @@ export class CodeHygieneService {
         ),
       );
     }
-    const patterns = [
-      /@ts-ignore\b/,
-      /@ts-nocheck\b/,
-      /@ts-expect-error\b/,
-      /eslint-disable(?:-next-line|-line)?\b/,
-      /biome-ignore\b/,
-      /#\s*noqa\b/,
-      /#\s*type:\s*ignore\b/,
+    const commentPatterns = [
+      /(?:\/\/|\/\*)\s*@ts-ignore\b/,
+      /(?:\/\/|\/\*)\s*@ts-nocheck\b/,
+      /(?:\/\/|\/\*)\s*@ts-expect-error\b/,
+      /(?:\/\/|\/\*)\s*eslint-disable(?:-next-line|-line)?\b/,
+      /(?:\/\/|\/\*)\s*biome-ignore\b/,
+      /(?:^|\s)#\s*noqa\b/,
+      /(?:^|\s)#\s*type:\s*ignore\b/,
     ];
     const violations = new Set<string>();
     additions.forEach((line, index) => {
-      for (const pattern of patterns) {
+      for (const pattern of commentPatterns) {
         if (pattern.test(line)) {
           violations.add(`added suppression at diff line ${index + 1}: ${line.trim()}`);
         }
@@ -199,8 +213,12 @@ export class CodeHygieneService {
     }
   }
 
-  private async detect(worktreePath: string): Promise<Adapter[]> {
-    const files = await this.modifiedFiles(worktreePath);
+  private async detect(
+    worktreePath: string,
+    targetFiles?: readonly string[],
+    timeoutMs = this.timeoutMs,
+  ): Promise<Adapter[]> {
+    const files = targetFiles ?? (await this.modifiedFiles(worktreePath));
     let javascriptAdapter: Adapter | null = null;
     const javascript = files.some((file) =>
       [".ts", ".tsx", ".js", ".jsx", ".json", ".jsonc", ".css"].includes(path.extname(file)),
@@ -208,13 +226,13 @@ export class CodeHygieneService {
     if (javascript) {
       const biome = await this.toolPath(worktreePath, "biome");
       if (biome) {
-        const adapter = this.biomeAdapter(worktreePath, biome);
+        const adapter = this.biomeAdapter(worktreePath, biome, timeoutMs);
         javascriptAdapter = adapter;
       } else {
         const eslint = await this.toolPath(worktreePath, "eslint");
         const prettier = await this.toolPath(worktreePath, "prettier");
         if (eslint || prettier) {
-          javascriptAdapter = this.eslintPrettierAdapter(worktreePath, eslint, prettier);
+          javascriptAdapter = this.eslintPrettierAdapter(worktreePath, eslint, prettier, timeoutMs);
         }
       }
     }
@@ -225,13 +243,13 @@ export class CodeHygieneService {
     if (files.some((file) => file.endsWith(".py"))) {
       const ruff = await this.toolPath(worktreePath, "ruff");
       if (ruff) {
-        adapters.push(this.ruffAdapter(worktreePath, ruff));
+        adapters.push(this.ruffAdapter(worktreePath, ruff, timeoutMs));
       }
     }
     if (files.some((file) => file.endsWith(".rs"))) {
       const rustfmt = await this.toolPath(worktreePath, "rustfmt");
       if (rustfmt) {
-        adapters.push(this.rustAdapter(worktreePath, rustfmt));
+        adapters.push(this.rustAdapter(worktreePath, rustfmt, timeoutMs));
       }
     }
     return adapters;
@@ -257,23 +275,30 @@ export class CodeHygieneService {
     );
   }
 
-  private biomeAdapter(worktreePath: string, executable: string): Adapter {
+  private biomeAdapter(worktreePath: string, executable: string, timeoutMs: number): Adapter {
     const run = async (files: string[], write: boolean): Promise<CommandResult> =>
-      this.runTool(worktreePath, [
-        executable,
-        "check",
-        ...(write ? ["--write"] : []),
-        "--reporter=json",
-        "--diagnostic-level=error",
-        "--no-errors-on-unmatched",
-        ...files,
-      ]);
+      this.runTool(
+        worktreePath,
+        [
+          executable,
+          "check",
+          ...(write ? ["--write"] : []),
+          "--reporter=json",
+          "--diagnostic-level=error",
+          "--no-errors-on-unmatched",
+          ...files,
+        ],
+        timeoutMs,
+      );
     return {
       name: "biome",
       matches: (file) =>
         [".ts", ".tsx", ".js", ".jsx", ".json", ".jsonc", ".css"].includes(path.extname(file)),
       fix: async (files) => run(files, true),
       check: async (files) => {
+        if (files.length === 0) {
+          return [];
+        }
         const result = await run(files, false);
         return parseBiomeIssues(result.stdout, result.stderr);
       },
@@ -284,6 +309,7 @@ export class CodeHygieneService {
     worktreePath: string,
     eslintPath: string | null,
     prettierPath: string | null,
+    timeoutMs: number,
   ): Adapter {
     return {
       name: "eslint-prettier",
@@ -291,10 +317,10 @@ export class CodeHygieneService {
         [".ts", ".tsx", ".js", ".jsx", ".json", ".jsonc", ".css"].includes(path.extname(file)),
       fix: async (files) => {
         if (eslintPath) {
-          await this.runTool(worktreePath, [eslintPath, "--fix", ...files]);
+          await this.runTool(worktreePath, [eslintPath, "--fix", ...files], timeoutMs);
         }
         if (prettierPath) {
-          await this.runTool(worktreePath, [prettierPath, "--write", ...files]);
+          await this.runTool(worktreePath, [prettierPath, "--write", ...files], timeoutMs);
         }
         return {
           argv: [eslintPath ?? prettierPath ?? "eslint"],
@@ -305,28 +331,34 @@ export class CodeHygieneService {
         };
       },
       check: async (files) => {
-        if (!eslintPath) {
+        if (!eslintPath || files.length === 0) {
           return [];
         }
-        const result = await this.runTool(worktreePath, [eslintPath, "--format", "json", ...files]);
+        const result = await this.runTool(
+          worktreePath,
+          [eslintPath, "--format", "json", ...files],
+          timeoutMs,
+        );
         return parseEslintIssues(result.stdout);
       },
     };
   }
 
-  private ruffAdapter(worktreePath: string, executable: string): Adapter {
+  private ruffAdapter(worktreePath: string, executable: string, timeoutMs: number): Adapter {
     return {
       name: "ruff",
       matches: (file) => file.endsWith(".py"),
       fix: async (files) => {
-        const check = await this.runTool(worktreePath, [
-          executable,
-          "check",
-          "--fix",
-          "--output-format=json",
-          ...files,
-        ]);
-        const format = await this.runTool(worktreePath, [executable, "format", ...files]);
+        const check = await this.runTool(
+          worktreePath,
+          [executable, "check", "--fix", "--output-format=json", ...files],
+          timeoutMs,
+        );
+        const format = await this.runTool(
+          worktreePath,
+          [executable, "format", ...files],
+          timeoutMs,
+        );
         return {
           ...check,
           exitCode: check.exitCode === 0 ? format.exitCode : check.exitCode,
@@ -336,26 +368,31 @@ export class CodeHygieneService {
         };
       },
       check: async (files) => {
-        const result = await this.runTool(worktreePath, [
-          executable,
-          "check",
-          "--output-format=json",
-          ...files,
-        ]);
+        if (files.length === 0) {
+          return [];
+        }
+        const result = await this.runTool(
+          worktreePath,
+          [executable, "check", "--output-format=json", ...files],
+          timeoutMs,
+        );
         return parseRuffIssues(result.stdout);
       },
     };
   }
 
-  private rustAdapter(worktreePath: string, rustfmt: string): Adapter {
+  private rustAdapter(worktreePath: string, rustfmt: string, timeoutMs: number): Adapter {
     return {
       name: "rustfmt-clippy",
       matches: (file) => file.endsWith(".rs"),
       fix: async (files) => {
-        return this.runTool(worktreePath, [rustfmt, ...files]);
+        return this.runTool(worktreePath, [rustfmt, ...files], timeoutMs);
       },
       check: async (files) => {
-        const result = await this.runTool(worktreePath, [rustfmt, "--check", ...files]);
+        if (files.length === 0) {
+          return [];
+        }
+        const result = await this.runTool(worktreePath, [rustfmt, "--check", ...files], timeoutMs);
         return result.exitCode === 0
           ? []
           : [
@@ -384,15 +421,20 @@ export class CodeHygieneService {
     return found.exitCode === 0 ? found.stdout.trim() : null;
   }
 
-  private async runTool(worktreePath: string, argv: string[]): Promise<CommandResult> {
+  private async runTool(
+    worktreePath: string,
+    argv: string[],
+    timeoutMs = this.timeoutMs,
+  ): Promise<CommandResult> {
     return this.backend.runCommand(worktreePath, argv, {
-      timeoutSeconds: this.timeoutMs / 1_000,
+      timeoutSeconds: timeoutMs / 1_000,
     });
   }
 
   private async config(worktreePath: string): Promise<{
     enabled: boolean;
     autoFixOnPatch: boolean;
+    timeoutMs: number;
   }> {
     try {
       const content = await fs.readFile(path.join(worktreePath, "scrapyard.manifest.yaml"), "utf8");
@@ -400,10 +442,11 @@ export class CodeHygieneService {
       return {
         enabled: parsed.code_hygiene.enabled,
         autoFixOnPatch: parsed.code_hygiene.auto_fix_on_patch,
+        timeoutMs: parsed.code_hygiene.timeout_ms,
       };
     } catch (error) {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-        return { enabled: true, autoFixOnPatch: true };
+        return { enabled: true, autoFixOnPatch: true, timeoutMs: this.timeoutMs };
       }
       throw error;
     }

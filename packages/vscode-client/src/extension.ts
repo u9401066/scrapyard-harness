@@ -25,46 +25,148 @@ export function activate(context: vscode.ExtensionContext): void {
   status.show();
   renderStatus(status, "disconnected");
 
+  async function ensureConnected(): Promise<ScrapyardRpcClient> {
+    if (rpc) {
+      return rpc;
+    }
+    const config = vscode.workspace.getConfiguration("scrapyard");
+    const rawUrl = config.get<string>("serverUrl", "ws://127.0.0.1:8080/v1/ws");
+    const apiToken = config.get<string>("apiToken", "").trim();
+    const serverUrl = apiToken
+      ? `${rawUrl}${rawUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(apiToken)}`
+      : rawUrl;
+    rpc = new ScrapyardRpcClient(serverUrl, websocketFactory);
+    registerNodeCapabilities(rpc);
+    rpc.onEvent((event) => {
+      output.appendLine(JSON.stringify(event));
+      updateTaskRouteFromEvent(taskRoute, event);
+    });
+    await rpc.connect();
+    return rpc;
+  }
+
+  async function attachToSession(targetSessionId: string): Promise<void> {
+    const client = await ensureConnected();
+    sessionId = targetSessionId;
+    await client.call("node.register", {
+      nodeId: vscode.env.machineId || randomUUID(),
+      sessionId,
+    });
+    const attached = await client.call("session.attach", { sessionId, role: "node" });
+    const parsed = taskRouteSchema.safeParse(isRecord(attached) ? attached.taskRoute : undefined);
+    if (parsed.success) {
+      taskRoute.update(parsed.data);
+    }
+    output.appendLine(`Attached: ${JSON.stringify(attached)}`);
+    renderStatus(status, sessionId);
+    void vscode.window.showInformationMessage(
+      `Attached to Scrapyard session ${sessionId.slice(0, 8)}`,
+    );
+  }
+
   context.subscriptions.push(
     output,
     status,
     taskRoute,
     vscode.window.registerTreeDataProvider("scrapyard.taskRoute", taskRoute),
+    vscode.workspace.onDidSaveTextDocument((document) => {
+      if (!rpc || !sessionId) {
+        return;
+      }
+      const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      const relative = root ? path.relative(root, document.uri.fsPath) : document.uri.fsPath;
+      if (relative.startsWith("..")) {
+        return;
+      }
+      void rpc
+        .call("node.activity", {
+          sessionId,
+          kind: "file_saved",
+          detail: relative,
+        })
+        .catch(() => undefined);
+    }),
     vscode.commands.registerCommand("scrapyard.attachSession", async () => {
-      sessionId =
+      rpc?.close();
+      rpc = null;
+      const client = await ensureConnected();
+      const listed = await client.call("session.list", {});
+      const sessions =
+        isRecord(listed) && Array.isArray(listed.sessions) ? listed.sessions.filter(isRecord) : [];
+      const items: (vscode.QuickPickItem & { sessionId?: string })[] = sessions.map((item) => ({
+        label: `${String(item.repoId ?? "repo")} (${String(item.workflowMode ?? "")}/${String(item.status ?? "")})`,
+        description: String(item.id ?? ""),
+        sessionId: String(item.id ?? ""),
+      }));
+      items.push({ label: "$(edit) Paste session UUID manually...", description: "" });
+      const picked = await vscode.window.showQuickPick(items, {
+        title: "Attach to Scrapyard session",
+      });
+      if (!picked) {
+        return;
+      }
+      const chosenId =
+        picked.sessionId ??
         (await vscode.window.showInputBox({
           title: "Scrapyard session",
           prompt: "Paste the server session UUID",
           ignoreFocusOut: true,
-        })) ?? null;
-      if (!sessionId) {
+        }));
+      if (!chosenId) {
         return;
       }
-      const serverUrl = vscode.workspace
-        .getConfiguration("scrapyard")
-        .get<string>("serverUrl", "ws://127.0.0.1:8080/v1/ws");
-      rpc?.close();
-      rpc = new ScrapyardRpcClient(serverUrl, websocketFactory);
-      registerNodeCapabilities(rpc);
-      rpc.onEvent((event) => {
-        output.appendLine(JSON.stringify(event));
-        updateTaskRouteFromEvent(taskRoute, event);
-      });
-      await rpc.connect();
-      await rpc.call("node.register", {
-        nodeId: vscode.env.machineId || randomUUID(),
-        sessionId,
-      });
-      const attached = await rpc.call("session.attach", { sessionId });
-      const parsed = taskRouteSchema.safeParse(isRecord(attached) ? attached.taskRoute : undefined);
-      if (parsed.success) {
-        taskRoute.update(parsed.data);
+      await attachToSession(chosenId);
+    }),
+    vscode.commands.registerCommand("scrapyard.createSession", async () => {
+      const client = await ensureConnected();
+      const listed = await client.call("session.list", {});
+      const repositories =
+        isRecord(listed) && Array.isArray(listed.repositories)
+          ? listed.repositories.filter((entry): entry is string => typeof entry === "string")
+          : [];
+      const repoId =
+        repositories.length > 0
+          ? await vscode.window.showQuickPick(repositories, {
+              title: "Select registered Scrapyard repository",
+            })
+          : await vscode.window.showInputBox({
+              title: "Repository ID",
+              prompt: "Enter a repository path relative to SCRAPYARD_REPOSITORY_ROOT",
+            });
+      if (!repoId) {
+        return;
       }
-      output.appendLine(`Attached: ${JSON.stringify(attached)}`);
-      renderStatus(status, sessionId);
-      void vscode.window.showInformationMessage(
-        `Attached to Scrapyard session ${sessionId.slice(0, 8)}`,
-      );
+      const created = await client.call("session.create", { repoId });
+      if (!isRecord(created) || typeof created.id !== "string") {
+        throw new Error("server did not return a valid session");
+      }
+      await attachToSession(created.id);
+    }),
+    vscode.commands.registerCommand("scrapyard.planSession", async () => {
+      const client = requireSession();
+      const objective = await vscode.window.showInputBox({
+        title: "Generate PlanSpec",
+        prompt: "Describe the coding objective for this session",
+        ignoreFocusOut: true,
+      });
+      if (!objective) {
+        return;
+      }
+      const plan = await client.call("session.plan", { sessionId, objective });
+      output.appendLine(`PlanSpec: ${JSON.stringify(plan)}`);
+      void vscode.window.showInformationMessage("PlanSpec generated and awaiting approval.");
+    }),
+    vscode.commands.registerCommand("scrapyard.actSession", async () => {
+      const client = requireSession();
+      const result = await client.call("session.act", { sessionId });
+      output.appendLine(`ACT result: ${JSON.stringify(result)}`);
+      void vscode.window.showInformationMessage("Scrapyard ACT execution finished.");
+    }),
+    vscode.commands.registerCommand("scrapyard.syncToWorkspace", async () => {
+      const client = requireSession();
+      const synced = await client.call("session.sync_to_node", { sessionId });
+      output.appendLine(`Sync result: ${JSON.stringify(synced)}`);
+      void vscode.window.showInformationMessage("Scrapyard remote sync completed.");
     }),
     vscode.commands.registerCommand("scrapyard.steerSession", async () => {
       const client = requireSession();

@@ -14,6 +14,10 @@
   ],
   "activationEvents": [
     "onCommand:scrapyard.attachSession",
+    "onCommand:scrapyard.createSession",
+    "onCommand:scrapyard.planSession",
+    "onCommand:scrapyard.actSession",
+    "onCommand:scrapyard.syncToWorkspace",
     "onCommand:scrapyard.steerSession",
     "onCommand:scrapyard.approvePlan",
     "onCommand:scrapyard.restoreCheckpoint",
@@ -25,6 +29,22 @@
       {
         "command": "scrapyard.attachSession",
         "title": "Scrapyard: Attach Session"
+      },
+      {
+        "command": "scrapyard.createSession",
+        "title": "Scrapyard: Create Session"
+      },
+      {
+        "command": "scrapyard.planSession",
+        "title": "Scrapyard: Plan Task"
+      },
+      {
+        "command": "scrapyard.actSession",
+        "title": "Scrapyard: Run ACT"
+      },
+      {
+        "command": "scrapyard.syncToWorkspace",
+        "title": "Scrapyard: Sync Remote Diff to Workspace"
       },
       {
         "command": "scrapyard.steerSession",
@@ -54,6 +74,11 @@
           "type": "string",
           "default": "ws://127.0.0.1:8080/v1/ws",
           "description": "scrapyard-server WebSocket endpoint"
+        },
+        "scrapyard.apiToken": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Bearer token matching SCRAPYARD_API_TOKEN"
         }
       }
     }
