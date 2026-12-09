@@ -8,6 +8,7 @@ import {
   activateSkillRequestSchema,
   actRequestSchema,
   agentRunSchema,
+  applyGoalOptionsRequestSchema,
   applyPatchInputSchema,
   applyPatchRequestSchema,
   approvalRequestSchema,
@@ -26,6 +27,7 @@ import {
   githubApprovePushRequestSchema,
   githubPrCreateInputSchema,
   gitLandRequestSchema,
+  goalOptionSetSchema,
   goalVerifyInputSchema,
   HARNESS_VERSION,
   ideQuerySchema,
@@ -41,6 +43,7 @@ import {
   planSpecSchema,
   pluginDiagnosticSchema,
   promptCatalogEntrySchema,
+  proposeGoalOptionsInputSchema,
   resolveInteractiveApprovalRequestSchema,
   restoreCheckpointRequestSchema,
   reviseGoalsRequestSchema,
@@ -984,6 +987,99 @@ export function createApp(
         throw new WorkflowConflictError("scrapyard-goal-mode plugin is not installed");
       }
       return services.goals.verifySubGoals(request.params.sessionId, request.body ?? {});
+    },
+  );
+
+  const optionSetParamsSchema = z
+    .object({
+      sessionId: z.string().uuid(),
+      optionSetId: z.string().uuid(),
+    })
+    .strict();
+
+  app.get(
+    "/v1/sessions/:sessionId/goals/options",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        querystring: z.object({ onlyOpen: z.coerce.boolean().optional() }).strict(),
+        response: { 200: z.array(goalOptionSetSchema) },
+      },
+    },
+    async (request) => {
+      if (!services.goals) {
+        throw new WorkflowConflictError("scrapyard-goal-mode plugin is not installed");
+      }
+      return services.goals.listOptionSets(
+        request.params.sessionId,
+        request.query.onlyOpen === true,
+      );
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/goals/options",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: proposeGoalOptionsInputSchema,
+      },
+    },
+    async (request, reply) => {
+      if (!services.goals) {
+        throw new WorkflowConflictError("scrapyard-goal-mode plugin is not installed");
+      }
+      const runId = services.store.getOrchestratorRunId(request.params.sessionId);
+      const resolution = await services.goals.proposeOptionSet(
+        request.params.sessionId,
+        runId,
+        "planner",
+        request.body,
+      );
+      return reply.code(201).send(resolution);
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/goals/options/:optionSetId/apply",
+    {
+      schema: {
+        params: optionSetParamsSchema,
+        body: applyGoalOptionsRequestSchema,
+      },
+    },
+    async (request) => {
+      if (!services.goals) {
+        throw new WorkflowConflictError("scrapyard-goal-mode plugin is not installed");
+      }
+      return services.goals.applyOptionSet(
+        request.params.sessionId,
+        request.params.optionSetId,
+        request.body,
+      );
+    },
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/goals/options/:optionSetId/dismiss",
+    {
+      schema: {
+        params: optionSetParamsSchema,
+        body: z
+          .object({ reason: z.string().trim().max(1_000).optional() })
+          .strict()
+          .optional(),
+      },
+    },
+    async (request) => {
+      if (!services.goals) {
+        throw new WorkflowConflictError("scrapyard-goal-mode plugin is not installed");
+      }
+      return services.goals.dismissOptionSet(
+        request.params.sessionId,
+        request.params.optionSetId,
+        request.body?.reason,
+      );
     },
   );
 

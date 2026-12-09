@@ -112,6 +112,75 @@ export const goalVerifyInputSchema = z
   .strict();
 export type GoalVerifyInput = z.infer<typeof goalVerifyInputSchema>;
 
+export const goalOptionSchema = z
+  .object({
+    id: z.string().trim().min(1).max(80),
+    label: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(500).default(""),
+    tradeoff: z.string().trim().max(500).optional(),
+    recommended: z.boolean().default(false),
+    operations: z.array(goalRevisionOpSchema).min(1).max(10),
+  })
+  .strict();
+export type GoalOption = z.infer<typeof goalOptionSchema>;
+
+export const goalOptionGroupSchema = z
+  .object({
+    id: z.string().trim().min(1).max(80),
+    title: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(500).default(""),
+    selectionMode: z.enum(["single", "multi"]).default("single"),
+    required: z.boolean().default(true),
+    allowCustomNote: z.boolean().default(true),
+    options: z.array(goalOptionSchema).min(1).max(10),
+  })
+  .strict();
+export type GoalOptionGroup = z.infer<typeof goalOptionGroupSchema>;
+
+export const goalOptionSetStatusSchema = z.enum(["open", "applied", "dismissed"]);
+export type GoalOptionSetStatus = z.infer<typeof goalOptionSetStatusSchema>;
+
+export const goalOptionSetSchema = z
+  .object({
+    id: z.string().uuid(),
+    sessionId: z.string().uuid(),
+    title: z.string(),
+    summary: z.string(),
+    proposedBy: z.enum(["user", "planner", "explorer", "coder", "verifier"]),
+    groups: z.array(goalOptionGroupSchema),
+    status: goalOptionSetStatusSchema,
+    selectedOptions: z.record(z.string(), z.array(z.string())).nullable(),
+    customNotes: z.record(z.string(), z.string()).nullable(),
+    autoSelected: z.boolean(),
+    createdAt: z.number().int().nonnegative(),
+    resolvedAt: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+export type GoalOptionSet = z.infer<typeof goalOptionSetSchema>;
+
+export const proposeGoalOptionsInputSchema = z
+  .object({
+    title: z.string().trim().min(1).max(300),
+    summary: z.string().trim().max(1_000).default(""),
+    groups: z.array(goalOptionGroupSchema).min(1).max(12),
+    waitForSelection: z.boolean().default(true),
+    timeoutMs: z.number().int().min(10).max(86_400_000).default(300_000),
+    autoSelectRecommendedOnTimeout: z.boolean().default(true),
+  })
+  .strict();
+export type ProposeGoalOptionsInput = z.infer<typeof proposeGoalOptionsInputSchema>;
+
+export const applyGoalOptionsRequestSchema = z
+  .object({
+    selections: z.record(z.string().min(1), z.array(z.string().min(1)).max(10)),
+    customNotes: z.record(z.string().min(1), z.string().trim().max(1_000)).default({}),
+    extraGoals: z.array(subGoalInputSchema).max(10).default([]),
+    reason: z.string().trim().max(1_000).optional(),
+    syncTasks: z.boolean().default(true),
+  })
+  .strict();
+export type ApplyGoalOptionsRequest = z.infer<typeof applyGoalOptionsRequestSchema>;
+
 export const interactiveApprovalSchema = z
   .object({
     id: z.string().uuid(),

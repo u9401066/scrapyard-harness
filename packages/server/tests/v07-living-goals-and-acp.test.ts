@@ -1,4 +1,10 @@
-import type { AgentDefinition, EventRecord, SubGoal, UiNotification } from "@scrapyard/protocol";
+import type {
+  AgentDefinition,
+  EventRecord,
+  GoalOptionSet,
+  SubGoal,
+  UiNotification,
+} from "@scrapyard/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AcpAdapter } from "../src/acp/adapter.js";
 import { createApp } from "../src/http/app.js";
@@ -6,6 +12,7 @@ import { projectUiNotification } from "../src/http/ui-projection.js";
 import { RoutedAgentModel } from "../src/model/router.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "../src/model/types.js";
 import { createServices } from "../src/services.js";
+import { EventStore } from "../src/store/event-store.js";
 import { FakeAgentModel, FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -469,5 +476,295 @@ describe("v0.7 living multi-goal mode, interactive approvals, ACP, and model-nat
     expect(monitorRes.body).toContain("Pending Interactive Approvals");
     expect(monitorRes.body).toContain("Living Multi-Goals");
     expect(monitorRes.body).toContain("verifyGoalsBtn");
+  });
+
+  it("supports structured Goal Option Groups with interactive pause, batch fine-tune, validation, and SQLite persistence", async () => {
+    const fixture = await fixtureWorkspace();
+    cleanups.push(fixture.cleanup);
+
+    const app = createApp(fixture.settings, new FakePlanningModel(), new FakeAgentModel());
+    cleanups.push(async () => app.close());
+    const services = app.services;
+
+    const session = await services.engine.createSession("demo");
+    const runId = services.store.getOrchestratorRunId(session.id);
+
+    // Invoke DSH tool `goals.propose_options` directly through scoped PluginBus (pauses waiting for user)
+    const scopedBus = services.pluginBus.scoped({
+      sessionId: session.id,
+      agentRunId: runId,
+      role: "coder",
+      groups: ["search"],
+      toolNames: ["goals.propose_options", "goals.inspect"],
+    });
+    const proposePromise = scopedBus.execute(
+      {
+        id: "00000000-0000-4000-8000-000000000010",
+        name: "goals.propose_options",
+        group: "search",
+        arguments: {
+          title: "Storage & verification calibration",
+          summary: "Choose storage backend and verification depth as a batch",
+          waitForSelection: true,
+          timeoutMs: 10_000,
+          autoSelectRecommendedOnTimeout: true,
+          groups: [
+            {
+              id: "storage",
+              title: "Storage Strategy",
+              selectionMode: "single",
+              required: true,
+              allowCustomNote: true,
+              options: [
+                {
+                  id: "sqlite-wal",
+                  label: "SQLite WAL (Recommended)",
+                  recommended: true,
+                  tradeoff: "Zero external infrastructure",
+                  operations: [
+                    {
+                      op: "add",
+                      goal: {
+                        title: "Persist cache in SQLite WAL",
+                        acceptanceCriteria: ["WAL journal mode enabled"],
+                        priority: "high",
+                        verifierAgent: "test-verifier",
+                      },
+                    },
+                  ],
+                },
+                {
+                  id: "file-json",
+                  label: "Flat JSON store",
+                  recommended: false,
+                  operations: [
+                    {
+                      op: "add",
+                      goal: {
+                        title: "Persist cache in JSON file",
+                        acceptanceCriteria: ["Atomic temp-file rename"],
+                        priority: "normal",
+                        verifierAgent: "test-verifier",
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              id: "guardrails",
+              title: "Verification Guardrails",
+              selectionMode: "multi",
+              required: false,
+              allowCustomNote: true,
+              options: [
+                {
+                  id: "unit-tests",
+                  label: "Unit + integration tests",
+                  recommended: true,
+                  operations: [
+                    {
+                      op: "add",
+                      goal: {
+                        title: "Add storage unit and reload tests",
+                        acceptanceCriteria: ["Restart durability tested"],
+                        priority: "high",
+                        verifierAgent: "test-verifier",
+                      },
+                    },
+                  ],
+                },
+                {
+                  id: "security-audit",
+                  label: "Secret redaction audit",
+                  recommended: false,
+                  operations: [
+                    {
+                      op: "add",
+                      goal: {
+                        title: "Audit storage logs for token leaks",
+                        acceptanceCriteria: ["No credentials persisted"],
+                        priority: "critical",
+                        verifierAgent: "security-verifier",
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        sessionId: session.id,
+        agentRunId: runId,
+        objective: "Calibrate storage and verification goals",
+        systemPrompt: "coder",
+        observations: [],
+        steering: [],
+        artifacts: {},
+      },
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const listRes = await app.inject({
+      method: "GET",
+      url: `/v1/sessions/${session.id}/goals/options?onlyOpen=true`,
+    });
+    expect(listRes.statusCode).toBe(200);
+    const openSets = listRes.json() as GoalOptionSet[];
+    expect(openSets).toHaveLength(1);
+    const optionSet = openSets[0];
+    if (!optionSet) {
+      throw new Error("expected open GoalOptionSet");
+    }
+
+    // Single-choice group rejects multiple selections
+    const invalidRes = await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${session.id}/goals/options/${optionSet.id}/apply`,
+      payload: {
+        selections: { storage: ["sqlite-wal", "file-json"], guardrails: [] },
+      },
+    });
+    expect(invalidRes.statusCode).toBe(409);
+
+    // Valid batch selection + custom fine-tuning note + extraGoal
+    const applyRes = await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${session.id}/goals/options/${optionSet.id}/apply`,
+      payload: {
+        selections: {
+          storage: ["sqlite-wal"],
+          guardrails: ["unit-tests", "security-audit"],
+        },
+        customNotes: {
+          storage: "Keep busy_timeout >= 5000ms",
+        },
+        extraGoals: [
+          {
+            title: "Document backup path in README",
+            acceptanceCriteria: ["Backup CLI example included"],
+            priority: "low",
+            verifierAgent: "verifier",
+          },
+        ],
+      },
+    });
+    expect(applyRes.statusCode).toBe(200);
+
+    // Suspended DSH tool call resumes cleanly with compiled goals!
+    const resolution = (await proposePromise) as {
+      applied: boolean;
+      autoSelected: boolean;
+      goals: SubGoal[];
+    };
+    expect(resolution.applied).toBe(true);
+    expect(resolution.autoSelected).toBe(false);
+    expect(resolution.goals).toHaveLength(4);
+    const sqliteGoal = resolution.goals.find((g) => g.title === "Persist cache in SQLite WAL");
+    expect(sqliteGoal?.acceptanceCriteria).toContain(
+      "Fine-tune (Storage Strategy): Keep busy_timeout >= 5000ms",
+    );
+    expect(services.store.listTasks(session.id)).toHaveLength(4);
+
+    // Reopen SQLite store to confirm GoalOptionSet durability across restarts
+    const reopened = new EventStore(fixture.settings.databasePath);
+    reopened.initialize();
+    const persisted = reopened.getGoalOptionSet(session.id, optionSet.id);
+    expect(persisted.status).toBe("applied");
+    expect(persisted.autoSelected).toBe(false);
+    expect(persisted.selectedOptions).toEqual({
+      storage: ["sqlite-wal"],
+      guardrails: ["unit-tests", "security-audit"],
+    });
+    expect(persisted.customNotes).toEqual({ storage: "Keep busy_timeout >= 5000ms" });
+    reopened.close();
+  });
+
+  it("auto-selects recommended options on timeout so 24/7 unattended sessions never stall", async () => {
+    const fixture = await fixtureWorkspace();
+    cleanups.push(fixture.cleanup);
+
+    const services = createServices(
+      fixture.settings,
+      new FakePlanningModel(),
+      new FakeAgentModel(),
+    );
+    cleanups.push(async () => services.store.close());
+
+    const session = await services.engine.createSession("demo");
+    const runId = services.store.getOrchestratorRunId(session.id);
+    if (!services.goals) {
+      throw new Error("expected LivingGoalService");
+    }
+
+    const result = await services.goals.proposeOptionSet(session.id, runId, "explorer", {
+      title: "Unattended 24/7 migration strategy",
+      summary: "Falls back to recommended defaults if no human responds",
+      waitForSelection: true,
+      timeoutMs: 40,
+      autoSelectRecommendedOnTimeout: true,
+      groups: [
+        {
+          id: "compat",
+          title: "Compatibility",
+          description: "",
+          selectionMode: "single",
+          required: true,
+          allowCustomNote: true,
+          options: [
+            {
+              id: "breaking",
+              label: "Breaking cleanup",
+              description: "",
+              recommended: false,
+              operations: [
+                {
+                  op: "add",
+                  goal: {
+                    title: "Remove legacy v0 endpoint",
+                    acceptanceCriteria: ["v0 removed"],
+                    priority: "normal",
+                    verifierAgent: "verifier",
+                    dependsOn: [],
+                  },
+                },
+              ],
+            },
+            {
+              id: "keep-alias",
+              label: "Keep backward-compatible alias (Recommended)",
+              description: "",
+              recommended: true,
+              operations: [
+                {
+                  op: "add",
+                  goal: {
+                    title: "Keep v0 alias with deprecation header",
+                    acceptanceCriteria: ["Deprecation header returned"],
+                    priority: "high",
+                    verifierAgent: "test-verifier",
+                    dependsOn: [],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(result.applied).toBe(true);
+    expect(result.autoSelected).toBe(true);
+    expect(result.optionSet.status).toBe("applied");
+    expect(result.optionSet.selectedOptions).toEqual({ compat: ["keep-alias"] });
+    expect(result.goals.map((g) => g.title)).toContain("Keep v0 alias with deprecation header");
+
+    const appliedEvents = services.store
+      .listEvents(session.id)
+      .filter((e) => e.eventType === "GOAL_OPTIONS_APPLIED");
+    expect(appliedEvents).toHaveLength(1);
+    expect(appliedEvents[0]?.payload.autoSelected).toBe(true);
   });
 });

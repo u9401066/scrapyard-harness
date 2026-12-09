@@ -25,6 +25,7 @@ toolNames:
   - skills.activate
   - goals.inspect
   - goals.propose_revision
+  - goals.propose_options
 modelRoute: explorer
 maxParallel: 4
 bestOfN: 1

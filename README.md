@@ -245,6 +245,9 @@ POST /v1/sessions/:id/steer                            {"content":"..."}
 GET  /v1/sessions/:id/goals                            # Inspect living sub-goals
 POST /v1/sessions/:id/goals                            {"goals":[{"title":"...","verifierAgent":"test-verifier"}]}
 POST /v1/sessions/:id/goals/revise                     {"operations":[...],"reason":"..."}
+GET  /v1/sessions/:id/goals/options                    # List structured goal option groups
+POST /v1/sessions/:id/goals/options                    {"title":"...","groups":[...],"waitForSelection":false}
+POST /v1/sessions/:id/goals/options/:setId/apply       {"selections":{...},"customNotes":{...}} # Batch fine-tune
 POST /v1/sessions/:id/goals/verify                     {"goalIds":["..."]} # Parallel specialist verifier dispatch
 GET  /v1/sessions/:id/approvals                        # List interactive approvals
 POST /v1/sessions/:id/approvals/:approvalId            {"approved":true} # Resume paused agent operation

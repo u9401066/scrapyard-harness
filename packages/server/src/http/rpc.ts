@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ToolScope } from "@scrapyard/plugins";
 import {
+  applyGoalOptionsRequestSchema,
   checkpointSchema,
   type JsonRpcRequest,
   type JsonRpcResponse,
@@ -327,6 +328,32 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       const { sessionId: _ignored, ...body } = params;
       return this.services.goals.reviseGoals(sessionId, reviseGoalsRequestSchema.parse(body));
     }
+    if (method === "goals.options.list") {
+      if (!this.services.goals) {
+        throw new Error("scrapyard-goal-mode plugin is not installed");
+      }
+      return this.services.goals.listOptionSets(sessionId, params.onlyOpen === true);
+    }
+    if (method === "goals.options.apply") {
+      if (!this.services.goals) {
+        throw new Error("scrapyard-goal-mode plugin is not installed");
+      }
+      const optionSetId = requiredString(params, "optionSetId");
+      const { sessionId: _s, optionSetId: _o, ...body } = params;
+      return this.services.goals.applyOptionSet(
+        sessionId,
+        optionSetId,
+        applyGoalOptionsRequestSchema.parse(body),
+      );
+    }
+    if (method === "goals.options.dismiss") {
+      if (!this.services.goals) {
+        throw new Error("scrapyard-goal-mode plugin is not installed");
+      }
+      const optionSetId = requiredString(params, "optionSetId");
+      const reason = typeof params.reason === "string" ? params.reason : undefined;
+      return this.services.goals.dismissOptionSet(sessionId, optionSetId, reason);
+    }
     if (method === "approval.respond") {
       const approvalId = requiredString(params, "approvalId");
       const note = typeof params.note === "string" ? params.note : undefined;
@@ -377,6 +404,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       events: this.services.store.listEvents(sessionId, 0, 500),
       tasks: this.services.store.listTasks(sessionId),
       goals: this.services.goals?.listGoals(sessionId) ?? [],
+      openGoalOptionSets: this.services.goals?.listOptionSets(sessionId, true) ?? [],
       pendingApprovals: this.services.approvals.listPending(sessionId),
       taskRoute: this.services.engine.taskRoute(sessionId),
       checkpoints: this.services.store.listCheckpoints(sessionId),

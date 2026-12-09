@@ -4,9 +4,14 @@ import { MicroKernel, type StepModel } from "@scrapyard/kernel";
 import type { PluginBus, ToolScope } from "@scrapyard/plugins";
 import type {
   AgentDefinition,
+  ApplyGoalOptionsRequest,
   GoalInspectInput,
+  GoalOptionGroup,
+  GoalOptionSet,
   GoalProposeRevisionInput,
+  GoalRevisionOp,
   GoalVerifyInput,
+  ProposeGoalOptionsInput,
   ReviseGoalsRequest,
   SetGoalsRequest,
   SubGoal,
@@ -15,6 +20,7 @@ import type { AgentDefinitionRegistry } from "../agents/definitions.js";
 import type { InteractiveApprovalGate } from "../approvals/gate.js";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import type { StructuralDiffService } from "../code-review/structural-diff.js";
+import { WorkflowConflictError } from "../errors.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "../model/types.js";
 import type { EventStore } from "../store/event-store.js";
 
@@ -28,15 +34,31 @@ export type SubGoalVerificationResult = {
   suggestedRevision?: string;
 };
 
+export type GoalOptionSetResolution = {
+  optionSet: GoalOptionSet;
+  applied: boolean;
+  autoSelected: boolean;
+  goals: SubGoal[];
+};
+
+type PendingOptionSetWaiter = {
+  resolve: (result: GoalOptionSetResolution) => void;
+  reject: (error: Error) => void;
+};
+
 /**
  * Living Multi-Goal Mode service:
  * - holds multiple concurrent, simplified sub-goals per session
  * - supports bidirectional user AND autonomous agent goal revisions with full audit lineage
+ * - supports structured Goal Option Groups (GoalOptionSet) for batch user calibration with
+ *   interactive pause and 24/7 timeout auto-selection of recommended options
  * - pauses scope-changing agent revisions (`supersede`) for remote approval via InteractiveApprovalGate
  * - dispatches independent specialist verifier agents per sub-goal in parallel
  * - detects stale/obsolete goals during verification and emits GOAL_REVISION_PROPOSED
  */
 export class LivingGoalService {
+  private readonly pendingOptionSets = new Map<string, PendingOptionSetWaiter>();
+
   constructor(
     private readonly store: EventStore,
     private readonly backend: GitWorktreeBackend,
@@ -53,6 +75,11 @@ export class LivingGoalService {
     return includeSuperseded ? goals : goals.filter((goal) => goal.status !== "SUPERSEDED");
   }
 
+  listOptionSets(sessionId: string, onlyOpen = false): GoalOptionSet[] {
+    this.store.getSession(sessionId);
+    return this.store.listGoalOptionSets(sessionId, onlyOpen);
+  }
+
   inspect(
     scope: ToolScope,
     input: GoalInspectInput,
@@ -60,15 +87,304 @@ export class LivingGoalService {
     sessionId: string;
     activeCount: number;
     verifiedCount: number;
+    openOptionSetsCount: number;
     goals: SubGoal[];
+    openOptionSets: GoalOptionSet[];
   } {
     const goals = this.listGoals(scope.sessionId, input.includeSuperseded);
+    const openOptionSets = this.listOptionSets(scope.sessionId, true);
     return {
       sessionId: scope.sessionId,
       activeCount: goals.filter((g) => g.status === "ACTIVE" || g.status === "IN_PROGRESS").length,
       verifiedCount: goals.filter((g) => g.status === "VERIFIED").length,
+      openOptionSetsCount: openOptionSets.length,
       goals,
+      openOptionSets,
     };
+  }
+
+  /**
+   * Publishes a structured GoalOptionSet (multiple single/multi-choice option groups)
+   * so the user can batch-select and fine-tune living goals in one round-trip.
+   * When `waitForSelection` is true, pauses interactively until user submission, or
+   * auto-applies `recommended` options on timeout so 24/7 unattended loops never stall.
+   */
+  async proposeOptionSet(
+    sessionId: string,
+    agentRunId: string,
+    proposedBy: GoalOptionSet["proposedBy"],
+    input: ProposeGoalOptionsInput,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<GoalOptionSetResolution> {
+    this.store.getSession(sessionId);
+    validateOptionGroups(input.groups);
+
+    const optionSet: GoalOptionSet = {
+      id: randomUUID(),
+      sessionId,
+      title: input.title,
+      summary: input.summary,
+      proposedBy,
+      groups: input.groups,
+      status: "open",
+      selectedOptions: null,
+      customNotes: null,
+      autoSelected: false,
+      createdAt: Date.now(),
+      resolvedAt: null,
+    };
+    this.store.upsertGoalOptionSet(optionSet);
+    this.store.appendEvent(sessionId, agentRunId, "GOAL_OPTIONS_PROPOSED", {
+      optionSetId: optionSet.id,
+      title: optionSet.title,
+      proposedBy,
+      groupCount: optionSet.groups.length,
+      waitForSelection: input.waitForSelection,
+    });
+
+    if (!input.waitForSelection) {
+      return {
+        optionSet,
+        applied: false,
+        autoSelected: false,
+        goals: this.store.listGoals(sessionId),
+      };
+    }
+
+    return new Promise<GoalOptionSetResolution>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", onAbort);
+        this.pendingOptionSets.delete(optionSet.id);
+      };
+
+      const timer = setTimeout(() => {
+        if (!this.pendingOptionSets.has(optionSet.id)) {
+          return;
+        }
+        cleanup();
+        if (!input.autoSelectRecommendedOnTimeout) {
+          resolve({
+            optionSet: this.store.getGoalOptionSet(sessionId, optionSet.id),
+            applied: false,
+            autoSelected: false,
+            goals: this.store.listGoals(sessionId),
+          });
+          return;
+        }
+        try {
+          const selections = buildRecommendedSelections(optionSet.groups);
+          const applied = this.applyOptionSet(
+            sessionId,
+            optionSet.id,
+            {
+              selections,
+              customNotes: {},
+              extraGoals: [],
+              reason: `Auto-selected recommended goal options for "${optionSet.title}" after interactive timeout`,
+              syncTasks: true,
+            },
+            { autoSelected: true },
+          );
+          resolve(applied);
+        } catch (error) {
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      }, input.timeoutMs);
+      timer.unref();
+
+      const onAbort = () => {
+        if (!this.pendingOptionSets.has(optionSet.id)) {
+          return;
+        }
+        cleanup();
+        reject(new Error("goal option set selection cancelled"));
+      };
+
+      if (options.signal?.aborted) {
+        onAbort();
+        return;
+      }
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+
+      this.pendingOptionSets.set(optionSet.id, {
+        resolve: (result) => {
+          cleanup();
+          resolve(result);
+        },
+        reject: (error) => {
+          cleanup();
+          reject(error);
+        },
+      });
+    });
+  }
+
+  /**
+   * Validates and atomically compiles a user's (or 24/7 fallback's) batch selection
+   * + per-group custom fine-tune notes + extraGoals into living goal revisions.
+   */
+  applyOptionSet(
+    sessionId: string,
+    optionSetId: string,
+    request: ApplyGoalOptionsRequest,
+    options: { autoSelected?: boolean } = {},
+  ): GoalOptionSetResolution {
+    this.store.getSession(sessionId);
+    const optionSet = this.store.getGoalOptionSet(sessionId, optionSetId);
+    if (optionSet.status !== "open") {
+      throw new WorkflowConflictError(
+        `goal option set ${JSON.stringify(optionSetId)} is already ${optionSet.status}`,
+      );
+    }
+
+    const groupById = new Map(optionSet.groups.map((group) => [group.id, group]));
+    for (const groupId of Object.keys(request.selections)) {
+      if (!groupById.has(groupId)) {
+        throw new WorkflowConflictError(
+          `unknown option group ${JSON.stringify(groupId)} in option set ${JSON.stringify(optionSetId)}`,
+        );
+      }
+    }
+
+    const normalizedSelections: Record<string, string[]> = {};
+    const normalizedNotes: Record<string, string> = {};
+    const compiledOperations: GoalRevisionOp[] = [];
+
+    for (const group of optionSet.groups) {
+      const rawSelected = request.selections[group.id] ?? [];
+      const uniqueSelected = [...new Set(rawSelected)];
+      if (group.required && uniqueSelected.length === 0) {
+        throw new WorkflowConflictError(
+          `option group ${JSON.stringify(group.title)} requires at least one selection`,
+        );
+      }
+      if (group.selectionMode === "single" && uniqueSelected.length > 1) {
+        throw new WorkflowConflictError(
+          `option group ${JSON.stringify(group.title)} only allows a single selection`,
+        );
+      }
+      const optionById = new Map(group.options.map((opt) => [opt.id, opt]));
+      const note =
+        group.allowCustomNote && typeof request.customNotes[group.id] === "string"
+          ? request.customNotes[group.id]?.trim()
+          : "";
+      if (note) {
+        normalizedNotes[group.id] = note;
+      }
+      normalizedSelections[group.id] = uniqueSelected;
+
+      for (const optionId of uniqueSelected) {
+        const option = optionById.get(optionId);
+        if (!option) {
+          throw new WorkflowConflictError(
+            `unknown option ${JSON.stringify(optionId)} in group ${JSON.stringify(group.id)}`,
+          );
+        }
+        for (const op of option.operations) {
+          compiledOperations.push(note ? attachFineTuneNote(op, group.title, note) : op);
+        }
+      }
+    }
+
+    for (const extraGoal of request.extraGoals) {
+      compiledOperations.push({ op: "add", goal: extraGoal });
+    }
+
+    const autoSelected = options.autoSelected === true;
+    const reason =
+      request.reason?.trim() ||
+      `Applied structured goal option set "${optionSet.title}" (${autoSelected ? "auto-selected recommended" : "user batch fine-tune"})`;
+
+    const updatedGoals =
+      compiledOperations.length > 0
+        ? this.reviseGoals(sessionId, {
+            operations: compiledOperations,
+            reason,
+            authoredBy: autoSelected ? "agent" : "user",
+            syncTasks: request.syncTasks,
+          })
+        : this.store.listGoals(sessionId);
+
+    const resolvedSet: GoalOptionSet = {
+      ...optionSet,
+      status: "applied",
+      selectedOptions: normalizedSelections,
+      customNotes: normalizedNotes,
+      autoSelected,
+      resolvedAt: Date.now(),
+    };
+    this.store.upsertGoalOptionSet(resolvedSet);
+    this.store.appendEvent(
+      sessionId,
+      this.store.getOrchestratorRunId(sessionId),
+      "GOAL_OPTIONS_APPLIED",
+      {
+        optionSetId: resolvedSet.id,
+        title: resolvedSet.title,
+        selections: normalizedSelections,
+        customNotes: normalizedNotes,
+        extraGoalsCount: request.extraGoals.length,
+        appliedOperationsCount: compiledOperations.length,
+        autoSelected,
+        reason,
+      },
+      { sourceClient: autoSelected ? "SYSTEM" : "VSCODE" },
+    );
+
+    const resolution: GoalOptionSetResolution = {
+      optionSet: resolvedSet,
+      applied: true,
+      autoSelected,
+      goals: updatedGoals,
+    };
+    const waiter = this.pendingOptionSets.get(optionSetId);
+    if (waiter) {
+      waiter.resolve(resolution);
+    }
+    return resolution;
+  }
+
+  dismissOptionSet(
+    sessionId: string,
+    optionSetId: string,
+    reason = "dismissed by user",
+  ): GoalOptionSetResolution {
+    this.store.getSession(sessionId);
+    const optionSet = this.store.getGoalOptionSet(sessionId, optionSetId);
+    if (optionSet.status !== "open") {
+      throw new WorkflowConflictError(
+        `goal option set ${JSON.stringify(optionSetId)} is already ${optionSet.status}`,
+      );
+    }
+    const dismissed: GoalOptionSet = {
+      ...optionSet,
+      status: "dismissed",
+      resolvedAt: Date.now(),
+    };
+    this.store.upsertGoalOptionSet(dismissed);
+    this.store.appendEvent(
+      sessionId,
+      this.store.getOrchestratorRunId(sessionId),
+      "GOAL_OPTIONS_APPLIED",
+      {
+        optionSetId: dismissed.id,
+        title: dismissed.title,
+        dismissed: true,
+        reason,
+      },
+    );
+    const resolution: GoalOptionSetResolution = {
+      optionSet: dismissed,
+      applied: false,
+      autoSelected: false,
+      goals: this.store.listGoals(sessionId),
+    };
+    const waiter = this.pendingOptionSets.get(optionSetId);
+    if (waiter) {
+      waiter.resolve(resolution);
+    }
+    return resolution;
   }
 
   setGoals(
@@ -498,4 +814,70 @@ export class LivingGoalService {
       };
     }
   }
+}
+
+function validateOptionGroups(groups: readonly GoalOptionGroup[]): void {
+  const groupIds = new Set<string>();
+  for (const group of groups) {
+    if (groupIds.has(group.id)) {
+      throw new WorkflowConflictError(`duplicate option group id ${JSON.stringify(group.id)}`);
+    }
+    groupIds.add(group.id);
+    const optionIds = new Set<string>();
+    for (const option of group.options) {
+      if (optionIds.has(option.id)) {
+        throw new WorkflowConflictError(
+          `duplicate option id ${JSON.stringify(option.id)} in group ${JSON.stringify(group.id)}`,
+        );
+      }
+      optionIds.add(option.id);
+    }
+  }
+}
+
+function buildRecommendedSelections(groups: readonly GoalOptionGroup[]): Record<string, string[]> {
+  const selections: Record<string, string[]> = {};
+  for (const group of groups) {
+    const recommended = group.options.filter((opt) => opt.recommended).map((opt) => opt.id);
+    if (group.selectionMode === "single") {
+      const picked = recommended[0] ?? (group.required ? group.options[0]?.id : undefined);
+      selections[group.id] = picked ? [picked] : [];
+    } else if (recommended.length > 0) {
+      selections[group.id] = recommended;
+    } else if (group.required && group.options[0]) {
+      selections[group.id] = [group.options[0].id];
+    } else {
+      selections[group.id] = [];
+    }
+  }
+  return selections;
+}
+
+function attachFineTuneNote(op: GoalRevisionOp, groupTitle: string, note: string): GoalRevisionOp {
+  const fineTuneCriterion = `Fine-tune (${groupTitle}): ${note}`;
+  if (op.op === "add") {
+    return {
+      ...op,
+      goal: {
+        ...op.goal,
+        acceptanceCriteria: [...op.goal.acceptanceCriteria, fineTuneCriterion],
+      },
+    };
+  }
+  if (op.op === "refine") {
+    return {
+      ...op,
+      acceptanceCriteria: [...(op.acceptanceCriteria ?? []), fineTuneCriterion],
+    };
+  }
+  if (op.op === "supersede" && op.replacement) {
+    return {
+      ...op,
+      replacement: {
+        ...op.replacement,
+        acceptanceCriteria: [...op.replacement.acceptanceCriteria, fineTuneCriterion],
+      },
+    };
+  }
+  return op;
 }

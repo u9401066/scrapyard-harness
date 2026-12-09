@@ -38,6 +38,8 @@ function mapKind(eventType: EventRecord["eventType"]): UiNotification["kind"] {
     case "GOAL_REVISION_PROPOSED":
     case "GOAL_VERIFIED":
     case "GOAL_SUPERSEDED":
+    case "GOAL_OPTIONS_PROPOSED":
+    case "GOAL_OPTIONS_APPLIED":
       return "goal.updated";
     case "APPROVAL_REQUESTED":
       return "approval.requested";
@@ -67,7 +69,9 @@ function summarizeEvent(event: EventRecord): string {
     case "GOAL_VERIFIED":
     case "GOAL_SUPERSEDED":
     case "GOAL_REVISION_PROPOSED":
-      return `${event.eventType}: ${String(payload.reason ?? payload.title ?? payload.goalId ?? "")}`;
+    case "GOAL_OPTIONS_PROPOSED":
+    case "GOAL_OPTIONS_APPLIED":
+      return `${event.eventType}: ${String(payload.reason ?? payload.title ?? payload.goalId ?? payload.optionSetId ?? "")}`;
     case "SUBAGENT_DISPATCHED":
       return `Dispatched ${String(payload.definition ?? payload.role ?? "subagent")}`;
     case "SUBAGENT_RESULT":

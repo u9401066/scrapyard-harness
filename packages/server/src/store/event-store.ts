@@ -16,6 +16,8 @@ import {
   eventSchema,
   evolutionProposalSchema,
   evolutionReplaySchema,
+  type GoalOptionSet,
+  goalOptionSetSchema,
   HARNESS_VERSION,
   type PlanSpec,
   planSpecSchema,
@@ -1203,6 +1205,90 @@ export class EventStore {
         }
       }
     });
+  }
+
+  upsertGoalOptionSet(optionSet: GoalOptionSet): GoalOptionSet {
+    this.database
+      .prepare(
+        `INSERT INTO goal_option_sets (
+          id, session_id, title, summary, proposed_by, groups_json,
+          status, selected_options_json, custom_notes_json,
+          auto_selected, created_at, resolved_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title = excluded.title,
+          summary = excluded.summary,
+          groups_json = excluded.groups_json,
+          status = excluded.status,
+          selected_options_json = excluded.selected_options_json,
+          custom_notes_json = excluded.custom_notes_json,
+          auto_selected = excluded.auto_selected,
+          resolved_at = excluded.resolved_at`,
+      )
+      .run(
+        optionSet.id,
+        optionSet.sessionId,
+        optionSet.title,
+        optionSet.summary,
+        optionSet.proposedBy,
+        canonicalJson(optionSet.groups),
+        optionSet.status,
+        optionSet.selectedOptions ? canonicalJson(optionSet.selectedOptions) : null,
+        optionSet.customNotes ? canonicalJson(optionSet.customNotes) : null,
+        optionSet.autoSelected ? 1 : 0,
+        optionSet.createdAt,
+        optionSet.resolvedAt,
+      );
+    return optionSet;
+  }
+
+  listGoalOptionSets(sessionId: string, onlyOpen = false): GoalOptionSet[] {
+    const rows = this.database
+      .prepare(
+        `SELECT * FROM goal_option_sets
+         WHERE session_id = ? ${onlyOpen ? "AND status = 'open'" : ""}
+         ORDER BY created_at`,
+      )
+      .all(sessionId) as {
+      id: string;
+      session_id: string;
+      title: string;
+      summary: string;
+      proposed_by: string;
+      groups_json: string;
+      status: string;
+      selected_options_json: string | null;
+      custom_notes_json: string | null;
+      auto_selected: number;
+      created_at: number;
+      resolved_at: number | null;
+    }[];
+    return rows.map((row) =>
+      goalOptionSetSchema.parse({
+        id: row.id,
+        sessionId: row.session_id,
+        title: row.title,
+        summary: row.summary,
+        proposedBy: row.proposed_by,
+        groups: JSON.parse(row.groups_json),
+        status: row.status,
+        selectedOptions: row.selected_options_json ? JSON.parse(row.selected_options_json) : null,
+        customNotes: row.custom_notes_json ? JSON.parse(row.custom_notes_json) : null,
+        autoSelected: row.auto_selected === 1,
+        createdAt: row.created_at,
+        resolvedAt: row.resolved_at,
+      }),
+    );
+  }
+
+  getGoalOptionSet(sessionId: string, optionSetId: string): GoalOptionSet {
+    const found = this.listGoalOptionSets(sessionId).find((item) => item.id === optionSetId);
+    if (!found) {
+      throw new StoreError(
+        `goal option set ${JSON.stringify(optionSetId)} was not found in session ${JSON.stringify(sessionId)}`,
+      );
+    }
+    return found;
   }
 
   private evolutionProposalFromRow(row: EvolutionProposalRow): EvolutionProposal {

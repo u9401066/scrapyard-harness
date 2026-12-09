@@ -16,6 +16,13 @@
       "implementation": "scrapyard.goals.propose_revision"
     },
     {
+      "name": "goals.propose_options",
+      "group": "search",
+      "readOnly": false,
+      "roles": ["explorer", "coder", "verifier"],
+      "implementation": "scrapyard.goals.propose_options"
+    },
+    {
       "name": "goals.verify_subgoal",
       "group": "search",
       "readOnly": true,

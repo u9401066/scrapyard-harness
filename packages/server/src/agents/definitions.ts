@@ -28,6 +28,7 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
       "skills.activate",
       "goals.inspect",
       "goals.propose_revision",
+      "goals.propose_options",
     ],
     modelRoute: "explorer",
     systemPrompt:
@@ -66,6 +67,7 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
       "mcp.call",
       "goals.inspect",
       "goals.propose_revision",
+      "goals.propose_options",
       "goals.verify_subgoal",
     ],
     modelRoute: "coder",
@@ -96,6 +98,7 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
       "skills.activate",
       "goals.inspect",
       "goals.propose_revision",
+      "goals.propose_options",
       "goals.verify_subgoal",
     ],
     modelRoute: "verifier",

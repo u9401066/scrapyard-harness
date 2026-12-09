@@ -24,6 +24,7 @@ toolNames:
   - skills.activate
   - goals.inspect
   - goals.propose_revision
+  - goals.propose_options
   - goals.verify_subgoal
 modelRoute: verifier
 maxParallel: 1

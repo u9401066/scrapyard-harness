@@ -3,6 +3,7 @@ import {
   goalInspectInputSchema,
   goalProposeRevisionInputSchema,
   goalVerifyInputSchema,
+  proposeGoalOptionsInputSchema,
 } from "@scrapyard/protocol";
 import { z } from "zod";
 import type { LivingGoalService } from "../goals/service.js";
@@ -34,6 +35,25 @@ export function registerGoalModePlugin(bus: PluginBus, service: LivingGoalServic
         inputSchema: z.toJSONSchema(goalProposeRevisionInputSchema) as Record<string, unknown>,
         execute: (arguments_, scope) =>
           service.proposeAgentRevision(scope, goalProposeRevisionInputSchema.parse(arguments_)),
+      },
+      {
+        name: "goals.propose_options",
+        implementation: "scrapyard.goals.propose_options",
+        group: "search",
+        description:
+          "Present structured goal option groups (single/multi-choice with recommended defaults and custom fine-tuning) for batch user calibration; pauses interactively and auto-selects recommended options on 24/7 timeout",
+        readOnly: false,
+        roles: ["explorer", "coder", "verifier"],
+        inputSchema: z.toJSONSchema(proposeGoalOptionsInputSchema) as Record<string, unknown>,
+        execute: (arguments_, scope) =>
+          service.proposeOptionSet(
+            scope.sessionId,
+            scope.agentRunId,
+            scope.role === "explorer" || scope.role === "coder" || scope.role === "verifier"
+              ? scope.role
+              : "coder",
+            proposeGoalOptionsInputSchema.parse(arguments_),
+          ),
       },
       {
         name: "goals.verify_subgoal",

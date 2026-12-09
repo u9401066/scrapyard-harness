@@ -78,7 +78,12 @@ const BUNDLE_TOOLS: Record<ToolBundleName, readonly string[]> = {
     "git.commit",
   ],
   github: ["github.issue_read", "github.pr_checks", "github.pr_create"],
-  goals: ["goals.inspect", "goals.propose_revision", "goals.verify_subgoal"],
+  goals: [
+    "goals.inspect",
+    "goals.propose_revision",
+    "goals.propose_options",
+    "goals.verify_subgoal",
+  ],
   "interactive-shell": ["terminal.session"],
   mcp: ["mcp.call"],
 };

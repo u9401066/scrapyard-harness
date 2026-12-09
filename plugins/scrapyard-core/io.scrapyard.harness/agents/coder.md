@@ -34,6 +34,7 @@ toolNames:
   - mcp.call
   - goals.inspect
   - goals.propose_revision
+  - goals.propose_options
   - goals.verify_subgoal
 modelRoute: coder
 maxParallel: 2
