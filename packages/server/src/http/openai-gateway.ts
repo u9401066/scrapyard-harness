@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { ChatCompletionRequest, Session } from "@scrapyard/protocol";
+import { type ChatCompletionRequest, type Session, thinkingLevelSchema } from "@scrapyard/protocol";
 import type { MultiAgentScheduler } from "../agents/multi-agent.js";
+import type { SessionControlService } from "../control/service.js";
 import { WorkflowConflictError } from "../errors.js";
+import type { LivingGoalService } from "../goals/service.js";
 import type { SkillRuntime } from "../skills/runtime.js";
 import type { EventStore } from "../store/event-store.js";
 import type { WorkflowEngine } from "../workflow/engine.js";
@@ -18,6 +20,8 @@ export class OpenAiCompatibilityGateway {
     private readonly workflow: WorkflowEngine,
     private readonly skills: SkillRuntime,
     private readonly multiAgent?: MultiAgentScheduler,
+    private readonly controls?: SessionControlService,
+    private readonly goals?: LivingGoalService | null,
   ) {}
 
   async handle(request: ChatCompletionRequest, headerChatId?: string): Promise<ChatGatewayResult> {
@@ -44,6 +48,28 @@ export class OpenAiCompatibilityGateway {
     content: string,
   ): Promise<{ session: Session; content: string }> {
     const trimmed = content.trim();
+    if (trimmed === "/help") {
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: details(
+          "Scrapyard Slash Commands",
+          [
+            "- `/plan <objective>` — Generate a PlanSpec in PLAN mode",
+            "- `/approve` | `/reject` — Approve or reject pending Plan",
+            "- `/act` — Execute ready tasks in ACT mode",
+            "- `/steer <msg>` — Immediate mid-loop steering on next turn",
+            "- `/queue <msg>` | `/queue` | `/queue clear` — Queue non-interrupting follow-up prompts",
+            "- `/pause` | `/continue` | `/stop` — Pause safely, resume/continue, or stop execution",
+            "- `/now` (`/answer`) — Interrupt thinking and answer immediately",
+            "- `/think <off|low|medium|high|max>` | `/more` — Set thinking level or boost thinking budget",
+            "- `/retry [taskId]` — Reset blocked task(s) and retry",
+            "- `/goal <title>` | `/goals` — Add or list living multi-goals",
+            "- `/ultracode [objective]` — Full-power thorough + max thinking + Best-of-N mode",
+            "- `/compact` | `/undo` | `/rollback <sha>` | `/status` | `/tasks` | `/skills`",
+          ].join("\n"),
+        ),
+      };
+    }
     if (trimmed === "/sessions") {
       const current = this.workflow.getSession(sessionId);
       const sessions = this.workflow
@@ -118,6 +144,210 @@ export class OpenAiCompatibilityGateway {
         content: `Plan rejected. Session \`${session.id}\` remains in **PLAN** mode.`,
       };
     }
+    if (trimmed === "/stop" || trimmed === "/cancel") {
+      const res = this.multiAgent?.cancel(sessionId) ?? { sessionId, cancelled: false };
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: res.cancelled
+          ? `Stopped active execution on session \`${sessionId}\`.`
+          : `Session \`${sessionId}\` had no active run; pause state cleared.`,
+      };
+    }
+    if (trimmed.startsWith("/pause")) {
+      const reason = trimmed.replace(/^\/pause(?:\s+|$)/, "").trim() || undefined;
+      const state = this.controls?.pause(sessionId, reason);
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: `Session \`${sessionId}\` paused${state ? ` (thinking=${state.thinkingLevel}, queue=${state.queuedCount})` : ""}. Send \`/continue\` to resume.`,
+      };
+    }
+    if (trimmed === "/continue" || trimmed === "/resume") {
+      if (!this.multiAgent) {
+        this.controls?.resume(sessionId, true);
+        return {
+          session: this.workflow.getSession(sessionId),
+          content: `Session \`${sessionId}\` resumed.`,
+        };
+      }
+      const res = await this.multiAgent.continueExecution(sessionId);
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: res.resumedFromPause
+          ? `Resumed paused execution on session \`${sessionId}\`.`
+          : `Continued session \`${sessionId}\` (dequeued ${res.dequeuedPrompts} queued prompt(s), completed ${res.execution?.completedTaskIds.length ?? 0} task(s)).`,
+      };
+    }
+    if (trimmed.startsWith("/retry")) {
+      const arg = trimmed.replace(/^\/retry(?:\s+|$)/, "").trim() || undefined;
+      if (!this.multiAgent) {
+        throw new WorkflowConflictError("multi-agent scheduler is not configured");
+      }
+      const res = await this.multiAgent.retryTasks(sessionId, {
+        ...(arg ? { taskId: arg } : {}),
+        bumpThinking: true,
+        execute: true,
+      });
+      return {
+        session: this.workflow.getSession(sessionId),
+        content:
+          res.retriedTaskIds.length > 0
+            ? `Retried ${res.retriedTaskIds.length} blocked task(s) (completed ${res.execution?.completedTaskIds.length ?? 0}).`
+            : `No blocked tasks found to retry on session \`${sessionId}\`.`,
+      };
+    }
+    if (trimmed.startsWith("/now") || trimmed.startsWith("/answer")) {
+      const note = trimmed.replace(/^\/(?:now|answer)(?:\s+|$)/, "").trim() || undefined;
+      this.controls?.requestAnswerNow(sessionId, note);
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: `Immediate answer requested on session \`${sessionId}\` (thinking interrupted / tools disabled for next response).`,
+      };
+    }
+    if (trimmed.startsWith("/think")) {
+      const rawLevel = trimmed
+        .replace(/^\/think(?:ing)?(?:\s+|$)/, "")
+        .trim()
+        .toLowerCase();
+      const level = thinkingLevelSchema.parse(rawLevel);
+      const state = this.controls?.setThinkingLevel(sessionId, level);
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: `Thinking level for session \`${sessionId}\` set to **${state?.thinkingLevel ?? level}**.`,
+      };
+    }
+    if (trimmed.startsWith("/more")) {
+      const note = trimmed.replace(/^\/more(?:\s+|$)/, "").trim() || undefined;
+      const state = this.controls?.moreThinking(sessionId, note);
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: `Boosted thinking for session \`${sessionId}\` -> **${state?.thinkingLevel ?? "high"}** (+${state?.thinkingBudgetBoostChars ?? 8_000} chars budget).`,
+      };
+    }
+    if (trimmed.startsWith("/ultracode")) {
+      const arg = trimmed.replace(/^\/ultracode(?:\s+|$)/, "").trim();
+      const disabling = arg.toLowerCase() === "off" || arg.toLowerCase() === "false";
+      const state = this.controls?.setUltracode(sessionId, !disabling);
+      if (!disabling && arg && arg.toLowerCase() !== "on" && arg.toLowerCase() !== "true") {
+        const plan = await this.workflow.generatePlan(sessionId, arg);
+        return {
+          session: this.workflow.getSession(sessionId),
+          content: details(
+            `UltraCode enabled (thinking=${state?.thinkingLevel ?? "max"}) — PlanSpec ready`,
+            plan.tasks.map((task) => `- ${task.title}`).join("\n"),
+          ),
+        };
+      }
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: disabling
+          ? `UltraCode disabled on session \`${sessionId}\`.`
+          : `**UltraCode enabled** on session \`${sessionId}\` (thorough Best-of-N + max thinking + 4 repair rounds).`,
+      };
+    }
+    if (trimmed.startsWith("/steer")) {
+      const body = trimmed.replace(/^\/steer(?:\s+|$)/, "").trim();
+      if (!body) {
+        throw new WorkflowConflictError("/steer requires steering text");
+      }
+      await this.workflow.steer(sessionId, body, "OPEN_WEBUI");
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: `Steering message recorded for session \`${sessionId}\`.`,
+      };
+    }
+    if (trimmed === "/queue" || trimmed === "/queue list") {
+      const items = this.controls?.listQueue(sessionId, true) ?? [];
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: details(
+          `Queued follow-up prompts (${items.length})`,
+          items.length > 0
+            ? items.map((item, idx) => `${idx + 1}. ${item.content}`).join("\n")
+            : "Queue is empty.",
+        ),
+      };
+    }
+    if (trimmed === "/queue clear") {
+      const cleared = this.controls?.clearQueue(sessionId).cleared ?? 0;
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: `Cleared ${cleared} queued prompt(s) on session \`${sessionId}\`.`,
+      };
+    }
+    if (trimmed.startsWith("/queue ")) {
+      const body = trimmed.slice("/queue ".length).trim();
+      if (!body) {
+        throw new WorkflowConflictError("/queue requires follow-up prompt text");
+      }
+      const queued = this.controls?.enqueue(sessionId, body, "OPEN_WEBUI");
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: `Queued follow-up prompt \`${queued?.id ?? ""}\` for session \`${sessionId}\` (will run after active tasks finish).`,
+      };
+    }
+    if (trimmed === "/goals") {
+      const goals = this.goals?.listGoals(sessionId) ?? [];
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: details(
+          `Living Multi-Goals (${goals.length})`,
+          goals.length > 0
+            ? goals
+                .map(
+                  (goal) =>
+                    `- [${goal.status}] (r${goal.revision}, ${goal.verifierAgent}) ${goal.title}`,
+                )
+                .join("\n")
+            : "No living goals yet.",
+        ),
+      };
+    }
+    if (trimmed.startsWith("/goal ")) {
+      const title = trimmed.slice("/goal ".length).trim();
+      if (!title || !this.goals) {
+        throw new WorkflowConflictError("/goal requires a goal title and scrapyard-goal-mode");
+      }
+      const goals = this.goals.setGoals(sessionId, {
+        goals: [
+          {
+            title,
+            acceptanceCriteria: [],
+            priority: "normal",
+            verifierAgent: "verifier",
+            dependsOn: [],
+          },
+        ],
+        syncTasks: true,
+      });
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: `Added living sub-goal "${title}" (${goals.length} total goal(s) on session \`${sessionId}\`).`,
+      };
+    }
+    if (trimmed === "/compact") {
+      if (!this.multiAgent) {
+        throw new WorkflowConflictError("multi-agent scheduler is not configured");
+      }
+      const projection = await this.multiAgent.compactNow(sessionId);
+      return {
+        session: this.workflow.getSession(sessionId),
+        content: details(
+          `Context compacted (${projection.changedFiles.length} changed file(s))`,
+          projection.rendered.slice(0, 1_500),
+        ),
+      };
+    }
+    if (trimmed === "/undo") {
+      const latest = this.store.listCheckpoints(sessionId).at(-1);
+      if (!latest) {
+        throw new WorkflowConflictError("no Shadow Git checkpoint available to undo");
+      }
+      const session = await this.workflow.restoreCheckpoint(sessionId, latest.sha);
+      return {
+        session,
+        content: `Undid latest changes by restoring Shadow Git checkpoint \`${latest.sha}\` (${latest.label}).`,
+      };
+    }
     if (trimmed.startsWith("/rollback")) {
       const sha = trimmed.replace(/^\/rollback\s*/, "").trim();
       if (!sha) {
@@ -129,11 +359,17 @@ export class OpenAiCompatibilityGateway {
     if (trimmed === "/status") {
       const session = this.workflow.getSession(sessionId);
       const route = this.workflow.taskRoute(sessionId);
+      const ctrl = this.controls?.getState(sessionId);
+      const ctrlLine = ctrl
+        ? `Controls: paused=${ctrl.paused}, thinking=${ctrl.thinkingLevel}, ultracode=${ctrl.ultracode}, queued=${ctrl.queuedCount}`
+        : "";
       return {
         session,
         content: details(
           `Session ${session.workflowMode} / ${session.status}`,
-          [`Session ID: \`${session.id}\``, renderTaskRoute(route)].join("\n"),
+          [`Session ID: \`${session.id}\``, ctrlLine, renderTaskRoute(route)]
+            .filter(Boolean)
+            .join("\n"),
         ),
       };
     }

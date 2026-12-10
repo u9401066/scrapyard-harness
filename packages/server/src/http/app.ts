@@ -8,6 +8,7 @@ import {
   activateSkillRequestSchema,
   actRequestSchema,
   agentRunSchema,
+  answerNowRequestSchema,
   applyGoalOptionsRequestSchema,
   applyPatchInputSchema,
   applyPatchRequestSchema,
@@ -16,6 +17,7 @@ import {
   chatCompletionRequestSchema,
   checkpointSchema,
   createSessionRequestSchema,
+  enqueuePromptRequestSchema,
   eventQuerySchema,
   eventSchema,
   evolutionApplyRequestSchema,
@@ -37,6 +39,7 @@ import {
   lspProviderCatalogSchema,
   lspRefactorInputSchema,
   lspRefactorResultSchema,
+  moreThinkingRequestSchema,
   multiAgentResultSchema,
   mutationResultSchema,
   nodeExecRequestSchema,
@@ -44,12 +47,16 @@ import {
   pluginDiagnosticSchema,
   promptCatalogEntrySchema,
   proposeGoalOptionsInputSchema,
+  queuedPromptSchema,
   resolveInteractiveApprovalRequestSchema,
   restoreCheckpointRequestSchema,
+  retryTasksRequestSchema,
   reviseGoalsRequestSchema,
+  sessionControlStateSchema,
   sessionParamsSchema,
   sessionSchema,
   setGoalsRequestSchema,
+  setThinkingLevelRequestSchema,
   skillCatalogEntrySchema,
   steeringMessageSchema,
   steeringRequestSchema,
@@ -61,6 +68,7 @@ import {
   terminalResultSchema,
   termSessionInputSchema,
   toolResultSchema,
+  ultracodeRequestSchema,
 } from "@scrapyard/protocol";
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import Fastify from "fastify";
@@ -129,6 +137,8 @@ export function createApp(
     services.engine,
     services.skills,
     services.multiAgent,
+    services.controls,
+    services.goals,
   );
   const continuousRunner = settings.continuousEnabled
     ? new ContinuousRunner(services.store, services.multiAgent, {
@@ -1120,6 +1130,187 @@ export function createApp(
         request.body.approved,
         request.body.note,
       ),
+  );
+
+  app.get(
+    "/v1/sessions/:sessionId/controls",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        response: { 200: sessionControlStateSchema },
+      },
+    },
+    async (request) => services.controls.getState(request.params.sessionId),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/stop",
+    {
+      schema: {
+        params: sessionParamsSchema,
+      },
+    },
+    async (request) => services.multiAgent.cancel(request.params.sessionId),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/pause",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: z
+          .object({ reason: z.string().trim().max(1_000).optional() })
+          .strict()
+          .optional(),
+        response: { 200: sessionControlStateSchema },
+      },
+    },
+    async (request) => services.controls.pause(request.params.sessionId, request.body?.reason),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/continue",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: actRequestSchema.optional(),
+      },
+    },
+    async (request) =>
+      services.multiAgent.continueExecution(
+        request.params.sessionId,
+        request.body?.profile ? { profile: request.body.profile } : undefined,
+      ),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/retry",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: retryTasksRequestSchema.optional(),
+      },
+    },
+    async (request) =>
+      services.multiAgent.retryTasks(request.params.sessionId, {
+        ...(request.body?.taskId ? { taskId: request.body.taskId } : {}),
+        bumpThinking: request.body?.bumpThinking ?? false,
+        execute: request.body?.execute ?? true,
+      }),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/answer-now",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: answerNowRequestSchema.optional(),
+        response: { 200: sessionControlStateSchema },
+      },
+    },
+    async (request) =>
+      services.controls.requestAnswerNow(request.params.sessionId, request.body?.note),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/thinking",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: setThinkingLevelRequestSchema,
+        response: { 200: sessionControlStateSchema },
+      },
+    },
+    async (request) =>
+      services.controls.setThinkingLevel(request.params.sessionId, request.body.level),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/thinking/more",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: moreThinkingRequestSchema.optional(),
+        response: { 200: sessionControlStateSchema },
+      },
+    },
+    async (request) => services.controls.moreThinking(request.params.sessionId, request.body?.note),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/ultracode",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: ultracodeRequestSchema.optional(),
+      },
+    },
+    async (request) => {
+      const enabled = request.body?.enabled ?? true;
+      const controls = services.controls.setUltracode(request.params.sessionId, enabled);
+      if (enabled && request.body?.objective) {
+        const plan = await services.engine.generatePlan(
+          request.params.sessionId,
+          request.body.objective,
+        );
+        return { controls, plan };
+      }
+      return { controls, plan: null };
+    },
+  );
+
+  app.get(
+    "/v1/sessions/:sessionId/queue",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        querystring: z.object({ onlyQueued: z.coerce.boolean().optional() }).strict(),
+        response: { 200: z.array(queuedPromptSchema) },
+      },
+    },
+    async (request) =>
+      services.controls.listQueue(request.params.sessionId, request.query.onlyQueued !== false),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/queue",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: enqueuePromptRequestSchema,
+        response: { 201: queuedPromptSchema },
+      },
+    },
+    async (request, reply) =>
+      reply
+        .code(201)
+        .send(
+          services.controls.enqueue(
+            request.params.sessionId,
+            request.body.content,
+            request.body.sourceClient,
+          ),
+        ),
+  );
+
+  app.delete(
+    "/v1/sessions/:sessionId/queue",
+    {
+      schema: {
+        params: sessionParamsSchema,
+      },
+    },
+    async (request) => services.controls.clearQueue(request.params.sessionId),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/compact",
+    {
+      schema: {
+        params: sessionParamsSchema,
+      },
+    },
+    async (request) => services.multiAgent.compactNow(request.params.sessionId),
   );
 
   app.get("/v1/meta/metrics", { schema: { response: { 200: evolutionMetricSchema } } }, async () =>

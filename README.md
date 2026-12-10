@@ -64,8 +64,29 @@ meta-harness.ts Trace metrics, proposal, shadow replay, verified apply
 store/         SQLite WAL Event Store with transactional PubSub
 ```
 
-## Implemented v0.8 traits
+## Implemented v0.9 traits
 
+- **Complete User Control Plane (`SessionControlService` + REST + WS RPC + Open WebUI + `/monitor`):**
+  every common interactive coding-agent control works across all clients:
+  - **`steer` & `queue`**: immediate mid-loop steering (`POST /steer`, `/steer`)
+    vs. SQLite-backed non-interrupting FIFO follow-up prompt queue (`GET/POST/DELETE /queue`, `/queue`).
+  - **`pause` / `continue` / `stop`**: cooperative pause at safe step boundaries
+    without discarding progress (`POST /pause`, `/pause`), resume/continue
+    draining pending tasks & queued prompts (`POST /continue`, `/continue`), and
+    clean abort (`POST /stop` / `/cancel`, `/stop`).
+  - **`thinking level` & `more thinking`**: dynamic per-session thinking control
+    (`off | low | medium | high | max` via `POST /thinking`, `/think <level>`)
+    mapping to `reasoning_effort` + `chat_template_kwargs.enable_thinking` and
+    live watchdog budget, plus one-click **`More Thinking +`** (`POST /thinking/more`, `/more`)
+    that steps up thinking level, adds `+8,000` chars budget, and injects a deep-analysis nudge.
+  - **`Answer Now` (`立刻回答`)**: `POST /answer-now` (`/now` / `/answer`) cleanly
+    interrupts an in-flight reasoning stream and forces an immediate final
+    response with tools disabled using current evidence.
+  - **`retry` & `ultracode` & `compact` & `undo`**: reset and re-run blocked
+    tasks (`POST /retry`, `/retry`), full-power **UltraCode** mode
+    (`POST /ultracode`, `/ultracode` → `thorough` + Best-of-N + `max` thinking +
+    4 repair rounds), manual context projection (`POST /compact`, `/compact`),
+    and one-command latest Shadow Git restore (`/undo`).
 - **Real-Time Reasoning & Terminal Delta Streaming (`DeltaBus`):** incremental
   Web Streams SSE parsing extracts `delta.reasoning_content` / `delta.reasoning`
   and inline `<think>...</think>` blocks token-by-token, streaming
@@ -262,7 +283,19 @@ After approval:
 ```text
 POST /v1/sessions/:id/approval                         {"approved":true}
 POST /v1/sessions/:id/act                              {"profile":"adaptive"} # fast | adaptive | thorough
-POST /v1/sessions/:id/cancel                           # Abort in-flight execution cleanly
+GET  /v1/sessions/:id/controls                         # Inspect pause/thinking/ultracode/queue state
+POST /v1/sessions/:id/pause                            {"reason":"..."} # Cooperative safe-boundary pause
+POST /v1/sessions/:id/continue                         {} # Resume paused work & drain queued prompts
+POST /v1/sessions/:id/stop                             # Abort in-flight execution cleanly (alias: /cancel)
+POST /v1/sessions/:id/retry                            {"bumpThinking":true,"execute":true}
+POST /v1/sessions/:id/answer-now                       {"note":"..."} # Interrupt thinking & force final answer
+POST /v1/sessions/:id/thinking                         {"level":"high"} # off | low | medium | high | max
+POST /v1/sessions/:id/thinking/more                    {"note":"..."} # Step up thinking level & +8k budget
+POST /v1/sessions/:id/ultracode                        {"enabled":true} # Thorough + max thinking + Best-of-N
+GET  /v1/sessions/:id/queue                            # List non-interrupting follow-up prompt queue
+POST /v1/sessions/:id/queue                            {"content":"...","sourceClient":"VSCODE"}
+DELETE /v1/sessions/:id/queue                          # Clear queued prompts
+POST /v1/sessions/:id/compact                          # Manual deterministic working-state projection
 POST /v1/sessions/:id/fork                             {"checkpointSha":"..."} # Atomic state + worktree fork
 POST /v1/sessions/:id/steer                            {"content":"..."}
 GET  /v1/sessions/:id/goals                            # Inspect living sub-goals

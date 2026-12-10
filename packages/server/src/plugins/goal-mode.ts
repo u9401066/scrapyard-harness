@@ -11,7 +11,7 @@ import type { LivingGoalService } from "../goals/service.js";
 export function registerGoalModePlugin(bus: PluginBus, service: LivingGoalService): void {
   bus.register({
     name: "scrapyard.goals",
-    version: "0.8.0",
+    version: "0.9.0",
     tools: [
       {
         name: "goals.inspect",

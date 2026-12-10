@@ -21,6 +21,8 @@ import {
   HARNESS_VERSION,
   type PlanSpec,
   planSpecSchema,
+  type QueuedPrompt,
+  queuedPromptSchema,
   type Session,
   type SessionStatus,
   type SteeringMessage,
@@ -1289,6 +1291,166 @@ export class EventStore {
       );
     }
     return found;
+  }
+
+  enqueuePrompt(
+    sessionId: string,
+    sourceClient: "OPEN_WEBUI" | "VSCODE" | "SYSTEM",
+    content: string,
+  ): QueuedPrompt {
+    const id = randomUUID();
+    const createdAt = Date.now();
+    return this.transaction(() => {
+      this.database
+        .prepare(
+          `INSERT INTO queued_prompts (
+            id, session_id, source_client, content, status, created_at, dispatched_at
+          ) VALUES (?, ?, ?, ?, 'queued', ?, NULL)`,
+        )
+        .run(id, sessionId, sourceClient, content, createdAt);
+      this.appendEventLocked(
+        sessionId,
+        this.getOrchestratorRunId(sessionId),
+        "PROMPT_QUEUED",
+        { promptId: id, sourceClient, content },
+        { sourceClient },
+      );
+      return queuedPromptSchema.parse({
+        id,
+        sessionId,
+        sourceClient,
+        content,
+        status: "queued",
+        createdAt,
+        dispatchedAt: null,
+      });
+    });
+  }
+
+  listQueuedPrompts(sessionId: string, onlyQueued = true): QueuedPrompt[] {
+    const rows = this.database
+      .prepare(
+        `SELECT * FROM queued_prompts
+         WHERE session_id = ? ${onlyQueued ? "AND status = 'queued'" : ""}
+         ORDER BY created_at`,
+      )
+      .all(sessionId) as {
+      id: string;
+      session_id: string;
+      source_client: string;
+      content: string;
+      status: string;
+      created_at: number;
+      dispatched_at: number | null;
+    }[];
+    return rows.map((row) =>
+      queuedPromptSchema.parse({
+        id: row.id,
+        sessionId: row.session_id,
+        sourceClient: row.source_client,
+        content: row.content,
+        status: row.status,
+        createdAt: row.created_at,
+        dispatchedAt: row.dispatched_at,
+      }),
+    );
+  }
+
+  dequeueNextPrompt(sessionId: string): QueuedPrompt | null {
+    return this.transaction(() => {
+      const next = this.listQueuedPrompts(sessionId, true)[0];
+      if (!next) {
+        return null;
+      }
+      const dispatchedAt = Date.now();
+      this.database
+        .prepare("UPDATE queued_prompts SET status = 'dispatched', dispatched_at = ? WHERE id = ?")
+        .run(dispatchedAt, next.id);
+      this.appendEventLocked(
+        sessionId,
+        this.getOrchestratorRunId(sessionId),
+        "PROMPT_DEQUEUED",
+        { promptId: next.id, content: next.content },
+        { sourceClient: next.sourceClient },
+      );
+      return {
+        ...next,
+        status: "dispatched",
+        dispatchedAt,
+      };
+    });
+  }
+
+  clearQueuedPrompts(sessionId: string): number {
+    return this.transaction(() => {
+      const result = this.database
+        .prepare(
+          "UPDATE queued_prompts SET status = 'cancelled', dispatched_at = ? WHERE session_id = ? AND status = 'queued'",
+        )
+        .run(Date.now(), sessionId);
+      const cleared = Number(result.changes);
+      if (cleared > 0) {
+        this.appendEventLocked(sessionId, this.getOrchestratorRunId(sessionId), "PROMPT_DEQUEUED", {
+          cleared,
+          cancelled: true,
+        });
+      }
+      return cleared;
+    });
+  }
+
+  appendFollowUpTask(
+    sessionId: string,
+    title: string,
+    verification = "Verify queued follow-up",
+  ): TaskRecord {
+    const taskId = randomUUID();
+    const now = Date.now();
+    return this.transaction(() => {
+      this.database
+        .prepare(
+          `INSERT INTO tasks (
+            id, session_id, assigned_run_id, title, status,
+            artifact_json, attempt, error, updated_at
+          ) VALUES (?, ?, NULL, ?, 'PENDING', ?, 0, NULL, ?)`,
+        )
+        .run(taskId, sessionId, title, canonicalJson({ verification, queuedFollowUp: true }), now);
+      this.appendEventLocked(sessionId, this.getOrchestratorRunId(sessionId), "TASK_UPDATED", {
+        taskId,
+        status: "PENDING",
+        queuedFollowUp: true,
+      });
+      const created = this.listTasks(sessionId).find((t) => t.id === taskId);
+      if (!created) {
+        throw new StoreError("failed to persist follow-up task");
+      }
+      return created;
+    });
+  }
+
+  resetBlockedTasks(sessionId: string, taskId?: string): TaskRecord[] {
+    return this.transaction(() => {
+      const candidates = this.listTasks(sessionId).filter(
+        (task) => task.status === "BLOCKED" && (!taskId || task.id === taskId),
+      );
+      const now = Date.now();
+      for (const [index, task] of candidates.entries()) {
+        this.database
+          .prepare(
+            `UPDATE tasks
+             SET status = 'PENDING', assigned_run_id = NULL, lease_expires_at = NULL,
+                 error = NULL, updated_at = ?
+             WHERE id = ? AND session_id = ?`,
+          )
+          .run(now + index, task.id, sessionId);
+        this.appendEventLocked(sessionId, this.getOrchestratorRunId(sessionId), "TASK_RETRIED", {
+          taskId: task.id,
+          title: task.title,
+          previousError: task.error,
+        });
+      }
+      return this.listTasks(sessionId).filter((t) => candidates.some((c) => c.id === t.id));
+    });
   }
 
   private evolutionProposalFromRow(row: EvolutionProposalRow): EvolutionProposal {

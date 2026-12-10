@@ -311,7 +311,7 @@ export class McpHub implements ExternalCapabilityProvider {
     const transport = await this.transport(server);
     const client = new Client({
       name: "scrapyard-harness",
-      version: "0.8.0",
+      version: "0.9.0",
     });
     try {
       await client.connect(transport);

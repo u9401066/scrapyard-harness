@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export * from "./tools/code-search.js";
+export * from "./tools/controls.js";
 export * from "./tools/git-workflow.js";
 export * from "./tools/goals.js";
 export * from "./tools/hygiene.js";
@@ -9,7 +10,7 @@ export * from "./tools/mutate.js";
 export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.8.0" as const;
+export const HARNESS_VERSION = "0.9.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -46,6 +47,8 @@ export const eventTypeSchema = z.enum([
   "SESSION_CREATED",
   "SESSION_FORKED",
   "SESSION_CANCELLED",
+  "SESSION_PAUSED",
+  "SESSION_RESUMED",
   "MODEL_REQUESTED",
   "PLAN_CREATED",
   "PLAN_APPROVED",
@@ -59,6 +62,12 @@ export const eventTypeSchema = z.enum([
   "GOAL_OPTIONS_APPLIED",
   "REASONING_CHECKPOINT",
   "REASONING_ASSISTED",
+  "PROMPT_QUEUED",
+  "PROMPT_DEQUEUED",
+  "THINKING_UPDATED",
+  "ANSWER_NOW_REQUESTED",
+  "TASK_RETRIED",
+  "ULTRACODE_ENABLED",
   "APPROVAL_REQUESTED",
   "APPROVAL_RESOLVED",
   "USER_STEERED",

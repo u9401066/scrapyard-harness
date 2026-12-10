@@ -78,6 +78,24 @@ function summarizeEvent(event: EventRecord): string {
       return `Reasoning checkpoint: ${String(payload.hypothesis ?? "")}`;
     case "REASONING_ASSISTED":
       return `Reasoning assist (${String(payload.stage ?? "live")}): ${String((payload.advice as { hint?: string } | undefined)?.hint ?? "")}`;
+    case "SESSION_PAUSED":
+      return `Session paused${payload.reason ? `: ${String(payload.reason)}` : ""}`;
+    case "SESSION_RESUMED":
+      return "Session resumed";
+    case "PROMPT_QUEUED":
+      return `Queued follow-up: ${String(payload.content ?? "").slice(0, 120)}`;
+    case "PROMPT_DEQUEUED":
+      return payload.cancelled === true
+        ? `Cleared ${String(payload.cleared ?? 0)} queued prompt(s)`
+        : `Dispatched queued prompt: ${String(payload.content ?? "").slice(0, 120)}`;
+    case "THINKING_UPDATED":
+      return `Thinking level -> ${String(payload.level ?? "medium")}`;
+    case "ANSWER_NOW_REQUESTED":
+      return "Answer Now requested by user";
+    case "TASK_RETRIED":
+      return `Retrying task: ${String(payload.title ?? payload.taskId ?? "")}`;
+    case "ULTRACODE_ENABLED":
+      return payload.enabled === true ? "UltraCode mode enabled" : "UltraCode mode disabled";
     case "SUBAGENT_DISPATCHED":
       return `Dispatched ${String(payload.definition ?? payload.role ?? "subagent")}`;
     case "SUBAGENT_RESULT":

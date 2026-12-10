@@ -2,7 +2,7 @@
   "name": "@scrapyard/vscode-client",
   "displayName": "Scrapyard Harness",
   "description": "Native VS Code node for scrapyard-harness sessions",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "license": "Apache-2.0",
   "publisher": "scrapyard",
@@ -19,6 +19,16 @@
     "onCommand:scrapyard.actSession",
     "onCommand:scrapyard.syncToWorkspace",
     "onCommand:scrapyard.steerSession",
+    "onCommand:scrapyard.queuePrompt",
+    "onCommand:scrapyard.pauseSession",
+    "onCommand:scrapyard.continueSession",
+    "onCommand:scrapyard.stopSession",
+    "onCommand:scrapyard.retryTasks",
+    "onCommand:scrapyard.answerNow",
+    "onCommand:scrapyard.setThinkingLevel",
+    "onCommand:scrapyard.moreThinking",
+    "onCommand:scrapyard.toggleUltracode",
+    "onCommand:scrapyard.compactSession",
     "onCommand:scrapyard.approvePlan",
     "onCommand:scrapyard.restoreCheckpoint",
     "onView:scrapyard.taskRoute"
@@ -49,6 +59,46 @@
       {
         "command": "scrapyard.steerSession",
         "title": "Scrapyard: Steer Session"
+      },
+      {
+        "command": "scrapyard.queuePrompt",
+        "title": "Scrapyard: Queue Follow-Up Prompt"
+      },
+      {
+        "command": "scrapyard.pauseSession",
+        "title": "Scrapyard: Pause Session"
+      },
+      {
+        "command": "scrapyard.continueSession",
+        "title": "Scrapyard: Continue / Resume Session"
+      },
+      {
+        "command": "scrapyard.stopSession",
+        "title": "Scrapyard: Stop / Cancel Session"
+      },
+      {
+        "command": "scrapyard.retryTasks",
+        "title": "Scrapyard: Retry Blocked Tasks"
+      },
+      {
+        "command": "scrapyard.answerNow",
+        "title": "Scrapyard: Answer Now (Interrupt Thinking)"
+      },
+      {
+        "command": "scrapyard.setThinkingLevel",
+        "title": "Scrapyard: Set Thinking Level"
+      },
+      {
+        "command": "scrapyard.moreThinking",
+        "title": "Scrapyard: More Thinking +"
+      },
+      {
+        "command": "scrapyard.toggleUltracode",
+        "title": "Scrapyard: Toggle UltraCode Mode"
+      },
+      {
+        "command": "scrapyard.compactSession",
+        "title": "Scrapyard: Compact Context"
       },
       {
         "command": "scrapyard.approvePlan",
@@ -89,8 +139,8 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@scrapyard/client": "0.8.0",
-    "@scrapyard/protocol": "0.8.0",
+    "@scrapyard/client": "0.9.0",
+    "@scrapyard/protocol": "0.9.0",
     "ws": "^8.18.3"
   },
   "devDependencies": {

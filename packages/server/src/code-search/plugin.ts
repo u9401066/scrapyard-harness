@@ -15,7 +15,7 @@ export function registerCodeSearchPlugin(bus: PluginBus, service: CodeSearchServ
 function codeSearchPlugin(service: CodeSearchService): DshPlugin {
   return {
     name: "scrapyard.code-search",
-    version: "0.8.0",
+    version: "0.9.0",
     tools: [
       {
         name: "code_search.repo_map",

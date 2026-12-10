@@ -26,9 +26,13 @@ import {
   type PromptCatalogEntry,
   planSpecSchema,
   promptCatalogEntrySchema,
+  type QueuedPrompt,
+  queuedPromptSchema,
   type Session,
+  type SessionControlState,
   type SkillCatalogEntry,
   type SteeringMessage,
+  sessionControlStateSchema,
   sessionSchema,
   skillCatalogEntrySchema,
   steeringMessageSchema,
@@ -36,6 +40,7 @@ import {
   type TermExecInput,
   type TerminalResult,
   type TermSessionInput,
+  type ThinkingLevel,
   type ToolResult,
   taskRouteSchema,
   terminalResultSchema,
@@ -188,6 +193,123 @@ export class ScrapyardClient {
       method: "POST",
       body: JSON.stringify({ content, sourceClient: "VSCODE" }),
     });
+  }
+
+  async controls(sessionId: string): Promise<SessionControlState> {
+    return this.request(`/v1/sessions/${sessionId}/controls`, sessionControlStateSchema, {});
+  }
+
+  async pause(sessionId: string, reason?: string): Promise<SessionControlState> {
+    return this.request(`/v1/sessions/${sessionId}/pause`, sessionControlStateSchema, {
+      method: "POST",
+      body: JSON.stringify(reason ? { reason } : {}),
+    });
+  }
+
+  async continueSession(
+    sessionId: string,
+    profile?: "fast" | "adaptive" | "thorough",
+  ): Promise<unknown> {
+    return this.request(
+      `/v1/sessions/${sessionId}/continue`,
+      { parse: (value: unknown) => value },
+      {
+        method: "POST",
+        body: JSON.stringify(profile ? { profile } : {}),
+      },
+    );
+  }
+
+  async stop(sessionId: string): Promise<unknown> {
+    return this.request(
+      `/v1/sessions/${sessionId}/stop`,
+      { parse: (value: unknown) => value },
+      { method: "POST" },
+    );
+  }
+
+  async retry(
+    sessionId: string,
+    options?: { taskId?: string; bumpThinking?: boolean; execute?: boolean },
+  ): Promise<unknown> {
+    return this.request(
+      `/v1/sessions/${sessionId}/retry`,
+      { parse: (value: unknown) => value },
+      {
+        method: "POST",
+        body: JSON.stringify(options ?? {}),
+      },
+    );
+  }
+
+  async answerNow(sessionId: string, note?: string): Promise<SessionControlState> {
+    return this.request(`/v1/sessions/${sessionId}/answer-now`, sessionControlStateSchema, {
+      method: "POST",
+      body: JSON.stringify(note ? { note } : {}),
+    });
+  }
+
+  async setThinkingLevel(sessionId: string, level: ThinkingLevel): Promise<SessionControlState> {
+    return this.request(`/v1/sessions/${sessionId}/thinking`, sessionControlStateSchema, {
+      method: "POST",
+      body: JSON.stringify({ level }),
+    });
+  }
+
+  async moreThinking(sessionId: string, note?: string): Promise<SessionControlState> {
+    return this.request(`/v1/sessions/${sessionId}/thinking/more`, sessionControlStateSchema, {
+      method: "POST",
+      body: JSON.stringify(note ? { note } : {}),
+    });
+  }
+
+  async setUltracode(
+    sessionId: string,
+    enabled = true,
+    objective?: string,
+  ): Promise<{ controls: SessionControlState; execution: MultiAgentResult | null }> {
+    return this.request(
+      `/v1/sessions/${sessionId}/ultracode`,
+      {
+        parse: (value: unknown) =>
+          value as { controls: SessionControlState; execution: MultiAgentResult | null },
+      },
+      {
+        method: "POST",
+        body: JSON.stringify({ enabled, ...(objective ? { objective } : {}) }),
+      },
+    );
+  }
+
+  async queuePrompt(
+    sessionId: string,
+    content: string,
+    sourceClient: "OPEN_WEBUI" | "VSCODE" | "SYSTEM" = "VSCODE",
+  ): Promise<QueuedPrompt> {
+    return this.request(`/v1/sessions/${sessionId}/queue`, queuedPromptSchema, {
+      method: "POST",
+      body: JSON.stringify({ content, sourceClient }),
+    });
+  }
+
+  async listQueuedPrompts(sessionId: string): Promise<QueuedPrompt[]> {
+    return this.request(`/v1/sessions/${sessionId}/queue`, queuedPromptSchema.array(), {});
+  }
+
+  async clearQueuedPrompts(sessionId: string): Promise<{ cleared: number }> {
+    return this.request(
+      `/v1/sessions/${sessionId}/queue`,
+      { parse: (value: unknown) => value as { cleared: number } },
+      { method: "DELETE" },
+    );
+  }
+
+  async compact(sessionId: string): Promise<unknown> {
+    return this.request(
+      `/v1/sessions/${sessionId}/compact`,
+      { parse: (value: unknown) => value },
+      { method: "POST" },
+    );
   }
 
   async restoreCheckpoint(sessionId: string, checkpointSha: string): Promise<Session> {

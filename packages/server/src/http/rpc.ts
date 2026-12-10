@@ -9,6 +9,7 @@ import {
   jsonRpcResponseSchema,
   reviseGoalsRequestSchema,
   sessionParamsSchema,
+  setThinkingLevelRequestSchema,
   steeringRequestSchema,
 } from "@scrapyard/protocol";
 import type { WebSocket } from "ws";
@@ -317,8 +318,54 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
         profile ? { profile } : undefined,
       );
     }
-    if (method === "session.cancel") {
+    if (method === "session.cancel" || method === "session.stop") {
       return this.services.multiAgent.cancel(sessionId);
+    }
+    if (method === "session.controls") {
+      return this.services.controls.getState(sessionId);
+    }
+    if (method === "session.pause") {
+      const reason = typeof params.reason === "string" ? params.reason : undefined;
+      return this.services.controls.pause(sessionId, reason);
+    }
+    if (method === "session.continue") {
+      return this.services.multiAgent.continueExecution(sessionId);
+    }
+    if (method === "session.retry") {
+      const taskId = typeof params.taskId === "string" && params.taskId ? params.taskId : undefined;
+      return this.services.multiAgent.retryTasks(sessionId, {
+        ...(taskId ? { taskId } : {}),
+        bumpThinking: params.bumpThinking === true,
+        execute: params.execute !== false,
+      });
+    }
+    if (method === "session.answer_now") {
+      const note = typeof params.note === "string" ? params.note : undefined;
+      return this.services.controls.requestAnswerNow(sessionId, note);
+    }
+    if (method === "session.set_thinking") {
+      const level = setThinkingLevelRequestSchema.parse({ level: params.level }).level;
+      return this.services.controls.setThinkingLevel(sessionId, level);
+    }
+    if (method === "session.more_thinking") {
+      const note = typeof params.note === "string" ? params.note : undefined;
+      return this.services.controls.moreThinking(sessionId, note);
+    }
+    if (method === "session.ultracode") {
+      return this.services.controls.setUltracode(sessionId, params.enabled !== false);
+    }
+    if (method === "session.queue.list") {
+      return this.services.controls.listQueue(sessionId, params.onlyQueued !== false);
+    }
+    if (method === "session.queue.add") {
+      const content = requiredString(params, "content");
+      return this.services.controls.enqueue(sessionId, content, "VSCODE");
+    }
+    if (method === "session.queue.clear") {
+      return this.services.controls.clearQueue(sessionId);
+    }
+    if (method === "session.compact") {
+      return this.services.multiAgent.compactNow(sessionId);
     }
     if (method === "session.fork") {
       const checkpointSha =
@@ -413,6 +460,8 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
   private snapshot(sessionId: string): unknown {
     return {
       session: this.services.store.getSession(sessionId),
+      controls: this.services.controls.getState(sessionId),
+      queuedPrompts: this.services.controls.listQueue(sessionId, true),
       events: this.services.store.listEvents(sessionId, 0, 500),
       recentDeltas: this.services.deltaBus.recent(sessionId, 80),
       tasks: this.services.store.listTasks(sessionId),

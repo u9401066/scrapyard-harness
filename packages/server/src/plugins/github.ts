@@ -10,7 +10,7 @@ import type { GithubCollaborationService } from "../github/service.js";
 export function registerGithubPlugin(bus: PluginBus, service: GithubCollaborationService): void {
   bus.register({
     name: "scrapyard.github",
-    version: "0.8.0",
+    version: "0.9.0",
     tools: [
       {
         name: "github.issue_read",

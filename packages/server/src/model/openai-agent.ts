@@ -3,6 +3,7 @@ import type { KernelTurn, ToolObservation } from "@scrapyard/kernel";
 import { type AgentDefinition, type KernelStep, kernelStepSchema } from "@scrapyard/protocol";
 import { z } from "zod";
 import type { ILlamaContextEngine } from "../context/llama.js";
+import type { SessionControlService } from "../control/service.js";
 import { ModelError } from "../errors.js";
 import type { DeltaBus } from "../http/delta-bus.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
@@ -78,10 +79,12 @@ type StreamContext = {
   agentRunId: string;
   deltaBus?: DeltaBus | undefined;
   reasoningAssist?: ReasoningAssistService | undefined;
+  maxReasoningChars?: number | undefined;
 };
 
 type DecodedCompletion = z.infer<typeof responseSchema> & {
   reasoningAbortHint?: string;
+  interruptedForAnswerNow?: boolean;
 };
 
 export class OpenAICompatibleAgentModel implements AgentModel {
@@ -96,6 +99,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     private readonly streaming = false,
     private readonly deltaBus?: DeltaBus,
     private readonly reasoningAssist?: ReasoningAssistService,
+    private readonly controls?: SessionControlService,
   ) {
     this.modelId = modelId;
   }
@@ -123,11 +127,30 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     });
 
     const messages = buildStableMessages(definition, turn);
+    const thinkingLevel =
+      typeof turn.artifacts.thinkingLevel === "string" ? turn.artifacts.thinkingLevel : undefined;
+    const maxReasoningChars =
+      typeof turn.artifacts.maxReasoningChars === "number"
+        ? turn.artifacts.maxReasoningChars
+        : undefined;
+    let forceAnswerNow = turn.artifacts.forceAnswerNow === true;
+    const answerNowNote =
+      typeof turn.artifacts.answerNowNote === "string" ? turn.artifacts.answerNowNote : null;
+    if (forceAnswerNow) {
+      messages.push({
+        role: "user",
+        content: answerNowNote
+          ? `[Answer Now] Stop calling tools and immediately return your best final response now (${answerNowNote}).`
+          : "[Answer Now] Stop calling tools and immediately return your best final response now using current evidence.",
+      });
+    }
+
     const streamContext: StreamContext = {
       sessionId: turn.sessionId,
       agentRunId: turn.agentRunId,
       deltaBus: this.deltaBus,
       reasoningAssist: this.reasoningAssist,
+      maxReasoningChars,
     };
     let totalPromptTokens = 0;
     let totalCachedTokens = 0;
@@ -135,19 +158,35 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     let lastError = "invalid agent model output";
 
     for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
+      const effectiveTools = forceAnswerNow ? [] : openAiTools;
+      const thinkingFields = buildThinkingRequestFields(
+        forceAnswerNow ? "off" : thinkingLevel,
+        Boolean(this.context),
+      );
       const request: Record<string, unknown> = {
         model: this.modelId,
         temperature: definition.role === "verifier" ? 0 : 0.15,
         ...(this.context?.requestFields(definition.role, turn.agentRunId) ?? {}),
+        ...thinkingFields,
         stream: this.streaming,
         ...(this.streaming ? { stream_options: { include_usage: true } } : {}),
         messages,
-        ...(openAiTools.length > 0 ? { tools: openAiTools, tool_choice: "auto" } : {}),
+        ...(effectiveTools.length > 0 ? { tools: effectiveTools, tool_choice: "auto" } : {}),
       };
       const decoded = await this.invoke(request, streamContext, signal);
       totalPromptTokens += decoded.usage?.prompt_tokens ?? 0;
       totalCachedTokens += decoded.usage?.prompt_tokens_details?.cached_tokens ?? 0;
       totalCompletionTokens += decoded.usage?.completion_tokens ?? 0;
+
+      if (decoded.interruptedForAnswerNow && attempt < MAX_REPAIR_ATTEMPTS) {
+        forceAnswerNow = true;
+        messages.push({
+          role: "user",
+          content:
+            "[Answer Now] User interrupted thinking to request an immediate final answer. Return your best final answer right now without tool calls.",
+        });
+        continue;
+      }
 
       if (decoded.reasoningAbortHint && attempt < MAX_REPAIR_ATTEMPTS) {
         messages.push({
@@ -204,6 +243,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       }
       const timeoutSignal = AbortSignal.timeout(this.timeoutSeconds * 1_000);
       const localAbort = new AbortController();
+      const unregisterAbort = this.controls?.registerStepAbort(streamContext.sessionId, localAbort);
       const combinedSignal = signal
         ? AbortSignal.any([timeoutSignal, signal, localAbort.signal])
         : AbortSignal.any([timeoutSignal, localAbort.signal]);
@@ -219,6 +259,13 @@ export class OpenAICompatibleAgentModel implements AgentModel {
           body: JSON.stringify(request),
         });
       } catch (error) {
+        unregisterAbort?.();
+        if (localAbort.signal.aborted && localAbort.signal.reason === "answer_now") {
+          return {
+            choices: [{ message: { content: null } }],
+            interruptedForAnswerNow: true,
+          };
+        }
         if (signal?.aborted) {
           throw new ModelError(`agent model request was aborted: ${errorMessage(error)}`);
         }
@@ -230,6 +277,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         throw lastError;
       }
       if (!response.ok) {
+        unregisterAbort?.();
         const bodyText = await response.text();
         lastError = new ModelError(
           `agent model request failed with HTTP ${response.status}: ${bodyText}`,
@@ -247,14 +295,26 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       }
       const contentType = response.headers.get("content-type") ?? "";
       if (this.streaming || contentType.includes("text/event-stream")) {
-        return readSseCompletion(response, streamContext, localAbort);
+        try {
+          return await readSseCompletion(response, streamContext, localAbort);
+        } finally {
+          unregisterAbort?.();
+        }
       }
       let body: unknown;
       try {
         body = await response.json();
       } catch (error) {
+        unregisterAbort?.();
+        if (localAbort.signal.aborted && localAbort.signal.reason === "answer_now") {
+          return {
+            choices: [{ message: { content: null } }],
+            interruptedForAnswerNow: true,
+          };
+        }
         throw new ModelError(`agent model returned invalid JSON: ${errorMessage(error)}`);
       }
+      unregisterAbort?.();
       const payload = responseSchema.safeParse(body);
       if (!payload.success) {
         throw new ModelError(`agent model response is invalid: ${payload.error.message}`);
@@ -267,6 +327,28 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     }
     throw lastError ?? new ModelError("agent model request failed");
   }
+}
+
+function buildThinkingRequestFields(
+  level: string | undefined,
+  isLlamaCpp: boolean,
+): Record<string, unknown> {
+  if (!level) {
+    return {};
+  }
+  if (level === "off") {
+    return {
+      reasoning_effort: "none",
+      ...(isLlamaCpp ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+    };
+  }
+  if (level === "low" || level === "medium" || level === "high" || level === "max") {
+    return {
+      reasoning_effort: level === "max" ? "high" : level,
+      ...(isLlamaCpp ? { chat_template_kwargs: { enable_thinking: true } } : {}),
+    };
+  }
+  return {};
 }
 
 async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
@@ -370,6 +452,7 @@ async function readSseCompletion(
         streamContext.sessionId,
         streamContext.agentRunId,
         reasoning,
+        streamContext.maxReasoningChars,
       );
       if (verdict.action === "abort_reasoning" && verdict.advice) {
         reasoningAbortHint = verdict.advice.hint;
@@ -523,6 +606,12 @@ async function readSseCompletion(
         processLine(lineBuffer);
       }
     } catch (error) {
+      if (localAbort.signal.aborted && localAbort.signal.reason === "answer_now") {
+        return {
+          choices: [{ message: { content: content || null } }],
+          interruptedForAnswerNow: true,
+        };
+      }
       if (!reasoningAbortHint) {
         throw error;
       }

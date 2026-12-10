@@ -11,7 +11,7 @@ export function registerCodeHygienePlugin(
 ): void {
   bus.register({
     name: "scrapyard.code-hygiene",
-    version: "0.8.0",
+    version: "0.9.0",
     tools: [
       {
         name: "code_hygiene",

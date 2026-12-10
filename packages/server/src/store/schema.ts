@@ -165,6 +165,17 @@ CREATE TABLE IF NOT EXISTS goal_option_sets (
   FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
 );
 
+CREATE TABLE IF NOT EXISTS queued_prompts (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  source_client TEXT NOT NULL,
+  content TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  dispatched_at INTEGER,
+  FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_session_seq ON events (session_id, session_seq);
 CREATE INDEX IF NOT EXISTS idx_tasks_session_status ON tasks (session_id, status);
 CREATE INDEX IF NOT EXISTS idx_checkpoints_session ON checkpoints (session_id, created_at);
@@ -172,4 +183,5 @@ CREATE INDEX IF NOT EXISTS idx_steering_session ON steering_messages (session_id
 CREATE INDEX IF NOT EXISTS idx_evolution_status ON evolution_proposals (status, updated_at);
 CREATE INDEX IF NOT EXISTS idx_goals_session ON goals (session_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_goal_option_sets_session ON goal_option_sets (session_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_queued_prompts_session ON queued_prompts (session_id, status, created_at);
 `;

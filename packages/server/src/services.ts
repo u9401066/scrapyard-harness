@@ -14,6 +14,7 @@ import { CodeSearchService } from "./code-search/service.js";
 import { TypeScriptLanguageService } from "./code-search/typescript-language-service.js";
 import { type Settings, shouldUseLlamaContext } from "./config.js";
 import { LlamaContextEngine } from "./context/llama.js";
+import { SessionControlService } from "./control/service.js";
 import { GitWorkflowService } from "./git-workflow/service.js";
 import { GithubCollaborationService } from "./github/service.js";
 import { LivingGoalService } from "./goals/service.js";
@@ -66,6 +67,7 @@ export type Services = {
   mcpHub: McpHub;
   policy: ToolPolicy;
   approvals: InteractiveApprovalGate;
+  controls: SessionControlService;
   goals: LivingGoalService | null;
   reasoningAssist: ReasoningAssistService | null;
   codeSearch: CodeSearchService | null;
@@ -173,6 +175,7 @@ export function createServices(
   }
   const policy = new ToolPolicy();
   const approvals = new InteractiveApprovalGate(store);
+  const controls = new SessionControlService(store, deltaBus);
   const reasoningAdvisor = settings.reasoningCriticUrl
     ? new SystemOneReasoningAdvisor({
         criticUrl: settings.reasoningCriticUrl,
@@ -202,12 +205,14 @@ export function createServices(
         settings.modelStreaming,
         deltaBus,
         reasoningAssist ?? undefined,
+        controls,
       ),
       settings.modelRoutesJson,
       settings,
       llamaContext,
       deltaBus,
       reasoningAssist ?? undefined,
+      controls,
     );
   const codeSearch = agentPlugins.get("scrapyard-code-search")
     ? new CodeSearchService(store, lspProviders, skills)
@@ -303,8 +308,10 @@ export function createServices(
       defaultProfile: settings.executionProfile,
       maxRepairRounds: settings.maxRepairRounds,
       compactionTriggerChars: settings.compactionTriggerChars,
+      maxReasoningChars: settings.maxReasoningChars,
       githubEnabled: settings.githubEnabled,
       hasMcpServers,
+      controls,
     },
   );
   const metaHarness = new MetaHarness(store, backend, hookRunner, policy, engine);
@@ -323,6 +330,7 @@ export function createServices(
     mcpHub,
     policy,
     approvals,
+    controls,
     goals,
     reasoningAssist,
     prompts,

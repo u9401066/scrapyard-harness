@@ -18,6 +18,7 @@ import type {
   StructuralDiffService,
 } from "../code-review/structural-diff.js";
 import { projectWorkingState } from "../context/projection.js";
+import type { SessionControlService } from "../control/service.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { HookRunner } from "../hooks.js";
 import { InstructionLoader } from "../instructions.js";
@@ -71,9 +72,11 @@ export type MultiAgentOptions = {
   defaultProfile?: ExecutionProfile;
   maxRepairRounds?: number;
   compactionTriggerChars?: number;
+  maxReasoningChars?: number;
   githubEnabled?: boolean;
   hasMcpServers?: boolean;
   toolRouter?: ToolRouter;
+  controls?: SessionControlService;
 };
 
 type CandidateAttempt = CandidateResult | null;
@@ -91,9 +94,11 @@ export class MultiAgentScheduler {
   private readonly defaultProfile: ExecutionProfile;
   private readonly maxRepairRounds: number;
   private readonly compactionTriggerChars: number;
+  private readonly maxReasoningChars: number;
   private readonly maxTokensPerSession: number | undefined;
   private readonly githubEnabled: boolean;
   private readonly hasMcpServers: boolean;
+  private readonly controls: SessionControlService | undefined;
 
   constructor(
     private readonly store: EventStore,
@@ -113,13 +118,17 @@ export class MultiAgentScheduler {
     this.defaultProfile = options.defaultProfile ?? "adaptive";
     this.maxRepairRounds = options.maxRepairRounds ?? 2;
     this.compactionTriggerChars = options.compactionTriggerChars ?? 48_000;
+    this.maxReasoningChars = options.maxReasoningChars ?? 12_000;
     this.githubEnabled = options.githubEnabled ?? false;
     this.hasMcpServers = options.hasMcpServers ?? false;
     this.toolRouter = options.toolRouter ?? new ToolRouter();
+    this.controls = options.controls;
   }
 
   cancel(sessionId: string): { sessionId: string; cancelled: boolean } {
     this.store.getSession(sessionId);
+    // Clear any cooperative pause so stop never leaves a waiter stranded.
+    this.controls?.resume(sessionId, false);
     const controller = this.activeControllers.get(sessionId);
     if (!controller) {
       return { sessionId, cancelled: false };
@@ -134,6 +143,98 @@ export class MultiAgentScheduler {
     return { sessionId, cancelled: true };
   }
 
+  async continueExecution(
+    sessionId: string,
+    requestOptions: { profile?: ExecutionProfile } = {},
+  ): Promise<{
+    resumedFromPause: boolean;
+    dequeuedPrompts: number;
+    execution: MultiAgentResult | null;
+  }> {
+    const session = this.store.getSession(sessionId);
+    const resumeResult = this.controls?.resume(sessionId, true);
+    if (resumeResult?.wasPaused && this.activeControllers.has(sessionId)) {
+      return {
+        resumedFromPause: true,
+        dequeuedPrompts: 0,
+        execution: null,
+      };
+    }
+    let dequeuedPrompts = 0;
+    if (this.controls) {
+      while (true) {
+        const queued = this.controls.dequeueNext(sessionId);
+        if (!queued) {
+          break;
+        }
+        this.store.appendFollowUpTask(sessionId, queued.content);
+        dequeuedPrompts += 1;
+      }
+    }
+    if (session.workflowMode !== "ACT") {
+      return {
+        resumedFromPause: resumeResult?.wasPaused ?? false,
+        dequeuedPrompts,
+        execution: null,
+      };
+    }
+    const execution = await this.executeReadyTasks(sessionId, requestOptions);
+    return {
+      resumedFromPause: resumeResult?.wasPaused ?? false,
+      dequeuedPrompts,
+      execution,
+    };
+  }
+
+  async retryTasks(
+    sessionId: string,
+    options: { taskId?: string; bumpThinking?: boolean; execute?: boolean } = {},
+  ): Promise<{
+    retriedTaskIds: string[];
+    execution: MultiAgentResult | null;
+  }> {
+    const session = this.store.getSession(sessionId);
+    if (options.bumpThinking) {
+      this.controls?.moreThinking(sessionId, "Retry after previous failure");
+    }
+    const retried = this.store.resetBlockedTasks(sessionId, options.taskId);
+    const retriedTaskIds = retried.map((task) => task.id);
+    if (options.execute !== false && retriedTaskIds.length > 0 && session.workflowMode === "ACT") {
+      const execution = await this.executeReadyTasks(sessionId);
+      return { retriedTaskIds, execution };
+    }
+    return { retriedTaskIds, execution: null };
+  }
+
+  async compactNow(sessionId: string): Promise<{
+    sessionId: string;
+    changedFiles: string[];
+    rendered: string;
+  }> {
+    const session = this.store.getSession(sessionId);
+    const runId = this.store.getOrchestratorRunId(sessionId);
+    const projection = await projectWorkingState(
+      session.worktreePath,
+      this.backend,
+      this.structuralDiff,
+      {
+        taskTitle: session.plan?.objective ?? "session working state",
+        verification: null,
+        steering: this.store.listSteering(sessionId, true).map((item) => item.content),
+      },
+    );
+    this.store.appendEvent(sessionId, runId, "CONTEXT_PROJECTED", {
+      mode: "manual",
+      changedFiles: projection.changedFiles,
+      renderedChars: projection.rendered.length,
+    });
+    return {
+      sessionId,
+      changedFiles: projection.changedFiles,
+      rendered: projection.rendered,
+    };
+  }
+
   async executeReadyTasks(
     sessionId: string,
     requestOptions: { profile?: ExecutionProfile } = {},
@@ -142,7 +243,9 @@ export class MultiAgentScheduler {
     if (session.workflowMode !== "ACT") {
       throw new WorkflowConflictError("multi-agent execution requires ACT mode");
     }
-    const profile = requestOptions.profile ?? this.defaultProfile;
+    const controlState = this.controls?.getState(sessionId);
+    const profile =
+      requestOptions.profile ?? (controlState?.ultracode ? "thorough" : this.defaultProfile);
     const controller = new AbortController();
     this.activeControllers.set(sessionId, controller);
 
@@ -154,6 +257,7 @@ export class MultiAgentScheduler {
 
     try {
       while (!controller.signal.aborted) {
+        await this.controls?.waitIfPaused(sessionId, controller.signal);
         const orchestratorRunId = this.store.createAgentRun({
           sessionId,
           role: "orchestrator",
@@ -162,7 +266,14 @@ export class MultiAgentScheduler {
           worktreePath: session.worktreePath,
           leaseDurationMs: LEASE_DURATION_MS,
         });
-        const task = this.store.claimReadyTask(sessionId, orchestratorRunId, LEASE_DURATION_MS);
+        let task = this.store.claimReadyTask(sessionId, orchestratorRunId, LEASE_DURATION_MS);
+        if (!task && this.controls) {
+          const queued = this.controls.dequeueNext(sessionId);
+          if (queued) {
+            this.store.appendFollowUpTask(sessionId, queued.content);
+            task = this.store.claimReadyTask(sessionId, orchestratorRunId, LEASE_DURATION_MS);
+          }
+        }
         if (!task) {
           this.store.finishAgentRun(orchestratorRunId, {
             status: "completed",
@@ -232,23 +343,33 @@ export class MultiAgentScheduler {
   ): Promise<TaskExecutionSummary> {
     const projectDefinitions = await this.definitions.loadProjectDefinitions(session.worktreePath);
     const manifestOverrides = await loadRuntimeManifestOverrides(session.worktreePath);
-    const profile = requestedProfile ?? manifestOverrides.executionProfile ?? this.defaultProfile;
+    const controlState = this.controls?.getState(session.id);
+    const ultracode = controlState?.ultracode === true;
+    const profile =
+      requestedProfile ??
+      (ultracode ? "thorough" : undefined) ??
+      manifestOverrides.executionProfile ??
+      this.defaultProfile;
     const baseExplorerDefinition = this.definitions.forRole("explorer", projectDefinitions);
     const baseCoderDefinition = this.definitions.forRole("coder", projectDefinitions);
     const explorerDefinition: AgentDefinition =
       manifestOverrides.explorerMaxParallel !== undefined
         ? { ...baseExplorerDefinition, maxParallel: manifestOverrides.explorerMaxParallel }
         : baseExplorerDefinition;
-    const coderDefinition: AgentDefinition =
-      manifestOverrides.coderBestOfN !== undefined
-        ? { ...baseCoderDefinition, bestOfN: manifestOverrides.coderBestOfN }
-        : baseCoderDefinition;
+    const resolvedBestOfN = ultracode
+      ? Math.max(2, manifestOverrides.coderBestOfN ?? baseCoderDefinition.bestOfN)
+      : (manifestOverrides.coderBestOfN ?? baseCoderDefinition.bestOfN);
+    const coderDefinition: AgentDefinition = {
+      ...baseCoderDefinition,
+      bestOfN: resolvedBestOfN,
+    };
     const coderProfile =
       this.model instanceof RoutedAgentModel
         ? this.model.profileForRoute(coderDefinition.modelRoute)
         : undefined;
-    const effectiveMaxRepairRounds =
+    const baseRepairRounds =
       manifestOverrides.maxRepairRounds ?? coderProfile?.maxRepairRounds ?? this.maxRepairRounds;
+    const effectiveMaxRepairRounds = ultracode ? Math.max(4, baseRepairRounds) : baseRepairRounds;
     const verifierDefinition = this.definitions.forRole("verifier", projectDefinitions);
 
     if (profile === "thorough") {
@@ -1171,17 +1292,39 @@ export class MultiAgentScheduler {
             });
           }
         }
-        const turnForModel =
-          projectedText && projectedCutoff > 0
+        const controlState = this.controls?.getState(session.id);
+        const answerNow = this.controls?.consumeAnswerNow(session.id);
+        const controlArtifacts: Record<string, unknown> = {
+          ...(controlState
             ? {
-                ...turn,
-                artifacts: {
-                  ...turn.artifacts,
+                thinkingLevel: controlState.thinkingLevel,
+                maxReasoningChars: this.controls?.effectiveReasoningBudget(
+                  session.id,
+                  this.maxReasoningChars,
+                ),
+                ultracode: controlState.ultracode,
+              }
+            : {}),
+          ...(answerNow?.requested
+            ? {
+                forceAnswerNow: true,
+                ...(answerNow.note ? { answerNowNote: answerNow.note } : {}),
+              }
+            : {}),
+        };
+        const turnForModel = {
+          ...turn,
+          artifacts: {
+            ...turn.artifacts,
+            ...controlArtifacts,
+            ...(projectedText && projectedCutoff > 0
+              ? {
                   midLoopProjection: projectedText,
                   midLoopProjectionCutoff: projectedCutoff,
-                },
-              }
-            : turn;
+                }
+              : {}),
+          },
+        };
         this.store.renewAgentRunLease(runId, LEASE_DURATION_MS);
         const generation = (await this.model.step(
           definition,
@@ -1203,7 +1346,8 @@ export class MultiAgentScheduler {
     const result = await new MicroKernel(stepModel, tools, {
       maxSteps: 16,
       signal,
-      onBeforeStep: () => {
+      onBeforeStep: async () => {
+        await this.controls?.waitIfPaused(session.id, signal);
         // Broadcast-safe steering: track seen IDs per run instead of destructively
         // consuming steering while parallel candidates may still be active.
         const pendingSteering = this.store

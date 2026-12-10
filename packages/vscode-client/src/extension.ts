@@ -178,6 +178,94 @@ export function activate(context: vscode.ExtensionContext): void {
         await client.call("session.steer", { sessionId, content });
       }
     }),
+    vscode.commands.registerCommand("scrapyard.queuePrompt", async () => {
+      const client = requireSession();
+      const content = await vscode.window.showInputBox({
+        title: "Queue follow-up prompt (non-interrupting)",
+        prompt: "Runs automatically after the current task finishes",
+      });
+      if (content) {
+        await client.call("session.queue.add", { sessionId, content, sourceClient: "VSCODE" });
+        void vscode.window.showInformationMessage("Queued follow-up prompt.");
+      }
+    }),
+    vscode.commands.registerCommand("scrapyard.pauseSession", async () => {
+      const client = requireSession();
+      await client.call("session.pause", { sessionId });
+      void vscode.window.showInformationMessage("Scrapyard session paused at next safe boundary.");
+    }),
+    vscode.commands.registerCommand("scrapyard.continueSession", async () => {
+      const client = requireSession();
+      const result = await client.call("session.continue", { sessionId });
+      output.appendLine(`Continue result: ${JSON.stringify(result)}`);
+      void vscode.window.showInformationMessage("Scrapyard session resumed / continued.");
+    }),
+    vscode.commands.registerCommand("scrapyard.stopSession", async () => {
+      const client = requireSession();
+      await client.call("session.stop", { sessionId });
+      void vscode.window.showInformationMessage("Stop signal sent to Scrapyard session.");
+    }),
+    vscode.commands.registerCommand("scrapyard.retryTasks", async () => {
+      const client = requireSession();
+      const result = await client.call("session.retry", {
+        sessionId,
+        bumpThinking: true,
+        execute: true,
+      });
+      output.appendLine(`Retry result: ${JSON.stringify(result)}`);
+      void vscode.window.showInformationMessage("Retried blocked tasks with bumped thinking.");
+    }),
+    vscode.commands.registerCommand("scrapyard.answerNow", async () => {
+      const client = requireSession();
+      await client.call("session.answer_now", { sessionId });
+      void vscode.window.showInformationMessage(
+        "Answer Now requested — interrupting thinking to produce immediate answer.",
+      );
+    }),
+    vscode.commands.registerCommand("scrapyard.setThinkingLevel", async () => {
+      const client = requireSession();
+      const level = await vscode.window.showQuickPick(["off", "low", "medium", "high", "max"], {
+        title: "Select Scrapyard Thinking Level",
+      });
+      if (level) {
+        await client.call("session.set_thinking", { sessionId, level });
+        void vscode.window.showInformationMessage(`Thinking level set to ${level}.`);
+      }
+    }),
+    vscode.commands.registerCommand("scrapyard.moreThinking", async () => {
+      const client = requireSession();
+      const note = await vscode.window.showInputBox({
+        title: "More Thinking +",
+        prompt: "Optional focus hint (leave empty to step up thinking level & budget)",
+      });
+      const state = await client.call("session.more_thinking", {
+        sessionId,
+        ...(note?.trim() ? { note: note.trim() } : {}),
+      });
+      output.appendLine(`More Thinking: ${JSON.stringify(state)}`);
+      void vscode.window.showInformationMessage("Boosted thinking level & reasoning budget.");
+    }),
+    vscode.commands.registerCommand("scrapyard.toggleUltracode", async () => {
+      const client = requireSession();
+      const current = await client.call("session.controls", { sessionId });
+      const currentlyEnabled = isRecord(current) && current.ultracode === true;
+      const result = await client.call("session.ultracode", {
+        sessionId,
+        enabled: !currentlyEnabled,
+      });
+      output.appendLine(`UltraCode: ${JSON.stringify(result)}`);
+      void vscode.window.showInformationMessage(
+        currentlyEnabled
+          ? "UltraCode mode disabled."
+          : "UltraCode mode enabled (max thinking + thorough).",
+      );
+    }),
+    vscode.commands.registerCommand("scrapyard.compactSession", async () => {
+      const client = requireSession();
+      const result = await client.call("session.compact", { sessionId });
+      output.appendLine(`Compact: ${JSON.stringify(result)}`);
+      void vscode.window.showInformationMessage("Session working state compacted.");
+    }),
     vscode.commands.registerCommand("scrapyard.approvePlan", async () => {
       await requireSession().call("approval.resolve", {
         sessionId,

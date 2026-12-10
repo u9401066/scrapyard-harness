@@ -55,9 +55,11 @@ export class ReasoningAssistService {
     sessionId: string,
     agentRunId: string,
     accumulatedReasoning: string,
+    maxReasoningCharsOverride?: number,
   ): ReasoningLiveInspection {
+    const budget = maxReasoningCharsOverride ?? this.maxReasoningChars;
     const signals: string[] = [];
-    if (accumulatedReasoning.length >= this.maxReasoningChars) {
+    if (budget > 0 && accumulatedReasoning.length >= budget) {
       signals.push(`reasoning_budget_exceeded:${accumulatedReasoning.length}`);
     }
     const repeatedPhrase = detectRepeatedWindow(accumulatedReasoning);
@@ -73,7 +75,7 @@ export class ReasoningAssistService {
     }
 
     const shouldAbort =
-      accumulatedReasoning.length >= this.maxReasoningChars || Boolean(repeatedPhrase);
+      (budget > 0 && accumulatedReasoning.length >= budget) || Boolean(repeatedPhrase);
     const advice: ReasoningAdvice = {
       verdict: shouldAbort ? "rollback" : "steer",
       severity: shouldAbort ? "critical" : "warn",

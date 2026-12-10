@@ -80,7 +80,8 @@ export function renderMonitorHtml(): string {
     <section>
       <div class="card">
         <h2>Session Control</h2>
-        <div id="sessionMeta" class="mono" style="margin-bottom:10px;color:var(--muted)">Select a session on the left.</div>
+        <div id="sessionMeta" class="mono" style="margin-bottom:6px;color:var(--muted)">Select a session on the left.</div>
+        <div id="controlBadges" class="mono" style="margin-bottom:10px"></div>
         <div class="row" style="margin-bottom:8px">
           <input id="planInput" class="grow" placeholder="Plan objective (PLAN mode)..." />
           <button id="planBtn">Plan</button>
@@ -91,15 +92,37 @@ export function renderMonitorHtml(): string {
             <option value="thorough">thorough</option>
           </select>
           <button id="actBtn" class="primary">Run ACT</button>
-          <button id="cancelBtn">Cancel</button>
+          <button id="ultracodeBtn">UltraCode</button>
         </div>
         <div class="row" style="margin-bottom:8px">
-          <input id="steerInput" class="grow" placeholder="Steer active session..." />
+          <button id="pauseBtn">Pause</button>
+          <button id="continueBtn" class="primary">Continue</button>
+          <button id="stopBtn">Stop</button>
+          <button id="retryBtn">Retry Blocked</button>
+          <button id="answerNowBtn" class="primary">⚡ Answer Now</button>
+          <select id="thinkingSelect" title="Thinking level">
+            <option value="off">Think: off</option>
+            <option value="low">Think: low</option>
+            <option value="medium" selected>Think: medium</option>
+            <option value="high">Think: high</option>
+            <option value="max">Think: max</option>
+          </select>
+          <button id="moreThinkingBtn">More Thinking +</button>
+          <button id="compactBtn">Compact</button>
+        </div>
+        <div class="row" style="margin-bottom:8px">
+          <input id="steerInput" class="grow" placeholder="Steer active session immediately..." />
           <button id="steerBtn">Steer</button>
           <button id="forkBtn">Fork</button>
           <button id="landBtn">Land Branch</button>
           <button id="syncBtn">Sync to VS Code</button>
         </div>
+        <div class="row" style="margin-bottom:6px">
+          <input id="queueInput" class="grow" placeholder="Queue follow-up prompt (runs after current task)..." />
+          <button id="queueBtn">Queue</button>
+          <button id="clearQueueBtn">Clear Queue</button>
+        </div>
+        <div id="queueList" class="mono" style="color:var(--muted);font-size:12px">Queue empty.</div>
       </div>
       <div class="card">
         <h2>Pending Interactive Approvals</h2>
@@ -301,6 +324,38 @@ export function renderMonitorHtml(): string {
       $("liveDeltaStream").innerHTML = rows || "Waiting for live reasoning / terminal stream...";
     }
 
+    function renderControls(ctrl) {
+      if (!ctrl) return;
+      state.controls = ctrl;
+      $("thinkingSelect").value = ctrl.thinkingLevel || "medium";
+      $("ultracodeBtn").className = ctrl.ultracode ? "primary" : "";
+      const badges = [
+        ctrl.paused ? '<span class="badge warn">PAUSED</span>' : '<span class="badge ok">ACTIVE</span>',
+        '<span class="badge">THINK: ' + esc(ctrl.thinkingLevel) + (ctrl.thinkingBudgetBoostChars ? ' (+' + ctrl.thinkingBudgetBoostChars + ')' : '') + '</span>',
+        ctrl.ultracode ? '<span class="badge ok">ULTRACODE</span>' : '',
+        ctrl.queuedCount ? '<span class="badge warn">QUEUE: ' + ctrl.queuedCount + '</span>' : '',
+      ].filter(Boolean).join(" ");
+      $("controlBadges").innerHTML = badges;
+    }
+
+    function renderQueue(items) {
+      $("queueList").innerHTML = (items && items.length)
+        ? items.map((q, idx) => '<div>' + (idx + 1) + '. ' + esc(q.content) + '</div>').join("")
+        : "Queue empty.";
+    }
+
+    async function refreshControls() {
+      if (!state.sessionId) return;
+      try {
+        const [ctrl, queue] = await Promise.all([
+          api("/v1/sessions/" + state.sessionId + "/controls").catch(() => null),
+          api("/v1/sessions/" + state.sessionId + "/queue").catch(() => []),
+        ]);
+        if (ctrl) renderControls(ctrl);
+        renderQueue(queue || []);
+      } catch {}
+    }
+
     function attachSession(id) {
       state.sessionId = id;
       state.events = [];
@@ -329,6 +384,8 @@ export function renderMonitorHtml(): string {
         const data = JSON.parse(msg.data);
         if (data.result && data.result.taskRoute) {
           renderTaskRoute(data.result.taskRoute);
+          if (data.result.controls) renderControls(data.result.controls);
+          renderQueue(data.result.queuedPrompts || []);
           renderGoals(data.result.goals || []);
           renderApprovals(data.result.pendingApprovals || []);
           state.events = data.result.events || [];
@@ -347,10 +404,12 @@ export function renderMonitorHtml(): string {
           const et = data.payload.event && data.payload.event.eventType;
           if (et === "NODE_ACTIVITY") refreshNodes();
           if (et && (et.startsWith("GOAL_") || et.startsWith("APPROVAL_"))) refreshGoalsAndApprovals();
+          if (et && (et.startsWith("SESSION_") || et.startsWith("PROMPT_") || et === "THINKING_UPDATED" || et === "ULTRACODE_ENABLED" || et === "ANSWER_NOW_REQUESTED")) refreshControls();
         }
       };
       refreshNodes();
       refreshGoalsAndApprovals();
+      refreshControls();
     }
 
     $("refreshBtn").onclick = () => loadOverview().catch((e) => alert(e.message));
@@ -412,10 +471,82 @@ export function renderMonitorHtml(): string {
         await api("/v1/sessions/" + state.sessionId + "/act", { method: "POST", body: JSON.stringify({ profile: $("profileSelect").value }) });
       } catch (e) { alert(e.message); }
     };
-    $("cancelBtn").onclick = async () => {
+    $("stopBtn").onclick = async () => {
       try {
         if (!state.sessionId) return;
-        await api("/v1/sessions/" + state.sessionId + "/cancel", { method: "POST" });
+        await api("/v1/sessions/" + state.sessionId + "/stop", { method: "POST" });
+        await refreshControls();
+      } catch (e) { alert(e.message); }
+    };
+    $("pauseBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        renderControls(await api("/v1/sessions/" + state.sessionId + "/pause", { method: "POST", body: JSON.stringify({}) }));
+      } catch (e) { alert(e.message); }
+    };
+    $("continueBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        await api("/v1/sessions/" + state.sessionId + "/continue", { method: "POST", body: JSON.stringify({}) });
+        await refreshControls();
+      } catch (e) { alert(e.message); }
+    };
+    $("retryBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        const res = await api("/v1/sessions/" + state.sessionId + "/retry", { method: "POST", body: JSON.stringify({ bumpThinking: true, execute: true }) });
+        alert("Retried " + (res.retriedTaskIds || []).length + " blocked task(s).");
+        await refreshControls();
+      } catch (e) { alert(e.message); }
+    };
+    $("answerNowBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        renderControls(await api("/v1/sessions/" + state.sessionId + "/answer-now", { method: "POST", body: JSON.stringify({}) }));
+      } catch (e) { alert(e.message); }
+    };
+    $("thinkingSelect").onchange = async () => {
+      try {
+        if (!state.sessionId) return;
+        renderControls(await api("/v1/sessions/" + state.sessionId + "/thinking", { method: "POST", body: JSON.stringify({ level: $("thinkingSelect").value }) }));
+      } catch (e) { alert(e.message); }
+    };
+    $("moreThinkingBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        renderControls(await api("/v1/sessions/" + state.sessionId + "/thinking/more", { method: "POST", body: JSON.stringify({}) }));
+      } catch (e) { alert(e.message); }
+    };
+    $("ultracodeBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        const nextEnabled = !(state.controls && state.controls.ultracode);
+        const res = await api("/v1/sessions/" + state.sessionId + "/ultracode", { method: "POST", body: JSON.stringify({ enabled: nextEnabled }) });
+        if (res.controls) renderControls(res.controls);
+      } catch (e) { alert(e.message); }
+    };
+    $("compactBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        const res = await api("/v1/sessions/" + state.sessionId + "/compact", { method: "POST" });
+        alert("Compacted working state (" + (res.changedFiles || []).length + " changed files).");
+      } catch (e) { alert(e.message); }
+    };
+    $("queueBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        const content = $("queueInput").value.trim();
+        if (!content) return;
+        await api("/v1/sessions/" + state.sessionId + "/queue", { method: "POST", body: JSON.stringify({ content, sourceClient: "OPEN_WEBUI" }) });
+        $("queueInput").value = "";
+        await refreshControls();
+      } catch (e) { alert(e.message); }
+    };
+    $("clearQueueBtn").onclick = async () => {
+      try {
+        if (!state.sessionId) return;
+        await api("/v1/sessions/" + state.sessionId + "/queue", { method: "DELETE" });
+        await refreshControls();
       } catch (e) { alert(e.message); }
     };
     $("forkBtn").onclick = async () => {

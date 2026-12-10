@@ -39,7 +39,7 @@ describe("v0.6 autonomous 24/7 closed-loop harness", () => {
     const session = await services.engine.createSession("demo");
     await fs.writeFile(
       path.join(session.worktreePath, "scrapyard.manifest.yaml"),
-      `version: "0.8.0"
+      `version: "0.9.0"
 kv_cache_policy:
   freeze_system_prefix: true
   compaction_trigger_ratio: 0.75
@@ -392,7 +392,7 @@ hooks:
     const monitorRes = await app.inject({ method: "GET", url: "/monitor" });
     expect(monitorRes.statusCode).toBe(200);
     expect(monitorRes.body).toContain("profileSelect");
-    expect(monitorRes.body).toContain("cancelBtn");
+    expect(monitorRes.body).toContain("stopBtn");
     expect(monitorRes.body).toContain("forkBtn");
     expect(monitorRes.body).toContain("landBtn");
     expect(monitorRes.body).toContain("proposeBtn");

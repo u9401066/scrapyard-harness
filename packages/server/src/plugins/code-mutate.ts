@@ -6,7 +6,7 @@ import type { CodeMutationService } from "../code-mutate/service.js";
 export function registerCodeMutationPlugin(bus: PluginBus, service: CodeMutationService): void {
   bus.register({
     name: "scrapyard.code-mutate",
-    version: "0.8.0",
+    version: "0.9.0",
     tools: [
       {
         name: "apply_patch",

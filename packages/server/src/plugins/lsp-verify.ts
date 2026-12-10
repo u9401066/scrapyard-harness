@@ -6,7 +6,7 @@ import type { LspVerifyService } from "../lsp-verify/service.js";
 export function registerLspVerifyPlugin(bus: PluginBus, service: LspVerifyService): void {
   bus.register({
     name: "scrapyard.lsp-verify",
-    version: "0.8.0",
+    version: "0.9.0",
     tools: [
       {
         name: "lsp_check",
