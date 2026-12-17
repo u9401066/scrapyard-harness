@@ -285,6 +285,39 @@ export const sessionMessageRequestSchema = z
   })
   .strict();
 
+export const sideChatKeySchema = z
+  .object({
+    sessionId: z.string().uuid(),
+    sideId: z.string().uuid(),
+  })
+  .strict();
+export const sideChatSummarySchema = sideChatKeySchema.extend({ title: z.string() });
+export type SideChatSummary = z.infer<typeof sideChatSummarySchema>;
+export const ideCatalogSchema = z.object({
+  sessions: conversationCatalogSchema,
+  sideChats: z.array(sideChatSummarySchema),
+});
+const sideChatAnchorSchema = sideChatKeySchema.extend({
+  sourceSeq: z
+    .number()
+    .int()
+    .positive()
+    .max(Number.MAX_SAFE_INTEGER - 1),
+  excerpt: z.string().max(4000),
+});
+export const sideChatRequestSchema = sideChatAnchorSchema.extend({
+  messageId: z.string().uuid(),
+  content: sessionMessageRequestSchema.shape.content,
+  previousTurns: z.number().int().nonnegative(),
+});
+export type SideChatRequest = z.infer<typeof sideChatRequestSchema>;
+export const sideChatSchema = sideChatAnchorSchema.extend({
+  turns: z.array(
+    z.object({ messageId: z.string().uuid(), question: z.string(), answer: z.string() }),
+  ),
+});
+export type SideChat = z.infer<typeof sideChatSchema>;
+
 export const reviewAnchorSchema = z
   .object({
     sha: z.string().regex(/^[0-9a-f]{40,64}$/),
@@ -658,6 +691,9 @@ export const rpcMethodSchema = z.enum([
   "session.review",
   "session.checkpoints",
   "session.chat",
+  "session.catalog",
+  "session.sideChat.get",
+  "session.sideChat.ask",
   "web.pair.approve",
   "session.set_mode",
   "session.steer",

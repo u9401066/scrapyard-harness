@@ -65,6 +65,15 @@ references:
     repository: https://github.com/microsoft/vscode
     former_repository: https://github.com/microsoft/vscode-copilot-chat
     revision: e37f6855b2f56993002295a3888fc6c5f2e3f812
+    side_chat:
+      revision: 4fbf99890308d99b3eea15e97611b71473beacbf
+      documentation: https://code.visualstudio.com/docs/agents/run/sessions/manage-sessions#ask-side-questions
+      source_paths:
+        - src/vs/sessions/contrib/chat/browser/sideChatOrchestration.ts
+        - src/vs/workbench/contrib/sessions/browser/sideChatPlacement.ts
+      observed_behavior: selection or /btw opens a separate thread through a source turn
+      local_scope: read-only Harness model, adjacent webview panel and nested session rows
+      verified_flows: docs/client-ports.md
     documentation: https://code.visualstudio.com/docs/agents/run/chat-view
     license: MIT
     extraction_scope:

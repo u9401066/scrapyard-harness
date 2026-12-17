@@ -65,6 +65,10 @@ const serverRules: [RegExp, string][] = [
   [/\/http\//, "http"],
 ];
 
+export const ideBrowserTest = "packages/vscode-client/tests/side-webview.test.ts";
+const sideChatTest = "packages/server/tests/side-chat.test.ts";
+const conversationTest = "packages/vscode-client/tests/conversation.test.ts";
+
 export function selectChecks(paths: string[], smokeOnly = false) {
   const tests = new Set<string>(),
     flows = new Set<string>(),
@@ -82,6 +86,9 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     device = true;
   }
   if (milestone) {
+    tests.add(ideBrowserTest);
+    tests.add(sideChatTest);
+    tests.add(conversationTest);
     tests.add("packages/server/tests/workspace-review.test.ts");
     tests.add("packages/plugins/tests/agent-plugin.test.ts");
     tests.add("packages/server/tests/agent-messages.test.ts");
@@ -131,6 +138,20 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     if (path.includes("ScrapyardWorkspace.svelte.test")) {
       for (const id of ["chat.code", "chat.diagnostics"]) flows.add(id);
     }
+    if (
+      /^packages\/vscode-client\/(src\/(chat-|side-chat|session-list|extension)|package\.json)|^packages\/client\/presentation\/|^apps\/chat-ui\/scripts\/port-coverage/.test(
+        path,
+      )
+    ) {
+      tests.add(ideBrowserTest);
+      tests.add(conversationTest);
+    }
+    if (
+      /^packages\/(server\/src\/(http\/(side-chat|rpc|openai-gateway)|store\/(schema|event-store))|protocol\/src\/index)/.test(
+        path,
+      )
+    )
+      tests.add(sideChatTest);
     if (/^packages\/kernel\//.test(path)) tests.add("packages/kernel/tests/kernel.test.ts");
     if (/^packages\/plugins\/|^plugins\//.test(path))
       tests.add("packages/plugins/tests/agent-plugin.test.ts");

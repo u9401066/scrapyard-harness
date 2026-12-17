@@ -15,6 +15,18 @@
 | [Orca 行內審查](https://orca.dev/docs/review/annotate-ai-diff)                                                                                                    | 同一份差異可選連續多行，切換檔案後回到草稿。可勾選同一 checkpoint 中不同檔案的評論，一次傳給目前對話的 agent | `review.ranges`、`review.batch`                      |
 | Harness 指示長度與失敗處理                                                                                                                                        | 顯示超過上限的字元數，阻擋送出。失敗時保留選取。其他人新加的評論須另行勾選                                   | `review.limit`、`review.batch`                       |
 
+## VS Code 側邊對話
+
+[Copilot Side Chat](https://code.visualstudio.com/docs/agents/run/sessions/manage-sessions#ask-side-questions) 的互動由 Scrapyard 以穩定版 VS Code API 實作。可從回覆按鈕、右鍵選取文字、命令面板或 `/btw` 開啟並排編輯器。主對話仍在回覆時，可針對已送出的問題開啟側聊。
+
+| 驗證層                                                                                 | 保留的操作與邊界                                                                                       |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| [Chromium／Webview](../packages/vscode-client/tests/side-webview.test.ts) · `ide.side` | 選取片段、忙碌時輸入 `/btw`、失敗沿用訊息 ID、保留後續輸入、答案附加到原稿並等待使用者送出             |
+| [擴充套件主機模擬](../packages/vscode-client/tests/conversation.test.ts)               | 以 WebSocket 連到本機伺服器，檢查並排欄位、父子對話重開、切換對話後阻擋貼錯草稿                        |
+| [伺服器](../packages/server/tests/side-chat.test.ts)                                   | 限已連線的主對話，核對來源片段，排除後來的訊息和隱藏活動。失敗可重試，重啟可還原，指令文字無法執行工具 |
+
+側聊使用伺服器設定的對話模型，僅提供解說。模型最多收到來源回合往前 50 則可見訊息（24,000 字）、20,000 字側聊紀錄、選取片段（上限 4,000 字）與當次問題。完成的問答存在 SQLite 的 `side_chat_turns`，共用伺服器的存取範圍。關閉面板前尚未送出的草稿不會寫入資料庫。原生右鍵選單與分欄仍需在桌面版 VS Code 做實機驗收。
+
 ## 審查一批變更
 
 1. 在「程式碼變更」選擇 checkpoint。按舊行或新行的行號，在同一個差異區塊選擇結束行。桌機也能按住 Shift 點選後面的行號。

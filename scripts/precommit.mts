@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, lstatSync } from "node:fs";
 import { resolve } from "node:path";
-import { selectChecks } from "./staged.mts";
+import { ideBrowserTest, selectChecks } from "./staged.mts";
 
 function git(...args: string[]) {
   return execFileSync("git", args, { encoding: "utf8" }).split("\0").filter(Boolean);
@@ -49,6 +49,20 @@ const dirty = new Set(staged ? git("diff", "--name-only", "-z") : []);
 for (const path of files) {
   if (dirty.has(path)) throw new Error("Staged and working copies differ for " + path);
   if (lstatSync(path).isSymbolicLink()) throw new Error("Cannot verify a symlink: " + path);
+}
+delete env.SCRAPYARD_IDE_FLOWS;
+if (selected.tests.includes(ideBrowserTest)) env.SCRAPYARD_IDE_FLOWS = "1";
+if (webOnly || selected.flows.length || env.SCRAPYARD_IDE_FLOWS) {
+  const libraryPath = git(
+    "config",
+    "--local",
+    "--default",
+    "",
+    "--get",
+    "scrapyard.chromiumLibraryPath",
+  )[0]?.trim();
+  if (libraryPath)
+    env.LD_LIBRARY_PATH = [libraryPath, env.LD_LIBRARY_PATH].filter(Boolean).join(":");
 }
 if (!webOnly) {
   if (staged) git("diff", "--cached", "--check");
@@ -126,16 +140,7 @@ if (!webOnly) {
 }
 if (webOnly || selected.flows.length) {
   if (webOnly) check("Web prerequisites", tool("tsc"), ["-b", "packages/client"]);
-  const libraryPath = git(
-    "config",
-    "--local",
-    "--default",
-    "",
-    "--get",
-    "scrapyard.chromiumLibraryPath",
-  )[0]?.trim();
-  if (libraryPath)
-    env.LD_LIBRARY_PATH = [libraryPath, env.LD_LIBRARY_PATH].filter(Boolean).join(":");
+
   const args = ["run", "test:browser", "--workspace", "@scrapyard/chat-ui"];
   if (webOnly || selected.allFlows) {
     delete env.SCRAPYARD_PORT_FILTER;

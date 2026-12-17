@@ -45,6 +45,17 @@ test("standalone smoke runs without staged files and code changes cannot drop th
   }
 });
 
+test("side chat selects the browser host and storage regressions independently", () => {
+  const webview = "packages/vscode-client/tests/side-webview.test.ts";
+  const rpc = "packages/server/tests/side-chat.test.ts";
+  const ide = selectChecks(["packages/vscode-client/src/chat-webview.ts"]);
+  assert.ok(ide.tests.includes(webview));
+  assert.deepEqual(ide.flows, []);
+  assert.ok(selectChecks(["packages/server/src/http/side-chat.ts"]).tests.includes(rpc));
+  const release = selectChecks(["releases/v0.12.0.md"]);
+  assert.ok(release.tests.includes(webview) && release.tests.includes(rpc));
+});
+
 test("milestones check all protected clients and ordinary code changes use the affected flows", () => {
   const plan = selectChecks(["releases/v1.2.3.md"]);
   assert.deepEqual(plan.flows, clientFlows);

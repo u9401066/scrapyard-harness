@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Reporter, TestModule } from "vitest/node";
 
+// Webview workflows run in Playwright under the extension test host.
+export const ideFlows = ["ide.side"];
+
 // The staged selector passes only the IDs affected by this change.
 export const clientFlows = [
 	"chat.live",

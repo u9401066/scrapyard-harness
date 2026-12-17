@@ -1,0 +1,156 @@
+/// <reference lib="dom" />
+import { join } from "node:path";
+import { build } from "esbuild";
+import { chromium } from "playwright";
+import { expect, it, vi } from "vitest";
+import type { Uri, Webview } from "vscode";
+import { chatHtml } from "../src/chat-view.js";
+
+vi.mock("vscode", () => ({ Uri: { joinPath: (...parts: string[]) => parts.join("/") } }));
+
+it("[ide.side] runs the bundled webview with a selection, /btw during a turn, side retry, and a draft-only return", async () => {
+  const bundle = await build({
+    entryPoints: ["packages/vscode-client/src/chat-webview.ts"],
+    bundle: true,
+    platform: "browser",
+    outdir: "dist",
+    write: false,
+  });
+  const origin = "https://webview.test";
+  const html = chatHtml(
+    {
+      cspSource: origin,
+      asWebviewUri: (path: string) => origin + "/" + path,
+    } as unknown as Webview,
+    "dist" as unknown as Uri,
+  );
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 360, height: 720 } });
+    const errors: string[] = [];
+    const sent: Record<string, unknown>[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+    await page.exposeFunction("sendToHost", (msg: Record<string, unknown>) => sent.push(msg));
+    await page.addInitScript("window.acquireVsCodeApi = () => ({postMessage: window.sendToHost})");
+    const theme = `body{background:#1f1f1f;--vscode-foreground:#ddd;--vscode-editor-background:#1f1f1f;
+      --vscode-panel-border:#454545;--vscode-textLink-foreground:#70b9ff;--vscode-descriptionForeground:#bcbcbc;
+      --vscode-textBlockQuote-background:#2c3035;--vscode-input-background:#313131;--vscode-focusBorder:#0078d4;
+      --vscode-button-background:#0078d4;--vscode-button-foreground:white;--vscode-button-secondaryBackground:#353535;
+      --vscode-font-size:15px;--vscode-font-family:system-ui}`;
+    await page.route("**/*", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/") return route.fulfill({ contentType: "text/html", body: html });
+      const asset = bundle.outputFiles.find((f) => f.path.endsWith(path));
+      if (!asset) return route.abort();
+      return path.endsWith(".js")
+        ? route.fulfill({ contentType: "text/javascript", body: asset.text })
+        : route.fulfill({ contentType: "text/css", body: theme + asset.text });
+    });
+    await page.goto(origin);
+    const receive = async (msg: object) =>
+      page.evaluate((data) => {
+        window.dispatchEvent(new MessageEvent("message", { data }));
+      }, msg);
+    const excerpt = "驗證信有效時間為 15 分鐘，重寄間隔為 60 秒。";
+    const main = {
+      type: "state",
+      id: "parent",
+      title: "更新行動版登入說明",
+      project: "demo",
+      tone: "neutral",
+      progress: "進行中",
+      planPending: false,
+      approvals: [],
+      lines: [
+        { seq: 4, author: "Scrapyard", assistant: true, content: excerpt },
+        { seq: 5, author: "你", content: "主對話的新問題" },
+      ],
+    };
+    await receive(main);
+    const input = page.locator("textarea");
+    await input.fill("保留我的草稿");
+    const reply = page.locator("article").first();
+    expect(await reply.getAttribute("data-vscode-context")).toContain("scrapyardReply");
+    await reply.locator(".prose").evaluate((node) => {
+      window.getSelection()?.selectAllChildren(node);
+      node.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    });
+    await receive({ type: "askSelection" });
+    await vi.waitFor(() =>
+      expect(sent.at(-1)).toMatchObject({ type: "side", id: "parent", sourceSeq: 4, excerpt }),
+    );
+    expect(await input.inputValue()).toBe("保留我的草稿");
+    await input.press("Enter");
+    await vi.waitFor(() => expect(sent.at(-1)?.type).toBe("send"));
+    await input.fill("/btw 這樣設計的理由？");
+    await input.press("Enter");
+    await vi.waitFor(() =>
+      expect(sent.at(-1)).toMatchObject({
+        type: "side",
+        sourceSeq: 5,
+        question: "這樣設計的理由？",
+      }),
+    );
+    const draft = sent.at(-1)?.draft;
+    await input.fill("另一段草稿");
+    await receive({ type: "sideOpened", id: "parent", draft });
+    expect(await input.inputValue()).toBe("另一段草稿");
+    const state = {
+      ...main,
+      id: "child",
+      project: "",
+      title: "側邊對話 · 更新行動版登入說明",
+      progress: "唯讀 · 參考主對話至 #4",
+      side: { sourceSeq: 4, excerpt },
+      lines: [],
+    };
+    await receive(state);
+    const question = "為什麼要分開設定這兩個時間？";
+    await receive({ type: "start", id: "child", question });
+    await vi.waitFor(() =>
+      expect(sent.at(-1)).toMatchObject({ type: "send", id: "child", content: question }),
+    );
+    const messageId = sent.at(-1)?.messageId;
+    await receive({ type: "error", id: "child", messageId, message: "連線中斷" });
+    expect(await input.inputValue()).toBe(question);
+    await input.press("Enter");
+    await vi.waitFor(() => expect(sent.filter((t) => t.messageId === messageId)).toHaveLength(2));
+    const lines = [
+      { seq: 1, author: "你", content: question },
+      {
+        seq: 2,
+        author: "Scrapyard",
+        assistant: true,
+        messageId,
+        content:
+          "15 分鐘是連結的使用期限，讓收信有延遲的人也能登入。\n\n60 秒則是兩次寄信之間的最短間隔，可以減少重複寄信。",
+      },
+    ];
+    await receive({ ...state, lines });
+    await receive({ type: "sent", id: "child", messageId });
+    expect(await page.locator("#source").innerText()).toBe(excerpt);
+    expect(await page.locator("#activity").isVisible()).toBe(false);
+    expect(await page.locator("article").count()).toBe(2);
+    expect(await page.locator("body").innerText()).not.toContain("主對話的新問題");
+    expect(await input.inputValue()).toBe("");
+    expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+    await page.setViewportSize({ width: 520, height: 620 });
+    await input.fill("如果使用者沒收到信，畫面該怎麼提示？");
+    if (process.env.SCRAPYARD_QA_CAPTURE)
+      await page.screenshot({ path: join(process.env.SCRAPYARD_QA_CAPTURE, "side-chat.png") });
+    await page.getByRole("button", { name: "帶回主對話草稿" }).click();
+    await vi.waitFor(() =>
+      expect(sent.at(-1)).toEqual({ type: "bringBack", id: "child", messageId }),
+    );
+    await receive(main);
+    await receive({ type: "appendAnswer", id: "parent", text: "摘要" });
+    expect(await input.inputValue()).toBe("另一段草稿\n\n摘要");
+    expect(sent.filter((s) => s.type === "send" && s.id === "parent")).toHaveLength(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="468" viewBox="0 0 1120 468" role="img" aria-labelledby="title desc">
+  <title id="title">Scrapyard Harness architecture</title>
+  <desc id="desc">Web and VS Code share one conversation. The server records events and gates code changes on plan approval, isolated execution and verification. A separate read-only side chat receives a bounded excerpt of the conversation and can return text to the user's draft.</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Liberation Sans", sans-serif; fill: #19342f }
+      .head { font-size: 23px; font-weight: 700 }
+      .detail { font-size: 17px; fill: #47615b }
+      .group { font: 700 14px "Liberation Mono", monospace; letter-spacing: 1.8px; fill: #4a645e }
+      .mono { font: 15px "Liberation Mono", monospace; fill: #2c6355 }
+      .box { fill: #fff; stroke: #bdcfc8; stroke-width: 1.5 }
+      .flow { fill: none; stroke: #347963; stroke-width: 2.5; marker-end: url(#arrow) }
+      .icon { fill: none; stroke: #246650; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round }
+      .light { fill: #fff }
+      .pale { fill: #c9e7db }
+    </style>
+    <marker id="arrow" orient="auto-start-reverse" markerWidth="7" markerHeight="7" refX="6" refY="3.5">
+      <path d="M0 0 7 3.5 0 7Z" fill="#347963"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="468" rx="18" fill="#f3f7f5"/>
+  <g class="group">
+    <text class="group" x="34" y="43">01 / CLIENTS</text>
+    <text class="group" x="406" y="43">02 / HARNESS SERVER</text>
+    <text class="group" x="804" y="43">03 / CODE CHANGES</text>
+  </g>
+  <rect class="box" x="34" y="64" width="266" height="102" rx="12"/>
+  <rect class="box" x="34" y="190" width="266" height="102" rx="12"/>
+  <g class="icon">
+    <rect x="55" y="91" width="28" height="22" rx="3"/><path d="M55 98H83M61 94.5h1M66 94.5h1"/>
+    <path d="M64 218l-10 10 10 10M75 218l10 10-10 10M72 216l-5 24"/>
+  </g>
+  <text class="head" x="100" y="110">Web</text>
+  <text class="detail" x="55" y="141">Desktop + mobile browser</text>
+  <text class="head" x="100" y="236">VS Code</text>
+  <text class="detail" x="55" y="267">Chat, tasks and native diff</text>
+  <path class="flow" marker-start="url(#arrow)" d="M307 115H399"/>
+  <path class="flow" marker-start="url(#arrow)" d="M307 241H399"/>
+  <text class="mono" x="353" y="101" text-anchor="middle">REST/SSE</text>
+  <text class="mono" x="353" y="227" text-anchor="middle">WS</text>
+  <rect x="406" y="64" width="314" height="228" rx="12" fill="#154f43"/>
+  <text class="group pale" x="431" y="102">ONE CONVERSATION ID</text>
+  <text class="head light" x="431" y="142">Plan / Act</text>
+  <text class="detail pale" x="431" y="171">Tasks and tool permissions</text>
+  <path d="M431 195H695" stroke="#649183"/>
+  <text class="head light" x="431" y="234">SQLite event store</text>
+  <text class="detail pale" x="431" y="263">Replay after reconnect</text>
+  <path class="flow" d="M720 131H797"/>
+  <rect class="box" x="804" y="64" width="282" height="128" rx="12"/>
+  <text class="group" x="827" y="99">AFTER APPROVAL</text>
+  <text class="head" x="827" y="136">Isolated worktrees</text>
+  <text class="detail" x="827" y="164">Scoped tools and patches</text>
+  <path class="flow" d="M945 192V219"/>
+  <rect class="box" x="804" y="226" width="282" height="207" rx="12"/>
+  <text class="head" x="827" y="268">Verify</text>
+  <text class="detail" x="827" y="297">Tests and diagnostics</text>
+  <path d="M827 327H1063" stroke="#c1d1cc"/>
+  <text class="head" x="827" y="371">Shadow Git</text>
+  <text class="detail" x="827" y="401">Checkpoint and restore</text>
+  <path class="flow" d="M804 257H727"/>
+  <path class="flow" stroke-dasharray="5 4" d="M562 292V327"/>
+  <path class="flow" stroke-dasharray="5 4" d="M165 334V299"/>
+  <rect x="34" y="334" width="686" height="99" rx="12" fill="#e3eee9" stroke="#a7c9bb"/>
+  <text class="head" x="55" y="376">Side Chat</text>
+  <text class="mono" x="55" y="405">READ ONLY</text>
+  <path d="M218 354V413" stroke="#a7c9bb"/>
+  <text class="detail" x="244" y="376">Context through the selected turn</text>
+  <text class="detail" x="244" y="405">Return an answer to the draft on request</text>
+</svg>

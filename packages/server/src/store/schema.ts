@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -48,6 +48,19 @@ CREATE TABLE IF NOT EXISTS events (
   created_at INTEGER NOT NULL,
   UNIQUE (session_id, session_seq),
   FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS side_chat_turns (
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE RESTRICT,
+  side_id TEXT NOT NULL,
+  turn INTEGER NOT NULL CHECK (turn > 0),
+  message_id TEXT NOT NULL,
+  source_seq INTEGER NOT NULL REFERENCES events(seq) ON DELETE RESTRICT,
+  excerpt TEXT NOT NULL,
+  question TEXT NOT NULL,
+  answer TEXT NOT NULL,
+  PRIMARY KEY (session_id, side_id, turn),
+  UNIQUE (session_id, side_id, message_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_session_chat_seq ON events(session_id, seq) WHERE event_type = 'SESSION_CHAT';

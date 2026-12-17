@@ -1,24 +1,41 @@
 import { pendingDecisions, workflowState } from "@scrapyard/client/presentation";
-import type { ConversationListItem } from "@scrapyard/protocol";
+import type { ConversationListItem, SideChatSummary } from "@scrapyard/protocol";
 import * as vscode from "vscode";
 
-export class SessionList implements vscode.TreeDataProvider<ConversationListItem> {
+type Entry = ConversationListItem | SideChatSummary;
+export class SessionList implements vscode.TreeDataProvider<Entry> {
   private readonly changes = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changes.event;
 
   constructor(
     private readonly list: () => Promise<ConversationListItem[]>,
     private readonly selected: () => string | null,
+    private readonly children: (sessionId: string) => SideChatSummary[] = () => [],
   ) {}
 
-  getChildren(parent?: ConversationListItem) {
-    return parent ? [] : this.list();
+  getChildren(parent?: Entry) {
+    if (!parent) return this.list();
+    return "sideId" in parent ? [] : this.children(parent.id);
   }
 
-  getTreeItem(session: ConversationListItem) {
+  getTreeItem(session: Entry) {
+    if ("sideId" in session) {
+      const child = new vscode.TreeItem(session.title);
+      child.id = session.sessionId + "/" + session.sideId;
+      child.description = "側邊對話";
+      child.iconPath = new vscode.ThemeIcon("comment-discussion");
+      child.command = {
+        command: "scrapyard.openSideChat",
+        title: "開啟側邊對話",
+        arguments: [session.sessionId, session.sideId],
+      };
+      return child;
+    }
     const current = session.id === this.selected();
     const item = new vscode.TreeItem(session.title);
     item.id = session.id;
+    if (this.children(session.id).length)
+      item.collapsibleState = vscode.TreeItemCollapsibleState.Collapsed;
     const pending = pendingDecisions(session);
     const status = pending
       ? `${workflowState("WAITING_APPROVAL").label} (${pending})`

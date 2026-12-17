@@ -1,0 +1,128 @@
+import {
+  type SideChat,
+  type SideChatRequest,
+  type SideChatSummary,
+  sideChatSchema,
+  sideChatSummarySchema,
+} from "@scrapyard/protocol";
+import type { EventStore } from "../store/event-store.js";
+import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
+
+type Message = { role: "user" | "assistant"; content: string };
+
+// Bound history independently so long follow-ups cannot evict the source turn.
+function recent(messages: Message[], budget: number) {
+  const result: Message[] = [];
+  for (const message of messages.reverse()) {
+    if (budget <= 0) break;
+    const content = message.content.slice(0, budget);
+    result.unshift({ role: message.role, content });
+    budget -= content.length;
+  }
+  return result;
+}
+
+export class SideChats {
+  private readonly pending = new Set<string>();
+  constructor(private readonly store: EventStore) {}
+
+  list(): SideChatSummary[] {
+    const rows = this.store.database
+      .prepare(
+        `SELECT session_id AS sessionId, side_id AS sideId,
+       substr(question, 1, 80) AS title FROM side_chat_turns WHERE turn = 1 ORDER BY rowid DESC`,
+      )
+      .all();
+    return sideChatSummarySchema.array().parse(rows);
+  }
+
+  get(sessionId: string, sideId: string): SideChat | undefined {
+    const rows = this.store.database
+      .prepare(
+        `SELECT source_seq AS sourceSeq, excerpt, message_id AS messageId, question, answer
+       FROM side_chat_turns WHERE session_id = ? AND side_id = ? ORDER BY turn`,
+      )
+      .all(sessionId, sideId);
+    const first = rows[0];
+    if (!first) return;
+    return sideChatSchema.parse({
+      sessionId,
+      sideId,
+      sourceSeq: first.sourceSeq,
+      excerpt: first.excerpt,
+      turns: rows,
+    });
+  }
+
+  async ask(
+    request: SideChatRequest,
+    model: Pick<OpenAiCompatibilityGateway, "explain">,
+  ): Promise<SideChat> {
+    const { sessionId, sideId, sourceSeq, excerpt, messageId, content, previousTurns } = request;
+    const key = sessionId + "/" + sideId;
+    const thread = this.get(sessionId, sideId) ?? {
+      sessionId,
+      sideId,
+      sourceSeq,
+      excerpt,
+      turns: [],
+    };
+    if (thread.sourceSeq !== sourceSeq || thread.excerpt !== excerpt)
+      throw new Error("Side chat source cannot change");
+    const duplicate = thread.turns.findIndex((t) => t.messageId === messageId);
+    if (duplicate >= 0) {
+      if (duplicate !== previousTurns || thread.turns[duplicate]?.question !== content)
+        throw new Error("Message ID already used");
+      return thread;
+    }
+    if (thread.turns.length !== previousTurns)
+      throw new Error("Side chat changed. Reopen it to refresh.");
+    if (this.pending.has(key)) throw new Error("Side chat is already answering");
+
+    // Only visible transcript events through the selected turn. This also supports
+    // asking about a user turn while its answer is still being produced.
+    const { messages } = this.store.sessionMessages(sessionId, sourceSeq + 1);
+    const source = messages.at(-1);
+    if (
+      source?.seq !== sourceSeq ||
+      source.payload.failed ||
+      (excerpt &&
+        (source.payload.role !== "assistant" || !String(source.payload.content).includes(excerpt)))
+    )
+      throw new Error("Invalid side chat source");
+    const parent: Message[] = [];
+    for (const { payload } of messages) {
+      if (!payload.failed && (payload.role === "user" || payload.role === "assistant"))
+        parent.push({ role: payload.role, content: String(payload.content) });
+    }
+    const history = thread.turns.flatMap<Message>((t) => [
+      { role: "user", content: t.question },
+      { role: "assistant", content: t.answer },
+    ]);
+    this.pending.add(key);
+    try {
+      const answer = await model.explain([
+        ...recent(parent, 24000),
+        ...recent(history, 20000),
+        {
+          role: "user",
+          content: excerpt
+            ? "Selected passage:\n" + excerpt + "\n\nQuestion:\n" + content
+            : content,
+        },
+      ]);
+      if (!answer.trim()) throw new Error("Chat model returned no answer");
+      // A failed model call never leaves an orphan question. The composite key
+      // serializes concurrent writers even across separate server processes.
+      this.store.database
+        .prepare(
+          `INSERT INTO side_chat_turns (session_id, side_id, turn, message_id, source_seq, excerpt, question, answer)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(sessionId, sideId, previousTurns + 1, messageId, sourceSeq, excerpt, content, answer);
+      return { ...thread, turns: [...thread.turns, { messageId, question: content, answer }] };
+    } finally {
+      this.pending.delete(key);
+    }
+  }
+}

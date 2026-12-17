@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import type { ExtensionContext, WebviewView } from "vscode";
 import { createApp } from "../../server/src/http/app.js";
@@ -7,8 +8,10 @@ import { activate, deactivate } from "../src/extension.js";
 
 const host = vi.hoisted(() => ({
   address: "",
-  commands: new Map<string, (id: string) => Promise<void>>(),
+  commands: new Map<string, (...args: string[]) => Promise<void>>(),
   registerView: vi.fn(),
+  createPanel: vi.fn(),
+  registerTree: vi.fn(),
 }));
 vi.mock("vscode", () => {
   const disposable = () => ({ dispose() {} });
@@ -24,15 +27,18 @@ vi.mock("vscode", () => {
       registerTextDocumentContentProvider: disposable,
       onDidSaveTextDocument: disposable,
     },
+    ViewColumn: { Beside: -2 },
+    TreeItemCollapsibleState: { Collapsed: 1 },
     window: {
+      createWebviewPanel: host.createPanel,
       registerUriHandler: disposable,
       createOutputChannel: () => ({ ...disposable(), appendLine: vi.fn() }),
       createStatusBarItem: () => ({ ...disposable(), show: vi.fn() }),
-      registerTreeDataProvider: disposable,
+      registerTreeDataProvider: host.registerTree,
       registerWebviewViewProvider: host.registerView,
     },
     commands: {
-      registerCommand: (id: string, fn: (id: string) => Promise<void>) => {
+      registerCommand: (id: string, fn: (...args: string[]) => Promise<void>) => {
         host.commands.set(id, fn);
         return disposable();
       },
@@ -95,6 +101,110 @@ it("restores the paused IDE indicator, updates it on Web commands and leaves an 
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(states).toHaveLength(count);
   } finally {
+    for (const item of subscriptions) item?.dispose();
+    deactivate();
+    await app.close();
+    await fixture.cleanup();
+  }
+});
+
+it("routes a selection to an adjacent panel, restores its child row and rejects cross-session returns", async () => {
+  const fixture = await fixtureWorkspace(),
+    app = createApp(fixture.settings, new FakePlanningModel());
+  const subscriptions: { dispose(): void }[] = [];
+  function webview() {
+    const messages: Record<string, unknown>[] = [];
+    let receive: (data: unknown) => Promise<void>;
+    return {
+      messages,
+      send: (data: unknown) => receive(data),
+      onDidReceiveMessage: (fn: typeof receive) => {
+        receive = fn;
+      },
+      asWebviewUri: (s: string) => s,
+      postMessage: async (data: Record<string, unknown>) => {
+        messages.push(data);
+        return true;
+      },
+    };
+  }
+  const main = webview(),
+    side = webview();
+  let dispose = () => {};
+  host.createPanel.mockReturnValue({
+    webview: side,
+    onDidDispose: (fn: () => void) => {
+      dispose = fn;
+    },
+    dispose: () => dispose(),
+  });
+  host.registerTree.mockClear();
+  host.registerView.mockClear();
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { id } = await app.services.engine.createSession("demo");
+    const other = await app.services.engine.createSession("demo");
+    const store = app.services.store;
+    const { seq } = store.appendEvent(id, store.getOrchestratorRunId(id), "SESSION_CHAT", {
+      role: "assistant",
+      content: "Explain this step",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ choices: [{ message: { content: "Saved reply" } }] })),
+      ),
+    );
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update: async () => {} },
+    } as unknown as ExtensionContext);
+    const view = host.registerView.mock.calls[0]?.[1] as ChatView;
+    view.resolveWebviewView({ webview: main, onDidDispose: vi.fn() } as unknown as WebviewView);
+    await host.commands.get("scrapyard.attachSession")?.(id);
+    await host.commands.get("scrapyard.askSideChat")?.("");
+    expect(main.messages.at(-1)).toEqual({ type: "askSelection" });
+    await main.send({ type: "side", id, sourceSeq: seq, excerpt: "other", question: "" });
+    expect(host.createPanel).not.toHaveBeenCalled();
+    await main.send({ type: "side", id, sourceSeq: seq, excerpt: "step", question: "Why?" });
+    expect(host.createPanel).toHaveBeenCalledWith(
+      "scrapyard.sideChat",
+      expect.any(String),
+      -2,
+      expect.objectContaining({ localResourceRoots: ["ext/dist"] }),
+    );
+    await side.send({ type: "ready" });
+    const sideId = side.messages.at(-1)?.id;
+    expect(side.messages.at(-1)).toMatchObject({ type: "start", question: "Why?" });
+    const messageId = randomUUID();
+    await side.send({ type: "send", id: sideId, messageId, content: "Why?" });
+    expect(side.messages.at(-1)).toMatchObject({ type: "sent", messageId });
+    await side.send({ type: "bringBack", id: sideId, messageId, text: "forged" });
+    expect(main.messages.at(-1)).toEqual({ type: "appendAnswer", id, text: "Saved reply" });
+    const tree = host.registerTree.mock.calls[0]?.[1];
+    const roots = await tree.getChildren();
+    const parent = roots.find((r: { id: string }) => r.id === id);
+    expect(tree.getTreeItem(parent).collapsibleState).toBe(1);
+    const [child] = tree.getChildren(parent);
+    const { command } = tree.getTreeItem(child);
+    expect(command).toMatchObject({ command: "scrapyard.openSideChat", arguments: [id, sideId] });
+    await host.commands.get("scrapyard.attachSession")?.(other.id);
+    await side.send({ type: "bringBack", id: sideId, messageId });
+    expect(side.messages.at(-1)).toMatchObject({ type: "error" });
+    expect(main.messages.filter((m) => m.type === "appendAnswer")).toHaveLength(1);
+    dispose();
+    await host.commands.get(command.command)?.(...command.arguments);
+    await side.send({ type: "ready" });
+    expect(side.messages.at(-1)).toMatchObject({
+      type: "state",
+      id: sideId,
+      lines: [{ content: "Why?" }, { content: "Saved reply" }],
+    });
+  } finally {
+    vi.unstubAllGlobals();
     for (const item of subscriptions) item?.dispose();
     deactivate();
     await app.close();

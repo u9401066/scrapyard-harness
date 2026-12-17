@@ -11,6 +11,28 @@ default, including a Remote SSH host. To select a different server, run
 **Scrapyard: Connect to Harness** once. It requests a token if the server
 requires one and saves it in VS Code SecretStorage for that endpoint.
 
+## Side Chat
+
+With Harness 0.12.0 or later, select part of a Scrapyard reply and right-click
+**在側邊對話中提問 (Ask in Side Chat)**. The **側邊提問** button also works on a
+whole reply. Ask a question in the adjacent editor. To ask about the latest
+visible turn while work continues, enter `/btw Why is the retry capped?` in
+the main composer or run **Scrapyard: New Side Chat**.
+
+The panel shows the selected passage and its own replies. The server sends
+up to 50 visible messages through the selected turn (24,000 characters) and
+up to 20,000 characters of follow-ups to the configured chat model. A selection
+can contain up to 4,000 characters. Later parent turns stay out of scope.
+Completed exchanges are saved in Harness SQLite. Expand the parent row to
+reopen one. Switch back to that parent before asking another question.
+Closing a panel discards unsent text.
+
+Side chats have no tools or approval controls. **帶回主對話草稿** appends a
+reply to the original composer for editing. You choose when to send it.
+The feature uses the Scrapyard server and requires no Copilot account.
+
+## Project sessions
+
 Use **Scrapyard: Plan Task** to generate a plan. Review it in the **Scrapyard Task Route** view before using **Scrapyard: Approve Plan** and **Scrapyard: Run ACT**.
 
 After attaching, **Scrapyard: Open Session in Web Workspace** opens the same

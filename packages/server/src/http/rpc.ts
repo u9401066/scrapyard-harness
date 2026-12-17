@@ -17,6 +17,8 @@ import {
   sessionMessageRequestSchema,
   sessionParamsSchema,
   setThinkingLevelRequestSchema,
+  sideChatKeySchema,
+  sideChatRequestSchema,
   steeringRequestSchema,
 } from "@scrapyard/protocol";
 import type { WebSocket } from "ws";
@@ -24,6 +26,7 @@ import type { ExternalCapabilityProvider } from "../plugins/core-plugins.js";
 import type { Services } from "../services.js";
 import { chatReplyText, isTranscriptEvent } from "../store/event-store.js";
 import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
+import { SideChats } from "./side-chat.js";
 import { projectUiNotification } from "./ui-projection.js";
 import type { WebAccess } from "./web-access.js";
 import { checkpointDocuments, review } from "./workspace.js";
@@ -51,12 +54,16 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
   private readonly nodes = new Map<string, ClientState>();
   private readonly pending = new Map<string | number, PendingRequest>();
 
+  private readonly sideChats: SideChats;
+
   constructor(
     private readonly services: Services,
     private readonly gateway?: OpenAiCompatibilityGateway,
     private readonly webAccess?: WebAccess,
     private readonly webUrl?: string,
-  ) {}
+  ) {
+    this.sideChats = new SideChats(services.store);
+  }
 
   attach(socket: WebSocket): void {
     const state: ClientState = {
@@ -258,7 +265,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
         );
       }
       const counts = pendingApprovalCounts(this.services);
-      return this.services.store.listConversations().map(
+      const sessions = this.services.store.listConversations().map(
         (s): ConversationListItem => ({
           id: s.id,
           title: s.title || s.plan?.objective || s.repoId || "新對話",
@@ -268,6 +275,9 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
           pendingToolApprovals: counts.get(s.id) ?? 0,
         }),
       );
+      if (params.includeSideChats !== true) return sessions;
+      const visible = new Set(sessions.map((s) => s.id));
+      return { sessions, sideChats: this.sideChats.list().filter((t) => visible.has(t.sessionId)) };
     }
     if (method === "session.list") {
       return {
@@ -327,6 +337,25 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
         sessionId,
         attachRepositorySchema.parse({ repoId: params.repoId }).repoId,
       );
+    }
+    if (method === "session.sideChat.get" || method === "session.sideChat.ask") {
+      if (!state.sessionIds.has(sessionId)) throw new Error("Attach to the conversation first");
+      if (method === "session.sideChat.get") {
+        const { sideId } = sideChatKeySchema.parse(params);
+        const thread = this.sideChats.get(sessionId, sideId);
+        if (!thread) throw new Error("Side chat not found");
+        return thread;
+      }
+      if (!this.gateway) throw new Error("Chat model is unavailable");
+      const request = sideChatRequestSchema.parse(params);
+      const thread = await this.sideChats.ask(request, this.gateway);
+      if (request.previousTurns === 0) {
+        for (const client of this.clients.values()) {
+          if (client.unsubscribers.has("catalog") && client.socket.readyState === 1)
+            client.socket.send(JSON.stringify({ event: conversationCatalogChanged, payload: {} }));
+        }
+      }
+      return thread;
     }
     if (method === "session.chat") {
       if (!this.gateway || !state.sessionIds.has(sessionId))

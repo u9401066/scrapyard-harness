@@ -1,31 +1,103 @@
-# scrapyard-harness
+# Scrapyard Harness
 
-All-TypeScript, local-first control plane for durable coding-agent sessions. The
-system combines an isolated Pi-style kernel, DSH tool scopes, event-sourced
-Plan/Act orchestration, parallel verification, and versioned harness evolution:
+**把好用的開源零件組起來，先讓一條工作流程跑通。用它做事，遇到缺口就補 patch，再用測試把功能留下來。**
 
-```text
-apps/chat-ui (Hugging Face Chat UI) / VS Code client
-        ↓
-Fastify control plane + JSON-RPC/SSE
-        ↓
-Plan/Act + shared tasks + scoped DSH plugins
-        ↓
-Pi microkernel → Explorer/Coder/Verifier worktrees → checkpoint/test evidence
-        ↓
-SQLite WAL + Shadow Git + continuous lease recovery + Harness² proposals
+Scrapyard is a local-first TypeScript harness for coding agents. Start a conversation on
+the Web, continue in VS Code and review a patch on your phone. The server keeps the
+session running when you close every client.
+
+[安裝與啟動](#quick-start) · [VS Code 側聊](#side-chat) · [運作架構](#architecture) · [來源與移植](#upstream-projects) · [下載 VSIX 與版本紀錄](https://github.com/u9401066/scrapyard-harness/releases/latest)
+
+![桌面版在同一個 checkpoint 勾選 README 和說明檔的兩則評論，準備送給 agent](docs/images/desktop-review.png)
+
+同一個 checkpoint 裡的兩個檔案各缺一段說明。勾選兩則評論，一次送給 agent。每一則都保留路徑、版本與行號，後續修改能對回原始差異。
+
+## Quick start
+
+需要 Node.js 24 或 22.17 以上、npm 11、Git，以及一個可連線的 OpenAI 相容模型端點。以下範例假設本機模型在 `127.0.0.1:8001`，模型 ID 為 `agent`。請依自己的服務調整。模型可在本機或遠端執行，對話內容會送往設定的模型服務。
+
+```sh
+git clone https://github.com/u9401066/scrapyard-harness.git
+cd scrapyard-harness
+npm ci
+npm run build
+mkdir -p repos data
+git clone --no-local . repos/scrapyard-harness
+
+SCRAPYARD_REPOSITORY_ROOT="$PWD/repos" \
+SCRAPYARD_DATA_DIR="$PWD/data" \
+SCRAPYARD_MODEL_PROVIDER=openai \
+SCRAPYARD_MODEL_BASE_URL=http://127.0.0.1:8001/v1 \
+SCRAPYARD_MODEL_NAME=agent \
+SCRAPYARD_WEB_URL=http://127.0.0.1:3080 \
+npm start
 ```
 
-There is no Python runtime, native database binding, Redis, queue daemon, or
-generated DTO copy. `@scrapyard/protocol` is the shared Zod contract for Server,
-Client, the web frontend, and VS Code.
+在同一目錄的第二個終端機執行 `npm run start:web`，開啟 [Web 工作區](http://127.0.0.1:3080/workspaces)。在 VS Code 用 **Install from VSIX…** 安裝 [Release 附件](https://github.com/u9401066/scrapyard-harness/releases/latest)，從活動列選擇 **Scrapyard**。首次配對時核對瀏覽器顯示的代碼。連到其他主機時使用 **Scrapyard: Connect to Harness**。
 
-The [Web client](apps/chat-ui) is a modified distribution of
-[Hugging Face Chat UI](https://github.com/huggingface/chat-ui) under Apache-2.0.
-Its source, license, attribution and build live in this repository.
-The [mobile navigation and file picker](apps/chat-ui/src/lib/orca-mobile)
-adapt MIT-licensed code from [Orca](https://github.com/stablyai/orca).
-Vibe Kanban informs the task board and checkpoint review.
+| 我想做的事             | 從哪裡開始                                  | 完成時能看到什麼                           |
+| ---------------------- | ------------------------------------------- | ------------------------------------------ |
+| 先問問題，稍後才選專案 | Web 或 VS Code 新對話                       | 加入儲存庫後沿用同一個對話 ID              |
+| 讓 agent 改程式        | 選擇專案，提出目標並檢閱 Plan               | 核准後進入 Act，從任務進度追蹤執行與驗證   |
+| 追問回覆中的一段話     | VS Code 選取回覆，右鍵開啟側聊              | 旁邊出現獨立問答，主對話仍可繼續           |
+| 用手機審查變更         | Web 的「程式碼變更」                        | 從檔案清單切換差異，選取行號，整理多則評論 |
+| 查看或復原舊版本       | VS Code 的變更檢視與 **Restore Checkpoint** | 比對指定版本。還原會新增事件，原始紀錄保留 |
+
+伺服器預設在 [本機 8080](http://127.0.0.1:8080/monitor)，IDE 透過 `/v1/ws` 連線。對外提供服務前，請先設定 API 權杖與 TLS。詳見 [Web 部署與配對](apps/chat-ui/README.md)、[模型設定](#local-development) 和 [IDE 安裝](#install-the-vs-code-client)。
+
+## Side Chat
+
+主對話正在改登入流程，你想知道驗證信期限的理由。選取一段回覆，右鍵按 **在側邊對話中提問**，或直接輸入 `/btw 為什麼要分開設定這兩個時間？`。前者以選取的回合為準，後者從最新可見訊息開始。原本的工作可以繼續。
+
+<table>
+  <thead><tr><th width="64%">VS Code · 側邊對話</th><th width="36%">手機 Web · 審查</th></tr></thead>
+  <tbody>
+    <tr>
+      <td valign="top"><img src="docs/images/side-chat.png" width="520" alt="側聊顯示選取片段、獨立問答、帶回主對話草稿按鈕與下一個問題" /></td>
+      <td valign="top"><img src="docs/images/mobile-review.png" width="275" alt="手機版檔案選擇器、跨檔評論與底部導覽列" /></td>
+    </tr>
+    <tr>
+      <td>回答可以附加到原本的草稿。你檢查後再送出。</td>
+      <td>同一組審查評論也能在窄螢幕上逐項選取。</td>
+    </tr>
+  </tbody>
+</table>
+
+以上畫面使用示範資料。Web 畫面來自桌面與手機尺寸的 Chromium，側聊來自模擬 VS Code 主機載入的 Scrapyard Webview。
+
+- 用 **側邊提問** 或 **Scrapyard: New Side Chat** 開啟並排編輯器。首次問答完成後，展開主對話就能重開側聊。
+- 側聊由 Harness 的對話模型解說。它會讀取截至來源回合的有限上下文，後續主對話與工具權限各自隔離。側聊內的 `/act` 只當作文字。
+- **帶回主對話草稿** 會保留原稿並附加答案。只有你送出後，主對話才能看到它。詳見[操作、資料保存與限制](packages/vscode-client/README.md#side-chat)。
+
+## Architecture
+
+![Web 與 VS Code 共用對話。Harness 保存事件，核准後在獨立 worktree 執行並驗證。唯讀側聊只回傳草稿文字。](docs/images/architecture.svg)
+
+| 元件                      | 責任                                                          | 可核對的依據                                                                                                              |
+| ------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Web 與 VS Code            | 共用對話 ID、狀態標籤與程式碼標題，透過 SSE 或 WebSocket 同步 | [共用客戶端](packages/client) · [Zod 協定](packages/protocol)                                                             |
+| Harness Server            | 管理計畫、任務、核准與重連，將事件寫進 SQLite WAL             | [工作流程](packages/server/src/workflow) · [事件儲存](packages/server/src/store)                                          |
+| Kernel 與 DSH 外掛        | 依角色限制可用工具，將搜尋、修改、終端機與診斷分開            | [Kernel](packages/kernel) · [Agent Plugins](packages/plugins)                                                             |
+| Explorer、Coder、Verifier | 探索、在隔離工作樹修改、驗證候選差異                          | [排程器](packages/server/src/agents/multi-agent.ts) · [執行保證](#deterministic-guarantees)                               |
+| Side Chat                 | 從來源訊息建立唯讀分支，問答另存 SQLite，沿用伺服器的存取權   | [伺服器測試](packages/server/tests/side-chat.test.ts) · [Webview 測試](packages/vscode-client/tests/side-webview.test.ts) |
+
+## Upstream projects
+
+Scrapyard 會挑出能解決具體問題的零件，記錄版本、授權和修改範圍。移植時連同錯誤處理、重試、鍵盤與窄螢幕操作一起驗收。還沒補齊的行為列入[移植差距表](docs/client-ports.md)。
+
+| 專案                                                                                                      | 取用方式                           | Scrapyard 的改動                                                                              |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------- |
+| [Hugging Face Chat UI](https://github.com/huggingface/chat-ui)                                            | Apache-2.0 原始碼整合              | 在 [apps/chat-ui](apps/chat-ui/NOTICE.scrapyard) 保留上游聊天介面，接上工作區、配對與事件     |
+| [Orca](https://github.com/stablyai/orca)                                                                  | 挑選 MIT 手機程式碼並改寫為 Svelte | [逐檔來源與授權](apps/chat-ui/src/lib/orca-mobile/README.md) 涵蓋導覽、手勢、鍵盤與檔案選擇器 |
+| [TOON](https://github.com/toon-format/toon)                                                               | 使用官方 MIT SDK                   | [內部 agent 外掛](plugins/scrapyard-toon) 負責結構化交接，原生工具參數與事件維持原格式        |
+| [Copilot Chat](https://code.visualstudio.com/docs/agents/run/sessions/manage-sessions#ask-side-questions) | 參考操作流程，獨立實作             | [VS Code 擴充套件](packages/vscode-client) 使用穩定版 API，自行處理對話、並排提問與任務進度   |
+| [Vibe Kanban](https://github.com/BloopAI/vibe-kanban)                                                     | 參考操作流程，獨立實作             | 用 Harness 自己的任務與 checkpoint 呈現看板和差異                                             |
+
+### 邊用邊補的開發方式
+
+1. **挑零件**。對照[來源清單](references/upstreams.yaml)確認哪些檔案可移植，哪些只參考操作。先讓使用者能走完一次流程。
+2. **補缺口**。遇到功能倒退，先加能重現問題的測試，再補 patch。提交前在本機跑 `npm run precommit`，自動選出核心 smoke 和受影響的測試。
+3. **告一段落就發版**。可用功能升 minor，完成一批修正升 patch。用本機工具更新 main、附註 tag 和 GitHub Release。重要變更才手動啟動完整 CI。詳見[開發與發版條款](CONTRIBUTING.md)。
 
 ## Monorepo
 
@@ -83,6 +155,9 @@ tokens. Native function arguments, verification replies and stored events
 keep their existing contracts. See [format and limits](docs/agent-plugin-compatibility.md#internal-agent-messages).
 
 ## Implemented v0.9 traits
+
+<details>
+<summary>Expand the historical capability inventory and API details</summary>
 
 - **Complete User Control Plane (`SessionControlService` + REST + WS RPC + Open WebUI + `/monitor`):**
   every common interactive coding-agent control works across all clients:
@@ -237,6 +312,8 @@ keep their existing contracts. See [format and limits](docs/agent-plugin-compati
 
 See [Spec v0.3 coverage](docs/spec-v0.3-coverage.md) for exact implementation
 boundaries and non-goals.
+
+</details>
 
 ## Requirements
 
@@ -412,10 +489,10 @@ The image runs as the non-root `node` user. `llama-server` is started with
 
 ## License and public references
 
-The repository is Apache-2.0 licensed. Large agents are **not copied or
-vendored**. `references/` records the clean-room policy for studying public
-projects; runtime behavior is independently implemented in TypeScript through
-small contracts, adapters, deterministic tests, and project-declared agents.
+Scrapyard is [Apache-2.0 licensed](LICENSE). The [source ledger](references/upstreams.yaml)
+records the two authorized UI imports, dependency licenses and workflow references.
+Keep [upstream attribution](NOTICE) and the [Orca MIT license](apps/chat-ui/src/lib/orca-mobile/LICENSE)
+with redistributed copies.
 Product names remain the property of their respective owners.
 
 ### Hugging Face Chat UI workspace

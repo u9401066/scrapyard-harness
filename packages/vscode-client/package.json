@@ -2,7 +2,7 @@
   "name": "@scrapyard/vscode-client",
   "displayName": "Scrapyard Harness",
   "description": "Native VS Code node for scrapyard-harness sessions",
-  "version": "0.9.5",
+  "version": "0.10.0",
   "private": true,
   "license": "Apache-2.0",
   "publisher": "scrapyard",
@@ -14,6 +14,7 @@
   ],
   "activationEvents": [
     "onCommand:scrapyard.attachSession",
+    "onCommand:scrapyard.openSideChat",
     "onCommand:scrapyard.createSession",
     "onCommand:scrapyard.planSession",
     "onCommand:scrapyard.actSession",
@@ -39,6 +40,16 @@
   "main": "./dist/extension.js",
   "contributes": {
     "commands": [
+      {
+        "command": "scrapyard.newSideChat",
+        "title": "Scrapyard: New Side Chat",
+        "icon": "$(comment-discussion)",
+        "enablement": "scrapyard.hasConversation"
+      },
+      {
+        "command": "scrapyard.askSideChat",
+        "title": "在側邊對話中提問 (Ask in Side Chat)"
+      },
       {
         "command": "scrapyard.attachSession",
         "title": "Scrapyard: Attach Session"
@@ -205,7 +216,25 @@
       ]
     },
     "menus": {
+      "commandPalette": [
+        {
+          "command": "scrapyard.askSideChat",
+          "when": "false"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "scrapyard.askSideChat",
+          "when": "webviewId == scrapyard.chat && webviewSection == scrapyardReply",
+          "group": "navigation"
+        }
+      ],
       "view/title": [
+        {
+          "command": "scrapyard.newSideChat",
+          "when": "view == scrapyard.chat && scrapyard.hasConversation",
+          "group": "navigation@3"
+        },
         {
           "command": "scrapyard.newChat",
           "when": "view == scrapyard.sessions",
@@ -262,6 +291,7 @@
     "ws": "^8.18.3"
   },
   "devDependencies": {
-    "@types/vscode": "^1.100.0"
+    "@types/vscode": "^1.100.0",
+    "playwright": "1.61.1"
   }
 }

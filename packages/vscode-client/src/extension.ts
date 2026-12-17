@@ -10,8 +10,12 @@ import {
   conversationCatalogSchema,
   type DiagnosticEvent,
   eventTypeSchema,
+  ideCatalogSchema,
   ideQuerySchema,
   lspRefactorInputSchema,
+  type SideChatSummary,
+  sideChatKeySchema,
+  sideChatSchema,
   type TaskRoute,
   type TaskStatus,
   taskRouteSchema,
@@ -22,6 +26,7 @@ import { type ChatLine, ChatView } from "./chat-view.js";
 
 import { defaultWebUrl, HarnessConnection } from "./connection.js";
 import { SessionList } from "./session-list.js";
+import { SideChatPanels } from "./side-chat.js";
 
 let rpc: ScrapyardRpcClient | null = null;
 let sessionId: string | null = null;
@@ -36,13 +41,23 @@ export function activate(context: vscode.ExtensionContext): void {
   let needsAuthorization = false;
   let retryDelay = 1500;
   let selection = 0;
+  let sideChats: SideChatSummary[] = [];
   const sessions = new SessionList(
     async () => {
       catalogRequested = true;
       const client = await ensureConnected();
-      return conversationCatalogSchema.parse(await client.call("session.catalog", {}));
+      const catalog = await client.call("session.catalog", { includeSideChats: true });
+      if (client !== rpc) return [];
+      if (Array.isArray(catalog)) {
+        sideChats = [];
+        return conversationCatalogSchema.parse(catalog);
+      }
+      const parsed = ideCatalogSchema.parse(catalog);
+      sideChats = parsed.sideChats;
+      return parsed.sessions;
     },
     () => sessionId,
+    (id) => sideChats.filter((t) => t.sessionId === id),
   );
   const transcript = new Map<number, ChatLine>();
   let project = "";
@@ -88,6 +103,35 @@ export function activate(context: vscode.ExtensionContext): void {
         diagnosticTimer = undefined;
         chat.updateDiagnostics();
       }, 200);
+  }
+  function sideClient(parent: string) {
+    if (sessionId !== parent) throw new Error("請先切回原本的主對話，再繼續提問。");
+    return requireSession();
+  }
+  const panels = new SideChatPanels(
+    context.extensionUri,
+    sideClient,
+    (parent, answer): Promise<void> => chat.appendAnswer(parent, answer),
+  );
+  function startSide(sourceSeq: number, excerpt: string, question: string) {
+    const source = transcript.get(sourceSeq);
+    if (
+      !sessionId ||
+      !source ||
+      (excerpt && (!source.assistant || !source.content.includes(excerpt)))
+    )
+      throw new Error("請先在主對話中選擇一則訊息。");
+    if (excerpt.length > 4000) throw new Error("請選取 4,000 字以內的回覆。");
+    panels.open(
+      conversationTitle || project || "主對話",
+      { sessionId, sideId: randomUUID(), sourceSeq, excerpt, turns: [] },
+      question,
+    );
+  }
+  function startLatestSide(question = "") {
+    const latest = [...transcript.keys()].reduce((last, seq) => Math.max(last, seq), 0);
+    if (!latest) return vscode.window.showInformationMessage("請先傳送一則主對話訊息。");
+    startSide(latest, "", question);
   }
   const chat = new ChatView(
     context.extensionUri,
@@ -157,6 +201,7 @@ export function activate(context: vscode.ExtensionContext): void {
         fence
       );
     },
+    startSide,
   );
   function recordMessage(message: unknown) {
     if (
@@ -178,6 +223,7 @@ export function activate(context: vscode.ExtensionContext): void {
     transcript.set(message.seq, {
       seq: message.seq,
       author: role,
+      assistant: message.payload.role === "assistant",
       content: String(message.payload.content),
     });
   }
@@ -392,6 +438,25 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     sessions,
+    panels,
+    vscode.commands.registerCommand("scrapyard.newSideChat", () => startLatestSide()),
+    vscode.commands.registerCommand("scrapyard.askSideChat", () => chat.askSelection()),
+    vscode.commands.registerCommand(
+      "scrapyard.openSideChat",
+      async (parent: unknown, sideId: unknown) => {
+        const key = sideChatKeySchema.parse({ sessionId: parent, sideId });
+        if (key.sessionId !== sessionId) await attachToSession(key.sessionId, false);
+        const client = sideClient(key.sessionId);
+        const thread = sideChatSchema.parse(await client.call("session.sideChat.get", key));
+        if (
+          client === rpc &&
+          sessionId === key.sessionId &&
+          thread.sideId === key.sideId &&
+          thread.sessionId === key.sessionId
+        )
+          panels.open(conversationTitle || project || "主對話", thread);
+      },
+    ),
     vscode.window.registerTreeDataProvider("scrapyard.sessions", sessions),
     vscode.window.registerUriHandler({
       async handleUri(uri) {
@@ -422,6 +487,8 @@ export function activate(context: vscode.ExtensionContext): void {
       rpc = null;
       old?.close();
       if (previous !== connection.endpoint()) {
+        panels.dispose();
+        sideChats = [];
         sessionId = null;
         nodeFolder = "";
         project = "";
@@ -486,7 +553,9 @@ export function activate(context: vscode.ExtensionContext): void {
       const content = await vscode.window.showInputBox({
         title: "Message the current Scrapyard project session",
       });
-      if (!content?.trim()) return;
+      if (!content?.trim() || client !== rpc) return;
+      if (/^\/btw(?:\s|$)/i.test(content.trim()))
+        return startLatestSide(content.trim().slice(4).trim());
 
       await client.call("session.chat", {
         sessionId,
