@@ -12,6 +12,8 @@ web_client:
   revision: 4c3e8dbcc6af77dea2f6703c0140349f194f4e61
   license: Apache-2.0
   current_adaptation: apps/chat-ui
+  verified_flows: docs/client-ports.md
+  composer_drafts: apps/chat-ui/src/lib/stores/composerDrafts.ts
   source_policy: modified-source-with-license-and-attribution
   notice: apps/chat-ui/NOTICE.scrapyard
 
@@ -34,8 +36,11 @@ references:
     license: MIT
     extraction_scope:
       - session attention indicators, diff feedback and parallel worktrees
-    current_adaptation: packages/vscode-client/src/session-list.ts
-    adaptation_decision: surface plan and tool approval counts from the Harness session catalog
+    current_adaptation:
+      - packages/vscode-client/src/session-list.ts
+      - apps/chat-ui/src/lib/components/NavMenu.svelte
+      - apps/chat-ui/src/lib/components/ScrapyardReview.svelte
+    adaptation_decision: share approval counts and send selected checkpoint notes as one Harness instruction
     source_policy: reference-only
   - name: Vibe Kanban
     repository: https://github.com/BloopAI/vibe-kanban

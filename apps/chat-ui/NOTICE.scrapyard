@@ -14,6 +14,9 @@ See THIRD_PARTY_NOTICES for icon and highlighting attribution.
 Vibe Kanban informed independently implemented workflows.
 Scrapyard shares the upstream responsive layout, mobile drawer, conversation navigation, ChatWindow, composer and Markdown renderer. The workspace adapter supplies the Harness transcript, project controls and live events in a single conversation.
 Scrapyard adds an opt-in diagnostics drawer, in-chat approvals, task controls, device pairing, and collapsible code with the upstream Markdown highlighter and clipboard control.
+The text draft cache adapts src/lib/stores/composerDrafts.ts at the Chat UI revision above.
+Scrapyard scopes that cache to the mounted workspace and keeps a retry ID per draft.
+The checkpoint review and pending-decision filters are Scrapyard implementations.
 
 Selected mobile components and utilities are adapted from Orca.
 Upstream: https://github.com/stablyai/orca

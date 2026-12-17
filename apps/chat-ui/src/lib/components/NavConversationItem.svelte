@@ -9,6 +9,8 @@
 	import CarbonEdit from "~icons/carbon/edit";
 	import BiRobot from "~icons/bi/robot";
 	import LucideEllipsis from "~icons/lucide/ellipsis";
+	import Bell from "~icons/lucide/bell";
+	import { chatLabels } from "@scrapyard/client/presentation";
 	import type { ConvSidebar } from "#lib/types/ConvSidebar";
 
 	import EditConversationModal from "#lib/components/EditConversationModal.svelte";
@@ -139,6 +141,8 @@
 			data-sveltekit-noscroll
 			data-sveltekit-preload-data="tap"
 			href={workspace ? base + "/workspaces?session=" + conv.id : base + "/conversation/" + conv.id}
+			aria-current={workspace?.id === conv.id ? "page" : undefined}
+			title={workspace && conv.repoId ? conv.repoId + " · " + conv.title : conv.title}
 			class="min-w-0 flex-1 truncate py-2 first-letter:uppercase"
 			onclick={(e) => {
 				if (workspace && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
@@ -153,7 +157,18 @@
 			}}
 		>
 			<span>{conv.title}</span>
+			{#if workspace && conv.pendingDecisions}
+				<span class="sr-only">，{conv.pendingDecisions} 項{chatLabels.pending}</span>
+			{/if}
 		</a>
+		{#if workspace && conv.pendingDecisions}
+			<span
+				class="pointer-events-none inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100"
+				aria-hidden="true"
+			>
+				<Bell class="size-3" />{conv.pendingDecisions}
+			</span>
+		{/if}
 
 		{#if !readOnly || allowDelete}
 			<DropdownMenu.Root

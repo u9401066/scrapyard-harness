@@ -27,7 +27,7 @@ import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
 import { projectUiNotification } from "./ui-projection.js";
 import type { WebAccess } from "./web-access.js";
 import { checkpointDocuments, review } from "./workspace.js";
-import { affectsConversationCatalog } from "./workspace-updates.js";
+import { affectsConversationCatalog, pendingApprovalCounts } from "./workspace-updates.js";
 
 type PendingRequest = {
   resolve: (value: unknown) => void;
@@ -257,10 +257,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
           }),
         );
       }
-      const counts = new Map<string, number>();
-      for (const { sessionId } of this.services.approvals.listPending()) {
-        counts.set(sessionId, (counts.get(sessionId) ?? 0) + 1);
-      }
+      const counts = pendingApprovalCounts(this.services);
       return this.services.store.listConversations().map(
         (s): ConversationListItem => ({
           id: s.id,

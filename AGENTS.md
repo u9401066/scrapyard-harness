@@ -53,6 +53,9 @@ material only. Do not copy their source, prompts, patches or generated output.
 
 - Run `npm run precommit` locally before any push.
 - For Web UI changes also run `npm run test:web:browser` with Playwright Chromium.
+- Track client ports and remaining gaps in `docs/client-ports.md`. Preserve
+  the tested workflows across patches. Register restored flows in
+  `apps/chat-ui/scripts/port-coverage.ts` with a matching browser test.
 - Do not use GitHub Actions as an iterative lint/test loop.
 - Keep the Server, Client, Kernel, Plugins, Protocol, and VS Code packages
   separated; shared transport types belong in `@scrapyard/protocol`.

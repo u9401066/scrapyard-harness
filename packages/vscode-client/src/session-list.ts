@@ -1,4 +1,4 @@
-import { workflowState } from "@scrapyard/client/presentation";
+import { pendingDecisions, workflowState } from "@scrapyard/client/presentation";
 import type { ConversationListItem } from "@scrapyard/protocol";
 import * as vscode from "vscode";
 
@@ -19,8 +19,7 @@ export class SessionList implements vscode.TreeDataProvider<ConversationListItem
     const current = session.id === this.selected();
     const item = new vscode.TreeItem(session.title);
     item.id = session.id;
-    const pending =
-      (session.pendingToolApprovals ?? 0) + Number(session.status === "WAITING_APPROVAL");
+    const pending = pendingDecisions(session);
     const status = pending
       ? `${workflowState("WAITING_APPROVAL").label} (${pending})`
       : workflowState(session.status).label;

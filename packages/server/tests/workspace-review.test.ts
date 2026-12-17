@@ -2,10 +2,12 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { type RpcSocket, ScrapyardRpcClient } from "@scrapyard/client";
+import { type CheckpointReview, reviewRangeEnds } from "@scrapyard/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { createApp } from "../src/http/app.js";
 import { WebAccess } from "../src/http/web-access.js";
+import { diffLines } from "../src/http/workspace.js";
 import {
   createPlan,
   FakeAgentModel,
@@ -61,6 +63,64 @@ it("anchors comments to authorized session checkpoints and replays the same chat
   ]);
   expect(events.find((e) => e.eventType === "REVIEW_COMMENTED")?.sourceClient).toBe("WEB");
   expect(app.services.engine.listSessions()).toHaveLength(2);
+});
+
+it("returns only notes anchored to regular files in the requested checkpoint and validates both range ends", async () => {
+  const session = await app.services.engine.createSession("demo");
+  const id = session.id,
+    path = "/v1/sessions/" + id;
+  await app.services.engine.submitPlan(id, createPlan());
+  await app.services.engine.resolveApproval(id, true);
+  const patch =
+    helloPatch() +
+    "diff --git a/notes.txt b/notes.txt\nnew file mode 100644\n--- /dev/null\n+++ b/notes.txt\n@@ -0,0 +1,2 @@\n+first\n+second\n";
+  expect((await app.services.engine.applyPatch(id, patch)).ok).toBe(true);
+  const checkpoints = app.services.store.listCheckpoints(id);
+  const sha = checkpoints.at(-1)?.sha;
+  if (!sha) throw new Error("Expected a checkpoint");
+  const note = {
+    sha,
+    file: "notes.txt",
+    line: 1,
+    endLine: 2,
+    side: "new",
+    content: "Use a heading",
+  };
+  const post = (changes: Record<string, unknown>) =>
+    app.inject({
+      method: "POST",
+      url: path + "/review/comments",
+      payload: { ...note, ...changes },
+    });
+  expect((await post({ endLine: 3 })).statusCode).toBe(409);
+  expect((await post({ line: 2, endLine: 1 })).statusCode).toBe(409);
+  expect((await post({ side: "old" })).statusCode).toBe(409);
+  const first = await post({});
+  expect(first.statusCode).toBe(201);
+  expect((await post({ file: "hello.txt", content: "Spell the name" })).statusCode).toBe(201);
+  const store = app.services.store;
+  store.appendEvent(
+    id,
+    store.getOrchestratorRunId(id),
+    "REVIEW_COMMENTED",
+    { ...note, file: "not-in-diff.txt", content: "unavailable" },
+    { checkpointSha: sha },
+  );
+  const snapshot = (
+    await app.inject({ url: path + "/review?sha=" + sha })
+  ).json<CheckpointReview>();
+  expect(snapshot.notes).toEqual([
+    { ...note, seq: first.json().seq },
+    expect.objectContaining({ file: "hello.txt", content: "Spell the name" }),
+  ]);
+  expect(
+    (await app.inject({ url: path + "/review?sha=" + checkpoints.at(-2)?.sha })).json().notes,
+  ).toEqual([]);
+  const lines = diffLines("@@ -1,2 +1,2 @@\n same\n-old\n+new\n@@ -8 +8 @@\n end");
+  expect(reviewRangeEnds(lines, "old", 1)).toEqual([1, 2]);
+  expect(reviewRangeEnds(lines, "new", 1)).toEqual([1, 2]);
+  expect(reviewRangeEnds(lines, "new", 2)).toEqual([2]);
+  expect(reviewRangeEnds(lines, "new", 5)).toEqual([]);
 });
 
 it("keeps the live monitor accessible when the root opens the fork", async () => {
@@ -384,8 +444,19 @@ it("counts pending approvals for unopened sessions and clears the indicator on c
       ]),
     );
     expect(JSON.stringify(rows)).not.toContain("private command details");
+    const web = async () => (await app.inject({ url: "/v1/sessions?approvals=counts" })).json();
+    expect(await web()).toContainEqual(
+      expect.objectContaining({ id: session.id, pendingToolApprovals: 1 }),
+    );
+    expect(JSON.stringify(await web())).not.toContain("private command details");
+    expect((await app.inject({ url: "/v1/sessions" })).json()[0]).not.toHaveProperty(
+      "pendingToolApprovals",
+    );
     controller.abort();
     await expect(decision).rejects.toThrow("cancelled");
+    expect(await web()).toContainEqual(
+      expect.objectContaining({ id: session.id, pendingToolApprovals: 0 }),
+    );
     await vi.waitFor(() => expect(notices).toHaveLength(2));
     expect(await catalog.call("session.catalog", {})).toContainEqual(
       expect.objectContaining({ id: session.id, pendingToolApprovals: 0 }),

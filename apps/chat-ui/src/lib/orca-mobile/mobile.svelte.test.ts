@@ -24,7 +24,7 @@ afterEach(async () => {
 	await page.viewport(original.width, original.height);
 });
 
-it("opens the right project sections without subscribing to diagnostics until requested", async () => {
+it("[mobile.shortcuts] opens the right project sections without subscribing to diagnostics until requested", async () => {
 	const feeds: string[] = [];
 	vi.stubGlobal(
 		"EventSource",
@@ -37,7 +37,10 @@ it("opens the right project sections without subscribing to diagnostics until re
 	);
 	const data = new Map<string, unknown>([
 		["models", { data: [] }],
-		["sessions", [{ id: "chat", title: "Demo", repoId: "project", updatedAt: Date.now() }]],
+		[
+			"sessions?approvals=counts",
+			[{ id: "chat", title: "Demo", repoId: "project", updatedAt: Date.now() }],
+		],
 		[
 			"sessions/chat/task-route",
 			{
@@ -92,7 +95,7 @@ it("opens the right project sections without subscribing to diagnostics until re
 	await expect.element(button(chatLabels.board)).toBeVisible();
 });
 
-it("reconnects the same workspace once after a cached page is restored and keeps the draft", async () => {
+it("[mobile.restore] reconnects the same workspace once after a cached page is restored and keeps the draft", async () => {
 	const connections: { url: string; close: () => void }[] = [];
 	vi.stubGlobal(
 		"EventSource",
@@ -105,7 +108,7 @@ it("reconnects the same workspace once after a cached page is restored and keeps
 	);
 	vi.stubGlobal("fetch", async (url: string) => {
 		switch (url.replace("/workspaces/api/", "")) {
-			case "sessions":
+			case "sessions?approvals=counts":
 				return Response.json([{ id: "keep", title: "Demo", updatedAt: Date.now() }]);
 			case "models":
 				return Response.json({ data: [] });
@@ -129,7 +132,7 @@ it("reconnects the same workspace once after a cached page is restored and keeps
 	await expect.element(composer).toHaveValue("回來繼續");
 });
 
-it("compacts paths, searches decomposed names and restores the folded tree on clear", async () => {
+it("[mobile.files] compacts paths, searches decomposed names and restores the folded tree on clear", async () => {
 	const files = ["apps/web/src/Cafe\u0301.ts", "apps/web/src/登入.ts", "README.md"];
 	const choose = vi.fn();
 	render(MobileDiffReviewFilesSheet, {
@@ -154,7 +157,7 @@ it("compacts paths, searches decomposed names and restores the folded tree on cl
 	await expect.element(button(files[1])).not.toBeInTheDocument();
 });
 
-it("measures keyboard overlap without treating pinch zoom as typing and removes listeners", () => {
+it("[mobile.keyboard] measures keyboard overlap without treating pinch zoom as typing and removes listeners", () => {
 	const viewport = Object.assign(new EventTarget(), {
 		scale: 1,
 		offsetTop: 20,
@@ -177,7 +180,7 @@ it("measures keyboard overlap without treating pinch zoom as typing and removes 
 	expect(show).toHaveBeenCalledOnce();
 });
 
-it("keeps short drags open and dismisses projected swipes and fast flicks", () => {
+it("[mobile.drawer] keeps short drags open and dismisses projected swipes and fast flicks", () => {
 	const travel = bottomDrawerTravel(400, 800);
 	const position = (pixels: number) =>
 		bottomDrawerOffset(bottomDrawerDragProgress(pixels, travel), travel);

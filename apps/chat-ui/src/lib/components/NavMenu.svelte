@@ -13,6 +13,8 @@
 
 	import Logo from "#lib/components/icons/Logo.svelte";
 	import CarbonSearch from "~icons/carbon/search";
+	import Bell from "~icons/lucide/bell";
+	import { chatLabels } from "@scrapyard/client/presentation";
 	import IconSun from "#lib/components/icons/IconSun.svelte";
 	import IconMoon from "#lib/components/icons/IconMoon.svelte";
 	import { switchTheme, subscribeToTheme } from "#lib/switchTheme";
@@ -84,6 +86,10 @@
 	];
 
 	let query = $state("");
+	let needsApproval = $state(false);
+	const waiting = $derived(conversations.filter((item) => item.pendingDecisions));
+	const candidates = $derived(workspace && needsApproval ? waiting : conversations);
+	const search = $derived(query.trim().normalize().toLocaleLowerCase());
 	const workspaceTitles: Record<string, string> = {
 		today: "今天",
 		week: "本週",
@@ -91,11 +97,13 @@
 		older: "更早",
 	};
 	let filtered = $derived(
-		workspace && query.trim()
-			? conversations.filter((item) =>
-					item.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+		workspace && search
+			? candidates.filter((item) =>
+					[item.title, item.repoId].some((text) =>
+						text?.normalize().toLocaleLowerCase().includes(search)
+					)
 				)
-			: conversations
+			: candidates
 	);
 	let groupedConversations = $derived({
 		today: filtered.filter(({ updatedAt }) => updatedAt.getTime() > dateRanges[0]),
@@ -188,8 +196,19 @@
 				class="min-w-0 flex-1 bg-transparent text-sm text-gray-800 outline-none dark:text-gray-200"
 			/>
 		</label>
-		{#if query.trim() && !filtered.length}<p class="px-1 text-sm text-gray-500">
-				找不到相符的對話
+		{#if waiting.length || needsApproval}
+			<button
+				type="button"
+				aria-pressed={needsApproval}
+				onclick={() => (needsApproval = !needsApproval)}
+				class="mb-2 flex min-h-9 items-center gap-2 rounded-lg border border-gray-200 px-2.5 text-sm text-gray-600 aria-pressed:border-amber-400 aria-pressed:bg-amber-50 aria-pressed:text-amber-900 dark:border-gray-600 dark:text-gray-300 dark:aria-pressed:bg-amber-950 dark:aria-pressed:text-amber-100"
+			>
+				<Bell class="size-4" />{chatLabels.pending}
+				<span class="ml-auto">{waiting.length} 個對話</span>
+			</button>
+		{/if}
+		{#if (query.trim() || needsApproval) && !filtered.length}<p class="px-1 text-sm text-gray-500">
+				{needsApproval && !waiting.length ? "目前沒有待核准的對話" : "找不到相符的對話"}
 			</p>{/if}
 	{/if}
 	<div class="flex flex-col gap-px">

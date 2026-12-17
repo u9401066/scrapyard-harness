@@ -40,4 +40,7 @@ revision in the [reference ledger](../../references/upstreams.yaml).
 Run `npm run precommit` at the root. Install the test browser once with
 `npx playwright install chromium`, then run `npm run test:web:browser` for
 composer, code block, diagnostic subscription, bottom navigation, keyboard,
-drawer motion and file picker tests.
+drawer motion, file picker and cross-file review tests. The full run also
+checks [required workflows](../../docs/client-ports.md) against the passing
+test results. Run an individual test with `npx vitest run -t 'chat.drafts'`
+from this directory during development.

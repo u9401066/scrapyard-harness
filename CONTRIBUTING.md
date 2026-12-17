@@ -14,6 +14,10 @@ It checks plugins, formatting, TypeScript and Svelte, builds the server, Web
 app and VS Code bundle, runs the core and device tests, and audits dependencies.
 For Web UI changes install Chromium with `npx playwright install chromium` once
 and run `npm run test:web:browser` as well.
+The full Chromium run checks the [client workflows](docs/client-ports.md)
+against passing tests. For a port, record the upstream behavior, what the
+adapter preserves and any remaining gap. Add a test for each restored flow
+and register its stable ID in `apps/chat-ui/scripts/port-coverage.ts`.
 
 Trigger or rerun CI only for a release/main merge or a genuinely unresolved
 runner-specific issue. Avoid using Actions as an iterative lint/test loop.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared by the Chat UI workspace and the VS Code extension.
 export const chatLabels = {
+  pending: "待核准",
   chat: "專案對話",
   board: "任務看板",
   changes: "程式碼變更",
@@ -12,6 +13,13 @@ export const chatLabels = {
   allowOnce: "允許這次操作",
   rejectOnce: "拒絕這次操作",
 } as const;
+
+export function pendingDecisions(session: {
+  status: string;
+  pendingToolApprovals?: number | undefined;
+}) {
+  return (session.pendingToolApprovals ?? 0) + Number(session.status === "WAITING_APPROVAL");
+}
 
 type Tone = "neutral" | "active" | "attention" | "success" | "error";
 const statuses: Record<string, { label: string; tone: Tone }> = {

@@ -184,6 +184,11 @@ export const sessionSchema = z
   .strict();
 export type Session = z.infer<typeof sessionSchema>;
 
+export const workspaceSessionSchema = sessionSchema.extend({
+  pendingToolApprovals: z.number().int().nonnegative().optional(),
+});
+export type WorkspaceSession = z.infer<typeof workspaceSessionSchema>;
+
 export const conversationListItemSchema = sessionSchema
   .pick({ id: true, repoId: true, workflowMode: true, status: true })
   .extend({ title: z.string(), pendingToolApprovals: z.number().int().nonnegative().optional() });
@@ -289,9 +294,34 @@ export const reviewAnchorSchema = z
   })
   .strict();
 export const reviewCommentSchema = reviewAnchorSchema.extend({
+  endLine: z.number().int().positive().optional(),
   content: z.string().trim().min(1).max(4000),
 });
 export type ReviewComment = z.infer<typeof reviewCommentSchema>;
+export type CheckpointNote = ReviewComment & { seq: number };
+export type ReviewLine = { text: string; old: number | null; new: number | null };
+export type CheckpointReview = {
+  sha: string;
+  files: string[];
+  lines: ReviewLine[];
+  comments: ReviewComment[];
+  notes?: CheckpointNote[];
+};
+
+/** Only allow a contiguous span on one side of a single diff hunk. */
+export function reviewRangeEnds(lines: ReviewLine[], side: "old" | "new", start: number) {
+  const ends: number[] = [];
+  for (const row of lines) {
+    const line = row[side];
+    if (!ends.length && line !== start) continue;
+    // A replacement can show deletions before additions. Only a hunk
+    // boundary (neither side numbered) breaks an otherwise adjacent span.
+    if (line === null && (row.old !== null || row.new !== null)) continue;
+    if (line !== start + ends.length) break;
+    ends.push(line);
+  }
+  return ends;
+}
 export const checkpointReviewRequestSchema = reviewAnchorSchema
   .pick({ sha: true })
   .extend({ file: reviewAnchorSchema.shape.file.optional() });
@@ -434,12 +464,13 @@ export const agentDefinitionSchema = z
   .strict();
 export type AgentDefinition = z.infer<typeof agentDefinitionSchema>;
 
+export const maxSteeringLength = 20_000;
 export const steeringMessageSchema = z
   .object({
     id: z.string().uuid(),
     sessionId: z.string().uuid(),
     sourceClient: z.enum(["OPEN_WEBUI", "WEB", "VSCODE", "SYSTEM"]),
-    content: z.string().trim().min(1).max(20_000),
+    content: z.string().trim().min(1).max(maxSteeringLength),
     consumedAt: z.number().int().nonnegative().nullable(),
     createdAt: z.number().int().nonnegative(),
   })
@@ -448,7 +479,7 @@ export type SteeringMessage = z.infer<typeof steeringMessageSchema>;
 
 export const steeringRequestSchema = z
   .object({
-    content: z.string().trim().min(1).max(20_000),
+    content: z.string().trim().min(1).max(maxSteeringLength),
     sourceClient: z.enum(["OPEN_WEBUI", "WEB", "VSCODE", "SYSTEM"]).default("SYSTEM"),
   })
   .strict();

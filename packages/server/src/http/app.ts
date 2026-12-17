@@ -69,6 +69,7 @@ import {
   termSessionInputSchema,
   toolResultSchema,
   ultracodeRequestSchema,
+  workspaceSessionSchema,
 } from "@scrapyard/protocol";
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import Fastify from "fastify";
@@ -98,6 +99,7 @@ import { OpenAiCompatibilityGateway, openAiCompletion, openAiSse } from "./opena
 import { JsonRpcHost } from "./rpc.js";
 import { WebAccess } from "./web-access.js";
 import { registerWorkspaceRoutes } from "./workspace.js";
+import { pendingApprovalCounts } from "./workspace-updates.js";
 
 const errorSchema = z.object({ error: z.string(), kind: z.string() }).strict();
 const modelsSchema = z
@@ -475,8 +477,20 @@ export function createApp(
     },
   );
 
-  app.get("/v1/sessions", { schema: { response: { 200: z.array(sessionSchema) } } }, async () =>
-    services.store.listConversations(),
+  app.get(
+    "/v1/sessions",
+    {
+      schema: {
+        querystring: z.object({ approvals: z.literal("counts").optional() }),
+        response: { 200: z.array(workspaceSessionSchema) },
+      },
+    },
+    (request) => {
+      const sessions = services.store.listConversations();
+      if (!request.query.approvals) return sessions;
+      const counts = pendingApprovalCounts(services);
+      return sessions.map((s) => ({ ...s, pendingToolApprovals: counts.get(s.id) ?? 0 }));
+    },
   );
 
   app.get(

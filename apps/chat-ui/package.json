@@ -15,7 +15,7 @@
 		"lint": "prettier --check \"src/**/*.svelte\"",
 		"format": "prettier --write \"src/**/*.svelte\"",
 		"test": "node --test tests/*.test.mjs",
-		"test:browser": "vitest run"
+		"test:browser": "svelte-kit sync && vitest run --reporter=default --reporter=./scripts/port-coverage.ts"
 	},
 	"dependencies": {
 		"@scrapyard/client": "0.9.0",

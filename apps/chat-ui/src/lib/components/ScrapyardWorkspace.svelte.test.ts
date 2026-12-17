@@ -8,7 +8,7 @@ import ScrapyardDiagnostics from "./ScrapyardDiagnostics.svelte";
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("keeps the draft, focus and collapsed code when a tool decision appears and clears", async () => {
+it("[chat.live] keeps the draft, focus and collapsed code when a tool decision appears and clears", async () => {
 	const session = { id: "test", title: "Project", repoId: "demo", updatedAt: Date.now() };
 	const code = "const n = 42;";
 	let waiting = false;
@@ -31,7 +31,7 @@ it("keeps the draft, focus and collapsed code when a tool decision appears and c
 		switch (String(input).replace("/workspaces/api/", "")) {
 			case "models":
 				return Response.json({ data: [] });
-			case "sessions":
+			case "sessions?approvals=counts":
 				return Response.json([session]);
 			case "sessions/test/task-route":
 				return Response.json({ status: "RUNNING", workflowMode: "ACT", steps: [], agentRuns: [] });
@@ -71,7 +71,7 @@ it("keeps the draft, focus and collapsed code when a tool decision appears and c
 	}
 });
 
-it("opens a diagnostics subscription only on demand and closes it when the drawer folds", async () => {
+it("[chat.diagnostics] opens a diagnostics subscription only on demand and closes it when the drawer folds", async () => {
 	const connect = vi.fn(),
 		close = vi.fn();
 	vi.stubGlobal(
@@ -94,7 +94,7 @@ it("opens a diagnostics subscription only on demand and closes it when the drawe
 	await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
 });
 
-it("folds the upstream highlighted code block and keeps its exact source available when reopened", async () => {
+it("[chat.code] folds the upstream highlighted code block and keeps its exact source available when reopened", async () => {
 	const rawCode = "  const boiling = 212;";
 	render(CodeBlock, { code: rawCode, rawCode, language: "ts" });
 	const toggle = page.getByRole("button", { name: codeCaption("ts", rawCode) });
@@ -111,7 +111,7 @@ it("folds the upstream highlighted code block and keeps its exact source availab
 	expect(output.element().textContent).toBe(rawCode);
 });
 
-it("starts the first Harness session in the upstream composer and retries a failed send with the original turn ID", async () => {
+it("[chat.retry] starts the first Harness session in the upstream composer and retries a failed send with the original turn ID", async () => {
 	const session = { id: "chat-1", repoId: "", title: "新對話", updatedAt: Date.now() };
 	let created = 0;
 	const turns: { messageId: string; content: string }[] = [];
@@ -122,7 +122,7 @@ it("starts the first Harness session in the upstream composer and retries a fail
 			created++;
 			return Response.json(session);
 		}
-		if (path === "sessions") return Response.json([]);
+		if (path === "sessions?approvals=counts") return Response.json([]);
 		if (path === "sessions/chat-1/messages") return Response.json({ messages: [], more: false });
 		if (path === "sessions/chat-1/chat") {
 			turns.push(JSON.parse(String(options?.body)));

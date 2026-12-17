@@ -1,7 +1,10 @@
 import {
   attachRepositorySchema,
   type CheckpointDocuments,
+  type CheckpointReview,
+  type ReviewLine,
   reviewCommentSchema,
+  reviewRangeEnds,
   sessionMessageRequestSchema,
   sessionParamsSchema,
   type WorkspaceWorkbench,
@@ -20,7 +23,7 @@ const shaSchema = reviewCommentSchema.shape.sha;
 const fileSchema = reviewCommentSchema.shape.file;
 
 export function diffLines(patch: string) {
-  const lines: { text: string; old: number | null; new: number | null }[] = [];
+  const lines: ReviewLine[] = [];
   let oldLine = 0;
   let newLine = 0;
   for (const text of patch.split("\n")) {
@@ -41,7 +44,12 @@ export function diffLines(patch: string) {
 }
 
 // Only render regular blobs from immutable checkpoints owned by this session.
-export async function review(services: Services, sessionId: string, sha: string, file?: string) {
+export async function review(
+  services: Services,
+  sessionId: string,
+  sha: string,
+  file?: string,
+): Promise<CheckpointReview> {
   const checkpoint = services.store.getCheckpoint(sessionId, sha);
   const session = services.engine.getSession(sessionId);
   const diff = async (...args: string[]) => {
@@ -85,7 +93,9 @@ export async function review(services: Services, sessionId: string, sha: string,
     files,
     lines: file ? diffLines(await diff("--no-color", "--unified=3")) : [],
     comments: file
-      ? services.store.reviewComments(sessionId, sha, file).map((event) => event.payload)
+      ? services.store
+          .reviewComments(sessionId, sha, file)
+          .map((event) => reviewCommentSchema.parse(event.payload))
       : [],
   };
 }
@@ -242,16 +252,29 @@ export function registerWorkspaceRoutes(
         querystring: z.object({ sha: shaSchema, file: fileSchema.optional() }).strict(),
       },
     },
-    (req) => review(services, req.params.sessionId, req.query.sha, req.query.file),
+    async (req) => {
+      const { sha, file } = req.query;
+      const snapshot = await review(services, req.params.sessionId, sha, file);
+      if (!file) {
+        const allowed = new Set(snapshot.files);
+        snapshot.notes = services.store
+          .reviewComments(req.params.sessionId, sha)
+          .map(({ seq, payload }) => ({ seq, ...reviewCommentSchema.parse(payload) }))
+          .filter((note) => note.sha === sha && allowed.has(note.file));
+      }
+      return snapshot;
+    },
   );
   app.post(
     "/v1/sessions/:sessionId/review/comments",
     { schema: { params: sessionParamsSchema, body: reviewCommentSchema } },
     async (req, reply) => {
-      const { sha, file, line, side } = req.body;
+      const { sha, file, line, side, endLine } = req.body;
       const snapshot = await review(services, req.params.sessionId, sha, file);
-      if (!snapshot.lines.some((row) => row[side] === line)) {
-        throw new WorkflowConflictError("Line does not belong to this checkpoint diff");
+      if (!reviewRangeEnds(snapshot.lines, side, line).includes(endLine ?? line)) {
+        throw new WorkflowConflictError(
+          "Select a continuous range on one side of the checkpoint diff",
+        );
       }
       const id = req.params.sessionId;
       const event = services.store.appendEvent(

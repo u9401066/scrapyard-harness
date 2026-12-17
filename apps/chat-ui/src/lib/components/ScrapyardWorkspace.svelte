@@ -1,6 +1,7 @@
 <!-- Scrapyard workspace and checkpoint review, Apache-2.0. -->
 <script lang="ts">
-	import { chatLabels, workflowState } from "@scrapyard/client/presentation";
+	import { chatLabels, pendingDecisions, workflowState } from "@scrapyard/client/presentation";
+	import { createComposerDrafts, type PendingTurn } from "#lib/stores/composerDrafts";
 	import "@scrapyard/client/presentation.css";
 	import { onMount, tick } from "svelte";
 	import MobileHomeTabBar, {
@@ -17,6 +18,7 @@
 	import { page } from "$app/state";
 	import ScrapyardOperations from "./ScrapyardOperations.svelte";
 	import ScrapyardDiagnostics from "./ScrapyardDiagnostics.svelte";
+	import ScrapyardReview, { type DraftNote } from "./ScrapyardReview.svelte";
 	import ChatLayout from "./ChatLayout.svelte";
 	import ChatWindow from "./chat/ChatWindow.svelte";
 	import NavMenu from "./NavMenu.svelte";
@@ -58,7 +60,8 @@
 			content: entry.payload.content ?? "",
 		}))
 	);
-	let retry: { id: string; text: string; session: string } | undefined;
+	const drafts = createComposerDrafts();
+	let retry: PendingTurn | undefined;
 	async function transcript(id: string) {
 		const last = messages.at(-1)?.seq;
 		let cursor = last;
@@ -101,7 +104,7 @@
 				if (draft.trim() === content) draft = "";
 				retry = undefined;
 				await refresh();
-			}
+			} else drafts.delivered(turn);
 		} catch (e) {
 			if (id === sid) chatError = String(e);
 		} finally {
@@ -115,15 +118,18 @@
 	let workbench = $state<WorkspaceWorkbench | null>(null);
 	import type {
 		WorkspaceWorkbench,
-		Session,
+		WorkspaceSession as Session,
 		TaskRoute as Route,
-		ReviewComment,
+		CheckpointNote,
+		CheckpointReview as Review,
 		WorkspaceUpdates,
 	} from "@scrapyard/protocol";
-	type Comment = Pick<ReviewComment, "side" | "line" | "content">;
-	type Row = { text: string; old: number | null; new: number | null };
-	type Review = { files: string[]; lines: Row[]; comments: Comment[] };
 	type Checkpoint = { sha: string; label: string };
+	function checkpointLabel(label: string) {
+		if (label.startsWith("before-tool:")) return "工具執行前";
+		if (label.startsWith("after-tool:")) return "工具執行後";
+		return label;
+	}
 	const lanes = ["PENDING", "IN_PROGRESS", "BLOCKED", "DONE"];
 	let sessions = $state<Session[]>([]),
 		repos = $state<string[]>([]),
@@ -134,9 +140,12 @@
 		sha = $state(""),
 		file = $state(""),
 		files = $state<string[]>([]);
+	const reviewDrafts = new Map<string, DraftNote>();
+	let notes = $state<CheckpointNote[]>([]);
+	let selectedNotes = $state<number[]>([]);
+	let receipt = $state("");
 	let view = $state<Review | null>(null),
-		anchor = $state<Comment | null>(null),
-		note = $state(""),
+		anchor = $state<DraftNote | null>(null),
 		message = $state(""),
 		working = $state(false);
 	let current = $derived(sessions.find((s) => s.id === sid));
@@ -180,17 +189,13 @@
 						review = pendingReview;
 					pendingCatalog = pendingMessages = pendingRoute = pendingOps = pendingReview = false;
 					if (catalog) {
-						const list = await api("sessions");
+						const list = await api("sessions?approvals=counts");
 						if (feed !== source) return;
 						sessions = list;
 					}
 					if (id && (updates.messages || updates.route || updates.operations))
 						await refresh(updates);
-					if (review && feed === source && tab === "changes" && sha && file && view) {
-						const version = generation;
-						const data = await api(url("review?sha=" + sha + "&file=" + encodeURIComponent(file)));
-						if (version === generation && feed === source) view = data;
-					}
+					if (review && feed === source && tab === "changes" && sha) await refreshNotes();
 				}
 			} catch (e) {
 				if (feed === source) {
@@ -252,6 +257,7 @@
 		return "sessions/" + sid + "/" + suffix;
 	}
 	async function select(id: string, keepDraft = false) {
+		rememberReviewDraft();
 		generation++;
 		closeMobileNav();
 		showFiles = false;
@@ -259,9 +265,11 @@
 		followCheckpoint = true;
 		messages = [];
 		older = false;
-		if (!keepDraft) draft = "";
+		if (!keepDraft) {
+			drafts.saveComposerDraft(sid, { draft, retry });
+			({ draft, retry } = drafts.takeComposerDraft(id));
+		} else retry = undefined;
 		chatError = "";
-		retry = undefined;
 		workbench = null;
 		sid = id;
 		route = null;
@@ -271,7 +279,9 @@
 		files = [];
 		view = null;
 		anchor = null;
-		note = "";
+		notes = [];
+		selectedNotes = [];
+		receipt = "";
 		message = "";
 		watch(id);
 		if (id) {
@@ -303,6 +313,7 @@
 			tab === "changes" &&
 			followCheckpoint &&
 			!anchor &&
+			!selectedNotes.length &&
 			checkpoints[0] &&
 			checkpoints[0].sha !== sha
 		)
@@ -315,9 +326,10 @@
 	}
 	async function showChanges() {
 		tab = "changes";
-		const revision = followCheckpoint ? checkpoints[0]?.sha : sha;
-		if (!revision || anchor) return;
-		if (revision === sha && file) await selectFile(file);
+		const revision =
+			followCheckpoint && !anchor && !selectedNotes.length ? checkpoints[0]?.sha : sha;
+		if (!revision) return;
+		if (revision === sha && file && view) await refreshNotes();
 		else await selectSha(revision);
 	}
 	function switchView(next: WorkspaceView) {
@@ -344,7 +356,6 @@
 	}
 	function chooseFile(path: string) {
 		if (working) return;
-		if (file !== path && note.trim() && !confirm("切換檔案會捨棄未儲存的評論，確定切換？")) return;
 		showFiles = false;
 		if (file !== path) void action(() => selectFile(path));
 	}
@@ -358,7 +369,33 @@
 		} else await refresh({ messages: false, route: true, operations: true });
 		return result;
 	}
+	function rememberReviewDraft() {
+		if (!file) return;
+		const key = JSON.stringify([sid, sha, file]);
+		reviewDrafts.delete(key);
+		if (anchor?.content.trim()) reviewDrafts.set(key, anchor);
+	}
+	let notesRequest = 0;
+	async function refreshNotes() {
+		const request = ++notesRequest;
+		const id = sid,
+			revision = sha;
+		const snapshot: Review = await api(url("review?sha=" + revision));
+		if (request !== notesRequest || id !== sid || revision !== sha) return;
+		notes = snapshot.notes ?? [];
+		if (view && snapshot.notes) view.comments = notes.filter((n) => n.file === file);
+		else if (view && file) {
+			// Older servers return comments only for an individual file.
+			const version = generation;
+			const detail: Review = await api(
+				url("review?sha=" + sha + "&file=" + encodeURIComponent(file))
+			);
+			if (version === generation && request === notesRequest && view)
+				view.comments = detail.comments;
+		}
+	}
 	async function selectSha(revision: string, manual = false) {
+		rememberReviewDraft();
 		if (manual) followCheckpoint = revision === checkpoints[0]?.sha;
 		showFiles = false;
 		const version = ++generation;
@@ -367,19 +404,25 @@
 		files = [];
 		view = null;
 		anchor = null;
-		note = "";
+		notes = [];
+		selectedNotes = [];
+		receipt = "";
 		if (!sha) return;
+		const request = ++notesRequest;
 		const data: Review = await api(url("review?sha=" + sha));
 		if (version !== generation) return;
+		if (request === notesRequest) notes = data.notes ?? [];
 		files = data.files;
 		if (files[0]) await selectFile(files[0]);
 	}
 	async function selectFile(name: string) {
+		rememberReviewDraft();
 		const version = ++generation;
 		file = name;
 		view = null;
-		anchor = null;
-		note = "";
+		const key = JSON.stringify([sid, sha, file]);
+		anchor = reviewDrafts.get(key) ?? null;
+		reviewDrafts.delete(key);
 		const data = await api(url("review?sha=" + sha + "&file=" + encodeURIComponent(name)));
 		if (version === generation) view = data;
 	}
@@ -423,15 +466,29 @@
 		sessions.map((s) => ({
 			id: s.id,
 			title: s.title || s.plan?.objective || s.repoId || "新對話",
+			pendingDecisions: pendingDecisions(s),
+			repoId: s.repoId,
 			updatedAt: new Date(s.updatedAt),
 		}))
 	);
 	async function comment() {
-		if (!anchor || !note.trim()) return;
-		const data = { ...anchor, content: note.trim(), sha, file };
-		const id = sid;
+		if (!anchor?.content.trim()) return;
+		const data = { ...anchor, content: anchor.content.trim(), sha, file };
+		const version = generation;
 		await api(url("review/comments"), data);
-		if (id === sid && data.file === file && data.sha === sha) await selectFile(file);
+		if (version !== generation) return;
+		anchor = null;
+		receipt = "";
+		await refreshNotes();
+	}
+	async function sendReview(content: string, count: number, batch: boolean) {
+		const id = sid,
+			revision = sha;
+		receipt = "";
+		await api(url("steer"), { content, sourceClient: "WEB" });
+		if (sid !== id || sha !== revision) return;
+		if (batch) selectedNotes = [];
+		receipt = "已將 " + count + " 則評論傳給 agent";
 	}
 	onMount(() => {
 		let disposed = false;
@@ -461,7 +518,7 @@
 		window.addEventListener("pageshow", restore);
 		void (async () => {
 			try {
-				const [list, models] = await Promise.all([api("sessions"), api("models")]);
+				const [list, models] = await Promise.all([api("sessions?approvals=counts"), api("models")]);
 				if (disposed) return;
 				sessions = list;
 				repos = models.data.map((m: { id: string }) =>
@@ -717,17 +774,19 @@
 							<div class="tools">
 								<label
 									>Checkpoint<select
+										disabled={working}
 										value={sha}
 										onchange={(e) => action(() => selectSha(e.currentTarget.value, true))}
-										>{#each checkpoints as c}<option value={c.sha}
-												>{c.label} · {c.sha.slice(0, 8)}</option
+										>{#each checkpoints as c}<option value={c.sha} title={c.label + " · " + c.sha}
+												>{checkpointLabel(c.label)} · {c.sha.slice(0, 8)}</option
 											>{/each}</select
 									></label
 								>
 								{#if files.length}<label class="desktop-files"
 										>檔案<select
+											disabled={working}
 											value={file}
-											onchange={(e) => action(() => selectFile(e.currentTarget.value))}
+											onchange={(e) => chooseFile(e.currentTarget.value)}
 											>{#each files as f}<option>{f}</option>{/each}</select
 										></label
 									>
@@ -754,56 +813,18 @@
 									{/if}
 								{/if}
 							</div>
-							{#if view}<div class="diff" aria-label="檔案差異">
-									{#each view.lines as row}<div
-											class:add={row.text.startsWith("+")}
-											class:del={row.text.startsWith("-")}
-											class="line"
-										>
-											{#each ["old", "new"] as k}{@const side = k as
-													"old" | "new"}{#if row[side] !== null}<button
-														title={"評論 " + side + " " + row[side]}
-														onclick={() => {
-															anchor = { side, line: row[side]!, content: "" };
-															note = "";
-														}}>{row[side]}</button
-													>{:else}<span></span>{/if}{/each}<code>{row.text}</code>
-										</div>
-										{#each view.comments.filter((c) => row[c.side] === c.line) as c}<div
-												class="comment"
-											>
-												<b>{c.side} {c.line}</b>
-												{c.content}
-												<button
-													disabled={working}
-													onclick={() =>
-														action(() =>
-															command("steer", {
-																content:
-																	file +
-																	" @ " +
-																	sha +
-																	" (" +
-																	c.side +
-																	" " +
-																	c.line +
-																	"): " +
-																	c.content,
-																sourceClient: "WEB",
-															})
-														)}>傳給 agent</button
-												>
-											</div>{/each}
-									{/each}
-								</div>
-								{#if !view.lines.length}<p>這個檔案沒有可逐行評論的文字差異。</p>{/if}
-								{#if anchor}<label
-										>{file} · {anchor.side}
-										{anchor.line}<textarea placeholder="逐行評論" bind:value={note}
-										></textarea></label
-									><button disabled={working || !note.trim()} onclick={() => action(comment)}
-										>儲存評論</button
-									>{/if}
+							{#if receipt}<p role="status">{receipt}</p>{/if}
+							{#if view}
+								<ScrapyardReview
+									{view}
+									{notes}
+									busy={working}
+									bind:draft={anchor}
+									bind:selected={selectedNotes}
+									onsave={() => action(comment)}
+									onsend={(content, count, batch) =>
+										action(() => sendReview(content, count, batch))}
+								/>
 							{:else if !files.length}<p>這個 checkpoint 沒有可審查的檔案變更。</p>{/if}
 						{:else}<p>Agent 產生 checkpoint 後，這裡會顯示 diff。</p>{/if}
 					{/if}
@@ -816,7 +837,10 @@
 					active={tab}
 					repo={current.repoId}
 					inset={keyboardInset}
-					pending={(workbench?.approvals.length ?? 0) + Number(route.status === "WAITING_APPROVAL")}
+					pending={pendingDecisions({
+						status: route.status,
+						pendingToolApprovals: workbench?.approvals.length,
+					})}
 					blocked={route.steps.filter((step) => step.status === "BLOCKED").length}
 					runs={route.agentRuns.length}
 					onselect={switchView}
@@ -964,10 +988,7 @@
 		min-width: 0;
 		gap: 0.25rem;
 	}
-	.board textarea {
-		width: 100%;
-	}
-	.board :is(button, textarea, select),
+	.board :is(button, select),
 	.decisions button {
 		max-width: 100%;
 		border: 1px solid var(--edge, var(--sy-border));
@@ -1036,39 +1057,6 @@
 	.decision button {
 		margin: 0.25rem 0.35rem 0 0;
 	}
-	.diff {
-		overflow: auto;
-		max-height: 56dvh;
-		border: 1px solid var(--edge);
-		border-radius: 0.65rem;
-		font-size: 0.85rem;
-	}
-	.line {
-		display: grid;
-		grid-template-columns: 3em 3em 1fr;
-		min-width: max-content;
-	}
-	.line code {
-		white-space: pre;
-	}
-	.line button {
-		border: 0;
-		padding: 0;
-		border-radius: 0;
-		background: transparent;
-		color: var(--sy-muted);
-	}
-	.add {
-		background: color-mix(in srgb, var(--sy-success) 12%, transparent);
-	}
-	.del {
-		background: color-mix(in srgb, var(--sy-error) 12%, transparent);
-	}
-	.comment {
-		padding: 0.5rem;
-		background: var(--wash);
-		white-space: pre-wrap;
-	}
 	@media (max-width: 767px) {
 		.workspace-header,
 		.board label.desktop-files {
@@ -1124,13 +1112,6 @@
 		.board summary {
 			min-height: 44px;
 			line-height: 44px;
-		}
-		.line {
-			min-height: 2rem;
-			align-items: stretch;
-		}
-		.line code {
-			align-self: center;
 		}
 	}
 </style>

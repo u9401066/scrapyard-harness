@@ -425,7 +425,10 @@ Start a conversation, attach a project later or resume a session from VS Code.
 The [client MVP review](docs/client-mvp.md) maps monitor controls to both clients.
 Each project session UUID is the chat ID. The board uses the same Harness API for
 Plan/Act, agent runs, immutable checkpoint diffs and old/new line comments.
-**Send to agent** submits a saved comment as steering.
+**Send to agent** submits one note or a selection of notes across files in
+one checkpoint as a single steering message. The sidebar filters conversations
+waiting for approval. Text drafts stay in memory when switching conversations.
+See [tested client workflows and open gaps](docs/client-ports.md).
 
 Set `SCRAPYARD_URL` in the frontend to the private Harness endpoint
 (default `http://127.0.0.1:8080`). Set `SCRAPYARD_WEB_URL`

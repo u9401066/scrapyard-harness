@@ -6,8 +6,17 @@ import {
   type WorkspaceDiagnostics,
   type WorkspaceUpdates,
 } from "@scrapyard/protocol";
+import type { Services } from "../services.js";
 import { type EventStore, isTranscriptEvent } from "../store/event-store.js";
 import type { DeltaBus } from "./delta-bus.js";
+
+export function pendingApprovalCounts(services: Services) {
+  const counts = new Map<string, number>();
+  for (const { sessionId } of services.approvals.listPending()) {
+    counts.set(sessionId, (counts.get(sessionId) ?? 0) + 1);
+  }
+  return counts;
+}
 
 export function affectsConversationCatalog(event: EventRecord) {
   if (event.eventType === "SESSION_CHAT") return event.payload.role === "user";

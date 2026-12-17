@@ -585,12 +585,12 @@ export class EventStore {
       .all(sessionId) as DiagnosticEvent[];
   }
 
-  reviewComments(sessionId: string, sha: string, file: string): EventRecord[] {
+  reviewComments(sessionId: string, sha: string, file?: string): EventRecord[] {
     const rows = this.database
       .prepare(
-        "SELECT * FROM events WHERE session_id = ? AND event_type = 'REVIEW_COMMENTED' AND checkpoint_sha = ? AND json_extract(payload_json, '$.file') = ? ORDER BY seq",
+        "SELECT * FROM events WHERE session_id = ? AND event_type = 'REVIEW_COMMENTED' AND checkpoint_sha = ? AND (? IS NULL OR json_extract(payload_json, '$.file') = ?) ORDER BY seq",
       )
-      .all(sessionId, sha, file) as EventRow[];
+      .all(sessionId, sha, file ?? null, file ?? null) as EventRow[];
     return rows.map((row) => this.eventFromRow(row));
   }
 

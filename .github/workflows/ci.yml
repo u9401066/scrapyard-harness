@@ -26,3 +26,7 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test
+      - name: Install Chromium for the Web client
+        run: npx --no-install playwright install --with-deps --only-shell chromium
+      - name: Check client workflows in Chromium
+        run: npm run test:web:browser
