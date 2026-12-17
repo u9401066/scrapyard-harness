@@ -4,7 +4,9 @@
 
 **Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。**
 
-**v0.13.0 加入 [Harness² 任務比較](docs/harness2.md)。** 在已核准的 ACT 工作階段輸入 `/harness2 sequential 1`，或在 VS Code 選擇 **Scrapyard: Run Harness² (ACT)**。每個任務會實際執行 4 次。合成結果通過驗證後才寫回，有對照證據的策略會保留給後續任務。平常沿用原本的執行模式。
+**v0.14.0 加入 [專案管理與環境建置](docs/project-workspaces.md)。** 從輸入框旁的「專案管理」檢查環境、產生專案設定，或將多個 repo 存成群組。同步後可以從各自的上游版本開工，保留原目錄和既有對話。
+
+**[Harness² 任務比較](docs/harness2.md)** 在已核准的 ACT 工作階段輸入 `/harness2 sequential 1`，或在 VS Code 選擇 **Scrapyard: Run Harness² (ACT)**。每個任務會實際執行 4 次。合成結果通過驗證後才寫回，有對照證據的策略會保留給後續任務。平常沿用原本的執行模式。
 
 [真實模型測試與失敗重播](docs/failure-evidence.md) · [離線回歸案例](packages/server/tests/failure-evidence.test.ts)
 
@@ -12,7 +14,7 @@ Scrapyard is a local-first TypeScript harness for coding agents. Start a convers
 the Web, continue in VS Code and review a patch on your phone. The server keeps the
 session running when you close every client.
 
-[安裝與啟動](#quick-start) · [VS Code 側聊](#side-chat) · [運作架構](#architecture) · [來源與移植](#upstream-projects) · [外掛盤點](docs/agent-plugin-audit.md) · [下載 VSIX 與版本紀錄](https://github.com/u9401066/scrapyard-harness/releases/latest)
+[安裝與啟動](#quick-start) · [多 repo 工作流程](docs/project-workspaces.md) · [VS Code 側聊](#side-chat) · [運作架構](#architecture) · [來源與移植](#upstream-projects) · [外掛盤點](docs/agent-plugin-audit.md) · [下載 VSIX 與版本紀錄](https://github.com/u9401066/scrapyard-harness/releases/latest)
 
 ![桌面版在同一個 checkpoint 勾選 README 和說明檔的兩則評論，準備送給 agent](docs/images/desktop-review.png)
 
@@ -50,6 +52,14 @@ npm start
 | 查看或復原舊版本       | VS Code 的變更檢視與 **Restore Checkpoint** | 比對指定版本。還原會新增事件，原始紀錄保留 |
 
 伺服器預設在 [本機 8080](http://127.0.0.1:8080/monitor)，IDE 透過 `/v1/ws` 連線。對外提供服務前，請先設定 API 權杖與 TLS。詳見 [Web 部署與配對](apps/chat-ui/README.md)、[模型設定](#local-development) 和 [IDE 安裝](#install-the-vs-code-client)。
+
+## 一起管理多個 repo
+
+![專案管理中勾選三個儲存庫，顯示分支、上游差距及未提交的修改](docs/images/projects-fetched.png)
+
+圖中「商城開發」的三個 repo 都已抓取上游。`store-api` 的本機分支仍落後一個提交，`storefront` 的未提交修改還在。選「已抓取上游」再按「開啟 3 個專案」，即可從各自的上游版本建立三份隔離工作樹。對話、核准和 checkpoint 分開保存。
+
+第一次使用請看[伺服器建置、加入專案與同步範例](docs/project-workspaces.md)。已經有一個專案時，輸入框下方的快速加入仍可使用。
 
 ## Side Chat
 

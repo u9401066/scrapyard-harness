@@ -11,10 +11,10 @@ const digest = (value: string) => createHash("sha256").update(value).digest("hex
 const session = "/v1/sessions/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
 const item = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
 const allowedRead = new RegExp(
-  `^(?:/v1/(?:models|workspace/updates|sessions)|${session}(?:/(?:messages|task-route|checkpoints|activity|review|workbench|diagnostics))?)$`,
+  `^(?:/v1/(?:models|workspace/(?:updates|projects)|sessions)|${session}(?:/(?:messages|task-route|checkpoints|activity|review|workbench|diagnostics))?)$`,
 );
 const allowedWrite = new RegExp(
-  `^(?:/v1/sessions|${session}/(?:chat|repository|approval|act|pause|continue|stop|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|ultracode|queue|fork|git/land|node/sync|goals/revise|goals/verify|approvals/${item}|evolution/(?:propose|${item}/(?:replay|apply))))$`,
+  `^(?:/v1/workspace/projects/(?:groups|sync|open)|/v1/sessions|${session}/(?:chat|repository|approval|act|pause|continue|stop|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|ultracode|queue|fork|git/land|node/sync|goals/revise|goals/verify|approvals/${item}|evolution/(?:propose|${item}/(?:replay|apply))))$`,
 );
 const clearQueue = new RegExp(`^${session}/queue$`);
 

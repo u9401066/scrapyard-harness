@@ -96,6 +96,7 @@ import { createServices, type Services } from "../services.js";
 import { createScrapyardMcpNodeHandler } from "./mcp-server.js";
 import { renderMonitorHtml } from "./monitor.js";
 import { OpenAiCompatibilityGateway, openAiCompletion, openAiSse } from "./openai-gateway.js";
+import { registerProjectRoutes } from "./projects.js";
 import { JsonRpcHost } from "./rpc.js";
 import { WebAccess } from "./web-access.js";
 import { registerWorkspaceRoutes } from "./workspace.js";
@@ -280,6 +281,7 @@ export function createApp(
   });
   registerErrorHandler(app);
   registerWorkspaceRoutes(app, services, openAiGateway, rpc);
+  registerProjectRoutes(app, services, settings);
   app.get("/", async (_request, reply) => reply.redirect(settings.webUrl ?? "/monitor"));
   app.get("/monitor", async (_request, reply) => {
     reply.header("content-type", "text/html; charset=utf-8");

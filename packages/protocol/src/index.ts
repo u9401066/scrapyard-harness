@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { QueuedPrompt, SessionControlState } from "./tools/controls.js";
 import type { SubGoal } from "./tools/goals.js";
 
+export * from "./projects.js";
 export * from "./tools/code-search.js";
 export * from "./tools/controls.js";
 export * from "./tools/git-workflow.js";

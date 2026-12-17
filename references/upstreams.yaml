@@ -36,6 +36,10 @@ web_client:
       upstream: 登入後開啟聊天工作區
       retained: 改由 Harness 記住可撤銷的裝置，診斷僅在展開時訂閱
       tests: [web.pairing, chat.diagnostics]
+    hf.projects:
+      upstream: 聊天輸入區提供工具操作入口，專案管理及 Git 流程由 Scrapyard 自行實作
+      retained: 在同一對話加入專案，檢查伺服器與依賴、保存多庫群組、確認抓取並以指定版本建立隔離工作樹
+      tests: [projects.manage, projects.setup, projects.plan, projects.catalog, projects.groups, projects.sync, projects.access]
   gaps:
     hf.attachments:
       difference: 文字快取限同頁最近 20 個對話，沒有附件與跨裝置草稿

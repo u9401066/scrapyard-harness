@@ -16,6 +16,8 @@
 	import { base } from "#lib/base";
 	import { replaceState } from "$app/navigation";
 	import { page } from "$app/state";
+	import ScrapyardProjects from "./ScrapyardProjects.svelte";
+	import SettingsIcon from "~icons/lucide/settings-2";
 	import ScrapyardOperations from "./ScrapyardOperations.svelte";
 	import ScrapyardDiagnostics from "./ScrapyardDiagnostics.svelte";
 	import ScrapyardReview, { type DraftNote } from "./ScrapyardReview.svelte";
@@ -53,6 +55,23 @@
 		sending = $state(false),
 		chatError = $state("");
 	let ready = $state(false);
+	let manageProjects = $state(false);
+	function scanned(ids: string[]) {
+		repos = ids;
+		if (!ids.includes(repo)) repo = ids[0] ?? "";
+	}
+	async function visitProject(id: string, instructions = "") {
+		const previous = sid;
+		const list: Session[] = await api("sessions?approvals=counts");
+		if (previous !== sid || !list.some((s) => s.id === id))
+			throw new Error("對話已更新，請重新選擇。");
+		sessions = list;
+		if (sid !== id) await select(id, !previous);
+		else await refresh();
+		if (sid !== id) return;
+		if (instructions) draft = [draft, instructions].filter(Boolean).join("\n\n");
+		manageProjects = false;
+	}
 	let chatMessages = $derived<Message[]>(
 		messages.map((entry) => ({
 			id: sid + "/" + entry.seq,
@@ -561,12 +580,12 @@
 
 {#snippet composerTools()}
 	<div
-		class="flex h-10 min-w-0 items-center gap-2 px-3 pr-12 pb-2 text-xs text-gray-600 dark:text-gray-300"
+		class="flex h-10 min-w-0 items-center gap-1.5 px-3 pr-12 pb-2 text-xs text-gray-600 dark:text-gray-300"
 	>
 		{#if current?.repoId}
 			<button
 				type="button"
-				class="project-chip"
+				class="project-chip min-w-0"
 				disabled={!route}
 				onclick={() => (tab = "board")}
 				title="開啟專案看板"><FolderIcon /> <span class="truncate">{current.repoId}</span></button
@@ -576,16 +595,30 @@
 			<select
 				aria-label="專案"
 				bind:value={repo}
-				class="max-w-[48%] truncate rounded bg-transparent py-1 dark:bg-gray-800"
+				class="max-w-[45%] min-w-0 truncate rounded bg-transparent py-1 dark:bg-gray-800"
 				>{#each repos as r}<option>{r}</option>{/each}</select
 			>
 			<button
 				type="button"
-				class="project-chip"
+				class="project-chip shrink-0"
 				disabled={working || sending || !repo}
 				onclick={() => action(bindProject)}>加入專案</button
 			>
-		{:else}<ChatIcon class="size-4" />一般對話{/if}
+		{:else if !ready}<ChatIcon class="size-4" />一般對話{/if}
+		{#if ready}
+			<button
+				type="button"
+				class="project-chip shrink-0"
+				aria-label="專案管理"
+				title="專案管理、環境建置與多庫同步"
+				disabled={working || sending}
+				onclick={() => (manageProjects = true)}
+			>
+				<SettingsIcon /><span class={current?.repoId || repos.length ? "hidden sm:inline" : ""}
+					>專案管理</span
+				>
+			</button>
+		{/if}
 	</div>
 {/snippet}
 {#snippet footer()}
@@ -609,6 +642,17 @@
 	</div>
 {/snippet}
 
+{#if manageProjects}
+	<ScrapyardProjects
+		{api}
+		{sessions}
+		{sid}
+		initial={current?.repoId || repo}
+		onscan={scanned}
+		onvisit={visitProject}
+		onclose={() => (manageProjects = false)}
+	/>
+{/if}
 <ChatLayout {title} {keyboardInset} navigationLabel="對話清單" onnewchat={() => action(create)}>
 	{#snippet mobileStatus()}
 		<span class="connection-dot shrink-0" data-live={live} role="status" title={syncLabel}

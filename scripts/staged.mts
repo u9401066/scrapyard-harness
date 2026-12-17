@@ -15,13 +15,17 @@ export const smokeTests = [
 
 const webRules: [RegExp, string][] = [
   [
+    /ScrapyardProjects|server\/src\/http\/projects|protocol\/src\/projects/,
+    "projects.manage projects.setup projects.plan",
+  ],
+  [
     /PortFlows\.svelte\.test/,
     "chat.drafts chat.delivery catalog.pending board.retry review.ranges review.batch review.limit",
   ],
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "chat.live chat.drafts chat.retry catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore",
+    "chat.live chat.drafts chat.retry catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan",
   ],
   [/Nav(Menu|ConversationItem)|MobileNav/, "catalog.pending chat.drafts mobile.shortcuts"],
   [/composerDrafts|ChatInput|ChatWindow/, "chat.drafts chat.delivery chat.retry chat.live"],
@@ -40,6 +44,7 @@ const webRules: [RegExp, string][] = [
 ];
 
 const serverRules: [RegExp, string][] = [
+  [/(http|store)\/projects|repository-registry/, "projects"],
   [/mcp\/|mcp-server/, "mcp-hub"],
   [/\/lsp[-/]/, "lsp-provider"],
   [/meta-harness/, "meta-harness"],
@@ -123,6 +128,14 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     tests.add("packages/server/tests/v05-adaptive-harness.test.ts");
     tests.add("packages/server/tests/code-mutate.test.ts");
   }
+  if (
+    paths.some((path) =>
+      /web-access|workspace[s]?\/api\/|protocol\/src\/projects|store\/schema|workflow\/engine/.test(
+        path,
+      ),
+    )
+  )
+    tests.add("packages/server/tests/projects.test.ts");
   if (allPorts) {
     tests.add(ideBrowserTest);
     tests.add(sideChatTest);

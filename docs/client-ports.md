@@ -16,6 +16,15 @@
 | [Orca 行內審查](https://orca.dev/docs/review/annotate-ai-diff)                                                                                                    | 同一份差異可選連續多行，切換檔案後回到草稿。可勾選同一 checkpoint 中不同檔案的評論，一次傳給目前對話的 agent | `review.ranges`、`review.batch`                      |
 | Harness 指示長度與失敗處理                                                                                                                                        | 顯示超過上限的字元數，阻擋送出。失敗時保留選取。其他人新加的評論須另行勾選                                   | `review.limit`、`review.batch`                       |
 
+## 專案管理
+
+在 HF 對話輸入區旁開啟 [Scrapyard 專案管理](project-workspaces.md)。原有加入專案按鈕保留。新增的能力由 Harness 伺服器與 Web adapter 提供。
+
+- `projects.manage` 核對群組、同步前確認、單庫失敗重試、版本固定、草稿與對話 ID。
+- `projects.setup` 在 360 px 寬的空目錄狀態檢查新增專案、複製用指令及環境指南。
+- `projects.plan` 將建置建議接在原稿後面，沒有自動執行或送出。
+- 後端以暫存 Git 儲存庫驗證上游變更、工作樹隔離、權限與群組重啟。尚未涵蓋跨儲存庫的原子提交與硬體手機驗證。
+
 ## VS Code 側邊對話
 
 [Copilot Side Chat](https://code.visualstudio.com/docs/agents/run/sessions/manage-sessions#ask-side-questions) 的互動由 Scrapyard 以穩定版 VS Code API 實作。可從回覆按鈕、右鍵選取文字、命令面板或 `/btw` 開啟並排編輯器。主對話仍在回覆時，可針對已送出的問題開啟側聊。

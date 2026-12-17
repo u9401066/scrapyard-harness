@@ -24,6 +24,13 @@ For a LAN listener, set both `SCRAPYARD_TLS_CERT` and `SCRAPYARD_TLS_KEY`
 to certificate and key file paths. Set `ORIGIN` to the browser-facing URL
 and advertise it with `SCRAPYARD_WEB_URL` on Harness.
 
+## Project manager
+
+Use **專案管理** in the composer to check the Harness host, generate setup
+instructions, select a saved repository group or fetch tracked upstream branches.
+This screen requires Harness 0.14.0 or later. The server owns group revisions and
+sync receipts. See [setup, permissions and recovery](../../docs/project-workspaces.md).
+
 ## Maintain
 
 On phones the project tabs move to the bottom. The More drawer links to

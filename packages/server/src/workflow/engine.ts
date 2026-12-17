@@ -39,7 +39,11 @@ export class WorkflowEngine {
     private readonly instructions = new InstructionLoader(),
   ) {}
 
-  async createSession(repoId?: string, externalChatId?: string): Promise<Session> {
+  async createSession(
+    repoId?: string,
+    externalChatId?: string,
+    baseSha?: string,
+  ): Promise<Session> {
     if (repoId === undefined)
       return this.store.createSession({
         id: randomUUID(),
@@ -51,7 +55,7 @@ export class WorkflowEngine {
       }).session;
     const repoPath = await this.registry.resolve(repoId);
     const sessionId = randomUUID();
-    const worktreePath = await this.backend.createSessionWorktree(repoPath, sessionId);
+    const worktreePath = await this.backend.createSessionWorktree(repoPath, sessionId, baseSha);
     try {
       return this.store.createSession({
         id: sessionId,
@@ -67,15 +71,15 @@ export class WorkflowEngine {
     }
   }
 
-  async attachRepository(id: string, repoId: string): Promise<Session> {
+  async attachRepository(id: string, repoId: string, baseSha?: string): Promise<Session> {
     return this.withSessionLock(id, async () => {
       const session = this.store.getConversation(id);
       if (session.executionMode !== "CHAT_ONLY") {
-        if (session.repoId === repoId) return session;
+        if (!baseSha && session.repoId === repoId) return session;
         throw new WorkflowConflictError("This conversation already has a project worktree");
       }
       const repoPath = await this.registry.resolve(repoId);
-      const worktree = await this.backend.createSessionWorktree(repoPath, id);
+      const worktree = await this.backend.createSessionWorktree(repoPath, id, baseSha);
       try {
         return this.store.attachRepository(id, repoId, repoPath, worktree);
       } catch (error) {
