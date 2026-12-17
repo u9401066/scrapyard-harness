@@ -23,6 +23,10 @@ type Promotion = { baseTree: string; resultTree: string; signal: AbortSignal };
 export class WorkflowEngine {
   private readonly locks = new Map<string, Promise<void>>();
   private readonly trialRuns = new Set<string>();
+  private readonly planning = new Set<string>();
+  isPlanning(id: string) {
+    return this.planning.has(id);
+  }
 
   guardHarnessTrial(agentRunId: string) {
     this.trialRuns.add(agentRunId);
@@ -43,6 +47,7 @@ export class WorkflowEngine {
     repoId?: string,
     externalChatId?: string,
     baseSha?: string,
+    submission?: { requestId: string; digest: string },
   ): Promise<Session> {
     if (repoId === undefined)
       return this.store.createSession({
@@ -59,6 +64,7 @@ export class WorkflowEngine {
     try {
       return this.store.createSession({
         id: sessionId,
+        ...(submission ? { submission } : {}),
         repoId,
         repoPath,
         worktreePath,
@@ -220,6 +226,7 @@ export class WorkflowEngine {
         { expectedVersion: session.version },
       );
       const started = performance.now();
+      this.planning.add(sessionId);
       try {
         const summary = await this.backend.repositorySummary(session.worktreePath);
         const repoMap = await buildRepoMap(session.worktreePath, { maxTokens: 1_200 }).catch(
@@ -259,6 +266,8 @@ export class WorkflowEngine {
           { update: { status: "RUNNING", lastError: message } },
         );
         throw error;
+      } finally {
+        this.planning.delete(sessionId);
       }
     });
   }

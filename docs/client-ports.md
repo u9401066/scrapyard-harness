@@ -25,6 +25,15 @@
 - `projects.plan` 將建置建議接在原稿後面，沒有自動執行或送出。
 - 後端以暫存 Git 儲存庫驗證上游變更、工作樹隔離、權限與群組重啟。尚未涵蓋跨儲存庫的原子提交與硬體手機驗證。
 
+## 跨專案任務中心
+
+[平台分工與驗證](platform.md)記錄桌機、手機及模型測試。下列流程只參考 Agent Orchestrator 的操作概念。
+
+- `hub.web` 保留原草稿，按群組和狀態篩選，接收另一個工作階段的進度並跳到該看板。
+- `hub.group` 在 360 px 寬的畫面預覽固定版本與目標，部分成功時沿用原識別碼重試未受理的 repo。
+- `hub.ide` 從命令面板透過 WebSocket 開啟相同對話，取消或選取都不會送出核准。
+- [七個伺服器案例](../packages/server/tests/task-center.test.ts)另驗證狀態排序、摘要邊界、工具核准、跨對話提示、背景規劃、重啟及工作樹隔離。
+
 ## VS Code 側邊對話
 
 [Copilot Side Chat](https://code.visualstudio.com/docs/agents/run/sessions/manage-sessions#ask-side-questions) 的互動由 Scrapyard 以穩定版 VS Code API 實作。可從回覆按鈕、右鍵選取文字、命令面板或 `/btw` 開啟並排編輯器。主對話仍在回覆時，可針對已送出的問題開啟側聊。

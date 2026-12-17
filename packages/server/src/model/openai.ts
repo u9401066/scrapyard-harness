@@ -5,7 +5,6 @@ import type { ILlamaContextEngine } from "../context/llama.js";
 import { ModelError } from "../errors.js";
 import type { PlanGeneration, PlanningModel } from "./types.js";
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_REPAIR_ATTEMPTS = 2;
 
 const responseSchema = z
@@ -146,18 +145,10 @@ function normalizePlanCandidate(candidate: Record<string, unknown>): Record<stri
   if (!Array.isArray(candidate.tasks)) {
     return candidate;
   }
-  const idMap = new Map<string, string>();
-  const rawTasks = candidate.tasks.filter(isRecord);
-  for (const task of rawTasks) {
-    const rawId = typeof task.id === "string" ? task.id : "";
-    const normalizedId = UUID_PATTERN.test(rawId) ? rawId : randomUUID();
-    if (rawId) {
-      idMap.set(rawId, normalizedId);
-    }
-    task.id = normalizedId;
-  }
-  const tasks = rawTasks.map((task) => ({
-    id: task.id,
+  // Model IDs are local to a response. Two plans may propose the same valid UUID,
+  // while tasks.id is a database-wide key shared by all worktrees.
+  const tasks = candidate.tasks.filter(isRecord).map((task) => ({
+    id: randomUUID(),
     title: task.title,
     verification: task.verification,
   }));

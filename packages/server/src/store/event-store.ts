@@ -91,6 +91,7 @@ type EventOptions = {
 };
 
 type CreateSessionInput = {
+  submission?: { requestId: string; digest: string };
   chatOnly?: boolean;
   id: string;
   repoId: string;
@@ -269,6 +270,12 @@ export class EventStore {
               0, 0, 0, 0, 'running', ?)`,
           )
           .run(runId, input.id, input.chatOnly ? null : input.worktreePath, now);
+        if (input.submission)
+          this.database
+            .prepare(
+              "INSERT INTO workspace_submissions(request_id,digest,session_id) VALUES(?,?,?)",
+            )
+            .run(input.submission.requestId, input.submission.digest, input.id);
         const event = this.appendEventLocked(input.id, runId, "SESSION_CREATED", {
           repoId: input.repoId,
           worktreePath: input.worktreePath,

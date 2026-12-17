@@ -39,12 +39,16 @@ import {
   skillCatalogEntrySchema,
   steeringMessageSchema,
   type TaskRoute,
+  type TaskSubmission,
   type TermExecInput,
   type TerminalResult,
   type TermSessionInput,
   type ThinkingLevel,
   type ToolResult,
+  taskCenterSchema,
+  taskReceiptSchema,
   taskRouteSchema,
+  taskSubmissionSchema,
   terminalResultSchema,
   toolResultSchema,
 } from "@scrapyard/protocol";
@@ -68,6 +72,17 @@ export class ScrapyardClient {
     readonly baseUrl: string,
     private readonly fetchImplementation: FetchLike = fetch,
   ) {}
+
+  taskCenter() {
+    return this.request("/v1/workspace/tasks", taskCenterSchema, {});
+  }
+
+  submitTask(input: TaskSubmission) {
+    return this.request("/v1/workspace/tasks", taskReceiptSchema, {
+      method: "POST",
+      body: JSON.stringify(taskSubmissionSchema.parse(input)),
+    });
+  }
 
   async createSession(repoId?: string, externalChatId?: string): Promise<Session> {
     return this.request("/v1/sessions", sessionSchema, {
@@ -405,6 +420,10 @@ export class ScrapyardRpcClient {
 
   registerMethod(method: string, handler: RpcMethodHandler): void {
     this.methods.set(method, handler);
+  }
+
+  async taskCenter() {
+    return taskCenterSchema.parse(await this.call("workspace.tasks", {}));
   }
 
   async call(method: string, params: Record<string, unknown>): Promise<unknown> {

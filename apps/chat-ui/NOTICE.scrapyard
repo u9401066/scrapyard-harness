@@ -18,6 +18,7 @@ The text draft cache adapts src/lib/stores/composerDrafts.ts at the Chat UI revi
 Scrapyard scopes that cache to the mounted workspace and keeps a retry ID per draft.
 The checkpoint review and pending-decision filters are Scrapyard implementations.
 Scrapyard adds project groups, setup guidance, scoped Git fetch and isolated session launch to the workspace adapter.
+Scrapyard adds a task center to the navigation, including cross-project triage and isolated planning. These workflows were independently implemented.
 
 Selected mobile components and utilities are adapted from Orca.
 Upstream: https://github.com/stablyai/orca

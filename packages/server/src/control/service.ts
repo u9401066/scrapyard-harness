@@ -39,6 +39,10 @@ export class SessionControlService {
     private readonly deltaBus: DeltaBus,
   ) {}
 
+  isPaused(id: string) {
+    return this.states.get(id)?.paused ?? false;
+  }
+
   getState(sessionId: string): SessionControlState {
     this.store.getSession(sessionId);
     const runtime = this.ensure(sessionId);

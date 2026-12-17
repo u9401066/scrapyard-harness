@@ -284,3 +284,39 @@ it("[harness2.ide] cancels the picker without execution and runs an approved tas
     await fixture.cleanup();
   }
 }, 15000);
+
+it("[hub.ide] opens the same pending conversation from the task center without approving it", async () => {
+  const fixture = await fixtureWorkspace(),
+    app = createApp(fixture.settings, new FakePlanningModel());
+  const subscriptions: { dispose(): void }[] = [];
+  const update = vi.fn();
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { engine } = app.services;
+    const { id } = await engine.createSession("demo");
+    await engine.submitPlan(id, createPlan("Shared task"));
+    await engine.createSession();
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update },
+    } as unknown as ExtensionContext);
+    const open = host.commands.get("scrapyard.taskCenter")!;
+    host.quickPick.mockResolvedValueOnce(undefined);
+    await open();
+    expect(update).not.toHaveBeenCalled();
+    host.quickPick.mockImplementationOnce((items: unknown[]) => items[0]);
+    await open();
+    expect(host.quickPick.mock.calls.at(-1)?.[0]).toMatchObject([
+      { label: "Shared task", sessionId: id, description: expect.stringContaining("等待核准") },
+    ]);
+    expect(update).toHaveBeenCalledWith("scrapyard.conversation", id);
+    expect(engine.getSession(id).status).toBe("WAITING_APPROVAL");
+  } finally {
+    for (const item of subscriptions) item?.dispose();
+    deactivate();
+    await app.close();
+    await fixture.cleanup();
+  }
+});

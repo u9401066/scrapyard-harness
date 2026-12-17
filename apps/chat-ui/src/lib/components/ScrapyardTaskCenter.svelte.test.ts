@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: Apache-2.0
+import { afterEach, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
+import { render } from "vitest-browser-svelte";
+import WorkspaceHost from "./__tests__/WorkspaceHost.svelte";
+
+const button = (name: string | RegExp) =>
+	page.getByRole("button", { name, exact: typeof name === "string" });
+const desktop = [innerWidth, innerHeight] as const;
+afterEach(async () => {
+	vi.unstubAllGlobals();
+	await page.viewport(...desktop);
+});
+function setup() {
+	const submissions: Record<string, string>[] = [];
+	const groups = [{ id: "one", name: "商店", base: "upstream", repoIds: ["api", "web"] }];
+	const projects = ["api", "web"].map((repoId) => ({
+		repoId,
+		head: "a".repeat(40),
+		remoteHead: "b".repeat(40),
+		branch: "main",
+		upstream: "origin/main",
+	}));
+	const tasks = ["api", "web", "other"].map((repoId, i) => ({
+		repoId,
+		id: "id" + i,
+		state: i ? "IN_PROGRESS" : "BLOCKED",
+		decisions: 0,
+		title: ["金流相容", "訂單流程", "搜尋"][i],
+		done: 0,
+		total: 2,
+		updatedAt: Date.now(),
+		checkpoints: 0,
+		step: "檢查回應",
+		attention: !i,
+	}));
+	const sessions = [
+		{ id: "first", title: "起始對話", repoId: "", updatedAt: Date.now() },
+		...tasks,
+	];
+	let feed: { onmessage?: (msg: { data: string }) => void } = {};
+	let reject = true;
+	vi.stubGlobal(
+		"EventSource",
+		class {
+			onmessage?: (msg: { data: string }) => void;
+			constructor() {
+				feed = this;
+			}
+			close() {}
+		},
+	);
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "models") return Response.json({ data: [] });
+		if (path === "sessions?approvals=counts") return Response.json(sessions);
+		if (path.endsWith("/messages")) return Response.json({ messages: [], more: false });
+		if (path === "workspace/tasks" && init?.method === "POST") {
+			const body = JSON.parse(String(init.body));
+			submissions.push(body);
+			if (body.repoId === "web" && reject) {
+				reject = false;
+				return Response.json({ error: "規劃工作已滿" }, { status: 409 });
+			}
+			return Response.json({ id: "new-" + body.repoId }, { status: 202 });
+		}
+		if (path === "workspace/tasks") return Response.json({ tasks, groups });
+		if (path === "workspace/projects") return Response.json({ projects, groups });
+		if (path.endsWith("task-route"))
+			return Response.json({ workflowMode: "ACT", status: "RUNNING", steps: [], agentRuns: [] });
+		if (path.endsWith("checkpoints")) return Response.json([]);
+		if (path.endsWith("workbench"))
+			return Response.json({
+				controls: { paused: false },
+				approvals: [],
+				queue: [],
+				goals: [],
+				proposals: [],
+				nodes: 0,
+			});
+		throw new Error(path);
+	});
+	render(WorkspaceHost);
+	return {
+		submissions,
+		update() {
+			tasks[1]!.step = "檢查回傳格式";
+			feed.onmessage?.({ data: JSON.stringify({ tasks: true }) });
+		},
+	};
+}
+it("[hub.web] filters by group and attention, refreshes a different session and returns to the original draft", async () => {
+	await page.viewport(1080, 800);
+	const { update } = setup();
+	const draft = page.getByPlaceholder("輸入訊息…");
+	await draft.fill("原始草稿");
+	await button("任務中心").click();
+	await page.getByLabelText("篩選專案或群組").selectOptions("g:one");
+	await expect.element(button("搜尋")).not.toBeInTheDocument();
+	await button(/^待處理/).click();
+	await expect.element(button("訂單流程")).not.toBeInTheDocument();
+	await button(/^全部/).click();
+	const input = page.getByRole("searchbox", { name: "搜尋任務" });
+	await input.fill("訂單");
+	update();
+	await expect.element(page.getByText("檢查回傳格式")).toBeVisible();
+	await expect.element(input).toHaveValue("訂單");
+	await button("看板").click();
+	await expect.element(page.getByRole("heading", { name: "任務看板" })).toBeVisible();
+	await page.getByRole("link", { name: "起始對話" }).click();
+	await expect.element(draft).toHaveValue("原始草稿");
+});
+it("[hub.group] previews pinned group versions on mobile and retries only unacknowledged plans with their original keys", async () => {
+	await page.viewport(360, 740);
+	const { submissions } = setup();
+	await page.getByPlaceholder("輸入訊息…").fill("保留這一行");
+	await button("任務中心").click();
+	await button("新增任務").click();
+	await page.getByRole("combobox", { name: "專案或群組", exact: true }).selectOptions("g:one");
+	await page.getByPlaceholder(/例如，找出登入/).fill("整合結帳");
+	const dialog = page.getByRole("dialog").element();
+	expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+	expect(submissions).toHaveLength(0);
+	await button("送出 2 筆規劃").click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("規劃工作已滿");
+	await button("重試未受理項目").click();
+	await expect.element(page.getByText(/已送出 2 筆規劃/)).toBeVisible();
+	expect(submissions.map((r) => r.repoId)).toEqual(["api", "web", "web"]);
+	expect(submissions[1]).toEqual(submissions[2]);
+	expect(submissions[0]).toMatchObject({
+		base: "upstream",
+		sha: "b".repeat(40),
+		objective: "整合結帳",
+	});
+	expect(submissions[0]!.requestId).not.toBe(submissions[1]!.requestId);
+	await button("關閉任務中心").click();
+	await expect.element(page.getByPlaceholder("輸入訊息…")).toHaveValue("保留這一行");
+});

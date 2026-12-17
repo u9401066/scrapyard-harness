@@ -16,6 +16,8 @@ export const clientFlows = [
 	"projects.manage",
 	"projects.setup",
 	"projects.plan",
+	"hub.web",
+	"hub.group",
 	"board.retry",
 	"mobile.shortcuts",
 	"mobile.restore",

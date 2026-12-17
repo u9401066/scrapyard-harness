@@ -14,6 +14,8 @@
 	import Logo from "#lib/components/icons/Logo.svelte";
 	import CarbonSearch from "~icons/carbon/search";
 	import Bell from "~icons/lucide/bell";
+	import Tasks from "~icons/lucide/list-checks";
+	import Arrow from "~icons/lucide/chevron-right";
 	import { chatLabels } from "@scrapyard/client/presentation";
 	import IconSun from "#lib/components/icons/IconSun.svelte";
 	import IconMoon from "#lib/components/icons/IconMoon.svelte";
@@ -42,7 +44,12 @@
 
 	interface Props {
 		conversations: ConvSidebar[];
-		workspace?: { newChat: () => void; select: (id: string) => void; id: string };
+		workspace?: {
+			tasks?: () => void;
+			newChat: () => void;
+			select: (id: string) => void;
+			id: string;
+		};
 		user: { username?: string | null; email?: string | null } | null | undefined;
 		p?: number;
 		ondeleteConversation?: (id: string) => void;
@@ -184,6 +191,16 @@
 	class="scrollbar-custom flex touch-pan-y flex-col gap-1 overflow-y-auto rounded-r-xl border border-l-0 border-gray-100 from-gray-50 px-3 pt-2 pb-3 text-[.9rem] max-sm:bg-linear-to-t md:bg-linear-to-l dark:border-transparent dark:from-gray-800/30"
 >
 	{#if workspace}
+		{#if workspace.tasks}
+			<button
+				type="button"
+				aria-haspopup="dialog"
+				class="flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-gray-800 hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-800"
+				onclick={workspace.tasks}
+			>
+				<Tasks class="size-4" />{chatLabels.taskCenter}<Arrow class="ml-auto size-4 opacity-60" />
+			</button>
+		{/if}
 		<label
 			class="mt-1 mb-3 flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-gray-500 focus-within:border-gray-400 dark:border-gray-700 dark:bg-gray-800"
 		>

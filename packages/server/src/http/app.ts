@@ -281,7 +281,7 @@ export function createApp(
   });
   registerErrorHandler(app);
   registerWorkspaceRoutes(app, services, openAiGateway, rpc);
-  registerProjectRoutes(app, services, settings);
+  registerProjectRoutes(app, services, settings, openAiGateway);
   app.get("/", async (_request, reply) => reply.redirect(settings.webUrl ?? "/monitor"));
   app.get("/monitor", async (_request, reply) => {
     reply.header("content-type", "text/html; charset=utf-8");

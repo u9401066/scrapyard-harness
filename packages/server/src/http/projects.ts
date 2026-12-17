@@ -3,6 +3,7 @@ import { constants, promises as fs } from "node:fs";
 import {
   groupRequestSchema,
   type ProjectCatalog,
+  type ProjectOpen,
   type ProjectStatus,
   type ProjectSyncResult,
   projectOpenSchema,
@@ -15,6 +16,8 @@ import type { Settings } from "../config.js";
 import { RepositoryError, WorkflowConflictError } from "../errors.js";
 import type { Services } from "../services.js";
 import { ProjectStore } from "../store/projects.js";
+import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
+import { registerTaskCenter } from "./task-center.js";
 
 const route = "/v1/workspace/projects";
 const oid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -214,6 +217,7 @@ export function registerProjectRoutes(
   instance: FastifyInstance,
   services: Services,
   settings: Settings,
+  gateway: OpenAiCompatibilityGateway,
 ) {
   const app = instance.withTypeProvider<ZodTypeProvider>();
   const store = new ProjectStore(services.store.database);
@@ -327,14 +331,18 @@ export function registerProjectRoutes(
       results.push(...(await Promise.all(projects.slice(i, i + 3).map(fetchOne))));
     return results;
   });
-  app.post(route + "/open", { schema: { body: projectOpenSchema } }, async (req) => {
-    const { repoId, base, sha, sessionId } = req.body;
+  async function validateBase({ repoId, base, sha }: ProjectOpen) {
     checkKnown(await services.registry.list(), [repoId]);
     const state = await inspect(services, store, repoId);
     if (base === "upstream" && (busy.has(repoId) || state.lastSync?.ok === false))
       throw new WorkflowConflictError("上游同步尚未成功，請完成抓取後再開啟。");
     if ((base === "head" ? state.head : state.remoteHead) !== sha)
       throw new WorkflowConflictError("基準版本已變更，請重新掃描後再開啟。");
+  }
+  registerTaskCenter(app, services, gateway, settings.maxConcurrentSessions, validateBase);
+  app.post(route + "/open", { schema: { body: projectOpenSchema } }, async (req) => {
+    const { repoId, sha, sessionId } = req.body;
+    await validateBase(req.body);
     const session = sessionId
       ? await services.engine.attachRepository(sessionId, repoId, sha)
       : await services.engine.createSession(repoId, undefined, sha);

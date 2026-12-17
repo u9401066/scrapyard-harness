@@ -14,6 +14,7 @@ export const smokeTests = [
 ];
 
 const webRules: [RegExp, string][] = [
+  [/ScrapyardTask(Center|Form)|task-center/, "hub.web hub.group"],
   [
     /ScrapyardProjects|server\/src\/http\/projects|protocol\/src\/projects/,
     "projects.manage projects.setup projects.plan",
@@ -25,11 +26,11 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "chat.live chat.drafts chat.retry catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan",
+    "chat.live chat.drafts chat.retry catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group",
   ],
-  [/Nav(Menu|ConversationItem)|MobileNav/, "catalog.pending chat.drafts mobile.shortcuts"],
+  [/Nav(Menu|ConversationItem)|MobileNav/, "catalog.pending chat.drafts mobile.shortcuts hub.web"],
   [/composerDrafts|ChatInput|ChatWindow/, "chat.drafts chat.delivery chat.retry chat.live"],
-  [/workspace-updates/, "catalog.pending chat.drafts mobile.shortcuts board.retry"],
+  [/workspace-updates/, "catalog.pending chat.drafts mobile.shortcuts board.retry hub.web"],
   [/Operations/, "board.retry chat.diagnostics mobile.shortcuts"],
   [/Diagnostics/, "chat.diagnostics mobile.shortcuts"],
   [/orca-mobile\/.*(tree|search|FilesSheet)/, "mobile.files"],
@@ -121,7 +122,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     paths.some((path) => /^packages\/server\/src\/http\/(?:openai-gateway|monitor)\.ts$/.test(path))
   )
     tests.add("packages/server/tests/v09-user-controls.test.ts");
-  if (paths.includes("packages/server/src/model/openai-agent.ts")) {
+  if (paths.some((path) => /^packages\/server\/src\/model\/openai(?:-agent)?\.ts$/.test(path))) {
     tests.add("packages/server/tests/hardening-regressions.test.ts");
   }
   if (paths.some((path) => /\/agents\/tool-router\.ts$|\/plugins\/lsp-verify\.ts$/.test(path))) {
@@ -136,6 +137,15 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     )
   )
     tests.add("packages/server/tests/projects.test.ts");
+  if (
+    allPorts ||
+    paths.some((path) =>
+      /task-center|model\/openai\.ts|http\/(rpc|projects|workspace-updates|web-access)|store\/(schema|event-store)|workflow\/engine|control\/service|workspace[s]?\/api\/|packages\/(protocol|client)\/src\/index/.test(
+        path,
+      ),
+    )
+  )
+    tests.add("packages/server/tests/task-center.test.ts");
   if (allPorts) {
     tests.add(ideBrowserTest);
     tests.add(sideChatTest);

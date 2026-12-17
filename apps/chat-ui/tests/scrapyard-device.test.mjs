@@ -57,3 +57,19 @@ test("the workspace reuses a scoped device credential after a new frontend reque
 	assert.equal((await workspaceGate(api)).status, 401);
 	assert.equal(health.mock.callCount(), 1);
 });
+
+test("pairing retains only the task center and a validated session target", async () => {
+	for (const [query, target] of [
+		["?view=tasks&redirect=https://example.invalid", "?view=tasks"],
+		["?session=malformed&view=elsewhere", ""],
+		[
+			"?view=tasks&session=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+			"?session=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee&view=tasks",
+		],
+	]) {
+		await assert.rejects(workspaceGate(request("/workspaces" + query)), {
+			status: 303,
+			location: "/workspaces/pair" + target,
+		});
+	}
+});

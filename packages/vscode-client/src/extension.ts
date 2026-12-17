@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { access, realpath } from "node:fs/promises";
 import path from "node:path";
 import { type RpcSocket, ScrapyardRpcClient } from "@scrapyard/client";
-import { workflowState } from "@scrapyard/client/presentation";
+import { chatLabels, workflowState } from "@scrapyard/client/presentation";
 import {
   checkpointDocumentsSchema,
   conversationCatalogChanged,
@@ -579,6 +579,35 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!["https:", "http:"].includes(target.protocol)) throw new Error("Expected a web URL");
       target.searchParams.set("session", sessionId);
       await vscode.env.openExternal(vscode.Uri.parse(target.toString()));
+    }),
+    vscode.commands.registerCommand("scrapyard.taskCenter", async () => {
+      const client = await ensureConnected();
+      const { tasks } = await client.taskCenter();
+      if (client !== rpc) return;
+      if (!tasks.length) {
+        void vscode.window.showInformationMessage("目前沒有專案任務。");
+        return;
+      }
+      const items = tasks.map((t) => ({
+        label: t.title,
+        description: [
+          t.repoId,
+          workflowState(t.state).label,
+          t.total ? t.done + "/" + t.total + " 步" : "",
+          t.decisions ? t.decisions + " 項待核准" : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        detail: [t.step, t.id.slice(0, 8)].filter(Boolean).join(" · "),
+        sessionId: t.id,
+      }));
+      const picked = await vscode.window.showQuickPick(items, {
+        title: chatLabels.taskCenter,
+        placeHolder: "搜尋專案、任務或狀態，開啟原對話",
+        matchOnDescription: true,
+        matchOnDetail: true,
+      });
+      if (picked && client === rpc) await attachToSession(picked.sessionId);
     }),
     vscode.commands.registerCommand("scrapyard.attachSession", async (id?: unknown) => {
       if (typeof id === "string") {

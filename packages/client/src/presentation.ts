@@ -2,6 +2,7 @@
 // Shared by the Chat UI workspace and the VS Code extension.
 export const chatLabels = {
   pending: "待核准",
+  taskCenter: "任務中心",
   chat: "專案對話",
   board: "任務看板",
   changes: "程式碼變更",
@@ -23,6 +24,11 @@ export function pendingDecisions(session: {
 
 type Tone = "neutral" | "active" | "attention" | "success" | "error";
 const statuses: Record<string, { label: string; tone: Tone }> = {
+  IDLE: { label: "尚未規劃", tone: "neutral" },
+  REJECTED: { label: "計畫已退回", tone: "attention" },
+  CANCELLED: { label: "已停止", tone: "neutral" },
+  INTERRUPTED: { label: "規劃中斷", tone: "error" },
+  PLANNING: { label: "規劃中", tone: "active" },
   PLAN: { label: "規劃", tone: "neutral" },
   ACT: { label: "執行", tone: "active" },
   RUNNING: { label: "進行中", tone: "active" },

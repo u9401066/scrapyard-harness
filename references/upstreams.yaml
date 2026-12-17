@@ -417,6 +417,43 @@ references:
         difference: 跨任務採用紀錄可持久化，尚未在中斷後逐次接續同一個未完成的探測池
         acceptance: 以相同快照、參數、模型和任務驗證斷點續跑，確認不會重複套用或混入舊資料
 
+  - name: Agent Orchestrator
+    repository: https://github.com/OrchestratorInc/agent-orchestrator
+    revision: eac17bd5fcafe7ffb81906da87792287cc3d0ec2
+    license: Apache-2.0
+    source_policy: public-reference-only-no-copy
+    extraction_scope: [跨專案工作狀態與人工處理順序, 隔離工作樹分派]
+    current_adaptation:
+      - packages/protocol/src/task-center.ts
+      - packages/server/src/http/task-center.ts
+      - packages/server/src/model/openai.ts
+      - packages/client/src/index.ts
+      - apps/chat-ui/src/lib/components/ScrapyardTaskCenter.svelte
+      - apps/chat-ui/src/lib/components/ScrapyardTaskForm.svelte
+      - packages/vscode-client/src/extension.ts
+      - docs/platform.md
+    contract:
+      input: 已授權的工作區、群組、儲存庫、基準 commit、目標與每筆請求 UUID
+      output: 每庫獨立的對話 ID、規劃結果、步驟進度、待核准數與 checkpoint 數
+      roles: 使用者選定工作，Web 逐庫提交，Harness 管理工作樹和模型，IDE 接手相同對話
+      permissions: 限已登記且版本相符的專案，收到目標只可進入 PLAN，工具和 ACT 另行核准
+    capabilities:
+      hub.triage:
+        upstream: 彙整不同專案的工作階段，依狀態指出哪些需要人工處理
+        retained: Web 按群組篩選與即時刷新，IDE 依相同順序開啟對話，清單不顯示工具輸入和錯誤內容
+        tests: [hub.inbox, hub.approvals, hub.live, hub.web, hub.ide]
+      hub.planning:
+        upstream: 將工作分派到不同工作樹並追蹤狀態
+        retained: 每庫建立固定版本的獨立 PLAN，重送沿用對話，重複的模型步驟 ID 不會相撞，中斷與失敗可見
+        tests: [hub.dispatch, hub.guard, hub.group, hub.recovery, hub.isolation]
+    gaps:
+      hub.delivery:
+        difference: 沒有跨庫的 PR、CI 和合併自動化，群組逐筆受理
+        acceptance: 跨庫相依變更能分別檢閱、核准及取消，單庫失敗不合併其他未核准變更
+      hub.resume:
+        difference: Server 異常中止後標示規劃中斷，沒有自動重送模型請求
+        acceptance: 持久佇列具備租約及取消語意，重啟後不重複計費或執行工具
+
   - name: frontier-harness-eval
     repository: https://github.com/frontier-harness-eval/eval
     revision: 84a29789534af5b316df642be279c23c84caa2e4

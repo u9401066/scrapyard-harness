@@ -4,6 +4,8 @@
 
 **Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。**
 
+**v0.15.0 加入 [跨專案任務中心](docs/platform.md)。** 在 HF 聊天側欄開啟「任務中心」，一次對多個 repo 提出目標。關閉分頁後，Server 繼續規劃。回到 Web 或 VS Code，先處理等待核准和受阻的工作。
+
 **v0.14.0 加入 [專案管理與環境建置](docs/project-workspaces.md)。** 從輸入框旁的「專案管理」檢查環境、產生專案設定，或將多個 repo 存成群組。同步後可以從各自的上游版本開工，保留原目錄和既有對話。
 
 **[Harness² 任務比較](docs/harness2.md)** 在已核准的 ACT 工作階段輸入 `/harness2 sequential 1`，或在 VS Code 選擇 **Scrapyard: Run Harness² (ACT)**。每個任務會實際執行 4 次。合成結果通過驗證後才寫回，有對照證據的策略會保留給後續任務。平常沿用原本的執行模式。
@@ -52,6 +54,14 @@ npm start
 | 查看或復原舊版本       | VS Code 的變更檢視與 **Restore Checkpoint** | 比對指定版本。還原會新增事件，原始紀錄保留 |
 
 伺服器預設在 [本機 8080](http://127.0.0.1:8080/monitor)，IDE 透過 `/v1/ws` 連線。對外提供服務前，請先設定 API 權杖與 TLS。詳見 [Web 部署與配對](apps/chat-ui/README.md)、[模型設定](#local-development) 和 [IDE 安裝](#install-the-vs-code-client)。
+
+## 從聊天到跨專案任務
+
+![任務中心依序顯示待核准、受阻、進行中與已完成的工作，並可開啟對話、看板和變更](docs/images/hub.png)
+
+在 Web 選 **任務中心 → 新增任務**，指定單一 repo 或已儲存的群組，核對各自的 commit 後送出。每一列代表獨立的工作階段，按「檢視核准」才會回到原對話檢查計畫。VS Code 用 **Scrapyard: Task Center (任務中心)** 選取同一筆工作。
+
+[Web、Client、Server 的分工與手機操作](docs/platform.md) · [開啟本機任務中心](http://127.0.0.1:3080/workspaces?view=tasks)
 
 ## 一起管理多個 repo
 
@@ -117,6 +127,7 @@ npm start
 | [Orca](https://github.com/stablyai/orca)                                                                  | 挑選 MIT 手機程式碼並改寫為 Svelte | [逐檔來源與授權](apps/chat-ui/src/lib/orca-mobile/README.md) 涵蓋導覽、手勢、鍵盤與檔案選擇器 |
 | [TOON](https://github.com/toon-format/toon)                                                               | 使用官方 MIT SDK                   | [內部 agent 外掛](plugins/scrapyard-toon) 負責結構化交接，原生工具參數與事件維持原格式        |
 | [Copilot Chat](https://code.visualstudio.com/docs/agents/run/sessions/manage-sessions#ask-side-questions) | 參考操作流程，獨立實作             | [VS Code 擴充套件](packages/vscode-client) 使用穩定版 API，自行處理對話、並排提問與任務進度   |
+| [Agent Orchestrator](https://github.com/OrchestratorInc/agent-orchestrator)                               | 參考操作流程，獨立實作             | [任務中心](docs/platform.md) 彙整各工作樹狀態，讓 Web 和 IDE 接手同一個任務                   |
 | [Vibe Kanban](https://github.com/BloopAI/vibe-kanban)                                                     | 參考操作流程，獨立實作             | 用 Harness 自己的任務與 checkpoint 呈現看板和差異                                             |
 
 ### 邊用邊補的開發方式

@@ -28,6 +28,7 @@ import type { Services } from "../services.js";
 import { chatReplyText, isTranscriptEvent } from "../store/event-store.js";
 import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
 import { SideChats } from "./side-chat.js";
+import { taskCenter } from "./task-center.js";
 import { projectUiNotification } from "./ui-projection.js";
 import type { WebAccess } from "./web-access.js";
 import { checkpointDocuments, review } from "./workspace.js";
@@ -255,6 +256,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       this.webAccess.approve(requiredString(params, "code"));
       return { approved: true };
     }
+    if (method === "workspace.tasks") return taskCenter(this.services);
     if (method === "session.catalog") {
       if (!state.unsubscribers.has("catalog")) {
         state.unsubscribers.set(

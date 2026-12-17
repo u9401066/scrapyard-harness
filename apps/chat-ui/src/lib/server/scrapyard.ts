@@ -11,7 +11,10 @@ const sessionPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 function targetQuery(url: URL) {
 	const id =
 		url.searchParams.get("session") ?? url.pathname.match(/^\/conversation\/([^/]+)$/)?.[1];
-	return id && sessionPattern.test(id) ? "?session=" + id : "";
+	const query = new URLSearchParams();
+	if (id && sessionPattern.test(id)) query.set("session", id);
+	if (url.searchParams.get("view") === "tasks") query.set("view", "tasks");
+	return query.size ? "?" + query.toString() : "";
 }
 
 function backend(path: string, init?: RequestInit) {

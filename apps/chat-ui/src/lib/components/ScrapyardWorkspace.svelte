@@ -17,6 +17,7 @@
 	import { replaceState } from "$app/navigation";
 	import { page } from "$app/state";
 	import ScrapyardProjects from "./ScrapyardProjects.svelte";
+	import ScrapyardTaskCenter from "./ScrapyardTaskCenter.svelte";
 	import SettingsIcon from "~icons/lucide/settings-2";
 	import ScrapyardOperations from "./ScrapyardOperations.svelte";
 	import ScrapyardDiagnostics from "./ScrapyardDiagnostics.svelte";
@@ -56,6 +57,25 @@
 		chatError = $state("");
 	let ready = $state(false);
 	let manageProjects = $state(false);
+	let taskCenter = $state(false),
+		taskRevision = $state(0);
+	async function openCenter() {
+		closeMobileNav();
+		await tick();
+		taskCenter = true;
+	}
+	async function visitTask(id: string, next: WorkspaceView) {
+		if (sid !== id) {
+			const list: Session[] = await api("sessions?approvals=counts");
+			if (!list.some((s) => s.id === id)) throw new Error("找不到工作階段，請重新整理。");
+			sessions = list;
+			await select(id);
+		} else await refresh();
+		if (sid !== id) throw new Error("對話已切換，請重新選擇。");
+		if (next === "changes") await showChanges();
+		else switchView(next);
+		taskCenter = false;
+	}
 	function scanned(ids: string[]) {
 		repos = ids;
 		if (!ids.includes(repo)) repo = ids[0] ?? "";
@@ -233,6 +253,7 @@
 			if (feed !== source) return;
 			const change: WorkspaceUpdates = JSON.parse(event.data);
 			live = "online";
+			if (taskCenter && (change.tasks || change.catalog)) taskRevision++;
 			pendingCatalog ||= change.catalog;
 			pendingMessages ||= change.messages ?? change.project;
 			pendingRoute ||= change.route ?? change.project;
@@ -551,6 +572,7 @@
 					await select(selected?.id ?? sessions[0]?.id ?? "");
 					ready = true;
 					if (q.get("view") === "changes" && route) await showChanges();
+					if (q.get("view") === "tasks") await openCenter();
 				}
 			} catch (e) {
 				message = String(e);
@@ -642,6 +664,20 @@
 	</div>
 {/snippet}
 
+{#if taskCenter}
+	<ScrapyardTaskCenter
+		{api}
+		revision={taskRevision}
+		{sid}
+		live={syncLabel}
+		onvisit={visitTask}
+		onclose={() => (taskCenter = false)}
+		onprojects={() => {
+			taskCenter = false;
+			manageProjects = true;
+		}}
+	/>
+{/if}
 {#if manageProjects}
 	<ScrapyardProjects
 		{api}
@@ -655,6 +691,12 @@
 {/if}
 <ChatLayout {title} {keyboardInset} navigationLabel="對話清單" onnewchat={() => action(create)}>
 	{#snippet mobileStatus()}
+		<button
+			class="flex size-10 shrink-0 items-center justify-center"
+			aria-label={chatLabels.taskCenter}
+			aria-haspopup="dialog"
+			onclick={openCenter}><PlanIcon class="size-5" /></button
+		>
 		<span class="connection-dot shrink-0" data-live={live} role="status" title={syncLabel}
 			><span class="sr-only">{syncLabel}</span></span
 		>
@@ -666,6 +708,7 @@
 			workspace={{
 				id: sid,
 				newChat: () => action(create),
+				tasks: openCenter,
 				select: (id) => action(() => select(id)),
 			}}
 		/>

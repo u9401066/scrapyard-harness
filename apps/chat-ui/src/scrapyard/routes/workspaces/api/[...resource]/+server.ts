@@ -18,11 +18,17 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 	const path = params.resource;
 	if (
 		request.method === "GET"
-			? !["models", "sessions", "workspace/updates", "workspace/projects"].includes(path) &&
-				!read.test(path)
+			? ![
+					"models",
+					"sessions",
+					"workspace/updates",
+					"workspace/projects",
+					"workspace/tasks",
+				].includes(path) && !read.test(path)
 			: request.method === "DELETE"
 				? !new RegExp("^sessions/" + uuid + "/queue$").test(path)
 				: path !== "sessions" &&
+					path !== "workspace/tasks" &&
 					!/^workspace\/projects\/(groups|sync|open)$/.test(path) &&
 					!write.test(path)
 	)

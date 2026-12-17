@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS sessions (
   last_error TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workspace_submissions (
+  request_id TEXT PRIMARY KEY,
+  digest TEXT NOT NULL,
+  session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE RESTRICT
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -223,6 +229,7 @@ CREATE TABLE IF NOT EXISTS queued_prompts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_session_seq ON events (session_id, session_seq);
+CREATE INDEX IF NOT EXISTS idx_events_session_kind ON events(session_id,event_type,session_seq DESC);
 CREATE INDEX IF NOT EXISTS idx_tasks_session_status ON tasks (session_id, status);
 CREATE INDEX IF NOT EXISTS idx_checkpoints_session ON checkpoints (session_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_steering_session ON steering_messages (session_id, created_at);

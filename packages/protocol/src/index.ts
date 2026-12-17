@@ -3,6 +3,7 @@ import type { QueuedPrompt, SessionControlState } from "./tools/controls.js";
 import type { SubGoal } from "./tools/goals.js";
 
 export * from "./projects.js";
+export * from "./task-center.js";
 export * from "./tools/code-search.js";
 export * from "./tools/controls.js";
 export * from "./tools/git-workflow.js";
@@ -131,6 +132,7 @@ export type WorkspaceWorkbench = {
 };
 
 export type WorkspaceUpdates = {
+  tasks?: boolean;
   catalog: boolean;
   project: boolean;
   review: boolean;
@@ -744,6 +746,7 @@ export const rpcMethodSchema = z.enum([
   "session.checkpoints",
   "session.chat",
   "session.catalog",
+  "workspace.tasks",
   "session.sideChat.get",
   "session.sideChat.ask",
   "web.pair.approve",
