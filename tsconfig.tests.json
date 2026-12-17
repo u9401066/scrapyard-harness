@@ -2,6 +2,8 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "composite": false,
     "types": ["node", "vitest/globals"]
   },
@@ -12,6 +14,7 @@
     "packages/client/**/*.ts",
     "packages/server/src/**/*.ts",
     "packages/server/tests/**/*.ts",
+    "packages/vscode-client/tests/**/*.ts",
     "packages/server/vitest.config.ts"
   ]
 }

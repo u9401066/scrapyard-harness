@@ -3,6 +3,11 @@ dist/
 coverage/
 *.tsbuildinfo
 .env
+.env.*
+apps/chat-ui/.svelte-kit/
+apps/chat-ui/build/
+apps/chat-ui/test-results/
+apps/chat-ui/playwright-report/
 data/
 models/
 repos/

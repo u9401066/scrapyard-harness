@@ -1,9 +1,15 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { access } from "node:fs/promises";
+import { access, realpath } from "node:fs/promises";
 import path from "node:path";
-import { type RpcSocket, type RpcSocketFactory, ScrapyardRpcClient } from "@scrapyard/client";
+import { type RpcSocket, ScrapyardRpcClient } from "@scrapyard/client";
+import { workflowState } from "@scrapyard/client/presentation";
 import {
+  checkpointDocumentsSchema,
+  conversationCatalogChanged,
+  conversationCatalogSchema,
+  type DiagnosticEvent,
+  eventTypeSchema,
   ideQuerySchema,
   lspRefactorInputSchema,
   type TaskRoute,
@@ -12,6 +18,10 @@ import {
 } from "@scrapyard/protocol";
 import * as vscode from "vscode";
 import { WebSocket } from "ws";
+import { type ChatLine, ChatView } from "./chat-view.js";
+
+import { defaultWebUrl, HarnessConnection } from "./connection.js";
+import { SessionList } from "./session-list.js";
 
 let rpc: ScrapyardRpcClient | null = null;
 let sessionId: string | null = null;
@@ -19,58 +29,435 @@ const baseDocuments = new Map<string, string>();
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Scrapyard Harness");
+  const connection = new HarnessConnection(context.secrets);
+  let connecting: Promise<ScrapyardRpcClient> | undefined;
+  let catalogRequested = false;
+  let restoring = false;
+  let needsAuthorization = false;
+  let retryDelay = 1500;
+  let selection = 0;
+  const sessions = new SessionList(
+    async () => {
+      catalogRequested = true;
+      const client = await ensureConnected();
+      return conversationCatalogSchema.parse(await client.call("session.catalog", {}));
+    },
+    () => sessionId,
+  );
+  const transcript = new Map<number, ChatLine>();
+  let project = "";
+  let advertisedWebUrl = "";
+  let nodeFolder = "";
+  let retryTimer: NodeJS.Timeout | undefined;
+  let disposed = false;
+  let progress = "";
+  let conversationTitle = "";
+  let tone = "neutral";
+  let planPending = false;
+  let paused = false;
+  let pauseVersion = 0;
+  let activeRoute: TaskRoute | null = null;
+  function updateRoute(route: TaskRoute) {
+    activeRoute = route;
+    const indicator = workflowState(paused ? "PAUSED" : route.status);
+    const step = route.steps.find((item) => item.status === "IN_PROGRESS");
+    progress = [workflowState(route.workflowMode).label, indicator.label, step?.title]
+      .filter(Boolean)
+      .join(" · ");
+    tone = indicator.tone;
+    planPending = route.status === "WAITING_APPROVAL";
+    taskRoute.update(route);
+  }
+  const approvals = new Map<string, { id: string; tool: string; summary: string }>();
+  const diagnosticRows = new Map<number, DiagnosticEvent>();
+  let diagnosticTimer: NodeJS.Timeout | undefined;
+  function addDiagnostic(event: unknown) {
+    if (!isRecord(event) || typeof event.seq !== "number" || typeof event.createdAt !== "number")
+      return;
+    const type = eventTypeSchema.safeParse(event.eventType);
+    if (!type.success || type.data === "SESSION_CHAT") return;
+    diagnosticRows.set(event.seq, {
+      seq: event.seq,
+      createdAt: event.createdAt,
+      eventType: type.data,
+      sourceClient: String(event.sourceClient),
+    });
+    if (diagnosticRows.size > 60) diagnosticRows.delete(Math.min(...diagnosticRows.keys()));
+    if (!diagnosticTimer)
+      diagnosticTimer = setTimeout(() => {
+        diagnosticTimer = undefined;
+        chat.updateDiagnostics();
+      }, 200);
+  }
+  const chat = new ChatView(
+    context.extensionUri,
+    () => ({
+      id: sessionId,
+      project,
+      title: conversationTitle,
+      progress,
+      planPending,
+      tone,
+      approvals: [...approvals.values()],
+      lines: [...transcript.values()].sort((a, b) => a.seq - b.seq),
+    }),
+    async (id, content, messageId) => {
+      await requireSession().call("session.chat", { sessionId: id, content, messageId });
+    },
+    () => [...diagnosticRows.values()].sort((a, b) => b.seq - a.seq),
+    async (approval, approved) => {
+      await requireSession().call(approval ? "approval.respond" : "approval.resolve", {
+        sessionId,
+        approved,
+        ...(approval ? { approvalId: approval } : {}),
+      });
+    },
+    async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (
+        !nodeFolder ||
+        !vscode.workspace.isTrusted ||
+        !editor ||
+        editor.document.uri.scheme !== "file" ||
+        editor.selection.isEmpty
+      )
+        throw new Error("請在已連結的工作區選取程式碼。");
+      const name = path.relative(nodeFolder, editor.document.uri.fsPath);
+      if (
+        !name ||
+        name.startsWith("..") ||
+        path.isAbsolute(name) ||
+        name
+          .split(path.sep)
+          .some((p) =>
+            /^(?:\.git|\.aws|\.ssh|\.gnupg|\.env(?:\..*)?|\.npmrc|\.pypirc|credentials(?:\.json)?|id_(?:rsa|ed25519))$|\.(?:key|pem)$/i.test(
+              p,
+            ),
+          ) ||
+        (await realpath(editor.document.uri.fsPath)) !== path.join(await realpath(nodeFolder), name)
+      )
+        throw new Error("僅可加入工作區內的一般程式檔案。");
+      const text = editor.document.getText(editor.selection);
+      if (text.length > 8000) throw new Error("請選取 8,000 字以內的程式碼。");
+      const fence = "`".repeat(
+        Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)),
+      );
+      return (
+        name +
+        " L" +
+        (editor.selection.start.line + 1) +
+        "–" +
+        (editor.selection.end.line + 1) +
+        "\n" +
+        fence +
+        editor.document.languageId +
+        "\n" +
+        text +
+        "\n" +
+        fence
+      );
+    },
+  );
+  function recordMessage(message: unknown) {
+    if (
+      !isRecord(message) ||
+      message.sessionId !== sessionId ||
+      message.eventType !== "SESSION_CHAT" ||
+      !isRecord(message.payload) ||
+      typeof message.seq !== "number"
+    )
+      return;
+    if (!conversationTitle && message.payload.role === "user")
+      conversationTitle = String(message.payload.content).slice(0, 90);
+    const role =
+      message.payload.role === "assistant"
+        ? "Scrapyard"
+        : message.sourceClient === "VSCODE"
+          ? "你 · VS Code"
+          : "你 · Web";
+    transcript.set(message.seq, {
+      seq: message.seq,
+      author: role,
+      content: String(message.payload.content),
+    });
+  }
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 20);
   const taskRoute = new TaskRouteProvider();
-  status.command = "scrapyard.attachSession";
+  status.command = "scrapyard.openChat";
   status.show();
   renderStatus(status, "disconnected");
 
   async function ensureConnected(): Promise<ScrapyardRpcClient> {
-    if (rpc) {
-      return rpc;
+    if (connecting) return connecting;
+    if (rpc) return rpc;
+    connecting = connect();
+    try {
+      return await connecting;
+    } finally {
+      connecting = undefined;
     }
-    const config = vscode.workspace.getConfiguration("scrapyard");
-    const rawUrl = config.get<string>("serverUrl", "ws://127.0.0.1:8080/v1/ws");
-    const apiToken = config.get<string>("apiToken", "").trim();
-    const serverUrl = apiToken
-      ? `${rawUrl}${rawUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(apiToken)}`
-      : rawUrl;
-    rpc = new ScrapyardRpcClient(serverUrl, websocketFactory);
-    registerNodeCapabilities(rpc);
-    rpc.onEvent((event) => {
-      output.appendLine(JSON.stringify(event));
-      updateTaskRouteFromEvent(taskRoute, event);
-    });
-    await rpc.connect();
-    return rpc;
   }
 
-  async function attachToSession(targetSessionId: string): Promise<void> {
-    const client = await ensureConnected();
-    sessionId = targetSessionId;
-    await client.call("node.register", {
-      nodeId: vscode.env.machineId || randomUUID(),
-      sessionId,
+  async function connect(): Promise<ScrapyardRpcClient> {
+    const rawUrl = connection.endpoint();
+    const apiToken = await connection.token(rawUrl);
+    needsAuthorization = false;
+    const client = new ScrapyardRpcClient(rawUrl, (url) => {
+      const socket = new WebSocket(
+        url,
+        apiToken ? { headers: { authorization: `Bearer ${apiToken}` } } : {},
+      );
+      socket.once("error", (error) => {
+        if (rpc === client && /Unexpected server response: (401|403)\b/.test(error.message))
+          needsAuthorization = true;
+      });
+      socket.once("close", () => {
+        if (disposed || rpc !== client) return;
+        rpc = null;
+        nodeFolder = "";
+        progress = needsAuthorization
+          ? "請執行 Scrapyard: Connect to Harness 完成授權"
+          : "連線中斷，正在重新連線";
+        chat.update();
+        renderStatus(status, "disconnected");
+        scheduleReconnect();
+      });
+      return socket as unknown as RpcSocket;
     });
-    const attached = await client.call("session.attach", { sessionId, role: "node" });
+    rpc = client;
+    registerNodeCapabilities(rpc);
+    rpc.onEvent((event) => {
+      if (rpc !== client) return;
+      if (isRecord(event) && event.event === conversationCatalogChanged) {
+        sessions.refresh();
+        return;
+      }
+
+      if (
+        !isRecord(event) ||
+        !isRecord(event.payload) ||
+        !isRecord(event.payload.event) ||
+        event.payload.event.sessionId !== sessionId
+      )
+        return;
+      const incoming = event.payload.event;
+      addDiagnostic(incoming);
+      const route = taskRouteSchema.safeParse(event.payload.taskRoute);
+      if (incoming.eventType === "SESSION_PAUSED" || incoming.eventType === "SESSION_RESUMED") {
+        ++pauseVersion;
+        paused = incoming.eventType === "SESSION_PAUSED";
+      }
+      if (route.success) updateRoute(route.data);
+      const data = isRecord(incoming.payload) ? incoming.payload : {};
+      if (incoming.eventType === "SESSION_REPOSITORY_ATTACHED") project = String(data.repoId);
+      if (incoming.eventType === "APPROVAL_REQUESTED" && typeof data.approvalId === "string")
+        approvals.set(data.approvalId, {
+          id: data.approvalId,
+          summary: String(data.summary),
+          tool: String(data.tool),
+        });
+      if (incoming.eventType === "APPROVAL_RESOLVED") approvals.delete(String(data.approvalId));
+      if (incoming.eventType === "SESSION_CHAT") recordMessage(incoming);
+      if (
+        route.success ||
+        [
+          "SESSION_CHAT",
+          "SESSION_REPOSITORY_ATTACHED",
+          "APPROVAL_REQUESTED",
+          "APPROVAL_RESOLVED",
+        ].includes(String(incoming.eventType))
+      )
+        chat.update();
+    });
+    try {
+      await client.connect();
+      retryDelay = 1500;
+    } catch (error) {
+      client.close();
+      if (rpc === client) rpc = null;
+      if (needsAuthorization) throw new Error("請執行 Scrapyard: Connect to Harness 完成授權。");
+      scheduleReconnect();
+      throw error;
+    }
+    return client;
+  }
+
+  function scheduleReconnect() {
+    if (
+      disposed ||
+      needsAuthorization ||
+      (!sessionId && !catalogRequested && !restoring) ||
+      retryTimer
+    )
+      return;
+    const delay = retryDelay;
+    retryDelay = Math.min(30000, delay * 2);
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      if (disposed) return;
+      const resume = sessionId
+        ? attachToSession(sessionId, false)
+        : restoring
+          ? restoreConversation()
+          : ensureConnected();
+      void resume.then(() => sessions.refresh()).catch(() => scheduleReconnect());
+    }, delay);
+  }
+
+  async function attachToSession(targetSessionId: string, focus = true): Promise<void> {
+    const request = ++selection;
+    if (sessionId && targetSessionId !== sessionId) {
+      rpc?.close();
+      rpc = null;
+    }
+    const client = await ensureConnected();
+    if (request !== selection || client !== rpc) return;
+    if (sessionId !== targetSessionId) {
+      sessionId = targetSessionId;
+      transcript.clear();
+      diagnosticRows.clear();
+      approvals.clear();
+      planPending = false;
+      paused = false;
+      activeRoute = null;
+      project = "";
+      conversationTitle = "";
+      progress = "";
+      taskRoute.update(null);
+      chat.update();
+    }
+    const overview = await client.call("session.list", {});
+    if (request !== selection || client !== rpc) return;
+    advertisedWebUrl =
+      isRecord(overview) && typeof overview.webUrl === "string" ? overview.webUrl : "";
+    const selected =
+      isRecord(overview) && Array.isArray(overview.sessions)
+        ? overview.sessions.find((s) => s.id === targetSessionId)
+        : undefined;
+    conversationTitle = String(selected?.title || selected?.plan?.objective || "");
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const isNode = !!folder && vscode.workspace.isTrusted && selected?.worktreePath === folder;
+    nodeFolder = isNode ? folder : "";
+    if (isNode)
+      await client.call("node.register", {
+        nodeId: vscode.env.machineId + ":" + vscode.env.sessionId,
+        sessionId,
+      });
+    const attached = await client.call("session.attach", {
+      sessionId,
+      role: isNode ? "node" : "viewer",
+      view: "conversation",
+    });
+    if (request !== selection || client !== rpc) return;
+    if (isRecord(attached) && isRecord(attached.session))
+      project = String(attached.session.repoId || "");
+    if (isRecord(attached) && Array.isArray(attached.messages)) {
+      for (const message of attached.messages) recordMessage(message);
+      chat.update();
+    }
+    if (isRecord(attached)) {
+      if (Array.isArray(attached.diagnostics))
+        for (const event of attached.diagnostics) addDiagnostic(event);
+      approvals.clear();
+      if (Array.isArray(attached.pendingApprovals))
+        for (const a of attached.pendingApprovals)
+          if (isRecord(a) && typeof a.id === "string")
+            approvals.set(a.id, { id: a.id, summary: String(a.summary), tool: String(a.tool) });
+    }
     const parsed = taskRouteSchema.safeParse(isRecord(attached) ? attached.taskRoute : undefined);
     if (parsed.success) {
-      taskRoute.update(parsed.data);
+      updateRoute(parsed.data);
+      const version = pauseVersion;
+      const controls = await client.call("session.controls", { sessionId: targetSessionId });
+      if (request !== selection || client !== rpc) return;
+      if (version === pauseVersion && isRecord(controls) && activeRoute) {
+        paused = controls.paused === true;
+        updateRoute(activeRoute);
+      }
     }
-    output.appendLine(`Attached: ${JSON.stringify(attached)}`);
+    chat.update();
+    await context.workspaceState.update("scrapyard.conversation", targetSessionId);
+    sessions.refresh();
+    await vscode.commands.executeCommand("setContext", "scrapyard.hasConversation", true);
+    if (focus) await vscode.commands.executeCommand("scrapyard.chat.focus");
     renderStatus(status, sessionId);
-    void vscode.window.showInformationMessage(
-      `Attached to Scrapyard session ${sessionId.slice(0, 8)}`,
-    );
+  }
+
+  async function approveBrowser(code: string) {
+    if (!vscode.workspace.isTrusted) throw new Error("請在可信任的 VS Code 視窗核准瀏覽器。");
+    const client = await ensureConnected();
+    await client.call("web.pair.approve", { code });
+    void vscode.window.showInformationMessage("瀏覽器已核准，對話將自動開啟。");
   }
 
   context.subscriptions.push(
+    sessions,
+    vscode.window.registerTreeDataProvider("scrapyard.sessions", sessions),
+    vscode.window.registerUriHandler({
+      async handleUri(uri) {
+        if (uri.path !== "/approve-browser") return;
+        const code = new URLSearchParams(uri.query).get("code");
+        if (!code || !/^[0-9A-F]{10}$/.test(code)) throw new Error("配對碼無效");
+        const answer = await vscode.window.showInformationMessage(
+          `核准瀏覽器 ${code}？`,
+          {
+            modal: true,
+            detail: `請核對瀏覽器顯示的代碼。這個裝置將可以使用 ${connection.endpoint()} 的共用工作區。`,
+          },
+          "核准",
+        );
+        if (answer === "核准") await approveBrowser(code);
+      },
+    }),
+    vscode.commands.registerCommand("scrapyard.refreshSessions", () => sessions.refresh()),
+    vscode.commands.registerCommand("scrapyard.connect", async () => {
+      const previous = connection.endpoint();
+      if (!(await connection.configure())) return;
+      ++selection;
+      clearTimeout(retryTimer);
+      clearTimeout(diagnosticTimer);
+      diagnosticTimer = undefined;
+      retryTimer = undefined;
+      const old = rpc;
+      rpc = null;
+      old?.close();
+      if (previous !== connection.endpoint()) {
+        sessionId = null;
+        nodeFolder = "";
+        project = "";
+        conversationTitle = "";
+        progress = "";
+        advertisedWebUrl = "";
+        transcript.clear();
+        approvals.clear();
+        diagnosticRows.clear();
+        planPending = false;
+        taskRoute.update(null);
+        chat.update();
+        await context.workspaceState.update("scrapyard.conversation", undefined);
+        await vscode.commands.executeCommand("setContext", "scrapyard.hasConversation", false);
+      }
+      if (sessionId) await attachToSession(sessionId, false);
+      else await ensureConnected();
+      sessions.refresh();
+      await vscode.commands.executeCommand("scrapyard.sessions.focus");
+    }),
     output,
+    {
+      dispose() {
+        disposed = true;
+        clearTimeout(diagnosticTimer);
+        clearTimeout(retryTimer);
+      },
+    },
+    vscode.window.registerWebviewViewProvider("scrapyard.chat", chat, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
     status,
     taskRoute,
     vscode.window.registerTreeDataProvider("scrapyard.taskRoute", taskRoute),
     vscode.workspace.onDidSaveTextDocument((document) => {
-      if (!rpc || !sessionId) {
+      if (!rpc || !sessionId || !nodeFolder) {
         return;
       }
       const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -86,15 +473,55 @@ export function activate(context: vscode.ExtensionContext): void {
         })
         .catch(() => undefined);
     }),
-    vscode.commands.registerCommand("scrapyard.attachSession", async () => {
-      rpc?.close();
-      rpc = null;
+    vscode.commands.registerCommand("scrapyard.approveWebBrowser", async () => {
+      const code = await vscode.window.showInputBox({
+        title: "Approve your Scrapyard web browser",
+        prompt: "Enter the code displayed in the browser you are connecting",
+      });
+      if (!code?.trim()) return;
+      await approveBrowser(code.trim());
+    }),
+    vscode.commands.registerCommand("scrapyard.sendSessionMessage", async () => {
+      const client = requireSession();
+      const content = await vscode.window.showInputBox({
+        title: "Message the current Scrapyard project session",
+      });
+      if (!content?.trim()) return;
+
+      await client.call("session.chat", {
+        sessionId,
+        content,
+        messageId: randomUUID(),
+      });
+    }),
+    vscode.commands.registerCommand("scrapyard.openWebWorkspace", async () => {
+      if (!sessionId) {
+        void vscode.window.showInformationMessage("Attach to a Scrapyard session first.");
+        return;
+      }
+      const config = vscode.workspace.getConfiguration("scrapyard");
+      const target = new URL(
+        "/workspaces",
+        config.get<string>("webUrl") ||
+          advertisedWebUrl ||
+          defaultWebUrl(config.get<string>("serverUrl", "ws://127.0.0.1:8080/v1/ws")),
+      );
+      if (!["https:", "http:"].includes(target.protocol)) throw new Error("Expected a web URL");
+      target.searchParams.set("session", sessionId);
+      await vscode.env.openExternal(vscode.Uri.parse(target.toString()));
+    }),
+    vscode.commands.registerCommand("scrapyard.attachSession", async (id?: unknown) => {
+      if (typeof id === "string") {
+        await attachToSession(id);
+        return;
+      }
       const client = await ensureConnected();
       const listed = await client.call("session.list", {});
       const sessions =
         isRecord(listed) && Array.isArray(listed.sessions) ? listed.sessions.filter(isRecord) : [];
       const items: (vscode.QuickPickItem & { sessionId?: string })[] = sessions.map((item) => ({
-        label: `${String(item.repoId ?? "repo")} (${String(item.workflowMode ?? "")}/${String(item.status ?? "")})`,
+        label: String(item.title || item.repoId || "一般對話"),
+        detail: String(item.repoId || "尚未加入專案"),
         description: String(item.id ?? ""),
         sessionId: String(item.id ?? ""),
       }));
@@ -117,29 +544,37 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       await attachToSession(chosenId);
     }),
-    vscode.commands.registerCommand("scrapyard.createSession", async () => {
+    vscode.commands.registerCommand("scrapyard.openChat", () =>
+      vscode.commands.executeCommand("scrapyard.chat.focus"),
+    ),
+    vscode.commands.registerCommand("scrapyard.newChat", async () => {
       const client = await ensureConnected();
-      const listed = await client.call("session.list", {});
-      const repositories =
-        isRecord(listed) && Array.isArray(listed.repositories)
-          ? listed.repositories.filter((entry): entry is string => typeof entry === "string")
-          : [];
-      const repoId =
-        repositories.length > 0
-          ? await vscode.window.showQuickPick(repositories, {
-              title: "Select registered Scrapyard repository",
-            })
-          : await vscode.window.showInputBox({
-              title: "Repository ID",
-              prompt: "Enter a repository path relative to SCRAPYARD_REPOSITORY_ROOT",
-            });
-      if (!repoId) {
+      const created = await client.call("session.create", {});
+      if (!isRecord(created) || typeof created.id !== "string")
+        throw new Error("Missing conversation ID");
+      await attachToSession(created.id);
+    }),
+    vscode.commands.registerCommand("scrapyard.chooseProject", async () => {
+      if (!sessionId) throw new Error("請先開啟對話");
+      if (project) {
+        void vscode.window.showInformationMessage("目前專案 · " + project);
         return;
       }
+      const id = sessionId,
+        client = requireSession(),
+        repoId = await pickRepository(client);
+      if (!repoId || sessionId !== id) return;
+      await client.call("session.repository", { sessionId: id, repoId });
+      project = repoId;
+      chat.update();
+    }),
+    vscode.commands.registerCommand("scrapyard.createSession", async () => {
+      const client = await ensureConnected(),
+        repoId = await pickRepository(client);
+      if (!repoId) return;
       const created = await client.call("session.create", { repoId });
-      if (!isRecord(created) || typeof created.id !== "string") {
-        throw new Error("server did not return a valid session");
-      }
+      if (!isRecord(created) || typeof created.id !== "string")
+        throw new Error("Missing session ID");
       await attachToSession(created.id);
     }),
     vscode.commands.registerCommand("scrapyard.planSession", async () => {
@@ -272,6 +707,53 @@ export function activate(context: vscode.ExtensionContext): void {
         approved: true,
       });
     }),
+    vscode.commands.registerCommand("scrapyard.reviewCheckpoint", async () => {
+      const client = requireSession(),
+        id = sessionId;
+      const items = await client.call("session.checkpoints", { sessionId: id });
+      if (!Array.isArray(items) || !items.length) {
+        vscode.window.setStatusBarMessage("目前沒有 checkpoint", 3500);
+        return;
+      }
+      const cp = await vscode.window.showQuickPick(
+        items.toReversed().map((c) => ({
+          label: String(c.label),
+          description: String(c.sha).slice(0, 8),
+          sha: String(c.sha),
+        })),
+        { title: "選擇 checkpoint" },
+      );
+      if (!cp || sessionId !== id) return;
+      const list = await client.call("session.review", { sessionId: id, sha: cp.sha });
+      if (!isRecord(list) || !Array.isArray(list.files)) throw new Error("無法讀取檔案清單");
+      if (!list.files.length) {
+        vscode.window.setStatusBarMessage("這個 checkpoint 沒有檔案變更", 3500);
+        return;
+      }
+      const file = await vscode.window.showQuickPick(list.files.map(String), {
+        title: "選擇要比較的檔案",
+      });
+      if (!file || sessionId !== id) return;
+      const docs = checkpointDocumentsSchema.parse(
+        await client.call("session.review", { sessionId: id, sha: cp.sha, file }),
+      );
+      if (sessionId !== id) return;
+      const uri = (side: string) =>
+        vscode.Uri.from({
+          scheme: "scrapyard-base",
+          path: "/checkpoint/" + id + "/" + cp.sha + "/" + side + "/" + file,
+        });
+      const before = uri("before"),
+        after = uri("after");
+      baseDocuments.set(before.path, docs.before);
+      baseDocuments.set(after.path, docs.after);
+      await vscode.commands.executeCommand(
+        "vscode.diff",
+        before,
+        after,
+        file + " · " + cp.description,
+      );
+    }),
     vscode.commands.registerCommand("scrapyard.restoreCheckpoint", async () => {
       const checkpointSha = await vscode.window.showInputBox({
         title: "Restore Scrapyard checkpoint",
@@ -288,10 +770,59 @@ export function activate(context: vscode.ExtensionContext): void {
       provideTextDocumentContent: (uri) => baseDocuments.get(uri.path) ?? "",
     }),
   );
+  async function restoreConversation() {
+    if (!vscode.workspace.isTrusted) return;
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const saved = context.workspaceState.get<string>("scrapyard.conversation");
+    if (!saved && (!root || !/^[a-f0-9-]{36}$/i.test(path.basename(root)))) return;
+    restoring = true;
+    const client = await ensureConnected(),
+      catalog = await client.call("session.list", {});
+    if (!isRecord(catalog) || !Array.isArray(catalog.sessions)) return;
+    const target =
+      catalog.sessions.find((s) => s.id === saved) ??
+      catalog.sessions.find((s) => root && s.worktreePath === root);
+    if (target && !sessionId) await attachToSession(target.id, !saved);
+    restoring = false;
+  }
+  void restoreConversation().catch((error) => output.appendLine(String(error)));
+}
+
+async function pickRepository(client: ScrapyardRpcClient): Promise<string | undefined> {
+  const catalog = await client.call("session.list", {});
+  if (!isRecord(catalog) || !Array.isArray(catalog.repositories))
+    throw new Error("無法取得專案清單");
+  const items = catalog.repositories
+    .filter((r): r is string => typeof r === "string")
+    .map((r) => ({ label: r, clone: false }));
+  const root = catalog.repositoryRoot;
+  const host = new URL(
+    vscode.workspace
+      .getConfiguration("scrapyard")
+      .get<string>("serverUrl", "ws://127.0.0.1:8080/v1/ws"),
+  ).hostname;
+  const localServer = ["127.0.0.1", "localhost", "[::1]"].includes(host);
+  if (vscode.workspace.isTrusted && localServer && typeof root === "string")
+    items.push({ label: "從 GitHub 或 Git URL 加入共用專案…", clone: true });
+  const pick = await vscode.window.showQuickPick(items, { title: "選擇 Harness 專案" });
+  if (!pick?.clone) return pick?.label;
+  if (typeof root !== "string") return;
+  const cloned = await vscode.commands.executeCommand<string | undefined>(
+    "git.clone",
+    undefined,
+    root,
+    { postCloneAction: "none", returnRepositoryPath: true },
+  );
+  if (!cloned) return;
+  if (path.dirname(path.resolve(cloned)) !== path.resolve(root))
+    throw new Error("請選擇 Harness 專案目錄作為 clone 位置");
+  return path.basename(cloned);
 }
 
 export function deactivate(): void {
-  rpc?.close();
+  const connection = rpc;
+  rpc = null;
+  connection?.close();
 }
 
 function registerNodeCapabilities(client: ScrapyardRpcClient): void {
@@ -471,8 +1002,6 @@ function registerNodeCapabilities(client: ScrapyardRpcClient): void {
   });
 }
 
-const websocketFactory: RpcSocketFactory = (url) => new WebSocket(url) as unknown as RpcSocket;
-
 function requireSession(): ScrapyardRpcClient {
   if (!rpc || !sessionId) {
     throw new Error("no Scrapyard session is attached");
@@ -636,7 +1165,7 @@ class TaskRouteProvider implements vscode.TreeDataProvider<TaskRouteItem> {
   private readonly changed = new vscode.EventEmitter<TaskRouteItem | undefined | null>();
   readonly onDidChangeTreeData = this.changed.event;
 
-  update(route: TaskRoute): void {
+  update(route: TaskRoute | null): void {
     this.route = route;
     this.changed.fire(undefined);
   }
@@ -656,7 +1185,7 @@ class TaskRouteProvider implements vscode.TreeDataProvider<TaskRouteItem> {
     }
     if (!element) {
       const summary = new TaskRouteItem(this.route.objective ?? "Scrapyard Task Route", "summary");
-      summary.description = `${this.route.workflowMode} / ${this.route.status}`;
+      summary.description = `${workflowState(this.route.workflowMode).label} · ${workflowState(this.route.status).label}`;
       summary.tooltip = `${this.route.steps.length} planned steps`;
       return [summary, ...this.route.steps.map((step) => TaskRouteItem.step(step))];
     }
@@ -690,8 +1219,8 @@ class TaskRouteItem extends vscode.TreeItem {
   static step(step: TaskRoute["steps"][number]): TaskRouteItem {
     const item = new TaskRouteItem(step.title, "task", step.id);
     item.description = step.assignedRunId
-      ? `${step.status} / ${step.assignedRunId.slice(0, 8)}`
-      : step.status;
+      ? `${workflowState(step.status).label} / ${step.assignedRunId.slice(0, 8)}`
+      : workflowState(step.status).label;
     item.iconPath = new vscode.ThemeIcon(statusIcon(step.status));
     item.tooltip = [
       `Status: ${step.status}`,
@@ -708,7 +1237,7 @@ class TaskRouteItem extends vscode.TreeItem {
   }
 
   static run(role: string, status: string, wallTimeMs: number): TaskRouteItem {
-    const item = new TaskRouteItem(`${role}: ${status}`, "run");
+    const item = new TaskRouteItem(`${role} · ${workflowState(status).label}`, "run");
     item.description = `${wallTimeMs} ms`;
     item.iconPath = new vscode.ThemeIcon(
       status === "completed" ? "check" : status === "failed" ? "error" : "sync~spin",
@@ -728,16 +1257,6 @@ function statusIcon(status: TaskStatus): string {
     return "error";
   }
   return "circle-outline";
-}
-
-function updateTaskRouteFromEvent(provider: TaskRouteProvider, event: unknown): void {
-  if (!isRecord(event) || !isRecord(event.payload)) {
-    return;
-  }
-  const route = taskRouteSchema.safeParse(event.payload.taskRoute);
-  if (route.success) {
-    provider.update(route.data);
-  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

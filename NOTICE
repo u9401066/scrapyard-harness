@@ -3,7 +3,9 @@ Copyright 2026 Scrapyard Harness Contributors
 
 This product is licensed under the Apache License, Version 2.0.
 
-No source code from upstream agent products or projects is vendored in this
-repository. Public projects are referenced for independently implemented
-concepts, interfaces, and operational behavior only. Third-party product names
-remain the property of their respective owners.
+The Web UI in apps/chat-ui is derived from Hugging Face
+Chat UI, copyright the Hugging Face team, under Apache License, Version 2.0.
+Scrapyard modifications are maintained under the same license.
+See apps/chat-ui/LICENSE and apps/chat-ui/NOTICE.scrapyard for details.
+Vibe Kanban and Orca inform independently implemented workflows.
+Third-party product names remain the property of their respective owners.

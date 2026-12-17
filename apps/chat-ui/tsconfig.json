@@ -1,0 +1,14 @@
+{
+	"extends": "$app/tsconfig",
+	"include": ["src", "scripts", "vite.config.ts"],
+	"compilerOptions": {
+		"paths": { "#lib/*": ["./src/lib/*"] },
+		"allowJs": true,
+		"checkJs": false,
+		"esModuleInterop": true,
+		"skipLibCheck": true,
+		"strict": true,
+		"target": "ES2022",
+		"moduleResolution": "bundler"
+	}
+}

@@ -1,0 +1,113 @@
+import { randomBytes } from "node:crypto";
+import { chatLabels } from "@scrapyard/client/presentation";
+import type { DiagnosticEvent } from "@scrapyard/protocol";
+import * as vscode from "vscode";
+
+export type ChatLine = { seq: number; author: string; content: string };
+export type ChatState = {
+  id: string | null;
+  project: string;
+  title: string;
+  progress: string;
+  tone: string;
+  lines: ChatLine[];
+  planPending: boolean;
+  approvals: { id: string; summary: string; tool: string }[];
+};
+
+export class ChatView implements vscode.WebviewViewProvider {
+  private view: vscode.WebviewView | undefined;
+  private diagnosticsOpen = false;
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly state: () => ChatState,
+    private readonly send: (id: string, content: string, messageId: string) => Promise<void>,
+    private readonly diagnostics: () => DiagnosticEvent[],
+    private readonly resolve: (approval: string | null, approved: boolean) => Promise<void>,
+    private readonly selection: () => Promise<string>,
+  ) {}
+
+  updateDiagnostics() {
+    if (this.view && this.diagnosticsOpen)
+      void this.view.webview.postMessage({
+        type: "diagnostics",
+        id: this.currentId,
+        events: this.diagnostics(),
+      });
+  }
+  private currentId: string | null = null;
+
+  update() {
+    if (!this.view) return;
+    const state = this.state();
+    if (state.id !== this.currentId) this.diagnosticsOpen = false;
+    this.currentId = state.id;
+    void this.view.webview.postMessage({ type: "state", ...state });
+  }
+
+  resolveWebviewView(view: vscode.WebviewView) {
+    this.view = view;
+    const web = view.webview,
+      dist = vscode.Uri.joinPath(this.extensionUri, "dist"),
+      nonce = randomBytes(18).toString("hex");
+    web.options = { enableScripts: true, localResourceRoots: [dist] };
+    web.onDidReceiveMessage(async (msg) => {
+      try {
+        if (msg?.type === "ready") return this.update();
+        if (msg?.type === "copy" && typeof msg.text === "string") {
+          await vscode.env.clipboard.writeText(msg.text);
+        } else if (msg?.type === "diagnostics" && msg.id === this.currentId) {
+          this.diagnosticsOpen = msg.open === true;
+          this.updateDiagnostics();
+        } else if (msg?.type === "selection" && msg.id && msg.id === this.currentId) {
+          const text = await this.selection();
+          await web.postMessage({ type: "selection", id: msg.id, text });
+        } else if (msg?.type === "review" && msg.id && msg.id === this.currentId) {
+          await vscode.commands.executeCommand("scrapyard.reviewCheckpoint");
+        } else if (
+          msg?.type === "decision" &&
+          msg.id &&
+          msg.id === this.currentId &&
+          typeof msg.approved === "boolean"
+        ) {
+          const state = this.state();
+          if (
+            msg.approval === null
+              ? !state.planPending
+              : !state.approvals.some((a) => a.id === msg.approval)
+          )
+            return;
+          await this.resolve(msg.approval, msg.approved);
+        } else if (msg?.type === "new") {
+          await vscode.commands.executeCommand("scrapyard.newChat");
+        } else if (
+          msg?.type === "send" &&
+          typeof msg.content === "string" &&
+          typeof msg.id === "string" &&
+          typeof msg.messageId === "string"
+        ) {
+          if (msg.id !== this.state().id) throw new Error("The selected conversation changed");
+          await this.send(msg.id, msg.content, msg.messageId);
+          await web.postMessage({ type: "sent", messageId: msg.messageId, id: msg.id });
+        }
+      } catch (error) {
+        await web.postMessage({
+          type: "error",
+          messageId: msg?.messageId,
+          id: msg?.id,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+    view.onDidDispose(() => {
+      if (this.view === view) {
+        this.view = undefined;
+        this.diagnosticsOpen = false;
+      }
+    });
+    web.html = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${web.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}'"><link rel="stylesheet" href="${web.asWebviewUri(vscode.Uri.joinPath(dist, "chat-webview.css"))}"><style nonce="${nonce}">
+    *{box-sizing:border-box}body{padding:10px;color:var(--vscode-foreground);font:var(--vscode-font-size,13px)/1.5 var(--vscode-font-family,system-ui);margin:0;height:100vh;display:flex;flex-direction:column;gap:10px}button,textarea{font:inherit;color:inherit}button{background:var(--vscode-button-secondaryBackground);border:1px solid var(--vscode-contrastBorder,transparent);padding:4px 9px;cursor:pointer}pre{overflow-x:auto;background:var(--vscode-textCodeBlock-background,#7771);padding:.6em}button:disabled{opacity:.5}#messages{overflow:auto;flex:1}article{padding:8px 0;border-top:1px solid var(--vscode-panel-border)}article p{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0}textarea{width:100%;resize:vertical;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));padding:7px}strong{font-weight:600}#error{color:var(--vscode-errorForeground)}#send{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+    .codepanel{margin:.55em 0;background:var(--vscode-textCodeBlock-background);border:1px solid var(--vscode-panel-border);border-radius:4px;overflow:hidden}.codepanel summary, #activity summary{cursor:pointer}.codepanel summary{padding:3px 7px;font-family:var(--vscode-editor-font-family,monospace)}.codepanel pre{margin:0;white-space:pre}.codepanel button{float:right}.prose{white-space:pre-wrap;overflow-wrap:anywhere}.activity-rows{max-height:110px;overflow:auto;font:11px/1.5 var(--vscode-editor-font-family,monospace)}#activity{border-top:1px solid var(--vscode-panel-border)}#decisions:not(:empty){padding:6px;border-left:2px solid var(--vscode-editorWarning-foreground)}#error:empty{display:none}#messages{min-height:4em}#progress:empty{display:none}.actions{display:flex;flex-wrap:wrap;gap:4px}
+    </style></head><body data-sy-shell><strong id="title">尚未選擇對話</strong><button id="new">開始新對話</button><small class="sy-state" id="progress" role="status"></small><div id="decisions"></div><div id="messages" role="log" aria-label="對話紀錄" aria-live="polite"></div><details id="activity"><summary>${chatLabels.diagnostics}</summary><div class="activity-rows"></div></details><form><textarea aria-label="訊息" rows="3" placeholder="輸入訊息…"></textarea><div class="actions"><button type="button" id="selection">加入選取程式碼</button><button type="button" id="review">${chatLabels.changes}</button><button id="send" disabled>${chatLabels.send}</button></div></form><div role="alert" id="error"></div><script nonce="${nonce}" src="${web.asWebviewUri(vscode.Uri.joinPath(dist, "chat-webview.js"))}"></script></body></html>`;
+  }
+}

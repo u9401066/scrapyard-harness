@@ -1,0 +1,989 @@
+<!-- Scrapyard workspace and checkpoint review, Apache-2.0. -->
+<script lang="ts">
+	import { chatLabels, workflowState } from "@scrapyard/client/presentation";
+	import "@scrapyard/client/presentation.css";
+	import { onMount } from "svelte";
+	import { base } from "#lib/base";
+	import { replaceState } from "$app/navigation";
+	import { page } from "$app/state";
+	import ScrapyardOperations from "./ScrapyardOperations.svelte";
+	import ScrapyardDiagnostics from "./ScrapyardDiagnostics.svelte";
+	import ChatLayout from "./ChatLayout.svelte";
+	import ChatWindow from "./chat/ChatWindow.svelte";
+	import NavMenu from "./NavMenu.svelte";
+	import { closeMobileNav } from "./MobileNav.svelte";
+	import type { Message } from "#lib/types/Message";
+	import type { Model } from "#lib/types/Model";
+	import ChatIcon from "~icons/lucide/message-square";
+	import BoardIcon from "~icons/lucide/columns-3";
+	import DiffIcon from "~icons/lucide/git-compare-arrows";
+	import FolderIcon from "~icons/lucide/folder-git-2";
+	import CodeIcon from "~icons/lucide/code-xml";
+	import PlanIcon from "~icons/lucide/list-checks";
+	const harness: Model = {
+		id: "scrapyard",
+		name: "scrapyard",
+		displayName: "Scrapyard Harness",
+		preprompt: "",
+		promptExamples: [],
+		isRouter: false,
+		unlisted: false,
+		hasInferenceAPI: false,
+		multimodal: false,
+		supportsTools: false,
+		supportsReasoning: false,
+		supportsArtifacts: false,
+	};
+	let messages = $state<Entry[]>([]),
+		older = $state(false),
+		draft = $state(""),
+		sending = $state(false),
+		chatError = $state("");
+	let ready = $state(false);
+	let chatMessages = $derived<Message[]>(
+		messages.map((entry) => ({
+			id: sid + "/" + entry.seq,
+			from: entry.payload.role === "user" ? "user" : "assistant",
+			content: entry.payload.content ?? "",
+		}))
+	);
+	let retry: { id: string; text: string; session: string } | undefined;
+	async function transcript(id: string) {
+		const last = messages.at(-1)?.seq;
+		let cursor = last;
+		for (;;) {
+			const batch = await api(
+				"sessions/" + id + "/messages" + (cursor === undefined ? "" : "?afterSeq=" + cursor)
+			);
+			if (id !== sid || messages.at(-1)?.seq !== cursor) return;
+			if (cursor === undefined) older = batch.more;
+			if (batch.messages.length) messages = [...messages, ...batch.messages];
+			if (cursor === undefined || !batch.more || !batch.messages.length) return;
+			cursor = messages.at(-1)?.seq;
+		}
+	}
+	async function loadOlder() {
+		const id = sid,
+			first = messages[0]?.seq;
+		if (!first) return;
+		const batch = await api(url("messages?beforeSeq=" + first));
+		if (id === sid && first === messages[0]?.seq) {
+			messages = [...batch.messages, ...messages];
+			older = batch.more;
+		}
+	}
+	async function send(text: string) {
+		const content = text.trim();
+		if (!ready || working || sending || !content) return;
+		let id = sid;
+		sending = true;
+		chatError = "";
+		try {
+			if (!id) id = await startSession(undefined, true);
+			const turn =
+				retry?.text === content && retry.session === id
+					? retry
+					: { id: crypto.randomUUID(), text: content, session: id };
+			if (id === sid) retry = turn;
+			await api("sessions/" + id + "/chat", { content, messageId: turn.id });
+			if (id === sid) {
+				if (draft.trim() === content) draft = "";
+				retry = undefined;
+				await refresh();
+			}
+		} catch (e) {
+			if (id === sid) chatError = String(e);
+		} finally {
+			sending = false;
+		}
+	}
+	let tab = $state<"chat" | "board" | "changes">("chat");
+	let workbench = $state<WorkspaceWorkbench | null>(null);
+	import type {
+		WorkspaceWorkbench,
+		Session,
+		TaskRoute as Route,
+		ReviewComment,
+		WorkspaceUpdates,
+	} from "@scrapyard/protocol";
+	type Comment = Pick<ReviewComment, "side" | "line" | "content">;
+	type Row = { text: string; old: number | null; new: number | null };
+	type Review = { files: string[]; lines: Row[]; comments: Comment[] };
+	type Checkpoint = { sha: string; label: string };
+	const lanes = ["PENDING", "IN_PROGRESS", "BLOCKED", "DONE"];
+	let sessions = $state<Session[]>([]),
+		repos = $state<string[]>([]),
+		repo = $state(""),
+		sid = $state("");
+	let route = $state<Route | null>(null),
+		checkpoints = $state<Checkpoint[]>([]),
+		sha = $state(""),
+		file = $state(""),
+		files = $state<string[]>([]);
+	let view = $state<Review | null>(null),
+		anchor = $state<Comment | null>(null),
+		note = $state(""),
+		message = $state(""),
+		working = $state(false);
+	let current = $derived(sessions.find((s) => s.id === sid));
+	type Entry = {
+		seq: number;
+		sourceClient: string;
+		eventType: string;
+		payload: { role?: string; content?: string; approved?: boolean };
+	};
+	let boardRequest = 0,
+		opsRequest = 0;
+	let generation = 0;
+	let followCheckpoint = true;
+	let feed: EventSource | undefined;
+	let live = $state<"connecting" | "online" | "offline">("connecting");
+	function watch(id: string) {
+		feed?.close();
+		live = "connecting";
+		const source = new EventSource(
+			base +
+				"/workspaces/api/workspace/updates" +
+				(id ? "?sessionId=" + encodeURIComponent(id) : "")
+		);
+		feed = source;
+		let pendingCatalog = false,
+			pendingMessages = false,
+			pendingRoute = false,
+			pendingOps = false,
+			pendingReview = false,
+			busy = false;
+		async function sync() {
+			if (busy) return;
+			busy = true;
+			try {
+				while (
+					feed === source &&
+					(pendingCatalog || pendingMessages || pendingRoute || pendingOps || pendingReview)
+				) {
+					const catalog = pendingCatalog,
+						updates = { messages: pendingMessages, route: pendingRoute, operations: pendingOps },
+						review = pendingReview;
+					pendingCatalog = pendingMessages = pendingRoute = pendingOps = pendingReview = false;
+					if (catalog) {
+						const list = await api("sessions");
+						if (feed !== source) return;
+						sessions = list;
+					}
+					if (id && (updates.messages || updates.route || updates.operations))
+						await refresh(updates);
+					if (review && feed === source && tab === "changes" && sha && file && view) {
+						const version = generation;
+						const data = await api(url("review?sha=" + sha + "&file=" + encodeURIComponent(file)));
+						if (version === generation && feed === source) view = data;
+					}
+				}
+			} catch (e) {
+				if (feed === source) {
+					console.warn("Workspace update unavailable", e instanceof Error ? e.name : "Error");
+					source.close();
+					live = "offline";
+					retryFeed = setTimeout(() => {
+						if (feed === source) watch(id);
+					}, 2000);
+				}
+			} finally {
+				busy = false;
+			}
+		}
+		source.onmessage = (event) => {
+			if (feed !== source) return;
+			const change: WorkspaceUpdates = JSON.parse(event.data);
+			live = "online";
+			pendingCatalog ||= change.catalog;
+			pendingMessages ||= change.messages ?? change.project;
+			pendingRoute ||= change.route ?? change.project;
+			pendingOps ||= change.operations ?? change.project;
+			pendingReview ||= change.review;
+			void sync();
+		};
+		source.onerror = () => {
+			if (feed === source) live = "offline";
+		};
+	}
+	let retryFeed: ReturnType<typeof setTimeout> | undefined;
+	async function result(res: Response) {
+		if (res.status === 401) {
+			window.location.replace(
+				base + "/workspaces/pair" + (sid ? "?session=" + encodeURIComponent(sid) : "")
+			);
+			throw new Error("請重新連線");
+		}
+		const data = await res.json().catch(() => null);
+		if (!res.ok) throw new Error(data?.error ?? "HTTP " + res.status);
+		return data;
+	}
+	async function api(path: string, body?: object, method: "POST" | "DELETE" = "POST") {
+		return result(
+			await fetch(
+				base + "/workspaces/api/" + path,
+				method === "DELETE"
+					? { method }
+					: body === undefined
+						? { cache: "no-store" }
+						: {
+								method: "POST",
+								headers: { "content-type": "application/json" },
+								body: JSON.stringify(body),
+							}
+			)
+		);
+	}
+	function url(suffix: string) {
+		return "sessions/" + sid + "/" + suffix;
+	}
+	async function select(id: string, keepDraft = false) {
+		generation++;
+		closeMobileNav();
+		tab = "chat";
+		followCheckpoint = true;
+		messages = [];
+		older = false;
+		if (!keepDraft) draft = "";
+		chatError = "";
+		retry = undefined;
+		workbench = null;
+		sid = id;
+		route = null;
+		checkpoints = [];
+		sha = "";
+		file = "";
+		files = [];
+		view = null;
+		anchor = null;
+		note = "";
+		message = "";
+		watch(id);
+		if (id) {
+			replaceState(base + "/workspaces?session=" + id, page.state);
+			await refresh();
+		}
+	}
+	async function refresh(updates = { messages: true, route: true, operations: true }) {
+		const id = sid;
+		if (!id) return;
+		const requests: Promise<void>[] = [];
+		if (updates.messages) requests.push(transcript(id));
+		if (sessions.find((s) => s.id === id)?.repoId) {
+			if (updates.route) requests.push(refreshBoard(id));
+			if (updates.operations) requests.push(refreshControls(id));
+		}
+		await Promise.all(requests);
+	}
+	async function refreshBoard(id: string) {
+		const version = ++boardRequest;
+		const [next, cps] = await Promise.all([
+			api("sessions/" + id + "/task-route"),
+			api("sessions/" + id + "/checkpoints"),
+		]);
+		if (sid !== id || version !== boardRequest) return;
+		route = next;
+		checkpoints = [...cps].reverse();
+		if (
+			tab === "changes" &&
+			followCheckpoint &&
+			!anchor &&
+			checkpoints[0] &&
+			checkpoints[0].sha !== sha
+		)
+			await selectSha(checkpoints[0].sha);
+	}
+	async function refreshControls(id: string) {
+		const version = ++opsRequest;
+		const data = await api("sessions/" + id + "/workbench");
+		if (id === sid && version === opsRequest) workbench = data;
+	}
+	async function showChanges() {
+		tab = "changes";
+		const revision = followCheckpoint ? checkpoints[0]?.sha : sha;
+		if (revision && !anchor) await selectSha(revision);
+	}
+	async function operate(path: string, body: object = {}, method: "POST" | "DELETE" = "POST") {
+		const id = sid;
+		const result = await api("sessions/" + id + "/" + path, body, method);
+		if (id !== sid) return result;
+		if (path === "fork") {
+			sessions = [result, ...sessions.filter((s) => s.id !== result.id)];
+			await select(result.id);
+		} else await refresh({ messages: false, route: true, operations: true });
+		return result;
+	}
+	async function selectSha(revision: string, manual = false) {
+		if (manual) followCheckpoint = revision === checkpoints[0]?.sha;
+		const version = ++generation;
+		sha = revision;
+		file = "";
+		files = [];
+		view = null;
+		anchor = null;
+		note = "";
+		if (!sha) return;
+		const data: Review = await api(url("review?sha=" + sha));
+		if (version !== generation) return;
+		files = data.files;
+		if (files[0]) await selectFile(files[0]);
+	}
+	async function selectFile(name: string) {
+		const version = ++generation;
+		file = name;
+		view = null;
+		anchor = null;
+		note = "";
+		const data = await api(url("review?sha=" + sha + "&file=" + encodeURIComponent(name)));
+		if (version === generation) view = data;
+	}
+	async function action(fn: () => Promise<void>) {
+		if (working) return;
+		working = true;
+		message = "";
+		try {
+			await fn();
+		} catch (e) {
+			message = String(e);
+		} finally {
+			working = false;
+		}
+	}
+	async function command(name: string, body: object = {}) {
+		await api(url(name), body);
+		await refresh();
+	}
+	async function startSession(project?: string, keepDraft = false) {
+		const previous = sid;
+		const session: Session = await api("sessions", project ? { repoId: project } : {});
+		sessions = [session, ...sessions.filter((item) => item.id !== session.id)];
+		if (sid === previous) await select(session.id, keepDraft);
+		return session.id;
+	}
+	async function create() {
+		if (ready && !sending) await startSession();
+	}
+	async function bindProject() {
+		const id = sid;
+		if (!id) {
+			await startSession(repo, true);
+			return;
+		}
+		const updated = await api("sessions/" + id + "/repository", { repoId: repo });
+		sessions = sessions.map((s) => (s.id === id ? updated : s));
+		if (id === sid) await refresh();
+	}
+	const conversations = $derived(
+		sessions.map((s) => ({
+			id: s.id,
+			title: s.title || s.plan?.objective || s.repoId || "新對話",
+			updatedAt: new Date(s.updatedAt),
+		}))
+	);
+	async function comment() {
+		if (!anchor || !note.trim()) return;
+		const data = { ...anchor, content: note.trim(), sha, file };
+		const id = sid;
+		await api(url("review/comments"), data);
+		if (id === sid && data.file === file && data.sha === sha) await selectFile(file);
+	}
+	onMount(() => {
+		let disposed = false;
+		void (async () => {
+			try {
+				const [list, models] = await Promise.all([api("sessions"), api("models")]);
+				if (disposed) return;
+				sessions = list;
+				repos = models.data.map((m: { id: string }) =>
+					m.id.replace(/^scrapyard\//, "").replace(/ \(remote\)$/, "")
+				);
+				repo = repos[0] ?? "";
+				const q = new URLSearchParams(location.search);
+				const id = q.get("session");
+				if (!disposed) {
+					const selected = sessions.find((s) => s.id === id);
+					await select(selected?.id ?? sessions[0]?.id ?? "");
+					ready = true;
+					if (q.get("view") === "changes" && route) await showChanges();
+				}
+			} catch (e) {
+				message = String(e);
+			}
+		})();
+		return () => {
+			disposed = true;
+			clearTimeout(retryFeed);
+			feed?.close();
+			feed = undefined;
+		};
+	});
+	let title = $derived(current?.title || current?.plan?.objective || current?.repoId || "新對話");
+	const views = [
+		{ id: "chat", label: chatLabels.chat, icon: ChatIcon },
+		{ id: "board", label: chatLabels.board, icon: BoardIcon },
+		{ id: "changes", label: chatLabels.changes, icon: DiffIcon },
+	] as const;
+</script>
+
+<svelte:head><title>{title} · Scrapyard</title></svelte:head>
+
+{#snippet composerTools()}
+	<div
+		class="flex h-10 min-w-0 items-center gap-2 px-3 pr-12 pb-2 text-xs text-gray-600 dark:text-gray-300"
+	>
+		{#if current?.repoId}
+			<button
+				type="button"
+				class="project-chip"
+				disabled={!route}
+				onclick={() => (tab = "board")}
+				title="開啟專案看板"><FolderIcon /> <span class="truncate">{current.repoId}</span></button
+			>
+		{:else if ready && repos.length}
+			<FolderIcon class="size-4 shrink-0" />
+			<select
+				aria-label="專案"
+				bind:value={repo}
+				class="max-w-[48%] truncate rounded bg-transparent py-1 dark:bg-gray-800"
+				>{#each repos as r}<option>{r}</option>{/each}</select
+			>
+			<button
+				type="button"
+				class="project-chip"
+				disabled={working || sending || !repo}
+				onclick={() => action(bindProject)}>加入專案</button
+			>
+		{:else}<ChatIcon class="size-4" />一般對話{/if}
+	</div>
+{/snippet}
+{#snippet footer()}
+	{#if sending}正在送出…{:else if route}<span
+			class="sy-state"
+			data-tone={workflowState(workbench?.controls.paused ? "PAUSED" : route.status).tone}
+			>{workflowState(route.workflowMode).label} · {workflowState(
+				workbench?.controls.paused ? "PAUSED" : route.status
+			).label}</span
+		>{:else}一般對話{/if}
+	<span class="ml-auto hidden sm:inline">Shift + Enter 換行</span>
+{/snippet}
+{#snippet introduction(fill: (prompt: string) => void)}
+	<div class="flex flex-wrap justify-center gap-2">
+		<button class="suggestion" type="button" onclick={() => fill("請幫我規劃實作步驟：")}
+			><PlanIcon />規劃實作</button
+		>
+		<button class="suggestion" type="button" onclick={() => fill("請幫我解釋這段程式碼：")}
+			><CodeIcon />解釋程式碼</button
+		>
+	</div>
+{/snippet}
+
+<ChatLayout {title} navigationLabel="對話清單" onnewchat={() => action(create)}>
+	{#snippet navigation()}
+		<NavMenu
+			{conversations}
+			user={null}
+			workspace={{
+				id: sid,
+				newChat: () => action(create),
+				select: (id) => action(() => select(id)),
+			}}
+		/>
+	{/snippet}
+	<main data-sy-shell class="isolate flex min-h-0 min-w-0 flex-col overflow-hidden">
+		<header class="workspace-header" class:with-views={!!route}>
+			<h1
+				class="min-w-0 truncate text-base font-semibold text-gray-800 max-md:sr-only dark:text-gray-100"
+			>
+				{title}
+			</h1>
+			<span
+				role="status"
+				class="sync-status inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400"
+				><span class="connection-dot" data-live={live}></span>{live === "online"
+					? "即時同步中"
+					: live === "connecting"
+						? "正在連線"
+						: "同步中斷，正在重新連線"}</span
+			>
+			{#if route}<nav
+					aria-label="工作階段檢視"
+					class="views flex gap-1 border-gray-100 dark:border-gray-800"
+				>
+					{#each views as v}<button
+							type="button"
+							aria-pressed={tab === v.id}
+							onclick={() => {
+								if (v.id === "changes") void action(showChanges);
+								else tab = v.id;
+							}}><v.icon />{v.label}</button
+						>{/each}
+				</nav>{/if}
+		</header>
+		{#if message || chatError}<p
+				class="mx-5 my-1 text-sm text-red-700 dark:text-red-300"
+				role="alert"
+			>
+				{message || chatError}
+			</p>{/if}
+		{#if route && (route.status === "COMPLETED" || route.status === "FAILED" || route.status === "WAITING_APPROVAL" || workbench?.approvals.length || route.steps.some((step) => step.status === "BLOCKED"))}
+			<div class="decisions scrollbar-custom max-h-[28dvh] shrink-0 overflow-auto px-5 md:px-8">
+				{#if route.status === "COMPLETED" || route.status === "FAILED"}<div class="outcome">
+						<b>{route.status === "COMPLETED" ? "任務已完成" : "任務需要處理"}</b> · {route.steps.filter(
+							(t) => t.status === "DONE"
+						).length}/{route.steps.length} 個步驟完成
+						{#if route.steps.some((t) => t.status === "BLOCKED")}
+							· {route.steps.filter((t) => t.status === "BLOCKED").length} 個步驟受阻{/if}
+					</div>{/if}
+				{#if route.status === "WAITING_APPROVAL"}<div class="decision">
+						<strong>{chatLabels.planApproval}</strong>
+						{#if route.steps.length}<details>
+								<summary>查看計畫 · {route.steps.length} 項任務</summary>
+								<ol>
+									{#each route.steps as t}<li>
+											{t.title}{#if t.verification}
+												· {t.verification}{/if}
+										</li>{/each}
+								</ol>
+							</details>{/if}
+						<button
+							disabled={working}
+							onclick={() => action(() => command("approval", { approved: true }))}
+							>{chatLabels.approvePlan}</button
+						>
+						<button
+							disabled={working}
+							onclick={() => action(() => command("approval", { approved: false }))}
+							>{chatLabels.rejectPlan}</button
+						>
+					</div>{/if}
+				{#each workbench?.approvals ?? [] as a (a.id)}<div class="decision">
+						<strong>需要授權 · {a.tool}</strong>
+						<p>{a.summary}</p>
+						<button
+							disabled={working}
+							onclick={() => action(() => command("approvals/" + a.id, { approved: true }))}
+							>{chatLabels.allowOnce}</button
+						>
+						<button
+							disabled={working}
+							onclick={() => action(() => command("approvals/" + a.id, { approved: false }))}
+							>{chatLabels.rejectOnce}</button
+						>
+					</div>{/each}
+				{#if route.steps.some((step) => step.status === "BLOCKED") && tab === "chat"}<button
+						onclick={() => (tab = "board")}>有任務受阻，查看任務看板</button
+					>{/if}
+			</div>
+		{/if}
+		<div class="chat-pane isolate min-h-0 flex-1" hidden={!!route && tab !== "chat"}>
+			<ChatWindow
+				currentModel={harness}
+				models={[harness]}
+				messages={chatMessages}
+				bind:draft
+				onmessage={send}
+				workspace={{
+					id: sid,
+					submitting: !ready || sending || working,
+					sendLabel: chatLabels.send,
+					placeholder: current?.repoId ? "輸入開發需求或接續指令…" : "輸入訊息…",
+					loadEarlier: older ? () => action(loadOlder) : undefined,
+					tools: composerTools,
+					footer,
+					introduction,
+				}}
+			/>
+		</div>
+		{#if route && current && tab !== "chat"}
+			<div class="board scrollbar-custom min-h-0 flex-1 overflow-auto">
+				<div class="mx-auto grid max-w-6xl gap-3 px-5 py-6 md:px-8">
+					{#if route && tab === "board"}
+						<h2>{chatLabels.board}</h2>
+						<div class="lanes">
+							{#each lanes as lane}<section>
+									<h3>
+										<span class="sy-state" data-tone={workflowState(lane).tone}
+											>{workflowState(lane).label}</span
+										>
+										<small>{route.steps.filter((t) => t.status === lane).length}</small>
+										{#if live === "offline"}<a
+												href={base + "/workspaces/login" + (sid ? "?session=" + sid : "")}
+												>重新登入</a
+											>{/if}
+									</h3>
+									{#each route.steps.filter((t) => t.status === lane) as task}<article>
+											<b>{task.title}</b>{#if task.verification}<p>
+													{task.verification}
+												</p>{/if}{#if task.error}<p>{task.error}</p>{/if}
+										</article>{/each}
+								</section>{/each}
+						</div>
+						<details>
+							<summary>Agent 執行紀錄 · {route.agentRuns.length}</summary>
+							{#each route.agentRuns as run (run.id)}<article>
+									<b>{run.role}</b> · {workflowState(run.status).label} · {run.modelId}
+								</article>{/each}
+						</details>
+						<details>
+							<summary>隔離工作區</summary><code>{current.worktreePath}</code>
+							<p>工作階段 <code>{sid}</code></p>
+						</details>
+						{#key sid}
+							{#if workbench}<ScrapyardOperations
+									state={workbench}
+									mode={route.workflowMode}
+									status={route.status}
+									blocked={route.steps.some((s) => s.status === "BLOCKED")}
+									{operate}
+								/>{/if}
+							<ScrapyardDiagnostics id={sid} />
+						{/key}
+					{:else if route && tab === "changes"}
+						<h2>Checkpoint 差異與逐行評論</h2>
+						{#if checkpoints.length}
+							<div class="tools">
+								<label
+									>Checkpoint<select
+										value={sha}
+										onchange={(e) => action(() => selectSha(e.currentTarget.value, true))}
+										>{#each checkpoints as c}<option value={c.sha}
+												>{c.label} · {c.sha.slice(0, 8)}</option
+											>{/each}</select
+									></label
+								>
+								{#if files.length}<label
+										>檔案<select
+											value={file}
+											onchange={(e) => action(() => selectFile(e.currentTarget.value))}
+											>{#each files as f}<option>{f}</option>{/each}</select
+										></label
+									>{/if}
+							</div>
+							{#if view}<div class="diff" aria-label="檔案差異">
+									{#each view.lines as row}<div
+											class:add={row.text.startsWith("+")}
+											class:del={row.text.startsWith("-")}
+											class="line"
+										>
+											{#each ["old", "new"] as k}{@const side = k as
+													"old" | "new"}{#if row[side] !== null}<button
+														title={"評論 " + side + " " + row[side]}
+														onclick={() => {
+															anchor = { side, line: row[side]!, content: "" };
+															note = "";
+														}}>{row[side]}</button
+													>{:else}<span></span>{/if}{/each}<code>{row.text}</code>
+										</div>
+										{#each view.comments.filter((c) => row[c.side] === c.line) as c}<div
+												class="comment"
+											>
+												<b>{c.side} {c.line}</b>
+												{c.content}
+												<button
+													disabled={working}
+													onclick={() =>
+														action(() =>
+															command("steer", {
+																content:
+																	file +
+																	" @ " +
+																	sha +
+																	" (" +
+																	c.side +
+																	" " +
+																	c.line +
+																	"): " +
+																	c.content,
+																sourceClient: "WEB",
+															})
+														)}>傳給 agent</button
+												>
+											</div>{/each}
+									{/each}
+								</div>
+								{#if !view.lines.length}<p>這個檔案沒有可逐行評論的文字差異。</p>{/if}
+								{#if anchor}<label
+										>{file} · {anchor.side}
+										{anchor.line}<textarea placeholder="逐行評論" bind:value={note}
+										></textarea></label
+									><button disabled={working || !note.trim()} onclick={() => action(comment)}
+										>儲存評論</button
+									>{/if}
+							{:else if !files.length}<p>這個 checkpoint 沒有可審查的檔案變更。</p>{/if}
+						{:else}<p>Agent 產生 checkpoint 後，這裡會顯示 diff。</p>{/if}
+					{/if}
+				</div>
+			</div>
+		{/if}
+	</main>
+</ChatLayout>
+
+<style>
+	.chat-pane:not([hidden]) {
+		display: grid;
+	}
+	.chat-pane :global(form:has(textarea:focus-visible)) {
+		outline: 2px solid var(--sy-accent);
+		outline-offset: 2px;
+	}
+	.chat-pane :global(textarea:focus-visible) {
+		outline: none;
+	}
+	.workspace-header {
+		display: grid;
+		flex: none;
+		grid-template-columns: 1fr auto;
+		align-items: center;
+		padding: 0 1.5rem;
+	}
+	.workspace-header h1 {
+		padding: 1.15rem 0.5rem;
+	}
+	.sync-status {
+		justify-self: end;
+	}
+	.workspace-header.with-views {
+		border-bottom: 1px solid var(--color-gray-100);
+	}
+	:global(.dark) .workspace-header.with-views {
+		border-color: var(--color-gray-800);
+	}
+	.views {
+		grid-column: 1 / -1;
+	}
+	@media (max-width: 767px) {
+		.workspace-header {
+			padding: 0.3rem 1rem 0;
+		}
+		.workspace-header:not(.with-views) {
+			min-height: 1.8rem;
+		}
+		.sync-status {
+			grid-column: 2;
+			grid-row: 1;
+		}
+		.views {
+			grid-column: 1;
+			grid-row: 1;
+			min-width: 0;
+		}
+		.views button {
+			white-space: nowrap;
+		}
+	}
+	@media (max-width: 420px) {
+		.with-views .sync-status {
+			font-size: 0;
+			gap: 0;
+		}
+		.views button {
+			padding-inline: 0.5rem;
+		}
+	}
+	.connection-dot {
+		width: 0.45rem;
+		height: 0.45rem;
+		border-radius: 50%;
+		background: var(--sy-attention);
+	}
+	.connection-dot[data-live="online"] {
+		background: var(--sy-success);
+	}
+	.connection-dot[data-live="offline"] {
+		background: var(--sy-error);
+	}
+	.views button,
+	.project-chip,
+	.suggestion {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+	}
+	.views button {
+		min-height: 2.5rem;
+		padding: 0 0.65rem;
+		border-bottom: 2px solid transparent;
+		color: var(--color-gray-500);
+		font-size: 0.82rem;
+	}
+	.views button[aria-pressed="true"] {
+		border-color: currentColor;
+		color: inherit;
+		font-weight: 600;
+	}
+	.views button:hover,
+	.suggestion:hover,
+	.project-chip:hover {
+		background: var(--color-gray-100);
+	}
+	:global(.dark) :is(.views button, .suggestion, .project-chip):hover {
+		background: var(--color-gray-800);
+	}
+	.views :global(svg),
+	.project-chip :global(svg),
+	.suggestion :global(svg) {
+		width: 1rem;
+		height: 1rem;
+		flex-shrink: 0;
+	}
+	.project-chip,
+	.suggestion {
+		max-width: 100%;
+		border: 1px solid var(--color-gray-200);
+		border-radius: 999px;
+		background: white;
+		color: var(--color-gray-600);
+		padding: 0.22rem 0.65rem;
+	}
+	.suggestion {
+		padding: 0.44rem 0.82rem;
+		font-size: 0.82rem;
+	}
+	:global(.dark) :is(.suggestion, .project-chip) {
+		border-color: var(--color-gray-700);
+		background: var(--color-gray-800);
+		color: var(--color-gray-300);
+	}
+	.board {
+		--panel: white;
+		--edge: var(--color-gray-200);
+		--wash: var(--color-gray-50);
+	}
+	:global(.dark) .board {
+		--panel: var(--color-gray-900);
+		--edge: var(--color-gray-700);
+		--wash: var(--color-gray-800);
+		color-scheme: dark;
+	}
+	.board h2 {
+		font-size: 1.15rem;
+		font-weight: 650;
+	}
+	.board h3,
+	.board summary,
+	.decisions summary {
+		font-weight: 600;
+	}
+	.board summary,
+	.decisions summary {
+		cursor: pointer;
+	}
+	.board details {
+		border-bottom: 1px solid var(--edge);
+		padding: 0.5rem 0;
+	}
+	.board code {
+		font-family: ui-monospace, monospace;
+		overflow-wrap: anywhere;
+	}
+	.board label {
+		display: grid;
+		min-width: 0;
+		gap: 0.25rem;
+	}
+	.board textarea {
+		width: 100%;
+	}
+	.board :is(button, textarea, select),
+	.decisions button {
+		max-width: 100%;
+		border: 1px solid var(--edge, var(--sy-border));
+		border-radius: 0.5rem;
+		padding: 0.32rem 0.65rem;
+		background: var(--panel, transparent);
+		color: inherit;
+	}
+	.board button:disabled,
+	.project-chip:disabled,
+	.decisions button:disabled {
+		opacity: 0.5;
+	}
+	.tools {
+		display: flex;
+		gap: 0.75rem;
+		flex-wrap: wrap;
+		font-size: 0.85rem;
+	}
+	.lanes {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+		gap: 0.65rem;
+	}
+	.lanes section {
+		background: var(--wash);
+		padding: 0.8rem;
+		min-height: 6rem;
+		border: 1px solid var(--edge);
+		border-radius: 0.85rem;
+	}
+	.lanes h3 {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		font-size: 0.85rem;
+	}
+	.lanes small {
+		color: var(--sy-muted);
+	}
+	.lanes article {
+		margin-top: 0.65rem;
+		border-radius: 0.6rem;
+		border: 1px solid var(--edge);
+		padding: 0.7rem;
+		background: var(--panel);
+		overflow-wrap: anywhere;
+	}
+	.lanes article p {
+		margin-top: 0.3rem;
+		font-size: 0.8rem;
+		color: var(--sy-muted);
+	}
+	.decision,
+	.outcome {
+		border-left: 2px solid var(--sy-attention);
+		background: color-mix(in srgb, var(--sy-attention) 8%, transparent);
+		padding: 0.45rem 0.8rem;
+		margin-top: 0.45rem;
+		font-size: 0.83rem;
+	}
+	.outcome {
+		border-color: var(--sy-muted);
+		background: transparent;
+	}
+	.decision button {
+		margin: 0.25rem 0.35rem 0 0;
+	}
+	.diff {
+		overflow: auto;
+		max-height: 56dvh;
+		border: 1px solid var(--edge);
+		border-radius: 0.65rem;
+		font-size: 0.85rem;
+	}
+	.line {
+		display: grid;
+		grid-template-columns: 3em 3em 1fr;
+		min-width: max-content;
+	}
+	.line code {
+		white-space: pre;
+	}
+	.line button {
+		border: 0;
+		padding: 0;
+		border-radius: 0;
+		background: transparent;
+		color: var(--sy-muted);
+	}
+	.add {
+		background: color-mix(in srgb, var(--sy-success) 12%, transparent);
+	}
+	.del {
+		background: color-mix(in srgb, var(--sy-error) 12%, transparent);
+	}
+	.comment {
+		padding: 0.5rem;
+		background: var(--wash);
+		white-space: pre-wrap;
+	}
+</style>

@@ -1,9 +1,16 @@
 .git
 .github
 node_modules
+**/node_modules
+**/.svelte-kit
+apps/chat-ui/build
 dist
 coverage
 .env
+.env.*
+**/.env
+**/.env.*
+**/dist
 data
 models
 repos

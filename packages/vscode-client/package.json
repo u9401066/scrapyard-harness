@@ -2,7 +2,7 @@
   "name": "@scrapyard/vscode-client",
   "displayName": "Scrapyard Harness",
   "description": "Native VS Code node for scrapyard-harness sessions",
-  "version": "0.9.0",
+  "version": "0.9.4",
   "private": true,
   "license": "Apache-2.0",
   "publisher": "scrapyard",
@@ -31,7 +31,10 @@
     "onCommand:scrapyard.compactSession",
     "onCommand:scrapyard.approvePlan",
     "onCommand:scrapyard.restoreCheckpoint",
-    "onView:scrapyard.taskRoute"
+    "onView:scrapyard.taskRoute",
+    "onStartupFinished",
+    "onView:scrapyard.chat",
+    "onUri"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -107,13 +110,68 @@
       {
         "command": "scrapyard.restoreCheckpoint",
         "title": "Scrapyard: Restore Checkpoint"
+      },
+      {
+        "command": "scrapyard.openWebWorkspace",
+        "title": "Scrapyard: Open Session in Web Workspace",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "scrapyard.sendSessionMessage",
+        "title": "Scrapyard: Send Message to Project Session"
+      },
+      {
+        "command": "scrapyard.approveWebBrowser",
+        "title": "Scrapyard: Approve Web Browser",
+        "icon": "$(verified)"
+      },
+      {
+        "command": "scrapyard.newChat",
+        "title": "Scrapyard: New Chat",
+        "icon": "$(add)"
+      },
+      {
+        "command": "scrapyard.chooseProject",
+        "title": "Scrapyard: Choose or Clone Project",
+        "icon": "$(repo)"
+      },
+      {
+        "command": "scrapyard.openChat",
+        "title": "Scrapyard: Open Chat"
+      },
+      {
+        "command": "scrapyard.refreshSessions",
+        "title": "Scrapyard: Refresh Conversations",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "scrapyard.connect",
+        "title": "Scrapyard: Connect to Harness",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "scrapyard.reviewCheckpoint",
+        "title": "Scrapyard: Review Checkpoint Diff",
+        "icon": "$(diff)"
       }
     ],
     "views": {
-      "explorer": [
+      "scrapyard": [
+        {
+          "id": "scrapyard.sessions",
+          "name": "對話清單",
+          "initialSize": 25
+        },
+        {
+          "type": "webview",
+          "id": "scrapyard.chat",
+          "name": "專案對話",
+          "initialSize": 75
+        },
         {
           "id": "scrapyard.taskRoute",
-          "name": "Scrapyard Task Route"
+          "name": "任務進度",
+          "visibility": "collapsed"
         }
       ]
     },
@@ -129,13 +187,73 @@
           "type": "string",
           "default": "",
           "description": "Optional Bearer token matching SCRAPYARD_API_TOKEN"
+        },
+        "scrapyard.webUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Web client base URL. Defaults to the advertised URL or port 3080 on the Harness host, with HTTP for local development and HTTPS elsewhere."
         }
       }
-    }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "scrapyard",
+          "title": "Scrapyard",
+          "icon": "media/chat.svg"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "scrapyard.newChat",
+          "when": "view == scrapyard.sessions",
+          "group": "navigation@1"
+        },
+        {
+          "command": "scrapyard.refreshSessions",
+          "when": "view == scrapyard.sessions",
+          "group": "navigation@2"
+        },
+        {
+          "command": "scrapyard.connect",
+          "when": "view == scrapyard.sessions",
+          "group": "connection@1"
+        },
+        {
+          "command": "scrapyard.approveWebBrowser",
+          "when": "view == scrapyard.sessions",
+          "group": "connection@2"
+        },
+        {
+          "command": "scrapyard.chooseProject",
+          "when": "view == scrapyard.chat && scrapyard.hasConversation",
+          "group": "navigation@1"
+        },
+        {
+          "command": "scrapyard.openWebWorkspace",
+          "when": "view == scrapyard.chat && scrapyard.hasConversation",
+          "group": "navigation@2"
+        },
+        {
+          "command": "scrapyard.reviewCheckpoint",
+          "when": "view == scrapyard.taskRoute && scrapyard.hasConversation",
+          "group": "navigation@1"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "scrapyard.sessions",
+        "contents": "[開始新對話](command:scrapyard.newChat)\n[連線至 Harness](command:scrapyard.connect)"
+      }
+    ]
   },
   "scripts": {
     "build": "tsc -b && npm run bundle",
-    "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=dist/extension.js",
+    "package:vsix": "npm run build && node package-vsix.mts",
+    "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=dist/extension.js && esbuild src/chat-webview.ts --bundle --platform=browser --outfile=dist/chat-webview.js",
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {

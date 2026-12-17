@@ -5,24 +5,44 @@
   "license": "Apache-2.0",
   "type": "module",
   "workspaces": [
+    "apps/chat-ui",
     "packages/*"
   ],
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.17"
   },
   "packageManager": "npm@11.6.0",
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "^11.0.8"
+    },
+    "postcss-selector-parser": "^6.1.5",
+    "runed": "0.38.0"
+  },
   "scripts": {
-    "build": "tsc -b && npm run bundle --workspace @scrapyard/vscode-client",
-    "typecheck": "tsc -b --pretty false && tsc -p tsconfig.tests.json --pretty false",
-    "lint": "biome check .",
-    "format": "biome check --write .",
+    "build": "npm run build:core && npm run build:web",
+    "build:core": "tsc -b && npm run bundle --workspace @scrapyard/vscode-client",
+    "prebuild:web": "npm run build --workspace @scrapyard/client",
+    "predev:web": "npm run build --workspace @scrapyard/client",
+    "pretest:web:browser": "npm run build --workspace @scrapyard/client",
+    "build:web": "npm run build --workspace @scrapyard/chat-ui",
+    "start:web": "npm run start --workspace @scrapyard/chat-ui",
+    "dev:web": "npm run dev --workspace @scrapyard/chat-ui",
+    "test:web": "npm run test --workspace @scrapyard/chat-ui",
+    "test:web:browser": "npm run test:browser --workspace @scrapyard/chat-ui",
+    "package:vsix": "npm run package:vsix --workspace @scrapyard/vscode-client",
+    "start": "node packages/server/dist/server.js",
+    "typecheck": "tsc -b --pretty false && tsc -p tsconfig.tests.json --pretty false && npm run check --workspace @scrapyard/chat-ui",
+    "lint": "biome check . && npm run lint --workspace @scrapyard/chat-ui",
+    "format": "biome check --write . && npm run format --workspace @scrapyard/chat-ui",
     "plugins:validate": "tsx packages/plugins/src/validate-cli.ts plugins",
     "precommit": "npm run plugins:validate && npm run lint && npm run typecheck && npm test && npm audit",
-    "test": "npm run build && vitest run --config packages/server/vitest.config.ts",
+    "test": "npm run build && vitest run --config packages/server/vitest.config.ts && npm run test:web",
     "dev": "npm run dev --workspace @scrapyard/server"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.3.10",
+    "@vscode/vsce": "4.1.1",
     "@types/node": "^22.15.30",
     "@types/ws": "^8.18.1",
     "esbuild": "^0.28.2",

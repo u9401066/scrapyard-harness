@@ -1,0 +1,158 @@
+import { chatLabels, codeCaption } from "@scrapyard/client/presentation";
+import { afterEach, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
+import { render } from "vitest-browser-svelte";
+import WorkspaceHost from "./__tests__/WorkspaceHost.svelte";
+import CodeBlock from "./CodeBlock.svelte";
+import ScrapyardDiagnostics from "./ScrapyardDiagnostics.svelte";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("keeps the draft, focus and collapsed code when a tool decision appears and clears", async () => {
+	const session = { id: "test", title: "Project", repoId: "demo", updatedAt: Date.now() };
+	const code = "const n = 42;";
+	let waiting = false;
+	let feed: MockEventSource;
+	class MockEventSource {
+		onmessage?: (event: MessageEvent) => void;
+		close = vi.fn();
+		constructor() {
+			feed = this;
+		}
+	}
+	vi.stubGlobal("EventSource", MockEventSource);
+	const notify = () =>
+		feed.onmessage?.(
+			new MessageEvent("message", {
+				data: JSON.stringify({ catalog: true, operations: true }),
+			}),
+		);
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+		switch (String(input).replace("/workspaces/api/", "")) {
+			case "models":
+				return Response.json({ data: [] });
+			case "sessions":
+				return Response.json([session]);
+			case "sessions/test/task-route":
+				return Response.json({ status: "RUNNING", workflowMode: "ACT", steps: [], agentRuns: [] });
+			case "sessions/test/checkpoints":
+				return Response.json([]);
+			case "sessions/test/messages":
+				return Response.json({
+					messages: [
+						{ seq: 1, payload: { role: "user", content: "Show the code" } },
+						{ seq: 2, payload: { role: "assistant", content: `\`\`\`ts\n${code}\n\`\`\`` } },
+					],
+					more: false,
+				});
+			case "sessions/test/workbench":
+				return Response.json({
+					controls: { paused: false },
+					approvals: waiting ? [{ id: "request", tool: "terminal", summary: "Run tests" }] : [],
+				});
+			default:
+				throw new Error(`Unexpected request ${input}`);
+		}
+	});
+	render(WorkspaceHost);
+	const toggle = page.getByRole("button", { name: codeCaption("ts", code) });
+	await toggle.click();
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill("保留草稿");
+	const approve = page.getByRole("button", { name: chatLabels.allowOnce });
+	for (const pending of [true, false]) {
+		waiting = pending;
+		notify();
+		if (pending) await expect.element(approve).toBeVisible();
+		else await expect.element(approve).not.toBeInTheDocument();
+		await expect.element(draft).toHaveValue("保留草稿");
+		await expect.element(draft).toHaveFocus();
+		await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+	}
+});
+
+it("opens a diagnostics subscription only on demand and closes it when the drawer folds", async () => {
+	const connect = vi.fn(),
+		close = vi.fn();
+	vi.stubGlobal(
+		"EventSource",
+		class {
+			constructor(url: string) {
+				connect(url);
+			}
+			close = close;
+		},
+	);
+	render(ScrapyardDiagnostics, { id: "example" });
+	expect(connect).not.toHaveBeenCalled();
+	const summary = page.getByText(chatLabels.diagnostics, { exact: true });
+	await summary.click();
+	await vi.waitFor(() =>
+		expect(connect).toHaveBeenCalledWith("/workspaces/api/sessions/example/diagnostics"),
+	);
+	await summary.click();
+	await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+});
+
+it("folds the upstream highlighted code block and keeps its exact source available when reopened", async () => {
+	const rawCode = "  const boiling = 212;";
+	render(CodeBlock, { code: rawCode, rawCode, language: "ts" });
+	const toggle = page.getByRole("button", { name: codeCaption("ts", rawCode) });
+	const output = page.getByText("const boiling = 212;", { exact: true });
+	await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+	const copy = page.getByTitle("Copy to clipboard").element();
+	expect(copy.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+		output.element().getBoundingClientRect().top,
+	);
+	await toggle.click();
+	await expect.element(output).not.toBeVisible();
+	await toggle.click();
+	await expect.element(output).toBeVisible();
+	expect(output.element().textContent).toBe(rawCode);
+});
+
+it("starts the first Harness session in the upstream composer and retries a failed send with the original turn ID", async () => {
+	const session = { id: "chat-1", repoId: "", title: "新對話", updatedAt: Date.now() };
+	let created = 0;
+	const turns: { messageId: string; content: string }[] = [];
+	const fetchMock = vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "models") return Response.json({ data: [{ id: "scrapyard/demo" }] });
+		if (path === "sessions" && options?.method === "POST") {
+			created++;
+			return Response.json(session);
+		}
+		if (path === "sessions") return Response.json([]);
+		if (path === "sessions/chat-1/messages") return Response.json({ messages: [], more: false });
+		if (path === "sessions/chat-1/chat") {
+			turns.push(JSON.parse(String(options?.body)));
+			return turns.length === 1
+				? Response.json({ error: "暫時無法送出" }, { status: 503 })
+				: Response.json({});
+		}
+		throw new Error("Unexpected request " + path);
+	});
+	vi.stubGlobal("fetch", fetchMock);
+	vi.stubGlobal(
+		"EventSource",
+		class {
+			close() {}
+		},
+	);
+	render(WorkspaceHost);
+	const suggestion = page.getByRole("button", { name: "規劃實作" });
+	await suggestion.click();
+	// The native textarea stays editable until Harness acknowledges the turn.
+	const draft = page.getByPlaceholder("輸入訊息…");
+	await expect.element(draft).toHaveValue("請幫我規劃實作步驟：");
+	await expect.element(draft).toHaveFocus();
+	await page.getByRole("button", { name: chatLabels.send }).click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("暫時無法送出");
+	await expect.element(draft).toHaveValue("請幫我規劃實作步驟：");
+	await page.getByRole("button", { name: chatLabels.send }).click();
+	await expect.element(draft).toHaveValue("");
+	expect(created).toBe(1);
+	expect(turns).toHaveLength(2);
+	expect(turns[1]).toEqual(turns[0]);
+	expect(turns[0].messageId).toBeTruthy();
+});

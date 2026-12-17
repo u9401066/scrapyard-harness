@@ -1,29 +1,35 @@
-FROM node:24-bookworm-slim AS build
+FROM node:24-bookworm-slim AS base
+
+# Bootstrap Debian HTTPS with Node's bundled CA roots in the slim image.
+RUN node -p "require('node:tls').rootCertificates.join('\\n')" > /tmp/node-ca.crt \
+    && sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::https::CaInfo=/tmp/node-ca.crt update \
+    && apt-get -o Acquire::https::CaInfo=/tmp/node-ca.crt install --yes --no-install-recommends ca-certificates git \
+    && rm -rf /tmp/node-ca.crt /var/lib/apt/lists/*
+
+FROM base AS build
 
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends g++ git make python3 \
+    && apt-get install --yes --no-install-recommends g++ make python3 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json tsconfig.base.json ./
+COPY apps/chat-ui/package.json apps/chat-ui/package.json
 COPY packages/protocol/package.json packages/protocol/package.json
 COPY packages/kernel/package.json packages/kernel/package.json
 COPY packages/plugins/package.json packages/plugins/package.json
 COPY packages/client/package.json packages/client/package.json
 COPY packages/server/package.json packages/server/package.json
 COPY packages/vscode-client/package.json packages/vscode-client/package.json
-RUN npm ci
+RUN npm ci --workspace @scrapyard/server --workspace @scrapyard/vscode-client --include-workspace-root
 
 COPY packages packages
 COPY plugins plugins
-RUN npm run build \
-    && npm prune --omit=dev
+RUN npm run build:core \
+    && npm prune --omit=dev --workspace @scrapyard/server
 
-FROM node:24-bookworm-slim
-
-RUN apt-get update \
-    && apt-get install --yes --no-install-recommends ca-certificates git \
-    && rm -rf /var/lib/apt/lists/*
+FROM base
 
 WORKDIR /app
 COPY --from=build --chown=node:node /app/package.json /app/package-lock.json ./
