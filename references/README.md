@@ -1,9 +1,10 @@
 # Public references and clean-room adaptation policy
 
-This repository **does not vendor upstream agent source code**. Public projects
-are studied only for concepts, interfaces, failure modes, and operational
-advantages. Every runtime component under `packages/` is independently
-implemented in TypeScript and licensed with this project under Apache-2.0.
+The `web_client` entry in `upstreams.yaml` records the authorized Apache-2.0
+Hugging Face Chat UI source in `apps/chat-ui`. Its license and change notices
+travel with the app. The following rules apply to the `references` entries.
+Every runtime component under `packages/` is independently implemented in
+TypeScript and licensed with this project under Apache-2.0.
 
 ## Reference-only rules
 
@@ -37,3 +38,6 @@ implemented in TypeScript and licensed with this project under Apache-2.0.
 If a future dependency requires actual source distribution, it must become a
 normal package dependency or a separately reviewed Apache-compatible module;
 it must not silently enter this reference ledger.
+
+Vibe Kanban informs task boards and checkpoint review. Orca informs how
+pending decisions are surfaced in the session list.

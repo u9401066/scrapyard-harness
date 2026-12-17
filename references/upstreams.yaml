@@ -1,12 +1,56 @@
 version: 1
-mode: public-concept-reference-only
+mode: reference-only-with-web-client-exception
 note: >
-  No upstream source code is copied. Public repository concepts are implemented
+  The references below are used for concepts only. They are implemented
   independently in TypeScript under Apache-2.0. Runtime references are limited
   to MIT or Apache-2.0 projects; normative standard documents may be read but
   are not copied into runtime code.
 
+web_client:
+  name: Hugging Face Chat UI
+  repository: https://github.com/huggingface/chat-ui
+  revision: 4c3e8dbcc6af77dea2f6703c0140349f194f4e61
+  license: Apache-2.0
+  current_adaptation: apps/chat-ui
+  source_policy: modified-source-with-license-and-attribution
+  notice: apps/chat-ui/NOTICE.scrapyard
+
 references:
+  - name: Orca
+    repository: https://github.com/stablyai/orca
+    revision: b13072bb1f51c581a1ce4540c1769e2968bc6054
+    documentation: https://orca.dev/docs/review/annotate-ai-diff
+    license: MIT
+    extraction_scope:
+      - session attention indicators, diff feedback and parallel worktrees
+    current_adaptation: packages/vscode-client/src/session-list.ts
+    adaptation_decision: surface plan and tool approval counts from the Harness session catalog
+    source_policy: reference-only
+  - name: Vibe Kanban
+    repository: https://github.com/BloopAI/vibe-kanban
+    revision: 09576b3e6589abe3ee11d090fc1abd506bc39272
+    license: Apache-2.0
+    extraction_scope:
+      - task boards and checkpoint review
+    current_adaptation: apps/chat-ui/src/lib/components/ScrapyardOperations.svelte
+    adaptation_decision: present Harness tasks and immutable checkpoint diffs
+    source_policy: reference-only
+  - name: GitHub Copilot Chat in VS Code
+    repository: https://github.com/microsoft/vscode
+    former_repository: https://github.com/microsoft/vscode-copilot-chat
+    revision: e37f6855b2f56993002295a3888fc6c5f2e3f812
+    documentation: https://code.visualstudio.com/docs/agents/run/chat-view
+    license: MIT
+    extraction_scope:
+      - session navigation, conversation layout and editor actions
+    source_paths:
+      - extensions/copilot/package.json
+      - src/vs/workbench/contrib/chat/browser/widget/chatContentParts
+      - src/vs/workbench/contrib/chat/browser/agentSessions
+      - src/vscode-dts/vscode.proposed.chatSessionsProvider.d.ts
+    current_adaptation: packages/vscode-client
+    adaptation_decision: use stable VS Code views and commands with Harness sessions
+    source_policy: reference-only
   - name: agent-plugins-spec
     repository: https://github.com/agentplugins/agent-plugins-spec
     revision: 68f7a78ff1fe9f6702832a286ceb378667224169

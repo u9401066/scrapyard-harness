@@ -5,7 +5,7 @@ system combines an isolated Pi-style kernel, DSH tool scopes, event-sourced
 Plan/Act orchestration, parallel verification, and versioned harness evolution:
 
 ```text
-Open WebUI / VS Code client
+apps/chat-ui (Hugging Face Chat UI) / VS Code client
         ↓
 Fastify control plane + JSON-RPC/SSE
         ↓
@@ -18,11 +18,17 @@ SQLite WAL + Shadow Git + continuous lease recovery + Harness² proposals
 
 There is no Python runtime, native database binding, Redis, queue daemon, or
 generated DTO copy. `@scrapyard/protocol` is the shared Zod contract for Server,
-Client, Open WebUI, and VS Code.
+Client, the web frontend, and VS Code.
+
+The [Web client](apps/chat-ui) is a modified distribution of
+[Hugging Face Chat UI](https://github.com/huggingface/chat-ui) under Apache-2.0.
+Its source, license, attribution and build live in this repository.
+Vibe Kanban and Orca inform the task board, code review and approval indicators.
 
 ## Monorepo
 
 ```text
+apps/chat-ui/        # SvelteKit chat, pairing, task board and checkpoint review
 packages/
 ├── protocol/        # Zod contracts: sessions, tools, JSON-RPC, OpenAI, evolution
 ├── kernel/          # Pi-style deterministic agent loop (<300 LoC)
@@ -222,7 +228,7 @@ boundaries and non-goals.
 
 ## Requirements
 
-- Node.js 24 (or Node.js 22.13+)
+- Node.js 24 (or Node.js 22.17+)
 - Git
 - npm 11
 - Docker for `llama-server`/Compose deployment
@@ -255,9 +261,46 @@ For local `llama-server`, leave `SCRAPYARD_MODEL_PROVIDER=auto` (or `llama-cpp`)
 
 Open `http://127.0.0.1:8080/monitor` for the built-in live remote monitor (sessions, connected VS Code nodes, task route DAG, live event stream, and one-click sync to VS Code).
 
+### Run the server and Web Client with a LAN model
+
+From the repository root, install and build once. To use this project as the
+first registered repository, create a server-owned clone:
+
+```sh
+npm ci
+npm run build
+git clone --no-local . repos/scrapyard-harness
+```
+
+Set the model API base to the URL ending in `/v1`. Use an ID returned by
+`GET /v1/models` on that upstream. For example, for a LAN host with an
+`agent` model:
+
+```sh
+SCRAPYARD_REPOSITORY_ROOT="$PWD/repos" \
+SCRAPYARD_DATA_DIR="$PWD/data" \
+SCRAPYARD_MODEL_PROVIDER=openai \
+SCRAPYARD_MODEL_BASE_URL=http://llm-host:8001/v1 \
+SCRAPYARD_MODEL_NAME=agent \
+npm start
+```
+
+Open `http://127.0.0.1:8080/monitor`, select the repository under **New Session**,
+and click **Create**. Enter an objective and click **Plan** to send it to the model.
+
 `GET /v1/models` treats Git repositories under that root as
 `scrapyard/<repo_id> (remote)`. Repository IDs are path-safe; traversal and
 symlink escape are rejected.
+
+### Install the VS Code client
+
+Run `npm run package:vsix` at the repository root. In the VS Code Extensions
+view, choose **Install from VSIX…** and select the generated
+`packages/vscode-client/dist/scrapyard-vscode-client-<version>.vsix`.
+Open Scrapyard in the Activity Bar and select the conversation created in
+the browser. The default WebSocket endpoint is `ws://127.0.0.1:8080/v1/ws`
+on the extension host. For another server, run **Scrapyard: Connect to
+Harness** once. The IDE remembers the endpoint and any required credential.
 
 ## Control flow
 
@@ -358,3 +401,56 @@ vendored**. `references/` records the clean-room policy for studying public
 projects; runtime behavior is independently implemented in TypeScript through
 small contracts, adapters, deterministic tests, and project-declared agents.
 Product names remain the property of their respective owners.
+
+### Hugging Face Chat UI workspace
+
+Build both clients and the server from the repository root. Set the model
+configuration on Harness as described under Local development.
+
+```sh
+npm ci
+npm run build
+mkdir -p repos data
+SCRAPYARD_REPOSITORY_ROOT="$PWD/repos" SCRAPYARD_DATA_DIR="$PWD/data" \
+  SCRAPYARD_WEB_URL=http://127.0.0.1:3080 npm start
+```
+
+In a second terminal run `npm run start:web` and open
+[the Web workspace](http://127.0.0.1:3080/workspaces). For live development use
+`npm run dev:web`. See [Web setup](apps/chat-ui/README.md) for TLS and testing.
+
+Start a conversation, attach a project later or resume a session from VS Code.
+The [client MVP review](docs/client-mvp.md) maps monitor controls to both clients.
+Each project session UUID is the chat ID. The board uses the same Harness API for
+Plan/Act, agent runs, immutable checkpoint diffs and old/new line comments.
+**Send to agent** submits a saved comment as steering.
+
+Set `SCRAPYARD_URL` in the frontend to the private Harness endpoint
+(default `http://127.0.0.1:8080`). Set `SCRAPYARD_WEB_URL`
+on the Harness server to redirect its root to the frontend. The original live
+monitor remains available at `/monitor`. The frontend reads session data
+through the Harness API. The same SQLite event store provides chat history for both Web and VS Code. MongoDB is unnecessary for the workspace build.
+
+The Web workspace subscribes to authenticated server-sent events. The VS Code
+extension subscribes to the same committed session events over WebSocket.
+Keep both clients open to see chat messages and task progress as they arrive.
+On a new browser profile, open the workspace and approve its pairing code
+once in VS Code. The Web client enters the requested conversation
+automatically. Device authorization survives client and service restarts.
+Use **忘記此瀏覽器** to revoke the current device. A year of inactivity or
+clearing the browser's site data also requires pairing again. Previous
+in-memory browser logins require one new pairing when upgrading.
+From a shell on the server, the equivalent approval command is
+`node packages/server/dist/cli.js approve-web --database <database-path> <code>`.
+
+With `SCRAPYARD_CONTINUOUS_ENABLED=true`, approving a plan makes its pending
+tasks eligible for the server runner, including after both clients disconnect.
+Check `continuousRunner` at `/health`. Keep the Harness service, SQLite data
+directory and worktrees on persistent storage. Tasks requiring user approval
+or a VS Code capability still require that input or device.
+
+The single-host deployment is intended for a trusted team with shared project
+visibility. Each session has a Git worktree on the server. Build and test
+processes run with the service account's OS permissions. For untrusted projects
+or private tenants, provision separate execution environments and enforce
+project membership on every API and subscription.

@@ -3,12 +3,52 @@
 ## Project
 
 `scrapyard-harness` is an Apache-2.0, all-TypeScript monorepo for durable,
-isolated coding-agent sessions. Public agent projects are reference material
-only; do not copy upstream source, prompts, patches, or generated output.
+isolated coding-agent sessions. Maintain the primary web client directly in
+`apps/chat-ui` on the same branch as Harness. Importing, building, modifying
+and distributing the relevant parts of Hugging Face Chat UI
+(https://github.com/huggingface/chat-ui) in this workspace is authorized.
+Keep the UI under Apache-2.0, retain upstream attribution and license notices,
+identify modified files, and record the upstream revision in `NOTICE.scrapyard`
+and `references/upstreams.yaml`. Respect individual dependency and asset
+licenses. Vibe Kanban, Orca and other public agent projects remain
+reference material only. Do not copy their source, prompts, patches or generated
+output. Implement their workflow concepts independently.
+
+## Clients and connections
+
+- Keep one Harness conversation ID for the Web chat, the VS Code chat and the
+  coding session. A conversation can acquire a repository after it starts.
+  The server owns execution and the event history when all clients disconnect.
+- Use GitHub Copilot Chat as the interaction reference for the IDE session
+  list, conversation, composer and task progress. Use stable VS Code views,
+  commands and diff editors. The Scrapyard extension connects to Harness over
+  WebSocket. The Web workspace uses Harness events over SSE.
+- Pair a browser once per profile and Harness installation. Keep the scoped,
+  revocable device grant in SQLite as a hash and the device credential in an
+  HttpOnly cookie. Reopening either client, switching projects or restarting
+  services must preserve a valid authorization. Keep the no-token pairing
+  path available for local development.
+- Remember IDE connection credentials in VS Code SecretStorage for the chosen
+  server. Connection approval and Plan/Act or local tool approvals are separate.
+
+- Maintain shared conversation labels, workflow states, semantic colors and code
+  captions in `packages/client`. Both clients consume the package exports
+  `@scrapyard/client/presentation` and `@scrapyard/client/presentation.css`.
+  Keep a single source for these files and one root npm lockfile.
+- Keep human turns in the transcript. Show decisions and blocked or terminal
+  outcomes next to it. Diagnostics are opt-in. A background event must preserve
+  the current draft, focus, scroll position and expanded code blocks.
+- In `apps/chat-ui`, route both conversation entry points through `ChatLayout` and
+  upstream `ChatWindow`. Connect the Harness transcript and project controls
+  through its workspace adapter. Preserve upstream navigation, the composer,
+  the Markdown renderer and code tools. Inspect Microsoft's current VS Code
+  workbench and Copilot extension for interaction patterns. Keep IDE
+  integration on stable extension APIs.
 
 ## Required workflow
 
 - Run `npm run precommit` locally before any push.
+- For Web UI changes also run `npm run test:web:browser` with Playwright Chromium.
 - Do not use GitHub Actions as an iterative lint/test loop.
 - Keep the Server, Client, Kernel, Plugins, Protocol, and VS Code packages
   separated; shared transport types belong in `@scrapyard/protocol`.
