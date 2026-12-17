@@ -1,7 +1,14 @@
 import type { AgentDefinition, ExecutionProfile } from "@scrapyard/protocol";
 
 export type ToolBundleName =
-  "refactor" | "git-forensics" | "github" | "goals" | "reasoning" | "interactive-shell" | "mcp";
+  | "rename"
+  | "refactor"
+  | "git-forensics"
+  | "github"
+  | "goals"
+  | "reasoning"
+  | "interactive-shell"
+  | "mcp";
 
 export type ToolRouteInput = {
   definition: AgentDefinition;
@@ -63,6 +70,7 @@ const VERIFIER_CORE_TOOLS = [
 ] as const;
 
 const BUNDLE_TOOLS: Record<ToolBundleName, readonly string[]> = {
+  rename: ["lsp_refactor"],
   refactor: ["ast_rewrite", "lsp_refactor", "filesystem.move"],
   "git-forensics": [
     "git.status",
@@ -84,7 +92,27 @@ const BUNDLE_TOOLS: Record<ToolBundleName, readonly string[]> = {
   mcp: ["mcp.search_tools", "mcp.call"],
 };
 
-const REFACTOR_PATTERN = /\b(rename|refactor|move|migrate|rewrite|codemod|extract|reorganize)\b/i;
+const REFACTOR_PATTERN = /\b(refactor|move|migrate|rewrite|codemod|extract|reorganize)\b/i;
+const RENAME = /(?<![.\w])rename\b(?!\s*\(|\.\w)|重新命名|更名|改名/gi;
+const RESTRICT_RENAME =
+  /(?:不要|請勿|禁止|不得|(?<![類識個])別|避免|無需|不必|不用|不需(?:要)?|僅解釋|只解釋|如何|怎麼|\b(?:do\s+not|don['’]t|never|without|avoid|explain|how\s+(?:to|do|can|would)))\s*[^,，。!！?？\n]{0,48}$/i;
+
+// A test description can mention renames without asking the coder to perform
+// one. Only inspect task instructions, ignoring quoted code and member calls.
+function renameIntent(input: ToolRouteInput): "refactor" | "rename" | undefined {
+  let requested: "refactor" | "rename" | undefined;
+  for (const instruction of [input.objective, input.taskTitle, ...(input.steering ?? [])]) {
+    const prose = instruction.replace(/\x60{3}[\s\S]*?\x60{3}|\x60[^\x60\n]*\x60/g, " ");
+    for (const match of prose.matchAll(RENAME)) {
+      if (RESTRICT_RENAME.test(prose.slice(0, match.index))) return undefined;
+      // Preserve the existing English tool bundle. For a new Chinese intent
+      // expose only the existing symbol refactoring tool.
+      if (/^rename$/i.test(match[0])) requested = "refactor";
+      else requested ??= "rename";
+    }
+  }
+  return requested;
+}
 const GIT_PATTERN = /\b(git|commit|blame|history|bisect|regression|branch|diff|changelog)\b/i;
 const GITHUB_PATTERN = /\b(github|pull request|\bpr\b|issue\s*#?\d+|ci checks?)\b/i;
 const GOALS_PATTERN = /\b(sub-?goal|goal mode|living goal|revise goal|acceptance criteria)\b/i;
@@ -138,9 +166,9 @@ export class ToolRouter {
     ].join("\n");
 
     const bundles: ToolBundleName[] = [];
-    if (REFACTOR_PATTERN.test(corpus)) {
-      bundles.push("refactor");
-    }
+    const rename = renameIntent(input);
+    if (REFACTOR_PATTERN.test(corpus) || rename === "refactor") bundles.push("refactor");
+    else if (rename) bundles.push(rename);
     if (GIT_PATTERN.test(corpus)) {
       bundles.push("git-forensics");
     }

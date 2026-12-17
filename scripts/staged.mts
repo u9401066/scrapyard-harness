@@ -91,6 +91,25 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     for (const test of smokeTests) tests.add(test);
     device = true;
   }
+  if (
+    milestone ||
+    paths.some((path) =>
+      /^(?:packages\/kernel\/src\/|packages\/server\/(?:src\/(?:agents\/(?:multi-agent|tool-router)|goals\/service|plugins\/lsp-verify|model\/(?:openai-agent|router|types))|tests\/live-rename)\.ts$|docs\/evidence\/.*\.jsonl$|scripts\/(?:evidence\.test|failure-evidence|rename-score)\.mts$)/.test(
+        path,
+      ),
+    )
+  ) {
+    tests.add("packages/server/tests/failure-evidence.test.ts");
+    tests.add("packages/server/tests/rename-routing.test.ts");
+    tooling = true;
+  }
+  if (paths.includes("packages/server/src/model/openai-agent.ts")) {
+    tests.add("packages/server/tests/hardening-regressions.test.ts");
+  }
+  if (paths.some((path) => /\/agents\/tool-router\.ts$|\/plugins\/lsp-verify\.ts$/.test(path))) {
+    tests.add("packages/server/tests/v05-adaptive-harness.test.ts");
+    tests.add("packages/server/tests/code-mutate.test.ts");
+  }
   if (allPorts) {
     tests.add(ideBrowserTest);
     tests.add(sideChatTest);

@@ -2,6 +2,10 @@
 
 **把好用的開源零件組起來，先讓一條工作流程跑通。用它做事，遇到缺口就補 patch，再用測試把功能留下來。**
 
+**Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。**
+
+v0.12.2 的真實模型改名測試，第一輪 6 組都通過，換種子後卻有 1 組失敗。修補後重跑，兩組各完成 12/12。加入 LSP 的一組少了 12 次工具執行錯誤，但有 17 次回覆含未知工具，比基準多 3 次。[查看逐題結果與重現方法](docs/failure-evidence.md) · [離線回歸案例](packages/server/tests/failure-evidence.test.ts)
+
 Scrapyard is a local-first TypeScript harness for coding agents. Start a conversation on
 the Web, continue in VS Code and review a patch on your phone. The server keeps the
 session running when you close every client.

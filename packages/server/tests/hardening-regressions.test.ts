@@ -159,6 +159,7 @@ describe("P0/P1 architectural hardening regressions", () => {
     });
     const model = new OpenAICompatibleAgentModel("https://example.test/v1", "test", "test", 5);
     const name = "code_search.search";
+    const rejected = vi.fn();
     const step = await model.step(
       {
         name: "coder",
@@ -180,7 +181,14 @@ describe("P0/P1 architectural hardening regressions", () => {
         artifacts: { requiresWorkspaceEdit: true },
       },
       [{ name, group: "search", description: "Search the assigned worktree", readOnly: true }],
+      undefined,
+      rejected,
     );
+    expect(rejected).toHaveBeenCalledExactlyOnceWith({
+      kind: "invalid-response",
+      attempt: 1,
+      limit: 3,
+    });
     expect(requests).toHaveLength(2);
     expect(requests[1]).not.toHaveProperty("tools");
     expect(step.step).toMatchObject({

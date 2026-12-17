@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, lstatSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
+import { type CheckAttempt, saveCheckFailure } from "./failure-evidence.mts";
 import { checkPorts, selectPortTests } from "./ports.mts";
 import { ideBrowserTest, selectChecks } from "./staged.mts";
 
@@ -11,6 +12,27 @@ function git(...args: string[]) {
 const webOnly = process.argv.includes("--web");
 const smokeOnly = process.argv.includes("--smoke");
 const staged = !webOnly && !smokeOnly;
+const attempt: CheckAttempt = {
+  command: webOnly ? "test:web:browser" : smokeOnly ? "smoke" : "precommit",
+  stage: "staged selection",
+  exitCode: null,
+  targets: [],
+  diagnostic: "",
+};
+// Monitor failures without consuming them or changing the hook exit status.
+process.once("uncaughtExceptionMonitor", (error) => {
+  try {
+    if ("status" in error && typeof error.status === "number") attempt.exitCode = error.status;
+    const detail = ["stdout" in error ? error.stdout : "", "stderr" in error ? error.stderr : ""]
+      .filter((value) => typeof value === "string" && value)
+      .join("\n");
+    attempt.diagnostic ||= detail || error.message;
+    const file = saveCheckFailure(process.cwd(), attempt);
+    console.error("Local failure evidence", "data/failures/" + basename(file));
+  } catch {
+    console.error("Unable to save local failure evidence. The original check still failed.");
+  }
+});
 const paths = staged ? git("diff", "--cached", "--name-only", "--no-renames", "-z") : [];
 const files = staged
   ? git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACMRT", "-z")
@@ -21,6 +43,20 @@ const env = { ...process.env };
 for (const key of git("rev-parse", "--local-env-vars").join("").trim().split("\n")) delete env[key];
 
 function check(label: string, command: string, args: string[], cwd = process.cwd()) {
+  attempt.stage = label.startsWith("plugins/")
+    ? "plugin validation"
+    : label.startsWith("Chromium ")
+      ? "Chromium"
+      : label.startsWith("smoke and affected tests")
+        ? "package tests"
+        : label;
+  attempt.targets =
+    attempt.stage === "package tests"
+      ? selected.tests.map((path) => basename(path))
+      : attempt.stage === "Chromium"
+        ? selected.flows
+        : [];
+  attempt.exitCode = null;
   console.log("Checking", label);
   const result = spawnSync(command, args, {
     cwd,
@@ -30,6 +66,8 @@ function check(label: string, command: string, args: string[], cwd = process.cwd
   });
   if (result.error) throw result.error;
   if (result.status !== 0) {
+    attempt.exitCode = result.status;
+    attempt.diagnostic = result.stdout + "\n" + result.stderr;
     console.error(
       (result.stdout + "\n" + result.stderr).trim().split("\n").slice(-32).join("\n").slice(-4200),
     );
@@ -53,6 +91,7 @@ for (const path of files) {
 }
 delete env.SCRAPYARD_PORT_CASES;
 if (staged && (selected.smoke || paths.includes("apps/chat-ui/src/lib/orca-mobile/README.md"))) {
+  attempt.stage = "port inventory";
   const required = selectPortTests(selected, paths, checkPorts(dirty));
   if (required.length) env.SCRAPYARD_PORT_CASES = required.join(",");
   for (const path of [...selected.tests, "apps/chat-ui/scripts/port-coverage.ts"]) {
@@ -79,6 +118,7 @@ if (webOnly || selected.flows.length || env.SCRAPYARD_IDE_FLOWS) {
     env.LD_LIBRARY_PATH = [libraryPath, env.LD_LIBRARY_PATH].filter(Boolean).join(":");
 }
 if (!webOnly) {
+  attempt.stage = "staged diff";
   if (staged) git("diff", "--cached", "--check");
   const code = files.filter(
     (path) => /\.(?:[mc]?[jt]s|json|md|css)$/.test(path) && path !== "package-lock.json",
@@ -113,6 +153,7 @@ if (!webOnly) {
       "--test",
       "scripts/development.test.mts",
       "scripts/ports.test.mts",
+      "scripts/evidence.test.mts",
     ]);
   }
   if (selected.tests.length || selected.plugins.length) {
@@ -127,6 +168,7 @@ if (!webOnly) {
   for (const dir of selected.plugins.filter((dir) => existsSync(dir))) {
     check(dir, tool("tsx"), ["packages/plugins/src/validate-cli.ts", dir]);
   }
+  attempt.stage = "selected test files";
   const tests = selected.tests;
   for (const path of tests) {
     if (!existsSync(path) || !lstatSync(path).isFile())

@@ -35,6 +35,8 @@
     "lint": "biome check . && npm run lint --workspace @scrapyard/chat-ui",
     "format": "biome check --write . && npm run format --workspace @scrapyard/chat-ui",
     "plugins:validate": "tsx packages/plugins/src/validate-cli.ts plugins",
+    "eval:score": "node --experimental-strip-types scripts/rename-score.mts",
+    "eval:rename": "tsx packages/server/tests/live-rename.ts",
     "ports:check": "node --experimental-strip-types scripts/ports.mts",
     "precommit": "node --experimental-strip-types scripts/precommit.mts",
     "smoke": "node --experimental-strip-types scripts/precommit.mts --smoke",

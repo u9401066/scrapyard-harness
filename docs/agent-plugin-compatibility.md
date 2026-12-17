@@ -133,6 +133,13 @@ missing names and mismatched groups, read-only flags or implementation IDs.
 It does not check the reverse mapping or role parity. Runtime tool access
 depends on the selected agent, task route, scoped bus and tool policy.
 
+Starting with v0.12.2, declare every required tool in the agent's `toolNames`.
+An omitted list defaults to an empty array. Both task scheduling and subgoal
+verification pass an empty selection through to PluginBus, which grants no
+tools. A direct bus caller that omits the scope's `toolNames` still receives
+the tools allowed by its groups and role. The agent layer always supplies
+the selected list.
+
 ## Conformance command
 
 ```sh

@@ -8,10 +8,17 @@ import { ModelError } from "../errors.js";
 import type { DeltaBus } from "../http/delta-bus.js";
 import { type AgentMessageCodec, createToonCodec } from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
-import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "./types.js";
+import type {
+  AgentModel,
+  AgentStepGeneration,
+  AgentToolDescriptor,
+  RejectionListener,
+} from "./types.js";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_REPAIR_ATTEMPTS = 2;
+class UnknownToolError extends Error {}
+class MissingEditError extends Error {}
 
 const toolCallSchema = z
   .object({
@@ -115,6 +122,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     turn: KernelTurn,
     tools: readonly AgentToolDescriptor[],
     signal?: AbortSignal,
+    onRejected?: RejectionListener,
   ): Promise<AgentStepGeneration> {
     const encodedToDescriptor = new Map<string, AgentToolDescriptor>();
     const nameToDescriptor = new Map<string, AgentToolDescriptor>();
@@ -222,20 +230,9 @@ export class OpenAICompatibleAgentModel implements AgentModel {
           typeof step.artifact?.patch !== "string" &&
           !/^diff --git /m.test(step.content)
         ) {
-          if (!textTools && attempt < MAX_REPAIR_ATTEMPTS) {
-            textTools = true;
-            messages.push({ role: "assistant", content: sanitizedMessage?.content ?? "" });
-            messages.push({
-              role: "user",
-              content:
-                'The Harness received no edits or tool calls. Work only from the supplied task and server observations. Return a fenced unified Git diff starting with diff --git if you have the source. Otherwise request one Harness tool as JSON {"type":"tool","call":{"name":"...","arguments":{}}}. The server executes it. Available functions: ' +
-                JSON.stringify(openAiTools.map((tool) => tool.function)) +
-                "\nOriginal task and server evidence:\n" +
-                messages[1]?.content,
-            });
-            continue;
-          }
-          throw new Error("A coder finishing before using Harness tools must return the patch");
+          throw new MissingEditError(
+            "A coder finishing before using Harness tools must return the patch",
+          );
         }
         return {
           step,
@@ -245,8 +242,42 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         };
       } catch (error) {
         lastError = errorMessage(error);
+        onRejected?.({
+          kind: error instanceof UnknownToolError ? "unknown-tool" : "invalid-response",
+          attempt: attempt + 1,
+          limit: MAX_REPAIR_ATTEMPTS + 1,
+        });
         if (attempt === MAX_REPAIR_ATTEMPTS) {
           break;
+        }
+        if (error instanceof MissingEditError && !textTools) {
+          textTools = true;
+          messages.push({ role: "assistant", content: sanitizedMessage?.content ?? "" });
+          messages.push({
+            role: "user",
+            content:
+              'The Harness received no edits or tool calls. Work only from the supplied task and server observations. Return a fenced unified Git diff starting with diff --git if you have the source. Otherwise request one Harness tool as JSON {"type":"tool","call":{"name":"...","arguments":{}}}. The server executes it. Available functions: ' +
+              JSON.stringify(openAiTools.map((tool) => tool.function)) +
+              "\nOriginal task and server evidence:\n" +
+              messages[1]?.content,
+          });
+          continue;
+        }
+        if (error instanceof UnknownToolError) {
+          const names = forceAnswerNow ? [] : [...encodedToDescriptor.keys()];
+          messages.push({
+            role: "user",
+            content:
+              "The requested tool was unavailable. No call from that response was executed. " +
+              "Use an exact declared function name from " +
+              JSON.stringify(names) +
+              ". " +
+              (names.includes("lsp_refactor")
+                ? 'For a symbol rename call lsp_refactor with action "rename_symbol" in its arguments. '
+                : "") +
+              "If the task cannot be completed with these functions, report the limitation.",
+          });
+          continue;
         }
         messages.push({
           role: "assistant",
@@ -769,11 +800,21 @@ function parseAgentStep(
 ): KernelStep {
   const nativeCalls = message?.tool_calls;
   if (nativeCalls && nativeCalls.length > 0) {
-    const parsedCalls = nativeCalls.slice(0, 8).map((nativeCall) => {
+    // Never accept a partial batch that hides an unknown call beyond the limit.
+    if (nativeCalls.length > 8) {
+      if (
+        nativeCalls.some(
+          ({ function: fn }) => !encodedToDescriptor.has(fn.name) && !nameToDescriptor.has(fn.name),
+        )
+      )
+        throw new UnknownToolError("unknown tool name");
+      throw new Error("Send at most eight tool calls in one response");
+    }
+    const parsedCalls = nativeCalls.map((nativeCall) => {
       const rawName = nativeCall.function.name;
       const descriptor = encodedToDescriptor.get(rawName) ?? nameToDescriptor.get(rawName);
       if (!descriptor) {
-        throw new Error(`unknown tool name ${JSON.stringify(rawName)}`);
+        throw new UnknownToolError("unknown tool name");
       }
       return {
         id: ensureUuid(nativeCall.id),
@@ -802,7 +843,7 @@ function parseAgentStep(
     if (extracted.type === "tool" && isRecord(extracted.call)) {
       const rawName = typeof extracted.call.name === "string" ? extracted.call.name : "";
       const descriptor = nameToDescriptor.get(rawName) ?? encodedToDescriptor.get(rawName);
-      if (!descriptor) throw new Error(`unknown tool name ${JSON.stringify(rawName)}`);
+      if (!descriptor) throw new UnknownToolError("unknown tool name");
       return kernelStepSchema.parse({
         type: "tool",
         call: {

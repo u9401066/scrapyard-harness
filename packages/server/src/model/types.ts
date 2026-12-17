@@ -1,5 +1,10 @@
 import type { KernelTurn } from "@scrapyard/kernel";
-import type { AgentDefinition, KernelStep, PlanSpec } from "@scrapyard/protocol";
+import type {
+  AgentDefinition,
+  KernelStep,
+  ModelResponseRejection,
+  PlanSpec,
+} from "@scrapyard/protocol";
 
 export type PlanGeneration = {
   plan: PlanSpec;
@@ -28,6 +33,8 @@ export type AgentStepGeneration = {
   completionTokens: number;
 };
 
+export type RejectionListener = (rejection: ModelResponseRejection) => void;
+
 export interface AgentModel {
   readonly modelId: string;
   step(
@@ -35,5 +42,6 @@ export interface AgentModel {
     turn: KernelTurn,
     tools: readonly AgentToolDescriptor[],
     signal?: AbortSignal,
+    onRejected?: RejectionListener,
   ): Promise<AgentStepGeneration>;
 }

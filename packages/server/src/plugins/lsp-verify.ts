@@ -25,7 +25,7 @@ export function registerLspVerifyPlugin(bus: PluginBus, service: LspVerifyServic
         implementation: "scrapyard.lsp_verify.refactor",
         group: "lsp",
         description:
-          "Rename a symbol, organize imports, or apply one compiler quick fix using deterministic edits",
+          "Rename a symbol, organize imports, or apply one compiler quick fix using deterministic edits. For a TypeScript/JavaScript rename, use rename_symbol with the zero-based line and character on the declaration identifier and newName. One call updates linked references across files.",
         readOnly: false,
         roles: ["coder"],
         inputSchema: z.toJSONSchema(lspRefactorInputSchema) as Record<string, unknown>,

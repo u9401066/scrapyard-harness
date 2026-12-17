@@ -18,6 +18,21 @@ Harness API, device pairing and approval policies in charge of execution.
 Other Orca code, Vibe Kanban and other public agent projects remain reference
 material only. Do not copy their source, prompts, patches or generated output.
 
+## Learn from failures
+
+Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。
+
+- Record the failing revision, minimal input, expected outcome and observed
+  result. Keep the original failed attempt when retries succeed. Reduce
+  reproducible defects to offline regression tests before closing the fix.
+- Keep pre-commit evidence under ignored `data/failures/`. Preserve kernel
+  failure events in the original run. Never publish raw prompts, tool input,
+  endpoint details, credentials, private code or exception text as evidence.
+- For model comparisons, use paired synthetic fixtures, separate exact edits
+  from completed runs, and report errors, regressions, latency and token cost.
+  See `docs/failure-evidence.md`. Use an approved endpoint for live comparisons.
+  Ordinary hooks use offline fixtures.
+
 ## Preserve capabilities across ports
 
 For every open-source component, dependency integration or independently

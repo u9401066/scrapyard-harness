@@ -8,7 +8,12 @@ import type { DeltaBus } from "../http/delta-bus.js";
 import type { AgentMessageCodec } from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
 import { OpenAICompatibleAgentModel } from "./openai-agent.js";
-import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "./types.js";
+import type {
+  AgentModel,
+  AgentStepGeneration,
+  AgentToolDescriptor,
+  RejectionListener,
+} from "./types.js";
 
 const harnessProfileSchema = z
   .object({
@@ -99,6 +104,7 @@ export class RoutedAgentModel implements AgentModel {
     turn: KernelTurn,
     tools: readonly AgentToolDescriptor[],
     signal?: AbortSignal,
+    onRejected?: RejectionListener,
   ): Promise<AgentStepGeneration> {
     const selected = this.modelForRoute(definition.modelRoute);
     const profile = this.profileForRoute(definition.modelRoute);
@@ -116,6 +122,6 @@ export class RoutedAgentModel implements AgentModel {
             },
           }
         : turn;
-    return selected.step(definition, enrichedTurn, boundedTools, signal);
+    return selected.step(definition, enrichedTurn, boundedTools, signal, onRejected);
   }
 }

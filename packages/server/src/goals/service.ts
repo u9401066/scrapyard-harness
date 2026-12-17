@@ -692,20 +692,16 @@ export class LivingGoalService {
       agentRunId: runId,
       role: definition.role,
       groups: definition.toolGroups,
-      ...(definition.toolNames.length > 0 ? { toolNames: definition.toolNames } : {}),
+      toolNames: definition.toolNames,
     };
     const tools = this.plugins.scoped(scope);
-    const allowlist = definition.toolNames.length > 0 ? new Set(definition.toolNames) : null;
-    const descriptors: AgentToolDescriptor[] = tools
-      .list()
-      .filter((tool) => !allowlist || allowlist.has(tool.name))
-      .map((tool) => ({
-        name: tool.name,
-        group: tool.group,
-        description: tool.description,
-        readOnly: tool.readOnly,
-        ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
-      }));
+    const descriptors: AgentToolDescriptor[] = tools.list().map((tool) => ({
+      name: tool.name,
+      group: tool.group,
+      description: tool.description,
+      readOnly: tool.readOnly,
+      ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
+    }));
 
     const usage = { promptTokens: 0, cachedTokens: 0, completionTokens: 0 };
     const started = performance.now();
@@ -716,6 +712,14 @@ export class LivingGoalService {
           turn,
           descriptors,
           stepSignal,
+          ({ kind, attempt, limit }) => {
+            this.store.appendEvent(sessionId, runId, "MODEL_RESPONSE_REJECTED", {
+              role: definition.role,
+              kind,
+              attempt,
+              limit,
+            });
+          },
         )) as AgentStepGeneration;
         usage.promptTokens += generation.promptTokens;
         usage.cachedTokens += generation.cachedTokens;
@@ -727,6 +731,15 @@ export class LivingGoalService {
     try {
       const outcome = await new MicroKernel(stepModel, tools, {
         maxSteps: 8,
+        onFailure: (failure) => {
+          this.store.appendEvent(sessionId, runId, "KERNEL_FAILURE", {
+            ...failure,
+            role: definition.role,
+            goalId: goal.id,
+            promptTokens: usage.promptTokens,
+            completionTokens: usage.completionTokens,
+          });
+        },
         ...(signal ? { signal } : {}),
       }).run({
         sessionId,

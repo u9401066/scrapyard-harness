@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { type KernelStep, kernelStepSchema, type ToolRequest } from "@scrapyard/protocol";
+import {
+  type KernelFailure,
+  type KernelStep,
+  kernelStepSchema,
+  type ToolRequest,
+} from "@scrapyard/protocol";
 
 export type ToolObservation = {
   callId: string;
@@ -44,6 +49,7 @@ export type KernelOptions = {
   doomLoopThreshold?: number;
   onBeforeStep?: (turn: KernelTurn) => Promise<string[] | undefined> | string[] | undefined;
   onStep?: (step: KernelStep, turn: KernelTurn) => void | Promise<void>;
+  onFailure?: (evidence: KernelFailure) => void | Promise<void>;
 };
 
 /**
@@ -66,18 +72,8 @@ export class MicroKernel {
     const consecutiveFailures = new Map<string, number>();
 
     for (let stepNumber = 1; stepNumber <= maxSteps; stepNumber += 1) {
-      if (this.options.signal?.aborted) {
-        throw new Error("kernel execution was aborted");
-      }
       const current: KernelTurn = { ...turn, observations, steering };
-      const incoming = await this.options.onBeforeStep?.(current);
-      if (incoming && incoming.length > 0) {
-        steering.push(...incoming);
-      }
-      const step = kernelStepSchema.parse(await this.model.next(current, this.options.signal));
-      if (this.options.signal?.aborted) {
-        throw new Error("kernel execution was aborted");
-      }
+      const step = await this.nextStep(current, stepNumber);
       await this.options.onStep?.(step, current);
       if (step.type === "final") {
         return {
@@ -117,7 +113,55 @@ export class MicroKernel {
         }
       }
     }
+    await this.failure("step-limit", maxSteps);
     throw new Error(`kernel exceeded ${maxSteps} steps without a final response`);
+  }
+
+  private failure(
+    kind: KernelFailure["kind"],
+    step: number,
+    tool: string | null = null,
+    priorFailures = 0,
+    error?: unknown,
+  ) {
+    const code = error instanceof Error ? ("code" in error ? error.code : error.name) : null;
+    const evidence: KernelFailure = {
+      kind,
+      step,
+      limit: this.options.maxSteps ?? 24,
+      tool,
+      priorFailures,
+    };
+    if (
+      code === "ENOENT" ||
+      code === "EACCES" ||
+      code === "ETIMEDOUT" ||
+      code === "ZodError" ||
+      code === "PolicyViolationError" ||
+      code === "CheckpointError" ||
+      code === "HookError" ||
+      code === "ModelError"
+    )
+      evidence.code = code;
+    return this.options.onFailure?.(evidence);
+  }
+
+  private async nextStep(current: KernelTurn, index: number) {
+    const { signal } = this.options;
+    let phase: KernelFailure["kind"] = "before-step";
+    try {
+      if (signal?.aborted) throw new Error("kernel execution was aborted");
+      const incoming = await this.options.onBeforeStep?.(current);
+      if (incoming?.length) current.steering?.push(...incoming);
+      phase = "model-error";
+      const response = await this.model.next(current, signal);
+      if (signal?.aborted) throw new Error("kernel execution was aborted");
+      phase = "invalid-step";
+      return kernelStepSchema.parse(response);
+    } catch (error) {
+      await this.failure(signal?.aborted ? "aborted" : phase, index, null, 0, error);
+      throw error;
+    }
   }
 
   private async executeOne(
@@ -129,6 +173,8 @@ export class MicroKernel {
   ): Promise<ToolObservation> {
     const callId = call.id || randomUUID();
     if (!this.tools.has(call.name)) {
+      // An unregistered name is arbitrary model text.
+      await this.failure("unavailable", stepIndex);
       return {
         callId,
         name: call.name,
@@ -142,6 +188,7 @@ export class MicroKernel {
     const fingerprint = `${call.name}:${stableJson(call.arguments)}`;
     const priorFailures = consecutiveFailures.get(fingerprint) ?? 0;
     if (priorFailures >= doomLoopThreshold) {
+      await this.failure("repeat-blocked", stepIndex, call.name, priorFailures);
       return {
         callId,
         name: call.name,
@@ -165,6 +212,7 @@ export class MicroKernel {
       };
     } catch (error) {
       consecutiveFailures.set(fingerprint, priorFailures + 1);
+      await this.failure("tool-error", stepIndex, call.name, priorFailures, error);
       return {
         callId,
         name: call.name,

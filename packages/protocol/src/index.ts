@@ -55,6 +55,7 @@ export const eventTypeSchema = z.enum([
   "SESSION_PAUSED",
   "SESSION_RESUMED",
   "MODEL_REQUESTED",
+  "MODEL_RESPONSE_REJECTED",
   "PLAN_CREATED",
   "PLAN_APPROVED",
   "PLAN_REJECTED",
@@ -86,6 +87,7 @@ export const eventTypeSchema = z.enum([
   "TASK_CLAIMED",
   "SUBAGENT_DISPATCHED",
   "SUBAGENT_RESULT",
+  "KERNEL_FAILURE",
   "REPAIR_ATTEMPTED",
   "ESCALATED",
   "CONTEXT_PROJECTED",
@@ -544,6 +546,39 @@ export const kernelStepSchema = z.discriminatedUnion("type", [
     .strict(),
 ]);
 export type KernelStep = z.infer<typeof kernelStepSchema>;
+
+export type ModelResponseRejection = {
+  kind: "unknown-tool" | "invalid-response";
+  attempt: number;
+  limit: number;
+};
+
+// A failed attempt can be followed by a successful step in the same run.
+// Deliberately exclude tool arguments, model output and arbitrary exception text.
+export type KernelFailure = {
+  kind:
+    | "tool-error"
+    | "unavailable"
+    | "repeat-blocked"
+    | "step-limit"
+    | "model-error"
+    | "invalid-step"
+    | "aborted"
+    | "before-step";
+  step: number;
+  limit: number;
+  tool: string | null;
+  priorFailures: number;
+  code?:
+    | "ENOENT"
+    | "EACCES"
+    | "ETIMEDOUT"
+    | "ZodError"
+    | "PolicyViolationError"
+    | "CheckpointError"
+    | "HookError"
+    | "ModelError";
+};
 
 export const jsonRpcRequestSchema = z
   .object({
