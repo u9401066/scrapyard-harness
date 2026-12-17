@@ -86,5 +86,7 @@ git clone --no-local . "$SCRAPYARD_REPOSITORY_ROOT/scrapyard-harness"
 
 從 `5ecadad` 開始驗證時，專案管理 API 回傳 404。開發中的第一版在部分抓取失敗後仍能按下開工，且重新啟動後沒有失敗紀錄。使用本機暫存遠端製造無法連線的情況後，增加逐庫結果、失敗重試與寫回 SQLite 的測試。每次實際抓取會追加 repo、分支、上游名稱、時間和安全的結果摘要，不保存遠端網址或 Git 錯誤原文。
 
+在桌面版實測三庫同步時，失敗訊息讓重試按鈕的下緣落在固定操作列後方。以 360 × 710 視窗重現後，將按鈕移到結果旁，並用瀏覽器點位檢查保護可按範圍。
+
 - [伺服器回歸](../packages/server/tests/projects.test.ts) 核對權限、分支、版本、失敗重啟、群組衝突和未提交修改。
 - [Chromium 回歸](../apps/chat-ui/src/lib/components/ScrapyardProjects.svelte.test.ts) 核對空目錄引導、建置草稿、同步確認與部分失敗。執行 `npm run test:web:browser` 可重跑瀏覽器流程。

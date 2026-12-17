@@ -439,14 +439,7 @@
 				{/each}
 			</div>
 			<p class="hint">狀態依上次抓取的版本計算。同步只更新追蹤分支，保留本機修改與既有對話。</p>
-			{#if failedSelection.length}
-				<button
-					onclick={() => {
-						retrySync = true;
-						confirm = "sync";
-					}}><Refresh />重試失敗項目</button
-				>
-			{/if}
+
 			{#if opened.length}<div class="links">
 					已建立 {#each opened as item}<button
 							class="subtle"
@@ -593,8 +586,20 @@
 		{/if}
 	</div>
 	<footer>
-		{#if error}<p role="alert" class="warning">{error}</p>{/if}
-		{#if busy || notice}<p role="status">{busy || notice}</p>{/if}
+		<div class="feedback">
+			<div>
+				{#if error}<p role="alert" class="warning">{error}</p>{/if}
+				{#if busy || notice}<p role="status">{busy || notice}</p>{/if}
+			</div>
+			{#if tab === "repos" && failedSelection.length && !busy && !confirm}
+				<button
+					onclick={() => {
+						retrySync = true;
+						confirm = "sync";
+					}}><Refresh />重試失敗項目</button
+				>
+			{/if}
+		</div>
 		{#if confirm === "save"}
 			<div class="actions">
 				<input
@@ -973,6 +978,21 @@
 		overflow: auto;
 		max-height: 42%;
 		flex-shrink: 0;
+	}
+	.feedback {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+	.feedback div {
+		min-width: 0;
+		max-height: 90px;
+		overflow: auto;
+	}
+	.feedback button {
+		flex-shrink: 0;
+		margin-bottom: 8px;
 	}
 	.actions {
 		justify-content: flex-end;

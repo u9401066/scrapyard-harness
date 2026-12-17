@@ -110,7 +110,14 @@ it("[projects.manage] confirms a group fetch, retries only failed repos and open
 	await button("確認抓取").click();
 	await expect.element(page.getByRole("alert")).toHaveTextContent("抓取失敗");
 	await expect.element(button("開啟 2 個專案")).toBeDisabled();
-	await button("重試失敗項目").click();
+	await page.viewport(360, 710);
+	const retry = button("重試失敗項目");
+	await expect.element(retry).toBeVisible();
+	const bounds = retry.element().getBoundingClientRect();
+	expect(
+		document.elementFromPoint(bounds.x + bounds.width / 2, bounds.bottom - 3)?.closest("button"),
+	).toBe(retry.element());
+	await retry.click();
 	await button("確認抓取").click();
 	await expect.element(button("開啟 2 個專案")).toBeEnabled();
 	expect(requests[2]?.body).toEqual({
