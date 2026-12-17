@@ -18,8 +18,8 @@
 		"test:browser": "svelte-kit sync && vitest run --reporter=default --reporter=./scripts/port-coverage.ts"
 	},
 	"dependencies": {
-		"@scrapyard/client": "0.12.0",
-		"@scrapyard/protocol": "0.12.0",
+		"@scrapyard/client": "0.12.1",
+		"@scrapyard/protocol": "0.12.1",
 		"@huggingface/inference": "4.13.23",
 		"@polka/compression": "1.0.0-next.28",
 		"@zumer/snapdom": "2.23.1",
