@@ -8,6 +8,7 @@ import type {
   PortableMcpServer,
   ToolScope,
 } from "@scrapyard/plugins";
+import { HARNESS_VERSION } from "@scrapyard/protocol";
 import { z } from "zod";
 import type { ExternalCapabilityProvider } from "../plugins/core-plugins.js";
 
@@ -311,7 +312,7 @@ export class McpHub implements ExternalCapabilityProvider {
     const transport = await this.transport(server);
     const client = new Client({
       name: "scrapyard-harness",
-      version: "0.9.0",
+      version: HARNESS_VERSION,
     });
     try {
       await client.connect(transport);

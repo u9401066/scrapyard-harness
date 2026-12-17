@@ -95,8 +95,8 @@ name/group/read-only contract is registered.
 ## Conformance command
 
 ```sh
-npm run plugins:validate
+npm run precommit
 ```
 
-The command is part of `npm run precommit` and validates repository plugin
-packages plus project Agent Skills.
+Stage the plugin changes first. The hook selects the affected plugin
+directories and validates their packages and project Agent Skills.

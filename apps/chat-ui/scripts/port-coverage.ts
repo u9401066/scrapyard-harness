@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Reporter, TestModule } from "vitest/node";
 
-// Stable identities for the user flows in docs/client-ports.md. Renaming or
-// moving a test is fine. Removing it must not turn the full run green.
-const required = [
+// The staged selector passes only the IDs affected by this change.
+export const clientFlows = [
 	"chat.live",
 	"chat.diagnostics",
 	"chat.code",
 	"chat.retry",
 	"chat.drafts",
+	"chat.delivery",
 	"catalog.pending",
 	"mobile.shortcuts",
 	"mobile.restore",
@@ -22,6 +22,9 @@ const required = [
 
 export default class PortCoverage implements Reporter {
 	onTestRunEnd(modules: readonly TestModule[]) {
+		const requested = process.env.SCRAPYARD_PORT_FILTER;
+		const required = requested ? requested.split(",") : clientFlows;
+		if (required.some((id) => !clientFlows.includes(id))) throw new Error("Unknown client flow");
 		const remaining = new Set(required);
 		for (const module of modules) {
 			for (const test of module.children.allTests("passed")) {

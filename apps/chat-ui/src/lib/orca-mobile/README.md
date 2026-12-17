@@ -29,8 +29,8 @@ Svelte, native dialogs, Pointer Events, the Visual Viewport API and CSS.
 Compare only the files listed here at a reviewed revision. Preserve attribution
 and inspect any dependency or license changes before porting the affected
 hunks. Update this table, `apps/chat-ui/NOTICE.scrapyard` and
-`references/upstreams.yaml`. Run `npm run test:web:browser` and
-`npm run precommit` from the root. Verify the license linked by the production
+`references/upstreams.yaml`. Stage the patch and use the local pre-commit
+hook to exercise affected browser flows. Verify the license linked by the production
 page matches the upstream file byte for byte.
 
 Harness still owns pairing, authorization, worktrees and project execution.

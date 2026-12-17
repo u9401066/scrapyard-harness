@@ -87,7 +87,7 @@ it("[chat.drafts] restores the correct draft and retry ID after switching chats"
 	await expect.element(draft).toHaveValue("另一份草稿");
 });
 
-it("clears a delivered background turn without deleting newer text or sharing drafts across mounts", () => {
+it("[chat.delivery] clears a delivered background turn without deleting newer text or sharing drafts across mounts", () => {
 	const cache = createComposerDrafts();
 	const retry = { id: "turn", text: "first", session: "one" };
 	cache.saveComposerDraft("one", { draft: "new", retry });

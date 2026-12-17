@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ToolScope } from "@scrapyard/plugins";
-import type { IdeQuery } from "@scrapyard/protocol";
+import { HARNESS_VERSION, type IdeQuery } from "@scrapyard/protocol";
 import {
   createMessageConnection,
   type MessageConnection,
@@ -175,7 +175,7 @@ export class StdioLspProvider implements LspProvider {
     try {
       await connection.sendRequest(InitializeRequest.type, {
         processId: process.pid,
-        clientInfo: { name: "scrapyard-harness", version: "0.9.0" },
+        clientInfo: { name: "scrapyard-harness", version: HARNESS_VERSION },
         rootUri: pathToFileURL(worktreePath).href,
         workspaceFolders: [
           { uri: pathToFileURL(worktreePath).href, name: path.basename(worktreePath) },

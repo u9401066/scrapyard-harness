@@ -5,9 +5,13 @@ license: Apache-2.0
 compatibility: Requires Node.js 24 or Node.js 22.17+, npm 11, Git, and Docker for container validation.
 metadata:
   project: scrapyard-harness
-  workflow: precommit-before-push
+  workflow: local-staged-precommit
 ---
 
 Read the root `AGENTS.md`, then use the narrowest package and task route. Keep Agent Plugins portable data in `plugin.json`, `skills/`, and `mcp.json`; keep prompts, agents, hooks, LSP providers, and DSH implementation mapping under `io.scrapyard.harness/`.
 
-Run `npm run precommit` before committing. Maintain the Apache-2.0 Hugging Face Chat UI derivative in `apps/chat-ui` per AGENTS.md and run `npm run test:web:browser` for UI changes. Keep selected Orca mobile UI and helper imports under MIT in `src/lib/orca-mobile` with provenance and license. Other public agent projects remain reference-only. Add a focused regression test for every plugin loader, scope, MCP transport, or UI contract change.
+Stage intended changes. Run `git hook run pre-commit` or `npm run precommit` locally. Keep the smoke tests and affected checks, including selected Chromium flows. Fix failures and report the actual scope. Reserve full CI for manual dispatch on important changes. Skip routine full suites, benchmarks and pre-push test loops.
+
+Close each usable feature milestone or completed fix batch with the local release procedure in CONTRIBUTING.md. Update versions, check release notes, push main and an annotated tag, then publish the matching GitHub Release. Use minor for features and patch for fixes. Leave intermediate commits and documentation changes untagged. No timers or CI dependency.
+
+Maintain the Apache-2.0 Hugging Face Chat UI derivative in `apps/chat-ui` per AGENTS.md. Keep selected Orca mobile UI and helper imports under MIT in `src/lib/orca-mobile` with provenance and license. Other public agent projects remain reference-only. Add a focused regression test for every plugin loader, scope, MCP transport, or UI contract change.

@@ -1,5 +1,6 @@
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { HARNESS_VERSION } from "@scrapyard/protocol";
 import { z } from "zod";
 import type { Services } from "../services.js";
 
@@ -7,7 +8,7 @@ export function createScrapyardMcpNodeHandler(services: Services) {
   const handler = createMcpHandler(() => {
     const server = new McpServer({
       name: "scrapyard-harness",
-      version: "0.9.0",
+      version: HARNESS_VERSION,
     });
 
     server.registerTool(

@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: Apache-2.0
+import { clientFlows } from "../apps/chat-ui/scripts/port-coverage.ts";
+
+// These suites use disposable SQLite databases, Git worktrees and loopback
+// sockets. No model endpoint, external service or production state is needed.
+export const smokeTests = [
+  "packages/kernel/tests/kernel.test.ts",
+  "packages/plugins/tests/plugin-bus.test.ts",
+  "packages/server/tests/policy.test.ts",
+  "packages/server/tests/event-store.test.ts",
+  "packages/server/tests/workflow.test.ts",
+  "packages/server/tests/rpc.test.ts",
+  "packages/vscode-client/tests/sidebar.test.ts",
+];
+
+const webRules: [RegExp, string][] = [
+  [
+    /PortFlows\.svelte\.test/,
+    "chat.drafts chat.delivery catalog.pending review.ranges review.batch review.limit",
+  ],
+  [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
+  [
+    /ScrapyardWorkspace|ChatLayout/,
+    "chat.live chat.drafts chat.retry catalog.pending review.ranges review.batch mobile.shortcuts mobile.restore",
+  ],
+  [
+    /Nav(Menu|ConversationItem)|MobileNav|workspace-updates/,
+    "catalog.pending chat.drafts mobile.shortcuts",
+  ],
+  [/composerDrafts|ChatInput|ChatWindow/, "chat.drafts chat.delivery chat.retry chat.live"],
+  [/Diagnostics|Operations/, "chat.diagnostics mobile.shortcuts"],
+  [/orca-mobile\/.*(tree|search|FilesSheet)/, "mobile.files"],
+  [/orca-mobile\/.*keyboard/, "mobile.keyboard"],
+  [/orca-mobile\/.*(Drawer|drawer|motion)/, "mobile.drawer mobile.shortcuts"],
+  [
+    /orca-mobile\/mobile\.svelte\.test/,
+    "mobile.shortcuts mobile.restore mobile.files mobile.keyboard mobile.drawer",
+  ],
+  [/orca-mobile\//, "mobile.shortcuts"],
+  [/presentation\.|CodeBlock|Markdown/, "chat.code chat.live"],
+];
+
+const serverRules: [RegExp, string][] = [
+  [/mcp\/|mcp-server/, "mcp-hub"],
+  [/\/lsp[-/]/, "lsp-provider"],
+  [/meta-harness/, "meta-harness"],
+  [/\/hooks\.ts|manifest-runtime|scrapyard\.manifest\.yaml|guard-sensitive-files/, "workflow"],
+  [/http\/workspace|web-access|ui-projection/, "workspace-review"],
+  [/http\/rpc/, "rpc"],
+  [/\/persistence\/continuous-runner/, "continuous-runner"],
+  [/store\/|persistence\//, "event-store"],
+  [/control\/|\/approvals\//, "v09-user-controls"],
+  [/\/goals\//, "v07-living-goals-and-acp"],
+  [/\/terminal\//, "smart-terminal"],
+  [/\/policy/, "policy"],
+  [/\/instructions/, "instructions"],
+  [/\/agents\/definitions/, "agent-definitions"],
+  [/\/agents\//, "multi-agent"],
+  [/\/context\//, "llama-context"],
+  [/\/plugins\/|\/skills\//, "dsh-tools"],
+  [/\/model\/|\/reasoning\//, "v08-streaming-reasoning-mcp"],
+  [/\/code-(mutate|hygiene|search)\//, ""],
+  [/\/code-review\/entity-merge/, "entity-merge"],
+  [/\/code-review\//, "structural-diff"],
+  [/\/http\//, "http"],
+];
+
+export function selectChecks(paths: string[], smokeOnly = false) {
+  const tests = new Set<string>(),
+    flows = new Set<string>(),
+    plugins = new Set<string>();
+  let tooling = false,
+    device = false,
+    version = false;
+  const milestone = paths.some((path) => /^releases\/v\d+\.\d+\.\d+\.md$/.test(path));
+  const smoke =
+    smokeOnly ||
+    milestone ||
+    paths.some((path) => !/\.(?:md|txt|png|jpg|svg)$/i.test(path) || path.startsWith("plugins/"));
+  if (smoke) {
+    for (const test of smokeTests) tests.add(test);
+    device = true;
+  }
+  if (milestone) {
+    tests.add("packages/server/tests/workspace-review.test.ts");
+    tests.add("packages/plugins/tests/agent-plugin.test.ts");
+    tooling = true;
+  }
+  const allFlows =
+    milestone ||
+    paths.some((path) =>
+      /^apps\/chat-ui\/(?:scripts\/port-coverage\.ts|package\.json|vitest\.config\.ts|vite\.config\.ts)$/.test(
+        path,
+      ),
+    );
+  if (allFlows) for (const id of clientFlows) flows.add(id);
+  for (const path of paths) {
+    if (
+      /^(scripts\/(.*\.mts|tsconfig\.json)|\.githooks\/|\.github\/workflows\/|package\.json$)/.test(
+        path,
+      )
+    )
+      tooling = true;
+    if (
+      /package(-lock)?\.json$|scrapyard\.manifest\.yaml|^releases\/|^scripts\/version|^packages\/protocol\/src\/index\.ts/.test(
+        path,
+      )
+    )
+      version = true;
+    if (/^plugins\/[^/]+\//.test(path)) plugins.add(path.split("/").slice(0, 2).join("/"));
+    if (!/\.(?:[mc]?[jt]s|svelte|css|html|ya?ml|json)$/.test(path)) continue;
+    if (/^packages\/[^/]+\/tests\/.*\.test\.ts$/.test(path)) {
+      tests.add(path);
+      continue;
+    }
+    const devicePath = /^apps\/chat-ui\/(tests\/|src\/(scrapyard|lib\/server)\/)/.test(path);
+    if (devicePath) device = true;
+    const web = webRules.find(([pattern]) => pattern.test(path));
+    if (web) for (const id of web[1].split(" ")) flows.add(id);
+    else if (path.startsWith("apps/chat-ui/src/") && !devicePath) flows.add("chat.live");
+    if (path.includes("ScrapyardWorkspace.svelte.test")) {
+      for (const id of ["chat.code", "chat.diagnostics"]) flows.add(id);
+    }
+    if (/^packages\/kernel\//.test(path)) tests.add("packages/kernel/tests/kernel.test.ts");
+    if (/^packages\/plugins\/|^plugins\//.test(path))
+      tests.add("packages/plugins/tests/agent-plugin.test.ts");
+    if (/^packages\/(client|vscode-client)\//.test(path))
+      tests.add(
+        "packages/vscode-client/tests/" +
+          (/session-list|presentation/.test(path) ? "sidebar" : "conversation") +
+          ".test.ts",
+      );
+    if (/^packages\/server\/|scrapyard\.manifest\.yaml|guard-sensitive-files/.test(path)) {
+      const suite = serverRules.find(([pattern]) => pattern.test(path))?.[1] ?? "workflow";
+      tests.add("packages/server/tests/" + (suite || path.split("/")[3]) + ".test.ts");
+    }
+    if (path.startsWith("packages/protocol/src/")) tests.add("packages/server/tests/http.test.ts");
+  }
+  for (const id of flows)
+    if (!clientFlows.includes(id)) throw new Error("Unknown client flow " + id);
+  return {
+    tests: [...tests],
+    flows: [...flows],
+    plugins: [...plugins],
+    tooling,
+    device,
+    version,
+    smoke,
+    allFlows,
+  };
+}

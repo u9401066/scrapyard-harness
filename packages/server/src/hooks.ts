@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { CommandResult, HookRunResult } from "@scrapyard/protocol";
+import { type CommandResult, HARNESS_VERSION, type HookRunResult } from "@scrapyard/protocol";
 import { parse } from "yaml";
 import { z } from "zod";
 import type { GitWorktreeBackend } from "./backends/git-worktree.js";
@@ -17,7 +17,7 @@ const hookSpecSchema = z
 
 const manifestSchema = z
   .object({
-    version: z.string().default("0.9.0"),
+    version: z.string().default(HARNESS_VERSION),
     hooks: z
       .object({
         pre_tool_use: z.array(hookSpecSchema).default([]),

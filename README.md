@@ -239,11 +239,15 @@ boundaries and non-goals.
 
 ```sh
 npm ci
-npm run lint
-npm run typecheck
-npm test
-npm run precommit
+git config core.hooksPath .githooks
 ```
+
+Run `npm run smoke` for a quick check independent of the index. Stage
+your changes and run `git hook run pre-commit` or commit normally. The hook
+runs `npm run precommit` for core smoke tests and affected checks. Install
+Chromium once with `npx playwright install chromium` for browser checks.
+Publish [milestone and patch releases](CONTRIBUTING.md) locally when the
+work is ready. Full CI is available by manual dispatch for important changes.
 
 Register repositories below a server-owned root:
 

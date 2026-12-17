@@ -51,12 +51,27 @@ material only. Do not copy their source, prompts, patches or generated output.
 
 ## Required workflow
 
-- Run `npm run precommit` locally before any push.
-- For Web UI changes also run `npm run test:web:browser` with Playwright Chromium.
+- Use Traditional Chinese for progress and verification reports. Replace
+  obsolete APIs directly during early development. Update callers, tests,
+  contracts and docs together. Preserve immutable historical evidence.
+- Set `git config core.hooksPath .githooks` once. Stage the intended changes.
+  Run `npm run precommit` locally before pushing. Both `git hook run pre-commit`
+  and a normal commit invoke it. Code changes run core smoke tests plus
+  affected checks. Fix failures and rerun the hook. Report the actual scope.
+- Reserve full CI for important changes such as migrations, trust boundaries,
+  breaking contracts or broad upgrades. Dispatch it manually. No automatic
+  Actions on push, PR, tag, release or schedule. Skip routine full suites,
+  benchmarks, repository-wide checks and pre-push test loops.
+- At a usable feature milestone or completed fix batch, update main, publish
+  an annotated version tag and create a GitHub Release from the local checkout
+  per CONTRIBUTING.md. Bump minor for features and patch for fixes. Group related
+  commits. Skip unfinished work and documentation-only edits. No timer, polling
+  or CI dependency. Never overwrite a published tag.
+- Check stable dependency versions and the workspace lockfile when upgrading.
+  Do not skip dependency resolution or force incompatible versions.
 - Track client ports and remaining gaps in `docs/client-ports.md`. Preserve
   the tested workflows across patches. Register restored flows in
-  `apps/chat-ui/scripts/port-coverage.ts` with a matching browser test.
-- Do not use GitHub Actions as an iterative lint/test loop.
+  `apps/chat-ui/scripts/port-coverage.ts` and `scripts/staged.mts` with a matching browser test.
 - Keep the Server, Client, Kernel, Plugins, Protocol, and VS Code packages
   separated; shared transport types belong in `@scrapyard/protocol`.
 - Preserve Plan/Act policy, Shadow Git checkpoints, Event Store immutability,

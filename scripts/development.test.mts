@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { clientFlows } from "../apps/chat-ui/scripts/port-coverage.ts";
+import { selectChecks, smokeTests } from "./staged.mts";
+import { nextVersion, versions } from "./version.mts";
+
+test("documentation does not start a suite and a reviewer change selects its own flows", () => {
+  const docs = selectChecks(["README.md", "apps/chat-ui/src/lib/orca-mobile/README.md"]);
+  assert.deepEqual(docs.tests, []);
+  assert.deepEqual(docs.flows, []);
+  const review = selectChecks(["apps/chat-ui/src/lib/components/ScrapyardReview.svelte"]);
+  assert.deepEqual(review.flows, ["review.ranges", "review.batch", "review.limit"]);
+  assert.deepEqual(review.tests, smokeTests);
+  assert.equal(review.device, true);
+});
+
+test("staged server and plugin files select deduplicated, bounded checks", () => {
+  const plan = selectChecks([
+    "packages/server/src/http/mcp-server.ts",
+    "packages/server/src/mcp/hub.ts",
+    "plugins/scrapyard-core/plugin.json",
+  ]);
+  assert.deepEqual(plan.tests, [
+    ...smokeTests,
+    "packages/server/tests/mcp-hub.test.ts",
+    "packages/plugins/tests/agent-plugin.test.ts",
+  ]);
+  assert.deepEqual(plan.plugins, ["plugins/scrapyard-core"]);
+  assert.deepEqual(plan.flows, []);
+});
+
+test("standalone smoke runs without staged files and code changes cannot drop the baseline", () => {
+  assert.deepEqual(selectChecks([], true).tests, smokeTests);
+  assert.deepEqual(selectChecks([]).tests, []);
+  for (const path of [
+    "package-lock.json",
+    "scripts/staged.mts",
+    "packages/server/src/new.ts",
+    "apps/chat-ui/server.js",
+  ]) {
+    const plan = selectChecks([path]);
+    assert.equal(plan.device, true);
+    assert.ok(smokeTests.every((test) => plan.tests.includes(test)));
+  }
+});
+
+test("milestones check all protected clients and ordinary code changes use the affected flows", () => {
+  const plan = selectChecks(["releases/v1.2.3.md"]);
+  assert.deepEqual(plan.flows, clientFlows);
+  assert.equal(plan.allFlows, true);
+  assert.ok(plan.tests.includes("packages/server/tests/workspace-review.test.ts"));
+  assert.ok(plan.tooling && plan.device && plan.version);
+  const drafts = selectChecks(["apps/chat-ui/src/lib/stores/composerDrafts.ts"]);
+  assert.ok(drafts.flows.includes("chat.delivery"));
+  assert.equal(drafts.allFlows, false);
+  const runner = selectChecks(["packages/server/src/persistence/continuous-runner.ts"]);
+  assert.ok(runner.tests.includes("packages/server/tests/continuous-runner.test.ts"));
+});
+
+test("only an explicit dispatch runs the read-only CI workflow", () => {
+  const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+  assert.match(ci, /^on:\n {2}workflow_dispatch:\n\npermissions:\n {2}contents: read\n/m);
+  assert.doesNotMatch(ci, /(?:^\s+(?:push|schedule|release|pull_request):|gh release |git push )/m);
+});
+
+test("version propagation leaves independent clients on their own release tracks", () => {
+  const { version } = versions();
+  const next = nextVersion(version, "patch");
+  const updated = versions(next).changed;
+  assert.ok(updated.has("scrapyard.manifest.yaml"));
+  assert.ok(updated.has("manifests/scrapyard.manifest.yaml"));
+  const metadata = (path: string) => {
+    const body = updated.get(path);
+    assert.ok(body, path);
+    return JSON.parse(body);
+  };
+  const lock = metadata("package-lock.json");
+  assert.equal(lock.packages[""].version, next);
+  for (const name of ["apps/chat-ui", "packages/vscode-client"]) {
+    const entry = metadata(name + "/package.json");
+    assert.equal(entry.version, lock.packages[name].version);
+    assert.equal(entry.dependencies["@scrapyard/protocol"], next);
+  }
+  assert.equal(updated.has("plugins/scrapyard-core/plugin.json"), false);
+});
+
+test("normal staged checks only validate versions and never start a release", () => {
+  const { version, changed } = versions();
+  assert.equal(changed.size, 0);
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.equal(nextVersion("0.9.3", "minor"), "0.10.0");
+  assert.equal(nextVersion("0.10.0", "patch"), "0.10.1");
+  assert.throws(() => nextVersion("0.9.1-rc.1", "patch"), /stable/);
+  assert.throws(() => nextVersion("0.9.1", "major"), /minor or patch/);
+});

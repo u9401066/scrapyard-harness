@@ -7,6 +7,7 @@ import type {
   EvolutionReplay,
   Session,
 } from "@scrapyard/protocol";
+import { HARNESS_VERSION } from "@scrapyard/protocol";
 import { parse, stringify } from "yaml";
 import type { GitWorktreeBackend } from "./backends/git-worktree.js";
 import { createUnifiedPatch } from "./code-mutate/unified-diff.js";
@@ -302,7 +303,7 @@ export class MetaHarness {
       }
     }
     return {
-      version: "0.9.0",
+      version: HARNESS_VERSION,
       workflow: { default_mode: "PLAN", auto_checkpoint: true },
       routing: {
         explorer: { max_parallel: 4 },

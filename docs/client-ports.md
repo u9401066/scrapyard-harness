@@ -6,7 +6,7 @@
 
 | 來源與行為                                                                                                                                                        | Scrapyard 的驗收條件                                                                                         | Chromium 測試 ID                                     |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| [HF 草稿快取](https://github.com/huggingface/chat-ui/blob/4c3e8dbcc6af77dea2f6703c0140349f194f4e61/src/lib/stores/composerDrafts.ts)                              | 切換對話後回到原稿。重試使用原訊息 ID。背景送出完成時保留新輸入的文字                                        | `chat.drafts`、`chat.retry`                          |
+| [HF 草稿快取](https://github.com/huggingface/chat-ui/blob/4c3e8dbcc6af77dea2f6703c0140349f194f4e61/src/lib/stores/composerDrafts.ts)                              | 切換對話後回到原稿。重試使用原訊息 ID。背景送出完成時保留新輸入的文字                                        | `chat.drafts`、`chat.delivery`、`chat.retry`         |
 | [HF 對話視窗](https://github.com/huggingface/chat-ui/blob/4c3e8dbcc6af77dea2f6703c0140349f194f4e61/src/lib/components/chat/ChatWindow.svelte) 與 Harness 即時事件 | 工具核准卡出現及消失時保留焦點、草稿和程式碼收合狀態。重開程式碼時仍能取得原文                               | `chat.live`、`chat.code`                             |
 | Harness 診斷                                                                                                                                                      | 展開才訂閱，收合就關閉連線                                                                                   | `chat.diagnostics`                                   |
 | [Orca](https://github.com/stablyai/orca/tree/2ba765bc0ebedd4da8f090b03a5af4794e42ebc1) 待處理對話                                                                 | 用專案名或標題搜尋，篩出有待核准計畫或工具的對話。清單只新增計數，取消後即時更新                             | `catalog.pending`                                    |
@@ -37,4 +37,4 @@
 1. 在來源表核對版本、授權和所選檔案，再比較上游呼叫端、狀態儲存、快捷鍵與錯誤處理。將新發現的差距記到上表。
 2. 先寫可以重現缺口的操作測試，再修補 adapter。涉及儲存或權限時，另補 [Harness 整合測試](../packages/server/tests/workspace-review.test.ts)。
 3. 新增必須保留的行為時，將測試名稱以 `[功能ID] ` 開頭，登記在 [完整測試檢查器](../apps/chat-ui/scripts/port-coverage.ts)。移動或重新命名測試時沿用 ID。
-4. 從根目錄執行 `npm run precommit` 和 `npm run test:web:browser`。完整 Chromium 測試只採計執行成功的案例。漏跑、跳過或刪除必要案例時，檢查器會列出缺少的 ID。它無法自動發現上游新增的功能，版本升級時仍需對照來源。
+4. 在 [選測規則](../scripts/staged.mts) 補上受影響的路徑與 ID。暫存變更後執行 `git hook run pre-commit`。本機平常跑核心 smoke 與受影響的流程，發版時檢查全部登記的 ID。漏跑、跳過或刪除必要案例時，檢查器會列出缺少的 ID。版本升級仍需人工對照上游新增的功能。

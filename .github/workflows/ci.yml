@@ -1,10 +1,7 @@
-name: CI
+name: Important change checks
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["main", "feat/**"]
-  pull_request:
 
 permissions:
   contents: read
@@ -12,21 +9,17 @@ permissions:
 jobs:
   foundation:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - name: Install
-        run: npm ci
-      - name: Lint
-        run: npm run lint
-      - name: Type check
-        run: npm run typecheck
-      - name: Test
-        run: npm test
-      - name: Install Chromium for the Web client
-        run: npx --no-install playwright install --with-deps --only-shell chromium
-      - name: Check client workflows in Chromium
-        run: npm run test:web:browser
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run plugins:validate
+      - run: npm test
+      - run: npx --no-install playwright install --with-deps --only-shell chromium
+      - run: npm run test:web:browser

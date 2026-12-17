@@ -37,10 +37,7 @@ workspace adapter in `src/lib/components`. Preserve the [license](LICENSE)
 and [change notices](NOTICE.scrapyard) on updates. Record each upstream
 revision in the [reference ledger](../../references/upstreams.yaml).
 
-Run `npm run precommit` at the root. Install the test browser once with
-`npx playwright install chromium`, then run `npm run test:web:browser` for
-composer, code block, diagnostic subscription, bottom navigation, keyboard,
-drawer motion, file picker and cross-file review tests. The full run also
-checks [required workflows](../../docs/client-ports.md) against the passing
-test results. Run an individual test with `npx vitest run -t 'chat.drafts'`
-from this directory during development.
+Install Chromium once with `npx playwright install chromium`. Stage the
+intended changes and run `npm run precommit` at the root. It checks
+the affected [client workflows](../../docs/client-ports.md) against passing
+Chromium results. Report the selected flows only.

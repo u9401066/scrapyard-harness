@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: Apache-2.0
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, lstatSync } from "node:fs";
+import { resolve } from "node:path";
+import { selectChecks } from "./staged.mts";
+
+function git(...args: string[]) {
+  return execFileSync("git", args, { encoding: "utf8" }).split("\0").filter(Boolean);
+}
+const webOnly = process.argv.includes("--web");
+const smokeOnly = process.argv.includes("--smoke");
+const staged = !webOnly && !smokeOnly;
+const paths = staged ? git("diff", "--cached", "--name-only", "--no-renames", "-z") : [];
+const files = staged
+  ? git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACMRT", "-z")
+  : [];
+const selected = selectChecks(paths, smokeOnly);
+const env = { ...process.env };
+// Child test fixtures use their own repositories and indexes.
+for (const key of git("rev-parse", "--local-env-vars").join("").trim().split("\n")) delete env[key];
+
+function check(label: string, command: string, args: string[], cwd = process.cwd()) {
+  console.log("Checking", label);
+  const result = spawnSync(command, args, {
+    cwd,
+    encoding: "utf8",
+    env,
+    maxBuffer: 12 * 1024 * 1024,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    console.error(
+      (result.stdout + "\n" + result.stderr).trim().split("\n").slice(-32).join("\n").slice(-4200),
+    );
+    throw new Error("Failed check: " + label);
+  }
+  const summary = result.stdout
+    .split("\n")
+    .filter((line) => /Tests +\d+ passed|^Verified |^ℹ pass |^# pass /.test(line));
+  if (summary.length) console.log(summary.join("\n"));
+}
+
+const tool = (name: string) => resolve("node_modules/.bin", name);
+if (staged && !paths.length) {
+  console.log("No staged changes.");
+  process.exit(0);
+}
+const dirty = new Set(staged ? git("diff", "--name-only", "-z") : []);
+for (const path of files) {
+  if (dirty.has(path)) throw new Error("Staged and working copies differ for " + path);
+  if (lstatSync(path).isSymbolicLink()) throw new Error("Cannot verify a symlink: " + path);
+}
+if (!webOnly) {
+  if (staged) git("diff", "--cached", "--check");
+  const code = files.filter(
+    (path) => /\.(?:[mc]?[jt]s|json|md|css)$/.test(path) && path !== "package-lock.json",
+  );
+  if (code.length)
+    check("format and lint on " + code.length + " staged files", tool("biome"), [
+      "check",
+      "--max-diagnostics=6",
+      "--diagnostic-level=error",
+      "--no-errors-on-unmatched",
+      ...code.map((p) => "./" + p),
+    ]);
+  const svelte = files.filter(
+    (path) => path.startsWith("apps/chat-ui/") && path.endsWith(".svelte"),
+  );
+  if (svelte.length)
+    check(
+      "staged Svelte formatting",
+      tool("prettier"),
+      ["--check", ...svelte.map((p) => resolve(p))],
+      "apps/chat-ui",
+    );
+  if (selected.version)
+    check("release metadata", process.execPath, [
+      "--experimental-strip-types",
+      "scripts/version.mts",
+    ]);
+  if (selected.tooling) {
+    check("TypeScript development scripts", tool("tsc"), ["-p", "scripts/tsconfig.json"]);
+    check("staged selection and release policy", process.execPath, [
+      "--experimental-strip-types",
+      "--test",
+      "scripts/development.test.mts",
+    ]);
+  }
+  if (selected.tests.length || selected.plugins.length) {
+    const projects = new Set(["packages/plugins", "packages/client"]);
+    for (const path of paths) {
+      const affected =
+        /^packages\/(server|vscode-client)\/(src\/|tsconfig\.json|package\.json)/.exec(path);
+      if (affected) projects.add("packages/" + affected[1]);
+    }
+    check("incremental TypeScript build", tool("tsc"), ["-b", ...projects]);
+  }
+  for (const dir of selected.plugins.filter((dir) => existsSync(dir))) {
+    check(dir, tool("tsx"), ["packages/plugins/src/validate-cli.ts", dir]);
+  }
+  const tests = selected.tests;
+  for (const path of tests) {
+    if (!existsSync(path) || !lstatSync(path).isFile())
+      throw new Error("Missing selected test: " + path);
+  }
+  if (tests.length)
+    check(
+      "smoke and affected tests: " + tests.map((p) => p.split("/").at(-1)).join(", "),
+      tool("vitest"),
+      [
+        "run",
+        "--config",
+        "packages/server/vitest.config.ts",
+        "--fileParallelism",
+        "--maxWorkers=3",
+        "--reporter=default",
+        "--reporter=./scripts/smoke-coverage.mts",
+        ...tests,
+      ],
+    );
+  if (selected.device)
+    check("Web device grants", process.execPath, [
+      "--test",
+      "apps/chat-ui/tests/scrapyard-device.test.mjs",
+    ]);
+}
+if (webOnly || selected.flows.length) {
+  if (webOnly) check("Web prerequisites", tool("tsc"), ["-b", "packages/client"]);
+  const libraryPath = git(
+    "config",
+    "--local",
+    "--default",
+    "",
+    "--get",
+    "scrapyard.chromiumLibraryPath",
+  )[0]?.trim();
+  if (libraryPath)
+    env.LD_LIBRARY_PATH = [libraryPath, env.LD_LIBRARY_PATH].filter(Boolean).join(":");
+  const args = ["run", "test:browser", "--workspace", "@scrapyard/chat-ui"];
+  if (webOnly || selected.allFlows) {
+    delete env.SCRAPYARD_PORT_FILTER;
+    check("Chromium client workflows", "npm", args);
+  } else {
+    env.SCRAPYARD_PORT_FILTER = selected.flows.join(",");
+    const names = selected.flows.map((id) => id.replaceAll(".", "\\.")).join("|");
+    check("Chromium " + selected.flows.join(", "), "npm", [
+      ...args,
+      "--",
+      "-t",
+      "^\\[(" + names + ")\\] ",
+    ]);
+  }
+}
