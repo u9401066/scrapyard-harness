@@ -1,13 +1,20 @@
 import { randomUUID } from "node:crypto";
 import type { ToolScope } from "@scrapyard/plugins";
 import {
+  affectsTaskRoute,
   applyGoalOptionsRequestSchema,
+  attachRepositorySchema,
+  type ConversationListItem,
+  checkpointReviewRequestSchema,
   checkpointSchema,
+  conversationCatalogChanged,
+  type EventRecord,
   type JsonRpcRequest,
   type JsonRpcResponse,
   jsonRpcRequestSchema,
   jsonRpcResponseSchema,
   reviseGoalsRequestSchema,
+  sessionMessageRequestSchema,
   sessionParamsSchema,
   setThinkingLevelRequestSchema,
   steeringRequestSchema,
@@ -15,7 +22,12 @@ import {
 import type { WebSocket } from "ws";
 import type { ExternalCapabilityProvider } from "../plugins/core-plugins.js";
 import type { Services } from "../services.js";
+import { chatReplyText, isTranscriptEvent } from "../store/event-store.js";
+import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
 import { projectUiNotification } from "./ui-projection.js";
+import type { WebAccess } from "./web-access.js";
+import { checkpointDocuments, review } from "./workspace.js";
+import { affectsConversationCatalog } from "./workspace-updates.js";
 
 type PendingRequest = {
   resolve: (value: unknown) => void;
@@ -27,6 +39,7 @@ type ClientState = {
   socket: WebSocket;
   sessionIds: Set<string>;
   lastSequences: Map<string, number>;
+  conversationViews: Set<string>;
   unsubscribers: Map<string, () => void>;
   poll: NodeJS.Timeout;
   nodeId: string | null;
@@ -38,13 +51,19 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
   private readonly nodes = new Map<string, ClientState>();
   private readonly pending = new Map<string | number, PendingRequest>();
 
-  constructor(private readonly services: Services) {}
+  constructor(
+    private readonly services: Services,
+    private readonly gateway?: OpenAiCompatibilityGateway,
+    private readonly webAccess?: WebAccess,
+    private readonly webUrl?: string,
+  ) {}
 
   attach(socket: WebSocket): void {
     const state: ClientState = {
       socket,
       sessionIds: new Set(),
       lastSequences: new Map(),
+      conversationViews: new Set(),
       unsubscribers: new Map(),
       poll: setInterval(() => this.streamEvents(state), 2_000),
       nodeId: null,
@@ -223,15 +242,47 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     method: string,
     params: Record<string, unknown>,
   ): Promise<unknown> {
+    if (method === "web.pair.approve") {
+      if (!this.webAccess) throw new Error("Browser pairing is unavailable");
+      this.webAccess.approve(requiredString(params, "code"));
+      return { approved: true };
+    }
+    if (method === "session.catalog") {
+      if (!state.unsubscribers.has("catalog")) {
+        state.unsubscribers.set(
+          "catalog",
+          this.services.store.subscribe("*", (event) => {
+            if (state.socket.readyState === 1 && affectsConversationCatalog(event))
+              state.socket.send(JSON.stringify({ event: conversationCatalogChanged, payload: {} }));
+          }),
+        );
+      }
+      const counts = new Map<string, number>();
+      for (const { sessionId } of this.services.approvals.listPending()) {
+        counts.set(sessionId, (counts.get(sessionId) ?? 0) + 1);
+      }
+      return this.services.store.listConversations().map(
+        (s): ConversationListItem => ({
+          id: s.id,
+          title: s.title || s.plan?.objective || s.repoId || "新對話",
+          repoId: s.repoId,
+          workflowMode: s.workflowMode,
+          status: s.status,
+          pendingToolApprovals: counts.get(s.id) ?? 0,
+        }),
+      );
+    }
     if (method === "session.list") {
       return {
-        sessions: this.services.engine.listSessions(),
+        sessions: this.services.store.listConversations(),
+        repositoryRoot: this.services.registry.root,
+        webUrl: this.webUrl,
         repositories: await this.services.registry.list(),
         nodes: this.listConnectedNodes(),
       };
     }
     if (method === "session.create") {
-      const repoId = requiredString(params, "repoId");
+      const repoId = params.repoId === undefined ? undefined : requiredString(params, "repoId");
       const externalChatId =
         typeof params.externalChatId === "string" && params.externalChatId
           ? params.externalChatId
@@ -257,14 +308,51 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       return { nodeId, registered: true };
     }
     const sessionId = sessionParamsSchema.parse({ sessionId: params.sessionId }).sessionId;
+    if (method === "session.checkpoints") {
+      if (!state.sessionIds.has(sessionId)) throw new Error("Attach to the conversation first");
+      return this.services.store
+        .listCheckpoints(sessionId)
+        .map(({ sha, label }) => ({ sha, label }));
+    }
+    if (method === "session.review") {
+      if (!state.sessionIds.has(sessionId)) throw new Error("Attach to the conversation first");
+      const { sha, file } = checkpointReviewRequestSchema.parse({
+        sha: params.sha,
+        file: params.file,
+      });
+      return file
+        ? checkpointDocuments(this.services, sessionId, sha, file)
+        : { files: (await review(this.services, sessionId, sha)).files };
+    }
+    if (method === "session.repository") {
+      if (!state.sessionIds.has(sessionId)) throw new Error("Attach to the conversation first");
+      return this.services.engine.attachRepository(
+        sessionId,
+        attachRepositorySchema.parse({ repoId: params.repoId }).repoId,
+      );
+    }
+    if (method === "session.chat") {
+      if (!this.gateway || !state.sessionIds.has(sessionId))
+        throw new Error("Attach to the session first");
+      const message = sessionMessageRequestSchema.parse({
+        content: params.content,
+        messageId: params.messageId,
+      });
+      return this.gateway.sessionChat(sessionId, message.content, "VSCODE", message.messageId);
+    }
     if (method === "session.attach") {
-      this.services.store.getSession(sessionId);
+      this.services.store.getConversation(sessionId);
       state.sessionIds.add(sessionId);
-      const snapshot = this.snapshot(sessionId) as {
-        events: { seq: number }[];
-      };
-      const latestSeq = snapshot.events.at(-1)?.seq ?? 0;
-      state.lastSequences.set(sessionId, latestSeq);
+      const compact = params.view === "conversation";
+      if (compact) state.conversationViews.add(sessionId);
+      else state.conversationViews.delete(sessionId);
+      const snapshot = this.snapshot(sessionId, compact);
+      state.lastSequences.set(
+        sessionId,
+        compact
+          ? this.services.store.latestEventSequence(sessionId)
+          : ((snapshot as { events: EventRecord[] }).events.at(-1)?.seq ?? 0),
+      );
       if (!state.unsubscribers.has(sessionId)) {
         const unsubStore = this.services.store.subscribe(sessionId, (event) => {
           const seen = state.lastSequences.get(sessionId) ?? 0;
@@ -272,19 +360,10 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
             return;
           }
           state.lastSequences.set(sessionId, event.seq);
-          state.socket.send(
-            JSON.stringify({
-              event: "event.stream",
-              payload: {
-                event,
-                ui: projectUiNotification(event),
-                taskRoute: this.services.engine.taskRoute(sessionId),
-              },
-            }),
-          );
+          this.sendEvent(state, event);
         });
         const unsubDelta = this.services.deltaBus.subscribe(sessionId, (delta) => {
-          if (state.socket.readyState !== 1) {
+          if (state.socket.readyState !== 1 || state.conversationViews.has(sessionId)) {
             return;
           }
           state.socket.send(
@@ -304,6 +383,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       }
       return snapshot;
     }
+    this.services.store.getSession(sessionId);
     if (method === "session.plan") {
       const objective = requiredString(params, "objective");
       return this.services.engine.generatePlan(sessionId, objective);
@@ -457,21 +537,85 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     throw new Error(`unsupported JSON-RPC method ${JSON.stringify(method)}`);
   }
 
-  private snapshot(sessionId: string): unknown {
+  private snapshot(sessionId: string, compact = false): unknown {
+    const session = this.services.store.getConversation(sessionId);
+    if (compact) {
+      const project = session.executionMode !== "CHAT_ONLY";
+      return {
+        session,
+        messages: this.services.store.sessionMessages(sessionId).messages,
+        diagnostics: this.services.store.diagnosticEvents(sessionId),
+        pendingApprovals: project
+          ? this.services.approvals
+              .listPending(sessionId)
+              .map(({ id, summary, tool }) => ({ id, summary, tool }))
+          : [],
+        taskRoute: project ? this.services.engine.taskRoute(sessionId) : undefined,
+      };
+    }
+    if (session.executionMode === "CHAT_ONLY")
+      return {
+        session,
+        messages: this.services.store.sessionMessages(sessionId).messages,
+        events: this.services.store.listEvents(sessionId, 0, 500),
+      };
     return {
       session: this.services.store.getSession(sessionId),
+      messages: this.services.store.sessionMessages(sessionId).messages,
       controls: this.services.controls.getState(sessionId),
       queuedPrompts: this.services.controls.listQueue(sessionId, true),
       events: this.services.store.listEvents(sessionId, 0, 500),
       recentDeltas: this.services.deltaBus.recent(sessionId, 80),
+      diagnostics: this.services.store.diagnosticEvents(sessionId),
       tasks: this.services.store.listTasks(sessionId),
       goals: this.services.goals?.listGoals(sessionId) ?? [],
       openGoalOptionSets: this.services.goals?.listOptionSets(sessionId, true) ?? [],
       pendingApprovals: this.services.approvals.listPending(sessionId),
-      taskRoute: this.services.engine.taskRoute(sessionId),
+      taskRoute:
+        this.services.store.getConversation(sessionId).executionMode === "CHAT_ONLY"
+          ? undefined
+          : this.services.engine.taskRoute(sessionId),
       checkpoints: this.services.store.listCheckpoints(sessionId),
       connectedNodes: this.listConnectedNodes(sessionId),
     };
+  }
+
+  private sendEvent(state: ClientState, record: EventRecord): void {
+    const { sessionId, seq, eventType, createdAt, sourceClient, payload } = record;
+    const compact = state.conversationViews.has(sessionId);
+    if (compact && eventType === "SESSION_CHAT" && !isTranscriptEvent(record)) return;
+    const uiPayload =
+      eventType === "SESSION_CHAT"
+        ? {
+            role: payload.role,
+            content:
+              payload.role === "assistant"
+                ? chatReplyText(String(payload.content))
+                : payload.content,
+            failed: payload.failed,
+          }
+        : eventType === "SESSION_REPOSITORY_ATTACHED"
+          ? { repoId: payload.repoId }
+          : eventType === "APPROVAL_REQUESTED" || eventType === "APPROVAL_RESOLVED"
+            ? { approvalId: payload.approvalId, summary: payload.summary, tool: payload.tool }
+            : {};
+    const taskRoute =
+      affectsTaskRoute(eventType) &&
+      this.services.store.getConversation(sessionId).executionMode !== "CHAT_ONLY"
+        ? this.services.engine.taskRoute(sessionId)
+        : undefined;
+    state.socket.send(
+      JSON.stringify({
+        event: "event.stream",
+        payload: {
+          event: compact
+            ? { sessionId, seq, eventType, createdAt, sourceClient, payload: uiPayload }
+            : record,
+          ui: compact ? undefined : projectUiNotification(record),
+          taskRoute,
+        },
+      }),
+    );
   }
 
   private streamEvents(state: ClientState): void {
@@ -480,15 +624,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
         const after = state.lastSequences.get(sessionId) ?? 0;
         const events = this.services.store.listEvents(sessionId, after, 500);
         for (const event of events) {
-          state.socket.send(
-            JSON.stringify({
-              event: "event.stream",
-              payload: {
-                event,
-                taskRoute: this.services.engine.taskRoute(sessionId),
-              },
-            }),
-          );
+          this.sendEvent(state, event);
           state.lastSequences.set(sessionId, event.seq);
         }
       } catch (error) {
@@ -509,12 +645,19 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     }
     state.unsubscribers.clear();
     this.clients.delete(state.socket);
-    if (state.nodeId) {
+    if (state.nodeId && this.nodes.get(state.nodeId) === state) {
       this.nodes.delete(state.nodeId);
     }
     for (const [sessionId, candidate] of this.sessionNodes) {
       if (candidate === state) {
         this.sessionNodes.delete(sessionId);
+        this.services.store.appendEvent(
+          sessionId,
+          this.services.store.getOrchestratorRunId(sessionId),
+          "NODE_ACTIVITY",
+          { kind: "node_disconnected" },
+          { sourceClient: "VSCODE" },
+        );
       }
     }
   }

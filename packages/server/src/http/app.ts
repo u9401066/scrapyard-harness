@@ -96,6 +96,8 @@ import { createScrapyardMcpNodeHandler } from "./mcp-server.js";
 import { renderMonitorHtml } from "./monitor.js";
 import { OpenAiCompatibilityGateway, openAiCompletion, openAiSse } from "./openai-gateway.js";
 import { JsonRpcHost } from "./rpc.js";
+import { WebAccess } from "./web-access.js";
+import { registerWorkspaceRoutes } from "./workspace.js";
 
 const errorSchema = z.object({ error: z.string(), kind: z.string() }).strict();
 const modelsSchema = z
@@ -139,6 +141,28 @@ export function createApp(
     services.multiAgent,
     services.controls,
     services.goals,
+    async (messages) => {
+      const response = await fetch(settings.modelBaseUrl.replace(/\/$/, "") + "/chat/completions", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer " + settings.modelApiKey,
+        },
+        body: JSON.stringify({ model: settings.modelName, stream: false, messages }),
+        signal: AbortSignal.timeout(settings.modelTimeoutSeconds * 1000),
+      });
+      if (!response.ok) throw new Error(`Chat model returned HTTP ${response.status}`);
+      const data = z
+        .object({
+          choices: z
+            .array(z.object({ message: z.object({ content: z.string().min(1) }) }))
+            .nonempty(),
+        })
+        .parse(await response.json());
+      const [choice] = data.choices;
+      if (!choice) throw new Error("Chat model returned no answer");
+      return choice.message.content;
+    },
   );
   const continuousRunner = settings.continuousEnabled
     ? new ContinuousRunner(services.store, services.multiAgent, {
@@ -153,35 +177,83 @@ export function createApp(
       })
     : null;
   const app = Fastify({
-    logger: process.env.NODE_ENV !== "test",
+    logger: process.env.NODE_ENV !== "test" && {
+      serializers: {
+        req: (request: FastifyRequest) => ({
+          method: request.method,
+          url: request.url.split("?")[0] ?? "/",
+          remoteAddress: request.ip,
+        }),
+      },
+    },
   })
     .setValidatorCompiler(validatorCompiler)
     .setSerializerCompiler(serializerCompiler)
     .withTypeProvider<ZodTypeProvider>();
   app.decorate("services", services);
-  if (settings.apiToken) {
-    const expectedToken = settings.apiToken;
-    app.addHook("onRequest", async (request, reply) => {
-      const pathname = request.url.split("?", 1)[0] ?? "";
-      if (pathname === "/health" || pathname === "/monitor" || pathname === "/") {
-        return;
-      }
-      const header = request.headers.authorization;
-      const queryToken =
-        typeof (request.query as Record<string, unknown> | undefined)?.token === "string"
-          ? ((request.query as Record<string, unknown>).token as string)
-          : undefined;
-      const bearer = header?.startsWith("Bearer ")
-        ? header.slice("Bearer ".length).trim()
-        : undefined;
-      if (bearer !== expectedToken && queryToken !== expectedToken) {
-        return reply
-          .code(401)
-          .send(errorSchema.parse({ error: "unauthorized", kind: "auth_error" }));
-      }
-    });
-  }
-  const rpc = new JsonRpcHost(services);
+  const webAccess = new WebAccess(services.store.database);
+  const devicePath = "/v1/web/device";
+  const bearerOf = (header: string | undefined) =>
+    header?.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
+  const unauthorized = { error: "unauthorized", kind: "auth_error" };
+  // The WebSocket plugin identifies upgrade sockets in onRequest. Authenticate
+  // before parsing a body, after the plugin can clean up a declined handshake.
+  app.addHook("preParsing", async (request, reply) => {
+    const pathname = request.url.split("?", 1)[0] ?? "";
+    if (
+      pathname === "/health" ||
+      pathname === "/monitor" ||
+      pathname === "/" ||
+      pathname === devicePath
+    )
+      return;
+    if (request.method === "POST" && (pathname === "/v1/web/pair" || pathname === "/v1/web/redeem"))
+      return;
+    const bearer = bearerOf(request.headers.authorization);
+    const expected = settings.apiToken;
+    if (expected && bearer === expected) return;
+    // The fork sends scoped device credentials even on a trusted token-free loopback listener.
+    if (webAccess.isDeviceToken(bearer)) {
+      if (!webAccess.accepts(bearer, request.method, pathname))
+        return reply.code(401).send(unauthorized);
+      return;
+    }
+    if (expected && (request.query as Record<string, unknown> | undefined)?.token !== expected)
+      return reply.code(401).send(unauthorized);
+  });
+  app.get(devicePath, async (req, reply) => {
+    reply.header("cache-control", "no-store");
+    const expiresAt = webAccess.deviceExpiry(bearerOf(req.headers.authorization));
+    return expiresAt ? { expiresAt } : reply.code(401).send(unauthorized);
+  });
+  app.post(devicePath, async (req, reply) => {
+    reply.header("cache-control", "no-store");
+    if (!settings.apiToken || bearerOf(req.headers.authorization) !== settings.apiToken)
+      return reply.code(401).send(unauthorized);
+    return webAccess.issueDevice();
+  });
+  app.delete(devicePath, async (req, reply) => {
+    reply.header("cache-control", "no-store");
+    const device = bearerOf(req.headers.authorization);
+    if (!device || !webAccess.isDeviceToken(device)) return reply.code(401).send(unauthorized);
+    webAccess.forget(device);
+    return reply.code(204).send();
+  });
+  app.post("/v1/web/pair", async (_req, reply) =>
+    reply.header("cache-control", "no-store").send(webAccess.start()),
+  );
+  app.post(
+    "/v1/web/redeem",
+    { schema: { body: z.object({ proof: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict() } },
+    async (req, reply) => {
+      const result = webAccess.redeem(req.body.proof);
+      return reply
+        .header("cache-control", "no-store")
+        .code(result.state === "approved" ? 200 : result.state === "pending" ? 202 : 410)
+        .send(result);
+    },
+  );
+  const rpc = new JsonRpcHost(services, openAiGateway, webAccess, settings.webUrl);
   for (const plugin of services.agentPlugins.list()) {
     for (const provider of plugin.harnessExtension?.lspProviders ?? []) {
       if (provider.kind !== "vscode-node") {
@@ -205,7 +277,8 @@ export function createApp(
     continuousRunner?.start();
   });
   registerErrorHandler(app);
-  app.get("/", async (_request, reply) => reply.redirect("/monitor"));
+  registerWorkspaceRoutes(app, services, openAiGateway, rpc);
+  app.get("/", async (_request, reply) => reply.redirect(settings.webUrl ?? "/monitor"));
   app.get("/monitor", async (_request, reply) => {
     reply.header("content-type", "text/html; charset=utf-8");
     return reply.send(renderMonitorHtml());
@@ -316,6 +389,7 @@ export function createApp(
             status: z.literal("ok"),
             harnessVersion: z.string(),
             database: z.string(),
+            continuousRunner: z.boolean(),
           }),
         },
       },
@@ -324,6 +398,7 @@ export function createApp(
       status: "ok" as const,
       harnessVersion: HARNESS_VERSION,
       database: settings.databasePath,
+      continuousRunner: Boolean(continuousRunner),
     }),
   );
 
@@ -367,11 +442,14 @@ export function createApp(
     },
     async (request, reply) => {
       const headerChatId =
-        typeof request.headers["x-openwebui-chat-id"] === "string"
-          ? request.headers["x-openwebui-chat-id"]
-          : typeof request.headers["x-chat-id"] === "string"
-            ? request.headers["x-chat-id"]
-            : undefined;
+        typeof request.headers["chatui-conversation-id"] === "string" &&
+        request.headers["chatui-conversation-id"]
+          ? request.headers["chatui-conversation-id"]
+          : typeof request.headers["x-openwebui-chat-id"] === "string"
+            ? request.headers["x-openwebui-chat-id"]
+            : typeof request.headers["x-chat-id"] === "string"
+              ? request.headers["x-chat-id"]
+              : undefined;
       const result = await openAiGateway.handle(request.body, headerChatId);
       if (request.body.stream) {
         reply.header("content-type", "text/event-stream");
@@ -398,7 +476,7 @@ export function createApp(
   );
 
   app.get("/v1/sessions", { schema: { response: { 200: z.array(sessionSchema) } } }, async () =>
-    services.engine.listSessions(),
+    services.store.listConversations(),
   );
 
   app.get(
@@ -409,7 +487,7 @@ export function createApp(
         response: { 200: sessionSchema },
       },
     },
-    async (request) => services.engine.getSession(request.params.sessionId),
+    async (request) => services.store.getConversation(request.params.sessionId),
   );
 
   app.post(

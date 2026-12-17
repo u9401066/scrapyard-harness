@@ -14,6 +14,49 @@ describe("ContinuousRunner", () => {
     await fixture.cleanup();
   });
 
+  it("keeps the task and its coder leased throughout a slow model call", async () => {
+    const model = new FakeAgentModel();
+    let started!: () => void;
+    let release!: () => void;
+    const entering = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const step = model.step.bind(model);
+    model.step = async (...args) => {
+      started();
+      await waiting;
+      return step(...args);
+    };
+    const services = createServices(fixture.settings, new FakePlanningModel(), model);
+    const session = await services.engine.createSession("demo");
+    await services.engine.generatePlan(session.id, "Update hello.txt");
+    await services.engine.resolveApproval(session.id, true);
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    const job = services.multiAgent.executeReadyTasks(session.id);
+    try {
+      await entering;
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(services.store.listExpiredAgentRuns()).toEqual([]);
+      const task = services.store.listTasks(session.id)[0];
+      expect(task?.leaseExpiresAt).toBeGreaterThan(Date.now());
+      if (!task) throw new Error("Missing task");
+      expect(() => services.store.updateTask(task.id, session.id, "DONE", "stale-run")).toThrow(
+        "lease",
+      );
+      release();
+      expect((await job).completedTaskIds).toEqual([task.id]);
+      expect(services.store.listTasks(session.id)[0]?.attempt).toBe(1);
+    } finally {
+      release();
+      await job;
+      vi.useRealTimers();
+      services.store.close();
+    }
+  });
+
   it("recovers an expired lease and resumes the durable task queue", async () => {
     const services = createServices(
       fixture.settings,

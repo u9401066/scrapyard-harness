@@ -19,6 +19,7 @@ export function renderMonitorHtml(): string {
     button { cursor: pointer; background: #21262d; }
     button.primary { background: #1f6feb; border-color: #388bfd; }
     button:hover { filter: brightness(1.12); }
+    button:disabled { opacity: 0.55; cursor: default; }
     main { display: grid; grid-template-columns: 320px 1fr; height: calc(100vh - 57px); }
     aside { border-right: 1px solid var(--border); padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
     section { padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
@@ -45,20 +46,21 @@ export function renderMonitorHtml(): string {
 <body>
   <header>
     <h1>Scrapyard Harness · Live Remote Monitor</h1>
-    <div class="controls">
-      <input id="token" type="password" placeholder="Optional API Token" />
-      <button id="refreshBtn">Refresh</button>
+    <form id="connectionForm" class="controls">
+      <input id="token" type="password" aria-label="API token" placeholder="API token" />
+      <button id="refreshBtn" type="submit">Refresh</button>
       <span id="wsState" class="badge warn">WS: idle</span>
-    </div>
+    </form>
   </header>
   <main>
     <aside>
       <div class="card">
         <h2>New Session</h2>
         <div class="row">
-          <select id="repoSelect" class="grow"></select>
-          <button id="createBtn" class="primary">Create</button>
+          <select id="repoSelect" class="grow" aria-label="Repository" disabled></select>
+          <button id="createBtn" class="primary" disabled>Create</button>
         </div>
+        <div id="createStatus" role="status">Loading repositories…</div>
       </div>
       <div class="card">
         <h2>Sessions</h2>
@@ -157,18 +159,19 @@ export function renderMonitorHtml(): string {
     </section>
   </main>
   <script>
-    const state = { sessionId: null, ws: null, rpcId: 1, events: [], deltas: [] };
+    const state = { sessionId: null, ws: null, rpcId: 1, events: [], deltas: [], creating: false, overviewRequest: 0 };
     const $ = (id) => document.getElementById(id);
 
-    function headers() {
-      const h = { "content-type": "application/json" };
+    function headers(body) {
+      const h = body == null ? {} : { "content-type": "application/json" };
       const t = $("token").value.trim();
       if (t) h.authorization = "Bearer " + t;
       return h;
     }
 
     async function api(path, options = {}) {
-      const res = await fetch(path, { ...options, headers: { ...headers(), ...(options.headers || {}) } });
+      const res = await fetch(path, { ...options, headers: { ...headers(options.body), ...(options.headers || {}) } });
+      if (res.status === 401) throw new Error("Enter a valid API token above and press Refresh.");
       const text = await res.text();
       if (!res.ok) throw new Error(res.status + ": " + text);
       return text ? JSON.parse(text) : null;
@@ -178,12 +181,31 @@ export function renderMonitorHtml(): string {
       return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     }
 
-    async function loadOverview() {
-      const [models, sessions] = await Promise.all([api("/v1/models"), api("/v1/sessions")]);
+    async function loadOverview(notice = "") {
+      const request = ++state.overviewRequest;
+      const select = $("repoSelect");
+      const selectedRepo = select.value;
+      select.disabled = true;
+      $("createBtn").disabled = true;
+      let models, sessions;
+      try {
+        [models, sessions] = await Promise.all([api("/v1/models"), api("/v1/sessions")]);
+      } catch (error) {
+        if (request !== state.overviewRequest) return;
+        select.innerHTML = "";
+        $("createStatus").textContent = [notice, error.message].filter(Boolean).join(" ");
+        $("sessionList").textContent = "Session list unavailable.";
+        return;
+      }
+      if (request !== state.overviewRequest) return;
       const repos = (models.data || []).map((m) => m.id.replace(/^scrapyard\\//, "").replace(/ \\(remote\\)$/, ""));
       $("repoSelect").innerHTML = repos.length
         ? repos.map((r) => '<option value="' + esc(r) + '">' + esc(r) + "</option>").join("")
         : '<option value="">No repos registered</option>';
+      if (repos.includes(selectedRepo)) select.value = selectedRepo;
+      select.disabled = !repos.length;
+      $("createBtn").disabled = state.creating || !repos.length;
+      $("createStatus").textContent = notice || (repos.length ? "" : "Register a Git repository on the server, then press Refresh.");
       $("sessionList").innerHTML = sessions.length
         ? sessions.map((s) =>
             '<div class="session-item ' + (s.id === state.sessionId ? "active" : "") + '" data-id="' + esc(s.id) + '">' +
@@ -377,10 +399,12 @@ export function renderMonitorHtml(): string {
         ws.send(JSON.stringify({ jsonrpc: "2.0", id: state.rpcId++, method: "session.attach", params: { sessionId: id } }));
       };
       ws.onclose = () => {
+        if (state.ws !== ws) return;
         $("wsState").textContent = "WS: closed";
         $("wsState").className = "badge warn";
       };
       ws.onmessage = (msg) => {
+        if (state.ws !== ws) return;
         const data = JSON.parse(msg.data);
         if (data.result && data.result.taskRoute) {
           renderTaskRoute(data.result.taskRoute);
@@ -412,7 +436,7 @@ export function renderMonitorHtml(): string {
       refreshControls();
     }
 
-    $("refreshBtn").onclick = () => loadOverview().catch((e) => alert(e.message));
+    $("connectionForm").onsubmit = (event) => { event.preventDefault(); return loadOverview(); };
     $("refreshProposalsBtn").onclick = () => loadProposals().catch((e) => alert(e.message));
     $("addGoalBtn").onclick = async () => {
       try {
@@ -444,13 +468,21 @@ export function renderMonitorHtml(): string {
       } catch (e) { alert(e.message); }
     };
     $("createBtn").onclick = async () => {
+      const repoId = $("repoSelect").value;
+      if (state.creating || !repoId) return;
+      state.creating = true;
+      $("createBtn").disabled = true;
+      $("createStatus").textContent = "Creating session…";
       try {
-        const repoId = $("repoSelect").value;
-        if (!repoId) return;
         const created = await api("/v1/sessions", { method: "POST", body: JSON.stringify({ repoId }) });
-        await loadOverview();
         attachSession(created.id);
-      } catch (e) { alert(e.message); }
+        await loadOverview("Created session " + created.id + ".");
+      } catch (e) {
+        $("createStatus").textContent = e.message;
+      } finally {
+        state.creating = false;
+        $("createBtn").disabled = $("repoSelect").disabled;
+      }
     };
     $("planBtn").onclick = async () => {
       try {
@@ -581,7 +613,7 @@ export function renderMonitorHtml(): string {
       } catch (e) { alert(e.message); }
     };
 
-    loadOverview().catch((e) => { $("sessionList").textContent = String(e); });
+    loadOverview();
   </script>
 </body>
 </html>`;

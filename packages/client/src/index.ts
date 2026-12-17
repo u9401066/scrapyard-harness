@@ -53,7 +53,7 @@ export type RpcSocket = {
   send(data: string): void;
   close(): void;
   addEventListener(
-    type: "open" | "error" | "message",
+    type: "open" | "error" | "close" | "message",
     listener: (event: { data?: unknown }) => void,
     options?: { once?: boolean },
   ): void;
@@ -67,7 +67,7 @@ export class ScrapyardClient {
     private readonly fetchImplementation: FetchLike = fetch,
   ) {}
 
-  async createSession(repoId: string, externalChatId?: string): Promise<Session> {
+  async createSession(repoId?: string, externalChatId?: string): Promise<Session> {
     return this.request("/v1/sessions", sessionSchema, {
       method: "POST",
       body: JSON.stringify({
@@ -284,7 +284,7 @@ export class ScrapyardClient {
   async queuePrompt(
     sessionId: string,
     content: string,
-    sourceClient: "OPEN_WEBUI" | "VSCODE" | "SYSTEM" = "VSCODE",
+    sourceClient: "OPEN_WEBUI" | "WEB" | "VSCODE" | "SYSTEM" = "VSCODE",
   ): Promise<QueuedPrompt> {
     return this.request(`/v1/sessions/${sessionId}/queue`, queuedPromptSchema, {
       method: "POST",
@@ -340,7 +340,7 @@ export class ScrapyardClient {
     const response = await this.fetchImplementation(`${this.baseUrl.replace(/\/$/, "")}${path}`, {
       ...init,
       headers: {
-        "content-type": "application/json",
+        ...(init.body != null ? { "content-type": "application/json" } : {}),
         ...init.headers,
       },
     });
@@ -378,6 +378,15 @@ export class ScrapyardRpcClient {
     }
     const socket = this.socketFactory(this.websocketUrl);
     this.socket = socket;
+    socket.addEventListener(
+      "close",
+      () => {
+        if (this.socket !== socket) return;
+        this.socket = null;
+        this.rejectPending();
+      },
+      { once: true },
+    );
     await new Promise<void>((resolve, reject) => {
       socket.addEventListener("open", () => resolve(), { once: true });
       socket.addEventListener("error", () => reject(new Error("WebSocket failed")), {
@@ -419,6 +428,12 @@ export class ScrapyardRpcClient {
   close(): void {
     this.socket?.close();
     this.socket = null;
+    this.rejectPending();
+  }
+
+  private rejectPending() {
+    for (const call of this.pending.values()) call.reject(new Error("WebSocket disconnected"));
+    this.pending.clear();
   }
 
   private async receive(raw: string): Promise<void> {

@@ -1,0 +1,139 @@
+import { PassThrough } from "node:stream";
+import {
+  affectsTaskRoute,
+  affectsWorkspaceControls,
+  type EventRecord,
+  type WorkspaceDiagnostics,
+  type WorkspaceUpdates,
+} from "@scrapyard/protocol";
+import { type EventStore, isTranscriptEvent } from "../store/event-store.js";
+import type { DeltaBus } from "./delta-bus.js";
+
+export function affectsConversationCatalog(event: EventRecord) {
+  if (event.eventType === "SESSION_CHAT") return event.payload.role === "user";
+  return [
+    "SESSION_CREATED",
+    "SESSION_REPOSITORY_ATTACHED",
+    "SESSION_FORKED",
+    "PLAN_CREATED",
+    "PLAN_APPROVED",
+    "PLAN_REJECTED",
+    "SESSION_PAUSED",
+    "SESSION_RESUMED",
+    "SESSION_CANCELLED",
+    "MODE_CHANGED",
+    "APPROVAL_REQUESTED",
+    "APPROVAL_RESOLVED",
+    "ESCALATED",
+    "COMPLETED",
+    "FAILED",
+    "CHECKPOINT_RESTORED",
+    "USER_STEERED",
+  ].includes(event.eventType);
+}
+
+// Coalesce changes for a slow or disconnected client without buffering an event per token.
+function eventFeed(
+  subscribe: (notify: () => void) => () => void,
+  snapshot: () => unknown,
+  delay: number,
+) {
+  const stream = new PassThrough();
+  let timer: NodeJS.Timeout | undefined;
+  let dirty = true;
+  function flush() {
+    timer = undefined;
+    if (!dirty || stream.destroyed || stream.writableNeedDrain) return;
+    dirty = false;
+    stream.write(`data: ${JSON.stringify(snapshot())}\n\n`);
+  }
+  const unsubscribe = subscribe(() => {
+    dirty = true;
+    if (!timer) timer = setTimeout(flush, delay);
+  });
+  stream.on("drain", flush);
+  const heartbeat = setInterval(() => {
+    if (!stream.writableNeedDrain) stream.write(": keep-alive\n\n");
+  }, 15_000);
+  const renew = setTimeout(() => stream.end(), 300_000);
+  stream.once("close", () => {
+    unsubscribe();
+    clearInterval(heartbeat);
+    clearTimeout(renew);
+    clearTimeout(timer);
+  });
+  flush();
+  return stream;
+}
+
+export function workspaceUpdates(store: EventStore, sessionId?: string) {
+  const initial = !!sessionId;
+  let catalog = true,
+    messages = initial,
+    route = initial,
+    operations = initial,
+    review = initial;
+  return eventFeed(
+    (notify) =>
+      store.subscribe("*", (event) => {
+        catalog ||= affectsConversationCatalog(event);
+        if (event.sessionId === sessionId) {
+          const type = event.eventType;
+          messages ||= isTranscriptEvent(event);
+          route ||= affectsTaskRoute(type);
+          operations ||=
+            type === "NODE_ACTIVITY"
+              ? ["node_connected", "node_disconnected"].includes(String(event.payload.kind))
+              : affectsWorkspaceControls(type);
+          review ||= type === "REVIEW_COMMENTED";
+        }
+        if (catalog || messages || route || operations || review) notify();
+      }),
+    (): WorkspaceUpdates => {
+      const changes = {
+        catalog,
+        project: messages || route || operations || review,
+        messages,
+        route,
+        operations,
+        review,
+      };
+      catalog = messages = route = operations = review = false;
+      return changes;
+    },
+    15,
+  );
+}
+
+// A browser subscribes only while its diagnostics drawer is open. No event payloads,
+// commands, terminal text, or model reasoning are part of this projection.
+export function workspaceDiagnostics(store: EventStore, bus: DeltaBus, id: string) {
+  return eventFeed(
+    (notify) => {
+      const events = store.subscribe(id, (event) => {
+        if (event.eventType !== "SESSION_CHAT") notify();
+      });
+      const deltas = bus.subscribe(id, (delta) => {
+        if (delta.kind === "terminal.delta") notify();
+      });
+      return () => {
+        events();
+        deltas();
+      };
+    },
+    (): WorkspaceDiagnostics => ({
+      events: store.diagnosticEvents(id),
+      terminal: bus
+        .recent(id, 100)
+        .filter((d) => d.kind === "terminal.delta")
+        .slice(-30)
+        .reverse()
+        .map((d) => ({
+          stream: d.stream ?? "stdout",
+          timestamp: d.timestamp,
+          bytes: Buffer.byteLength(d.chunk),
+        })),
+    }),
+    250,
+  );
+}

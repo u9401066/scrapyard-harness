@@ -1,9 +1,21 @@
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version INTEGER PRIMARY KEY,
   applied_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS web_pairing (
+  code TEXT PRIMARY KEY,
+  proof_hash TEXT NOT NULL UNIQUE,
+  expires INTEGER NOT NULL,
+  approved INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS web_devices (
+  token_hash TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -37,6 +49,9 @@ CREATE TABLE IF NOT EXISTS events (
   UNIQUE (session_id, session_seq),
   FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
 );
+
+CREATE INDEX IF NOT EXISTS idx_session_chat_seq ON events(session_id, seq) WHERE event_type = 'SESSION_CHAT';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_session_chat_turn ON events(session_id,json_extract(payload_json,'$.messageId'),json_extract(payload_json,'$.role')) WHERE event_type = 'SESSION_CHAT' AND json_extract(payload_json,'$.messageId') IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS agent_runs (
   id TEXT PRIMARY KEY,

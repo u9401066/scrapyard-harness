@@ -32,6 +32,7 @@ const settingsSchema = z.object({
     .transform((value) => value === true || value === "true" || value === "1")
     .default(false),
   apiToken: z.string().min(1).optional(),
+  webUrl: z.url({ protocol: /^https?$/ }).optional(),
   host: z.string().min(1).default("127.0.0.1"),
   port: z.coerce.number().int().min(1).max(65_535).default(8080),
   commandTimeoutSeconds: z.coerce.number().positive().max(3_600).default(120),
@@ -107,6 +108,7 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     modelStreaming: environment.SCRAPYARD_MODEL_STREAMING,
     githubEnabled: environment.SCRAPYARD_GITHUB_ENABLED,
     apiToken: environment.SCRAPYARD_API_TOKEN || undefined,
+    webUrl: environment.SCRAPYARD_WEB_URL || undefined,
     host: environment.SCRAPYARD_HOST,
     port: environment.SCRAPYARD_PORT,
     commandTimeoutSeconds: environment.SCRAPYARD_COMMAND_TIMEOUT_SECONDS,

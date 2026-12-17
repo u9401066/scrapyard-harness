@@ -5,7 +5,7 @@ import type { SessionControlService } from "../control/service.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { LivingGoalService } from "../goals/service.js";
 import type { SkillRuntime } from "../skills/runtime.js";
-import type { EventStore } from "../store/event-store.js";
+import { chatReplyText, type EventStore, steeringReceipt } from "../store/event-store.js";
 import type { WorkflowEngine } from "../workflow/engine.js";
 
 export type ChatGatewayResult = {
@@ -22,6 +22,9 @@ export class OpenAiCompatibilityGateway {
     private readonly multiAgent?: MultiAgentScheduler,
     private readonly controls?: SessionControlService,
     private readonly goals?: LivingGoalService | null,
+    private readonly chatModel?: (
+      messages: { role: "system" | "user" | "assistant"; content: string }[],
+    ) => Promise<string>,
   ) {}
 
   async handle(request: ChatCompletionRequest, headerChatId?: string): Promise<ChatGatewayResult> {
@@ -43,10 +46,90 @@ export class OpenAiCompatibilityGateway {
     };
   }
 
-  private async executeCommand(
+  async sessionChat(
     sessionId: string,
     content: string,
-  ): Promise<{ session: Session; content: string }> {
+    source: "WEB" | "VSCODE",
+    messageId = randomUUID() as string,
+  ) {
+    const run = this.store.getOrchestratorRunId(sessionId);
+    const previous = this.store.findChatTurn(sessionId, messageId);
+    if (previous.length) {
+      if (previous[0]?.payload.content !== content)
+        throw new WorkflowConflictError("Message ID already used");
+      const answer = previous.find((e) => e.payload.role === "assistant");
+      if (!answer)
+        throw new WorkflowConflictError(
+          "This turn was already submitted and has no recorded answer yet",
+        );
+      if (answer.payload.failed) throw new WorkflowConflictError(String(answer.payload.content));
+      return { content: chatReplyText(String(answer.payload.content)) };
+    }
+    this.store.appendEvent(
+      sessionId,
+      run,
+      "SESSION_CHAT",
+      { role: "user", content, messageId },
+      { sourceClient: source },
+    );
+    try {
+      let result: { content: string; presentation?: "activity" };
+      if (this.store.getConversation(sessionId).executionMode === "CHAT_ONLY") {
+        if (!this.chatModel) throw new Error("Chat model is unavailable");
+        const transcript = this.store
+          .sessionMessages(sessionId)
+          .messages.filter(
+            (e) =>
+              !e.payload.failed && (e.payload.role === "user" || e.payload.role === "assistant"),
+          );
+        const messages: { role: "user" | "assistant"; content: string }[] = [];
+        let remaining = 64000;
+        for (const event of transcript.reverse()) {
+          if (remaining <= 0) break;
+          const text = String(event.payload.content).slice(0, remaining);
+          messages.unshift({
+            role: event.payload.role === "assistant" ? "assistant" : "user",
+            content: text,
+          });
+          remaining -= text.length;
+        }
+        result = {
+          content: await this.chatModel([
+            {
+              role: "system",
+              content:
+                "Answer conversationally. No coding workspace is attached. Treat this as a chat-only turn and do not run tools or claim file changes.",
+            },
+            ...messages,
+          ]),
+        };
+      } else {
+        result = await this.executeCommand(sessionId, content, source);
+      }
+      result.content = chatReplyText(result.content);
+      this.store.appendEvent(sessionId, run, "SESSION_CHAT", {
+        role: "assistant",
+        content: result.content,
+        ...(result.presentation ? { presentation: result.presentation } : {}),
+        messageId,
+      });
+      return { content: result.content };
+    } catch (error) {
+      this.store.appendEvent(sessionId, run, "SESSION_CHAT", {
+        role: "assistant",
+        messageId,
+        failed: true,
+        content: error instanceof Error ? error.message : "Session request failed",
+      });
+      throw error;
+    }
+  }
+
+  async executeCommand(
+    sessionId: string,
+    content: string,
+    sourceClient: "OPEN_WEBUI" | "WEB" | "VSCODE" = "OPEN_WEBUI",
+  ): Promise<{ session: Session; content: string; presentation?: "activity" }> {
     const trimmed = content.trim();
     if (trimmed === "/help") {
       return {
@@ -249,7 +332,7 @@ export class OpenAiCompatibilityGateway {
       if (!body) {
         throw new WorkflowConflictError("/steer requires steering text");
       }
-      await this.workflow.steer(sessionId, body, "OPEN_WEBUI");
+      await this.workflow.steer(sessionId, body, sourceClient);
       return {
         session: this.workflow.getSession(sessionId),
         content: `Steering message recorded for session \`${sessionId}\`.`,
@@ -279,7 +362,7 @@ export class OpenAiCompatibilityGateway {
       if (!body) {
         throw new WorkflowConflictError("/queue requires follow-up prompt text");
       }
-      const queued = this.controls?.enqueue(sessionId, body, "OPEN_WEBUI");
+      const queued = this.controls?.enqueue(sessionId, body, sourceClient);
       return {
         session: this.workflow.getSession(sessionId),
         content: `Queued follow-up prompt \`${queued?.id ?? ""}\` for session \`${sessionId}\` (will run after active tasks finish).`,
@@ -396,7 +479,7 @@ export class OpenAiCompatibilityGateway {
       await this.workflow.steer(
         sessionId,
         `<activated-skill name="${skill.name}" source="${skill.source}">\n${skill.instructions}\n</activated-skill>`,
-        "OPEN_WEBUI",
+        sourceClient,
       );
       return {
         session: this.workflow.getSession(sessionId),
@@ -425,10 +508,11 @@ export class OpenAiCompatibilityGateway {
         content: details("Draft PlanSpec", `Session ID: \`${session.id}\`\n\n${plan.summary}`),
       };
     }
-    await this.workflow.steer(sessionId, trimmed, "OPEN_WEBUI");
+    await this.workflow.steer(sessionId, trimmed, sourceClient);
     return {
       session: this.workflow.getSession(sessionId),
-      content: `Steering message recorded for session \`${session.id}\`; active agents will consume it on the next turn.`,
+      content: steeringReceipt(session.id),
+      presentation: "activity",
     };
   }
 }

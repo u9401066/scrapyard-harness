@@ -10,7 +10,7 @@ export const queuedPromptSchema = z
   .object({
     id: z.string().uuid(),
     sessionId: z.string().uuid(),
-    sourceClient: z.enum(["OPEN_WEBUI", "VSCODE", "SYSTEM"]),
+    sourceClient: z.enum(["OPEN_WEBUI", "WEB", "VSCODE", "SYSTEM"]),
     content: z.string().trim().min(1).max(20_000),
     status: queuedPromptStatusSchema,
     createdAt: z.number().int().nonnegative(),
@@ -22,7 +22,7 @@ export type QueuedPrompt = z.infer<typeof queuedPromptSchema>;
 export const enqueuePromptRequestSchema = z
   .object({
     content: z.string().trim().min(1).max(20_000),
-    sourceClient: z.enum(["OPEN_WEBUI", "VSCODE", "SYSTEM"]).default("SYSTEM"),
+    sourceClient: z.enum(["OPEN_WEBUI", "WEB", "VSCODE", "SYSTEM"]).default("SYSTEM"),
   })
   .strict();
 export type EnqueuePromptRequest = z.infer<typeof enqueuePromptRequestSchema>;

@@ -264,7 +264,7 @@ export class SessionControlService {
   enqueue(
     sessionId: string,
     content: string,
-    sourceClient: "OPEN_WEBUI" | "VSCODE" | "SYSTEM" = "SYSTEM",
+    sourceClient: "OPEN_WEBUI" | "WEB" | "VSCODE" | "SYSTEM" = "SYSTEM",
   ): QueuedPrompt {
     this.store.getSession(sessionId);
     return this.store.enqueuePrompt(sessionId, sourceClient, content);

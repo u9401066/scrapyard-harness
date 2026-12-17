@@ -1,12 +1,28 @@
 #!/usr/bin/env node
 import { promises as fs } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { planSpecSchema } from "@scrapyard/protocol";
 import { Command } from "commander";
 import { loadSettings } from "./config.js";
+import { WebAccess } from "./http/web-access.js";
 import { createServices, type Services } from "./services.js";
 
 const program = new Command();
 program.name("scrapyard").description("Durable control plane for coding-agent sessions");
+
+program
+  .command("approve-web <code>")
+  .description("Approve the matching browser from this trusted host")
+  .option("--database <path>", "path to the running Harness SQLite database")
+  .action((code: string, options: { database?: string }) => {
+    const db = new DatabaseSync(options.database ?? loadSettings().databasePath);
+    try {
+      WebAccess.approve(db, code);
+      console.log("Browser approved");
+    } finally {
+      db.close();
+    }
+  });
 
 program
   .command("session-create")

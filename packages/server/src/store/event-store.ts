@@ -8,6 +8,7 @@ import {
   agentRunSchema,
   type CheckpointRecord,
   checkpointSchema,
+  type DiagnosticEvent,
   type EventRecord,
   type EventType,
   type EvolutionMetrics,
@@ -38,6 +39,43 @@ import {
 import { StaleSessionError, StoreError } from "../errors.js";
 import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema.js";
 
+// The model gateway's archive belongs to its own session namespace.
+export function chatReplyText(content: string): string {
+  // A few compatible models prefix their final answer with a reasoning block.
+  // Only the model prefix is interpreted. Quoted examples and fenced source stay literal.
+  let answer = content;
+  while (/^\s*<think>/i.test(answer)) {
+    const close = /<\/think>/i.exec(answer);
+    if (!close) return "模型尚未提供最終回覆，請重試。";
+    answer = answer.slice(close.index + close[0].length).trimStart();
+  }
+  const text = answer.replace(
+    /\n+---\r?\nNo files changed\.\r?\n\[Workspace\]\(\/agent\/sessions\/([a-f0-9-]{32,36})\) · \[Download zip\]\(\/agent\/sessions\/\1\/archive\.zip\)\s*$/,
+    "",
+  );
+  const details = /^<details><summary>([^\n]*)<\/summary>\s*\n([\s\S]*)\n\s*<\/details>$/.exec(
+    text,
+  );
+  return details ? details[1] + "\n\n" + details[2]?.trim() : text;
+}
+// Recognize the exact gateway receipt in pre-presentation histories as well.
+export function steeringReceipt(id: string) {
+  return (
+    "Steering message recorded for session `" +
+    id +
+    "`; active agents will consume it on the next turn."
+  );
+}
+export function isTranscriptEvent(event: EventRecord) {
+  return (
+    event.eventType === "SESSION_CHAT" &&
+    !(
+      event.payload.role === "assistant" &&
+      (event.payload.presentation === "activity" ||
+        event.payload.content === steeringReceipt(event.sessionId))
+    )
+  );
+}
 type SessionUpdate = {
   workflowMode?: WorkflowMode;
   status?: SessionStatus;
@@ -46,13 +84,14 @@ type SessionUpdate = {
 };
 
 type EventOptions = {
-  sourceClient?: "OPEN_WEBUI" | "VSCODE" | "SYSTEM";
+  sourceClient?: "OPEN_WEBUI" | "WEB" | "VSCODE" | "SYSTEM";
   checkpointSha?: string;
   update?: SessionUpdate;
   expectedVersion?: number;
 };
 
 type CreateSessionInput = {
+  chatOnly?: boolean;
   id: string;
   repoId: string;
   repoPath: string;
@@ -206,7 +245,7 @@ export class EventStore {
               id, external_chat_id, repo_id, repo_path, worktree_path,
               execution_mode, workflow_mode, harness_version, status,
               version, plan_json, last_error, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, 'REMOTE_REPO', 'PLAN', ?, 'RUNNING',
+            ) VALUES (?, ?, ?, ?, ?, ?, 'PLAN', ?, 'RUNNING',
               0, NULL, NULL, ?, ?)`,
           )
           .run(
@@ -215,6 +254,7 @@ export class EventStore {
             input.repoId,
             input.repoPath,
             input.worktreePath,
+            input.chatOnly ? "CHAT_ONLY" : "REMOTE_REPO",
             HARNESS_VERSION,
             now,
             now,
@@ -228,13 +268,13 @@ export class EventStore {
             ) VALUES (?, ?, NULL, 'orchestrator', ?, 'control-plane',
               0, 0, 0, 0, 'running', ?)`,
           )
-          .run(runId, input.id, input.worktreePath, now);
+          .run(runId, input.id, input.chatOnly ? null : input.worktreePath, now);
         const event = this.appendEventLocked(input.id, runId, "SESSION_CREATED", {
           repoId: input.repoId,
           worktreePath: input.worktreePath,
           workflowMode: "PLAN",
         });
-        return { session: this.getSession(input.id), event };
+        return { session: this.getConversation(input.id), event };
       } catch (error) {
         throw new StoreError(`could not create session: ${errorMessage(error)}`);
       }
@@ -242,33 +282,55 @@ export class EventStore {
   }
 
   getSession(sessionId: string): Session {
-    const row = this.database.prepare("SELECT * FROM sessions WHERE id = ?").get(sessionId) as
+    const session = this.getConversation(sessionId);
+    if (session.executionMode === "CHAT_ONLY")
+      throw new StoreError("Choose a repository before using coding tools");
+    return session;
+  }
+
+  getConversation(sessionId: string): Session {
+    const row = this.database.prepare("SELECT * FROM sessions WHERE id=?").get(sessionId) as
       | SessionRow
       | undefined;
-    if (!row) {
-      throw new StoreError(`session ${JSON.stringify(sessionId)} was not found`);
-    }
-    return sessionSchema.parse({
-      id: row.id,
-      externalChatId: row.external_chat_id,
-      repoId: row.repo_id,
-      repoPath: row.repo_path,
-      worktreePath: row.worktree_path,
-      executionMode: row.execution_mode,
-      workflowMode: row.workflow_mode,
-      harnessVersion: row.harness_version,
-      status: row.status,
-      version: row.version,
-      plan: row.plan_json ? planSpecSchema.parse(JSON.parse(row.plan_json)) : null,
-      lastError: row.last_error,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
+    if (!row) throw new StoreError(`session ${JSON.stringify(sessionId)} was not found`);
+    return this.sessionFromRow(row);
+  }
+
+  listConversations(): Session[] {
+    const rows = this.database
+      .prepare(`SELECT s.*,
+      (SELECT substr(json_extract(payload_json, '$.content'), 1, 90) FROM events
+       WHERE session_id=s.id AND event_type='SESSION_CHAT' AND json_extract(payload_json,'$.role')='user'
+       ORDER BY seq LIMIT 1) AS title FROM sessions s ORDER BY updated_at DESC`)
+      .all() as (SessionRow & { title: string | null })[];
+    return rows.map((row) => ({
+      ...this.sessionFromRow(row),
+      ...(row.title ? { title: row.title } : {}),
+    }));
+  }
+
+  attachRepository(id: string, repoId: string, repoPath: string, worktreePath: string): Session {
+    return this.transaction(() => {
+      const updated = this.database
+        .prepare(
+          "UPDATE sessions SET repo_id=?,repo_path=?,worktree_path=?,execution_mode='REMOTE_REPO' WHERE id=? AND execution_mode='CHAT_ONLY'",
+        )
+        .run(repoId, repoPath, worktreePath, id);
+      if (!updated.changes) throw new StoreError("This conversation already has a repository");
+      const run = this.getOrchestratorRunId(id);
+      this.database
+        .prepare("UPDATE agent_runs SET worktree_path=? WHERE id=?")
+        .run(worktreePath, run);
+      this.appendEventLocked(id, run, "SESSION_REPOSITORY_ATTACHED", { repoId, worktreePath });
+      return this.getSession(id);
     });
   }
 
   listSessions(): Session[] {
     const rows = this.database
-      .prepare("SELECT * FROM sessions ORDER BY created_at DESC")
+      .prepare(
+        "SELECT * FROM sessions WHERE execution_mode != 'CHAT_ONLY' ORDER BY created_at DESC",
+      )
       .all() as SessionRow[];
     return rows.map((row) => this.sessionFromRow(row));
   }
@@ -280,10 +342,16 @@ export class EventStore {
     return row ? this.sessionFromRow(row) : null;
   }
 
-  listEvolutionProposals(): EvolutionProposal[] {
-    const rows = this.database
-      .prepare("SELECT * FROM evolution_proposals ORDER BY created_at DESC")
-      .all() as EvolutionProposalRow[];
+  listEvolutionProposals(sessionId?: string): EvolutionProposal[] {
+    const rows = (
+      sessionId
+        ? this.database
+            .prepare(
+              "SELECT * FROM evolution_proposals WHERE session_id = ? ORDER BY created_at DESC",
+            )
+            .all(sessionId)
+        : this.database.prepare("SELECT * FROM evolution_proposals ORDER BY created_at DESC").all()
+    ) as EvolutionProposalRow[];
     return rows.map((row) => this.evolutionProposalFromRow(row));
   }
 
@@ -433,6 +501,97 @@ export class EventStore {
       }
       return event;
     });
+  }
+
+  conversationBeforeBinding(id: string): string {
+    const rows = this.database
+      .prepare(
+        `SELECT json_extract(payload_json,'$.role') as role, json_extract(payload_json,'$.content') as content FROM events WHERE session_id=? AND event_type='SESSION_CHAT' AND seq < (SELECT MIN(seq) FROM events WHERE session_id=? AND event_type='SESSION_REPOSITORY_ATTACHED') AND json_extract(payload_json,'$.failed') IS NULL ORDER BY seq DESC LIMIT 40`,
+      )
+      .all(id, id);
+    return rows
+      .reverse()
+      .map((r) => `${r.role}: ${r.content}`)
+      .join("\n")
+      .slice(-24000);
+  }
+
+  sessionMessages(sessionId: string, beforeSeq?: number, afterSeq?: number) {
+    const forward = afterSeq !== undefined;
+    const rows = this.database
+      .prepare(
+        `SELECT * FROM events WHERE session_id = ? AND event_type = 'SESSION_CHAT'
+       AND (json_extract(payload_json,'$.role') != 'assistant' OR
+         (COALESCE(json_extract(payload_json,'$.presentation'),'chat') != 'activity' AND json_extract(payload_json,'$.content') != ?))
+       AND seq ${forward ? ">" : "<"} ? ORDER BY seq ${forward ? "ASC" : "DESC"} LIMIT 51`,
+      )
+      .all(
+        sessionId,
+        steeringReceipt(sessionId),
+        forward ? afterSeq : (beforeSeq ?? Number.MAX_SAFE_INTEGER),
+      ) as EventRow[];
+    const more = rows.length > 50;
+    const events = rows.slice(0, 50);
+    if (!forward) events.reverse();
+    return {
+      messages: events.map((row) => {
+        const event = this.eventFromRow(row);
+        if (event.payload.role === "assistant" && typeof event.payload.content === "string") {
+          return {
+            ...event,
+            payload: { ...event.payload, content: chatReplyText(event.payload.content) },
+          };
+        }
+        return event;
+      }),
+      more,
+    };
+  }
+
+  findChatTurn(sessionId: string, messageId: string): EventRecord[] {
+    const rows = this.database
+      .prepare(
+        "SELECT * FROM events WHERE session_id = ? AND event_type = 'SESSION_CHAT' AND json_extract(payload_json,'$.messageId') = ? ORDER BY seq",
+      )
+      .all(sessionId, messageId) as EventRow[];
+    return rows.map((row) => this.eventFromRow(row));
+  }
+
+  workspaceActivity(sessionId: string, afterSeq?: number): EventRecord[] {
+    const rows = this.database
+      .prepare(
+        `SELECT * FROM events WHERE session_id = ? AND seq > ?
+       AND event_type IN ('SESSION_CHAT','USER_STEERED','REVIEW_COMMENTED','APPROVAL_RESOLVED')
+       ORDER BY seq ${afterSeq === undefined ? "DESC" : "ASC"} LIMIT 100`,
+      )
+      .all(sessionId, afterSeq ?? 0) as EventRow[];
+    if (afterSeq === undefined) rows.reverse();
+    return rows.map((row) => this.eventFromRow(row));
+  }
+
+  latestEventSequence(sessionId: string): number {
+    const row = this.database
+      .prepare("SELECT MAX(seq) AS seq FROM events WHERE session_id=?")
+      .get(sessionId);
+    return Number(row?.seq ?? 0);
+  }
+
+  diagnosticEvents(sessionId: string): DiagnosticEvent[] {
+    return this.database
+      .prepare(
+        `SELECT seq, created_at AS createdAt, event_type AS eventType, source_client AS sourceClient
+       FROM events WHERE session_id=? AND event_type != 'SESSION_CHAT' ORDER BY seq DESC LIMIT 60`,
+      )
+      .all(sessionId) as DiagnosticEvent[];
+  }
+
+  reviewComments(sessionId: string, sha: string, file: string): EventRecord[] {
+    const rows = this.database
+      .prepare(
+        "SELECT * FROM events WHERE session_id = ? AND event_type = 'REVIEW_COMMENTED' AND checkpoint_sha = ? AND json_extract(payload_json, '$.file') = ? ORDER BY seq",
+      )
+      .all(sessionId, sha, file) as EventRow[];
+    return rows.map((row) => this.eventFromRow(row));
   }
 
   listEvents(sessionId: string, afterSeq = 0, limit = 500): EventRecord[] {
@@ -615,8 +774,8 @@ export class EventStore {
         .prepare(
           `UPDATE tasks
            SET status = ?, assigned_run_id = ?, artifact_json = ?,
-             attempt = attempt + 1, error = ?, updated_at = ?
-           WHERE id = ? AND session_id = ?`,
+             lease_expires_at = NULL, error = ?, updated_at = ?
+           WHERE id = ? AND session_id = ? AND assigned_run_id = ? AND status = 'IN_PROGRESS'`,
         )
         .run(
           status,
@@ -626,11 +785,10 @@ export class EventStore {
           Date.now(),
           taskId,
           sessionId,
+          agentRunId,
         );
       if (update.changes !== 1) {
-        throw new StoreError(
-          `task ${JSON.stringify(taskId)} does not belong to session ${JSON.stringify(sessionId)}`,
-        );
+        throw new StoreError("Task lease was lost");
       }
       return this.appendEventLocked(sessionId, agentRunId, "TASK_UPDATED", {
         taskId,
@@ -700,7 +858,7 @@ export class EventStore {
 
   appendSteering(
     sessionId: string,
-    sourceClient: "OPEN_WEBUI" | "VSCODE" | "SYSTEM",
+    sourceClient: "OPEN_WEBUI" | "WEB" | "VSCODE" | "SYSTEM",
     content: string,
   ): SteeringMessage {
     const id = randomUUID();
@@ -828,6 +986,28 @@ export class EventStore {
     });
   }
 
+  heartbeatTask(taskId: string, runId: string, leaseDurationMs: number): void {
+    this.transaction(() => {
+      const now = Date.now();
+      const until = now + leaseDurationMs;
+      const claimed = this.database
+        .prepare(
+          "UPDATE tasks SET lease_expires_at=? WHERE id=? AND assigned_run_id=? AND status='IN_PROGRESS'",
+        )
+        .run(until, taskId, runId);
+      if (!claimed.changes) throw new StoreError("Task lease was lost");
+      this.database
+        .prepare(
+          `WITH RECURSIVE owned(id) AS (
+           SELECT id FROM agent_runs WHERE id=? AND status='running'
+           UNION ALL SELECT r.id FROM agent_runs r JOIN owned ON r.parent_run_id=owned.id
+         ) UPDATE agent_runs SET lease_expires_at=?,last_heartbeat_at=?
+         WHERE id IN (SELECT id FROM owned) AND status='running' AND lease_expires_at IS NOT NULL`,
+        )
+        .run(runId, until, now);
+    });
+  }
+
   listExpiredAgentRuns(now = Date.now()): AgentRunRecord[] {
     const rows = this.database
       .prepare(
@@ -844,8 +1024,10 @@ export class EventStore {
   recoverExpiredAgentRun(runId: string): void {
     this.transaction(() => {
       const row = this.database
-        .prepare("SELECT * FROM agent_runs WHERE id = ? AND status = 'running'")
-        .get(runId) as AgentRunRow | undefined;
+        .prepare(
+          "SELECT * FROM agent_runs WHERE id = ? AND status = 'running' AND lease_expires_at < ?",
+        )
+        .get(runId, Date.now()) as AgentRunRow | undefined;
       if (!row) {
         return;
       }
@@ -878,7 +1060,12 @@ export class EventStore {
     payload: Record<string, unknown>,
     options: EventOptions = {},
   ): EventRecord {
-    const session = this.getSession(sessionId);
+    const session = this.getConversation(sessionId);
+    if (
+      session.executionMode === "CHAT_ONLY" &&
+      !["SESSION_CHAT", "SESSION_CREATED", "NODE_ACTIVITY"].includes(eventType)
+    )
+      throw new StoreError("Choose a repository before using coding tools");
     if (options.expectedVersion !== undefined && options.expectedVersion !== session.version) {
       throw new StaleSessionError(
         `session ${JSON.stringify(sessionId)} is at version ${session.version}, expected ${options.expectedVersion}`,
@@ -956,11 +1143,10 @@ export class EventStore {
       const emitted = this.pendingEmits;
       this.pendingEmits = null;
       for (const event of emitted) {
-        const bucket = this.listeners.get(event.sessionId);
-        if (!bucket) {
-          continue;
-        }
-        for (const listener of bucket) {
+        for (const listener of [
+          ...(this.listeners.get(event.sessionId) ?? []),
+          ...(this.listeners.get("*") ?? []),
+        ]) {
           try {
             listener(event);
           } catch {
@@ -1295,7 +1481,7 @@ export class EventStore {
 
   enqueuePrompt(
     sessionId: string,
-    sourceClient: "OPEN_WEBUI" | "VSCODE" | "SYSTEM",
+    sourceClient: "OPEN_WEBUI" | "WEB" | "VSCODE" | "SYSTEM",
     content: string,
   ): QueuedPrompt {
     const id = randomUUID();

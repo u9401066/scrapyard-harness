@@ -1,0 +1,58 @@
+/* SPDX-License-Identifier: Apache-2.0. Shared by the Web and VS Code clients. */
+[data-sy-shell] {
+  --sy-canvas: var(--vscode-editor-background, #fff);
+  --sy-text: var(--vscode-foreground, #152a25);
+  --sy-muted: var(--vscode-descriptionForeground, #526660);
+  --sy-border: var(--vscode-contrastBorder, var(--vscode-panel-border, #b8c9c2));
+  --sy-accent: var(--vscode-textLink-foreground, #215f51);
+  --sy-success: var(--vscode-testing-iconPassed, #20744e);
+  --sy-attention: var(--vscode-editorWarning-foreground, #805b10);
+  --sy-error: var(--vscode-errorForeground, #a83532);
+  --sy-radius: 6px;
+  --sy-gap: 0.5rem;
+}
+.dark [data-sy-shell] {
+  --sy-canvas: #171c1b;
+  --sy-text: #e3ece8;
+  --sy-muted: #afc2ba;
+  --sy-border: #586c63;
+  --sy-accent: #8ccfb7;
+  --sy-success: #97d9ac;
+  --sy-attention: #e1ba79;
+  --sy-error: #ffaaa6;
+}
+.sy-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  color: var(--sy-muted);
+}
+.sy-state::before {
+  content: "";
+  height: 0.5em;
+  width: 0.5em;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.sy-state[data-tone="active"] {
+  color: var(--sy-accent);
+}
+.sy-state[data-tone="success"] {
+  color: var(--sy-success);
+}
+.sy-state[data-tone="attention"] {
+  color: var(--sy-attention);
+}
+.sy-state[data-tone="error"] {
+  color: var(--sy-error);
+}
+.sy-code-label {
+  font: 0.85em / 1.55 var(--vscode-editor-font-family, ui-monospace, monospace);
+  color: var(--sy-muted);
+  cursor: pointer;
+}
+[data-sy-shell] :focus-visible {
+  outline: 2px solid var(--vscode-focusBorder, var(--sy-accent));
+  outline-offset: 2px;
+}

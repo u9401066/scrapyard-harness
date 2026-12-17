@@ -1,3 +1,5 @@
+import { createContext, runInContext } from "node:vm";
+import { ScrapyardClient } from "@scrapyard/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/http/app.js";
 import { createPlan, FakePlanningModel, fixtureWorkspace, helloPatch } from "./helpers.js";
@@ -11,6 +13,82 @@ describe("HTTP control plane", () => {
 
   afterEach(async () => {
     await fixture.cleanup();
+  });
+
+  it("explains monitor authentication and creates one session after unlocking the catalog", async () => {
+    const app = createApp(
+      { ...fixture.settings, apiToken: "monitor-fixture" },
+      new FakePlanningModel(),
+    );
+    try {
+      const base = await app.listen({ host: "127.0.0.1", port: 0 });
+      const html = (await app.inject({ method: "GET", url: "/monitor" })).body;
+      const script = /<script>([\s\S]+?)<\/script>/.exec(html)?.[1];
+      if (!script) throw new Error("monitor script missing");
+      const elements = new Map<string, { value: string; textContent: string; disabled: boolean }>();
+      function element(id: string) {
+        const el = elements.get(id) ?? { value: "", textContent: "", disabled: false };
+        elements.set(id, el);
+        return el;
+      }
+      const sockets: string[] = [];
+      const browser = createContext({
+        document: { getElementById: element, querySelectorAll: () => [] },
+        location: new URL(base),
+        WebSocket: class {
+          constructor(url: string) {
+            sockets.push(url);
+          }
+        },
+        fetch: (url: string, init: RequestInit) => fetch(new URL(url, base), init),
+      });
+      await runInContext(script, browser);
+      expect(element("createBtn").disabled).toBe(true);
+      expect(element("createStatus").textContent).toContain("Enter a valid API token");
+      element("token").value = "monitor-fixture";
+      await runInContext('$("connectionForm").onsubmit({ preventDefault() {} })', browser);
+      expect(element("createBtn").disabled).toBe(false);
+      element("repoSelect").value = "demo";
+      await runInContext(
+        'Promise.all([$("createBtn").onclick(), $("createBtn").onclick()])',
+        browser,
+      );
+      const sessions = app.services.engine.listSessions();
+      expect(sessions).toHaveLength(1);
+      expect(element("createStatus").textContent).toContain(sessions[0]?.id);
+      expect(sockets).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("accepts JSON and bodyless controls from the monitor and REST client", async () => {
+    const app = createApp(fixture.settings, new FakePlanningModel());
+    try {
+      const base = await app.listen({ host: "127.0.0.1", port: 0 });
+      const html = (await app.inject({ method: "GET", url: "/monitor" })).body;
+      const script = /<script>([\s\S]+?)<\/script>/.exec(html)?.[1];
+      if (!script) throw new Error("monitor script missing");
+      const browser = createContext({
+        document: { getElementById: () => ({ value: "" }), querySelectorAll: () => [] },
+        fetch: (url: string, init: RequestInit) => fetch(new URL(url, base), init),
+      });
+      await runInContext(script, browser);
+      const monitorApi = runInContext("api", browser);
+      const client = new ScrapyardClient(base);
+      const session = await client.createSession("demo");
+      const route = `/v1/sessions/${session.id}`;
+      expect(await monitorApi(`${route}/pause`, { method: "POST", body: "{}" })).toMatchObject({
+        paused: true,
+      });
+      await monitorApi(`${route}/stop`, { method: "POST" });
+      expect((await client.controls(session.id)).paused).toBe(false);
+      await client.pause(session.id);
+      await client.stop(session.id);
+      expect((await client.controls(session.id)).paused).toBe(false);
+    } finally {
+      await app.close();
+    }
   });
 
   it("shares one validated contract across create, plan, patch, and resume routes", async () => {

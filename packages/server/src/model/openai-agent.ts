@@ -58,6 +58,13 @@ const responseSchema = z
 
 const STABLE_AGENT_PREFIX = `You are an isolated scrapyard-harness subagent.
 Use the declared tools to inspect, edit, and verify the workspace inside your assigned scope.
+The coding workspace lives on the Harness server. Request the supplied tool functions
+and use their returned observations for file contents, edits, and test outcomes.
+For coder tasks, if no Harness tool has edited the files, supply the actual
+unified Git diff in a fenced diff block. The Harness applies and tests it.
+If your provider cannot send a native function call, return one JSON object:
+{"type":"tool","call":{"name":"<declared tool>","arguments":{}}}. Wait for the
+Harness tool result on the next turn. Do not use an inference host's checkout.
 Never assume access beyond the listed scoped tools.
 When the task is complete, provide a concise final response. For verifier runs, return a JSON object: {"type":"final","content":"...","artifact":{"approved":true|false,"reason":"..."}}.`;
 
@@ -156,9 +163,10 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     let totalCachedTokens = 0;
     let totalCompletionTokens = 0;
     let lastError = "invalid agent model output";
+    let textTools = false;
 
     for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
-      const effectiveTools = forceAnswerNow ? [] : openAiTools;
+      const effectiveTools = forceAnswerNow || textTools ? [] : openAiTools;
       const thinkingFields = buildThinkingRequestFields(
         forceAnswerNow ? "off" : thinkingLevel,
         Boolean(this.context),
@@ -205,6 +213,31 @@ export class OpenAICompatibleAgentModel implements AgentModel {
           encodedToDescriptor,
           nameToDescriptor,
         );
+        if (
+          definition.role === "coder" &&
+          turn.artifacts.requiresWorkspaceEdit === true &&
+          step.type === "final" &&
+          !forceAnswerNow &&
+          turn.observations.length === 0 &&
+          tools.length > 0 &&
+          typeof step.artifact?.patch !== "string" &&
+          !/^diff --git /m.test(step.content)
+        ) {
+          if (!textTools && attempt < MAX_REPAIR_ATTEMPTS) {
+            textTools = true;
+            messages.push({ role: "assistant", content: sanitizedMessage?.content ?? "" });
+            messages.push({
+              role: "user",
+              content:
+                'The Harness received no edits or tool calls. Work only from the supplied task and server observations. Return a fenced unified Git diff starting with diff --git if you have the source. Otherwise request one Harness tool as JSON {"type":"tool","call":{"name":"...","arguments":{}}}. The server executes it. Available functions: ' +
+                JSON.stringify(openAiTools.map((tool) => tool.function)) +
+                "\nOriginal task and server evidence:\n" +
+                messages[1]?.content,
+            });
+            continue;
+          }
+          throw new Error("A coder finishing before using Harness tools must return the patch");
+        }
         return {
           step,
           promptTokens: totalPromptTokens,
@@ -810,14 +843,13 @@ function parseAgentStep(
     if (extracted.type === "tool" && isRecord(extracted.call)) {
       const rawName = typeof extracted.call.name === "string" ? extracted.call.name : "";
       const descriptor = nameToDescriptor.get(rawName) ?? encodedToDescriptor.get(rawName);
-      const group =
-        typeof extracted.call.group === "string" ? extracted.call.group : descriptor?.group;
+      if (!descriptor) throw new Error(`unknown tool name ${JSON.stringify(rawName)}`);
       return kernelStepSchema.parse({
         type: "tool",
         call: {
           id: ensureUuid(extracted.call.id),
-          name: descriptor?.name ?? rawName,
-          group,
+          name: descriptor.name,
+          group: descriptor.group,
           arguments: isRecord(extracted.call.arguments) ? extracted.call.arguments : {},
         },
       });

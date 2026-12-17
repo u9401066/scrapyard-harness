@@ -6,7 +6,7 @@ import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "../src/model/types.js";
 import { createServices } from "../src/services.js";
-import { FakeAgentModel, FakePlanningModel, fixtureWorkspace } from "./helpers.js";
+import { FakeAgentModel, FakePlanningModel, fixtureWorkspace, helloPatch } from "./helpers.js";
 
 describe("MultiAgentScheduler", () => {
   let fixture: Awaited<ReturnType<typeof fixtureWorkspace>>;
@@ -19,6 +19,33 @@ describe("MultiAgentScheduler", () => {
     await fixture.cleanup();
   });
 
+  it("applies a text-only model diff with no final newline through the normal gates", async () => {
+    const fallback = new FakeAgentModel();
+    const model: AgentModel = {
+      modelId: fallback.modelId,
+      async step(definition, turn, tools) {
+        const result = await fallback.step(definition, turn, tools);
+        if (definition.role === "coder") {
+          result.step = { type: "final", content: helloPatch().trimEnd(), artifact: null };
+        }
+        return result;
+      },
+    };
+    const services = createServices(fixture.settings, new FakePlanningModel(), model);
+    try {
+      const session = await services.engine.createSession("demo");
+      await services.engine.generatePlan(session.id, "Update the greeting");
+      await services.engine.resolveApproval(session.id, true);
+      const result = await services.multiAgent.executeReadyTasks(session.id);
+      expect(result.completedTaskIds).toHaveLength(1);
+      expect(await fs.readFile(path.join(session.worktreePath, "hello.txt"), "utf8")).toBe(
+        "hello\nscrapyard\n",
+      );
+    } finally {
+      services.store.close();
+    }
+  });
+
   it("runs explorers and Best-of-N candidates without polluting the source repo", async () => {
     const services = createServices(
       { ...fixture.settings, executionProfile: "thorough" },
@@ -29,7 +56,10 @@ describe("MultiAgentScheduler", () => {
     await services.engine.generatePlan(session.id, "Append scrapyard");
     await services.engine.resolveApproval(session.id, true);
 
-    const result = await services.multiAgent.executeReadyTasks(session.id);
+    const background = services.multiAgent.executeReadyTasks(session.id);
+    const fromWeb = services.multiAgent.executeReadyTasks(session.id);
+    expect(fromWeb).toBe(background);
+    const result = await background;
     expect(
       result.completedTaskIds,
       JSON.stringify({

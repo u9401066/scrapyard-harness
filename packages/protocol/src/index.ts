@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { QueuedPrompt, SessionControlState } from "./tools/controls.js";
+import type { SubGoal } from "./tools/goals.js";
 
 export * from "./tools/code-search.js";
 export * from "./tools/controls.js";
@@ -18,7 +20,7 @@ export type WorkflowMode = z.infer<typeof workflowModeSchema>;
 export const sessionStatusSchema = z.enum(["RUNNING", "WAITING_APPROVAL", "COMPLETED", "FAILED"]);
 export type SessionStatus = z.infer<typeof sessionStatusSchema>;
 
-export const executionModeSchema = z.enum(["REMOTE_REPO", "VSCODE_LOCAL"]);
+export const executionModeSchema = z.enum(["REMOTE_REPO", "VSCODE_LOCAL", "CHAT_ONLY"]);
 export type ExecutionMode = z.infer<typeof executionModeSchema>;
 
 export const executionProfileSchema = z.enum(["adaptive", "fast", "thorough"]);
@@ -45,7 +47,10 @@ export type AgentRole = z.infer<typeof agentRoleSchema>;
 
 export const eventTypeSchema = z.enum([
   "SESSION_CREATED",
+  "SESSION_REPOSITORY_ATTACHED",
   "SESSION_FORKED",
+  "REVIEW_COMMENTED",
+  "SESSION_CHAT",
   "SESSION_CANCELLED",
   "SESSION_PAUSED",
   "SESSION_RESUMED",
@@ -99,6 +104,47 @@ export const eventTypeSchema = z.enum([
 ]);
 export type EventType = z.infer<typeof eventTypeSchema>;
 
+export function affectsTaskRoute(type: EventType): boolean {
+  return /^(?:PLAN_|TASK_|SUBAGENT_|CHECKPOINT_|MODE_CHANGED$|COMPLETED$|FAILED$|ESCALATED$|BUDGET_EXCEEDED$|SESSION_(?:REPOSITORY_ATTACHED|CANCELLED|RESUMED|PAUSED)$|AGENT_RECOVERED$)/.test(
+    type,
+  );
+}
+
+export function affectsWorkspaceControls(type: EventType): boolean {
+  return /^(?:APPROVAL_|GOAL_|PROMPT_|EVOLUTION_|NODE_ACTIVITY$|SESSION_(?:PAUSED|RESUMED|CANCELLED)$|THINKING_UPDATED$|ANSWER_NOW_REQUESTED$|ULTRACODE_ENABLED$|TASK_RETRIED$)/.test(
+    type,
+  );
+}
+
+export type WorkspaceWorkbench = {
+  controls: SessionControlState;
+  nodes: number;
+  approvals: { id: string; tool: string; summary: string }[];
+  goals: SubGoal[] | null;
+  queue: QueuedPrompt[];
+  proposals: Pick<EvolutionProposal, "id" | "title" | "status">[];
+};
+
+export type WorkspaceUpdates = {
+  catalog: boolean;
+  project: boolean;
+  review: boolean;
+  messages: boolean;
+  route: boolean;
+  operations: boolean;
+};
+
+export type DiagnosticEvent = {
+  seq: number;
+  createdAt: number;
+  eventType: EventType;
+  sourceClient: string;
+};
+export type WorkspaceDiagnostics = {
+  events: DiagnosticEvent[];
+  terminal: { stream: "stdout" | "stderr"; bytes: number; timestamp: number }[];
+};
+
 export const planTaskSchema = z
   .object({
     id: z.string().uuid(),
@@ -121,6 +167,7 @@ export const sessionSchema = z
   .object({
     id: z.string().uuid(),
     externalChatId: z.string().min(1).max(500).nullable(),
+    title: z.string().optional(),
     repoId: z.string(),
     repoPath: z.string(),
     worktreePath: z.string(),
@@ -137,13 +184,20 @@ export const sessionSchema = z
   .strict();
 export type Session = z.infer<typeof sessionSchema>;
 
+export const conversationListItemSchema = sessionSchema
+  .pick({ id: true, repoId: true, workflowMode: true, status: true })
+  .extend({ title: z.string(), pendingToolApprovals: z.number().int().nonnegative().optional() });
+export type ConversationListItem = z.infer<typeof conversationListItemSchema>;
+export const conversationCatalogSchema = z.array(conversationListItemSchema);
+export const conversationCatalogChanged = "session.catalog.changed";
+
 export const eventSchema = z
   .object({
     seq: z.number().int().positive(),
     sessionId: z.string().uuid(),
     sessionSeq: z.number().int().positive(),
     agentRunId: z.string().uuid(),
-    sourceClient: z.enum(["OPEN_WEBUI", "VSCODE", "SYSTEM"]),
+    sourceClient: z.enum(["OPEN_WEBUI", "WEB", "VSCODE", "SYSTEM"]),
     eventType: eventTypeSchema,
     checkpointSha: z
       .string()
@@ -218,6 +272,33 @@ export const taskRouteSchema = z
   })
   .strict();
 export type TaskRoute = z.infer<typeof taskRouteSchema>;
+
+export const sessionMessageRequestSchema = z
+  .object({
+    content: z.string().trim().min(1).max(16_000),
+    messageId: z.string().uuid().optional(),
+  })
+  .strict();
+
+export const reviewAnchorSchema = z
+  .object({
+    sha: z.string().regex(/^[0-9a-f]{40,64}$/),
+    file: z.string().min(1).max(4096),
+    side: z.enum(["old", "new"]),
+    line: z.number().int().positive(),
+  })
+  .strict();
+export const reviewCommentSchema = reviewAnchorSchema.extend({
+  content: z.string().trim().min(1).max(4000),
+});
+export type ReviewComment = z.infer<typeof reviewCommentSchema>;
+export const checkpointReviewRequestSchema = reviewAnchorSchema
+  .pick({ sha: true })
+  .extend({ file: reviewAnchorSchema.shape.file.optional() });
+export const checkpointDocumentsSchema = z
+  .object({ before: z.string(), after: z.string() })
+  .strict();
+export type CheckpointDocuments = z.infer<typeof checkpointDocumentsSchema>;
 
 export const checkpointSchema = z
   .object({
@@ -357,7 +438,7 @@ export const steeringMessageSchema = z
   .object({
     id: z.string().uuid(),
     sessionId: z.string().uuid(),
-    sourceClient: z.enum(["OPEN_WEBUI", "VSCODE", "SYSTEM"]),
+    sourceClient: z.enum(["OPEN_WEBUI", "WEB", "VSCODE", "SYSTEM"]),
     content: z.string().trim().min(1).max(20_000),
     consumedAt: z.number().int().nonnegative().nullable(),
     createdAt: z.number().int().nonnegative(),
@@ -368,7 +449,7 @@ export type SteeringMessage = z.infer<typeof steeringMessageSchema>;
 export const steeringRequestSchema = z
   .object({
     content: z.string().trim().min(1).max(20_000),
-    sourceClient: z.enum(["OPEN_WEBUI", "VSCODE", "SYSTEM"]).default("SYSTEM"),
+    sourceClient: z.enum(["OPEN_WEBUI", "WEB", "VSCODE", "SYSTEM"]).default("SYSTEM"),
   })
   .strict();
 
@@ -543,6 +624,10 @@ export const rpcMethodSchema = z.enum([
   "session.plan",
   "session.act",
   "session.attach",
+  "session.review",
+  "session.checkpoints",
+  "session.chat",
+  "web.pair.approve",
   "session.set_mode",
   "session.steer",
   "session.sync_to_node",
@@ -648,9 +733,13 @@ export const activatePromptRequestSchema = z
   })
   .strict();
 
+export const attachRepositorySchema = z
+  .object({ repoId: z.string().trim().min(1).max(500) })
+  .strict();
+
 export const createSessionRequestSchema = z
   .object({
-    repoId: z.string().trim().min(1).max(500),
+    repoId: attachRepositorySchema.shape.repoId.optional(),
     externalChatId: z.string().trim().min(1).max(500).optional(),
   })
   .strict();

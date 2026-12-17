@@ -31,7 +31,16 @@ export class WorkflowEngine {
     private readonly instructions = new InstructionLoader(),
   ) {}
 
-  async createSession(repoId: string, externalChatId?: string): Promise<Session> {
+  async createSession(repoId?: string, externalChatId?: string): Promise<Session> {
+    if (repoId === undefined)
+      return this.store.createSession({
+        id: randomUUID(),
+        repoId: "",
+        repoPath: "",
+        worktreePath: "",
+        chatOnly: true,
+        ...(externalChatId ? { externalChatId } : {}),
+      }).session;
     const repoPath = await this.registry.resolve(repoId);
     const sessionId = randomUUID();
     const worktreePath = await this.backend.createSessionWorktree(repoPath, sessionId);
@@ -48,6 +57,25 @@ export class WorkflowEngine {
       await this.backend.removeBranch(repoPath, `scrapyard/session/${sessionId}`);
       throw error;
     }
+  }
+
+  async attachRepository(id: string, repoId: string): Promise<Session> {
+    return this.withSessionLock(id, async () => {
+      const session = this.store.getConversation(id);
+      if (session.executionMode !== "CHAT_ONLY") {
+        if (session.repoId === repoId) return session;
+        throw new WorkflowConflictError("This conversation already has a project worktree");
+      }
+      const repoPath = await this.registry.resolve(repoId);
+      const worktree = await this.backend.createSessionWorktree(repoPath, id);
+      try {
+        return this.store.attachRepository(id, repoId, repoPath, worktree);
+      } catch (error) {
+        await this.backend.removeWorktree(repoPath, worktree);
+        await this.backend.removeBranch(repoPath, `scrapyard/session/${id}`);
+        throw error;
+      }
+    });
   }
 
   /**
@@ -146,7 +174,7 @@ export class WorkflowEngine {
   async steer(
     sessionId: string,
     content: string,
-    sourceClient: "OPEN_WEBUI" | "VSCODE" | "SYSTEM" = "SYSTEM",
+    sourceClient: "OPEN_WEBUI" | "WEB" | "VSCODE" | "SYSTEM" = "SYSTEM",
   ): Promise<SteeringMessage> {
     return this.withSessionLock(sessionId, async () => {
       const session = this.store.getSession(sessionId);
@@ -186,7 +214,9 @@ export class WorkflowEngine {
           () => null,
         );
         const instructions = this.instructions.load(session.worktreePath);
+        const earlier = this.store.conversationBeforeBinding(sessionId);
         const enrichedSummary = [
+          earlier && "Earlier project conversation (user-provided context):\n" + earlier,
           summary,
           repoMap?.text ? `Exported symbol map:\n${repoMap.text}` : "",
           instructions.content ? `AGENTS.md instructions:\n${instructions.content}` : "",

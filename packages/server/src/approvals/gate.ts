@@ -43,6 +43,7 @@ export class InteractiveApprovalGate {
       timeoutMs?: number;
     },
   ): Promise<{ approvalId: string; approved: boolean; note?: string }> {
+    if (input.signal?.aborted) return Promise.reject(new Error("interactive approval cancelled"));
     const id = randomUUID();
     const record: InteractiveApproval = {
       id,
@@ -69,6 +70,7 @@ export class InteractiveApprovalGate {
           return;
         }
         this.pending.delete(id);
+        input.signal?.removeEventListener("abort", onAbort);
         record.status = "rejected";
         record.resolvedAt = Date.now();
         this.store.appendEvent(sessionId, agentRunId, "APPROVAL_RESOLVED", {
@@ -88,14 +90,13 @@ export class InteractiveApprovalGate {
         this.pending.delete(id);
         record.status = "rejected";
         record.resolvedAt = Date.now();
+        this.store.appendEvent(sessionId, agentRunId, "APPROVAL_RESOLVED", {
+          approvalId: id,
+          approved: false,
+          note: "interactive approval cancelled",
+        });
         reject(new Error("interactive approval cancelled"));
       };
-      if (input.signal?.aborted) {
-        onAbort();
-        return;
-      }
-      input.signal?.addEventListener("abort", onAbort, { once: true });
-
       this.pending.set(id, {
         record,
         resolve: (decision) => {
@@ -109,6 +110,8 @@ export class InteractiveApprovalGate {
           reject(error);
         },
       });
+      if (input.signal?.aborted) onAbort();
+      else input.signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
 

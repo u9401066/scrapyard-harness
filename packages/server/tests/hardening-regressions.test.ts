@@ -144,6 +144,51 @@ describe("P0/P1 architectural hardening regressions", () => {
     services.store.close();
   });
 
+  it("asks a text-only coder for a Harness tool when the first reply only describes a remote workspace", async () => {
+    const requests: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      requests.push(JSON.parse(String(init.body)));
+      const content =
+        requests.length === 1
+          ? "Completed in my workspace."
+          : JSON.stringify({
+              type: "tool",
+              call: { name: "code_search.search", arguments: { query: "hello" } },
+            });
+      return Response.json({ choices: [{ message: { content } }] });
+    });
+    const model = new OpenAICompatibleAgentModel("https://example.test/v1", "test", "test", 5);
+    const name = "code_search.search";
+    const step = await model.step(
+      {
+        name: "coder",
+        role: "coder",
+        description: "test",
+        toolGroups: ["search"],
+        toolNames: [name],
+        modelRoute: "coder",
+        systemPrompt: "Implement",
+        maxParallel: 1,
+        bestOfN: 1,
+      },
+      {
+        sessionId: randomUUID(),
+        agentRunId: randomUUID(),
+        objective: "Edit the greeting",
+        systemPrompt: "Implement",
+        observations: [],
+        artifacts: { requiresWorkspaceEdit: true },
+      },
+      [{ name, group: "search", description: "Search the assigned worktree", readOnly: true }],
+    );
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).not.toHaveProperty("tools");
+    expect(step.step).toMatchObject({
+      type: "tool",
+      call: { name, group: "search", arguments: { query: "hello" } },
+    });
+  });
+
   it("supports native OpenAI tool_calls, omits llama.cpp fields for cloud APIs, and self-repairs invalid output", async () => {
     expect(
       shouldUseLlamaContext({

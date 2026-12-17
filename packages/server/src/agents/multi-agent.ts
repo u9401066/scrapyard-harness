@@ -90,6 +90,7 @@ type TaskExecutionSummary = {
 
 export class MultiAgentScheduler {
   private readonly activeControllers = new Map<string, AbortController>();
+  private readonly activeRuns = new Map<string, Promise<MultiAgentResult>>();
   private readonly toolRouter: ToolRouter;
   private readonly defaultProfile: ExecutionProfile;
   private readonly maxRepairRounds: number;
@@ -235,9 +236,22 @@ export class MultiAgentScheduler {
     };
   }
 
-  async executeReadyTasks(
+  executeReadyTasks(
     sessionId: string,
     requestOptions: { profile?: ExecutionProfile } = {},
+  ): Promise<MultiAgentResult> {
+    const active = this.activeRuns.get(sessionId);
+    if (active) return active;
+    const run = this.runReadyTasks(sessionId, requestOptions).finally(() => {
+      this.activeRuns.delete(sessionId);
+    });
+    this.activeRuns.set(sessionId, run);
+    return run;
+  }
+
+  private async runReadyTasks(
+    sessionId: string,
+    requestOptions: { profile?: ExecutionProfile },
   ): Promise<MultiAgentResult> {
     const session = this.store.getSession(sessionId);
     if (session.workflowMode !== "ACT") {
@@ -282,6 +296,15 @@ export class MultiAgentScheduler {
           break;
         }
         const started = performance.now();
+        const taskId = task.id;
+        const heartbeat = setInterval(() => {
+          try {
+            this.store.heartbeatTask(taskId, orchestratorRunId, LEASE_DURATION_MS);
+          } catch (error) {
+            controller.abort(error);
+          }
+        }, LEASE_DURATION_MS / 3);
+        heartbeat.unref();
         try {
           const result = await this.executeTask(
             session,
@@ -316,6 +339,8 @@ export class MultiAgentScheduler {
           if (controller.signal.aborted || /token budget exceeded/i.test(message)) {
             break;
           }
+        } finally {
+          clearInterval(heartbeat);
         }
       }
       return {
@@ -1368,6 +1393,7 @@ export class MultiAgentScheduler {
       systemPrompt: definition.systemPrompt,
       artifacts: {
         ...artifacts,
+        ...(definition.role === "coder" ? { requiresWorkspaceEdit: true } : {}),
         skillsCatalog: this.skills.catalog(worktreePath),
         projectInstructions: this.instructions.load(worktreePath).content,
       },
@@ -1403,14 +1429,14 @@ function tryExtractPatch(result: KernelResult): string | null {
 function extractPatch(result: KernelResult): string {
   const artifactPatch = result.artifact?.patch;
   if (typeof artifactPatch === "string" && artifactPatch.trim()) {
-    return artifactPatch;
+    return artifactPatch.endsWith("\n") ? artifactPatch : `${artifactPatch}\n`;
   }
   const fenced = result.content.match(/```(?:diff|patch)\n([\s\S]*?)```/);
-  const patch = fenced?.[1]?.trim() || result.content.trim();
+  const patch = (fenced?.[1] ?? result.content).trimStart();
   if (!patch.startsWith("diff --git ")) {
     throw new Error("coder final response did not contain an apply_patch-compatible diff");
   }
-  return patch;
+  return patch.endsWith("\n") ? patch : `${patch}\n`;
 }
 
 function stableHash(value: string): string {

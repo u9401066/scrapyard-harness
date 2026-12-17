@@ -8,7 +8,12 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./presentation": {
+      "types": "./dist/presentation.d.ts",
+      "import": "./dist/presentation.js"
+    },
+    "./presentation.css": "./presentation/conversation.css"
   },
   "scripts": {
     "build": "tsc -b",

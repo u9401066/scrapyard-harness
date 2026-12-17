@@ -1,13 +1,7 @@
 import type { AgentDefinition, ExecutionProfile } from "@scrapyard/protocol";
 
 export type ToolBundleName =
-  | "refactor"
-  | "git-forensics"
-  | "github"
-  | "goals"
-  | "reasoning"
-  | "interactive-shell"
-  | "mcp";
+  "refactor" | "git-forensics" | "github" | "goals" | "reasoning" | "interactive-shell" | "mcp";
 
 export type ToolRouteInput = {
   definition: AgentDefinition;
