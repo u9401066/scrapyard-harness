@@ -291,8 +291,8 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@scrapyard/client": "0.12.2",
-    "@scrapyard/protocol": "0.12.2",
+    "@scrapyard/client": "0.13.0",
+    "@scrapyard/protocol": "0.13.0",
     "ws": "^8.18.3"
   },
   "devDependencies": {
