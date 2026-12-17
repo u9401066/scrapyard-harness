@@ -6,7 +6,7 @@ Scrapyard is a local-first TypeScript harness for coding agents. Start a convers
 the Web, continue in VS Code and review a patch on your phone. The server keeps the
 session running when you close every client.
 
-[安裝與啟動](#quick-start) · [VS Code 側聊](#side-chat) · [運作架構](#architecture) · [來源與移植](#upstream-projects) · [下載 VSIX 與版本紀錄](https://github.com/u9401066/scrapyard-harness/releases/latest)
+[安裝與啟動](#quick-start) · [VS Code 側聊](#side-chat) · [運作架構](#architecture) · [來源與移植](#upstream-projects) · [外掛盤點](docs/agent-plugin-audit.md) · [下載 VSIX 與版本紀錄](https://github.com/u9401066/scrapyard-harness/releases/latest)
 
 ![桌面版在同一個 checkpoint 勾選 README 和說明檔的兩則評論，準備送給 agent](docs/images/desktop-review.png)
 
@@ -144,6 +144,10 @@ model/         Incremental SSE streaming + per-role RoutedAgentModel + ModelHarn
 meta-harness.ts Trace metrics, proposal, shadow replay, verified apply
 store/         SQLite WAL Event Store with transactional PubSub
 ```
+
+## Agent plugin inventory
+
+[外掛盤點與修補計畫](docs/agent-plugin-audit.md) 對照每個內建外掛的用途、測試、角色權限與已知缺口。加入外掛前，先核對[可攜式套件規格](docs/agent-plugin-compatibility.md)，再用盤點表內的指令確認 agent 能取得預期的工具。
 
 ## Internal agent messages
 

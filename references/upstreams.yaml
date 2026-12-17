@@ -89,6 +89,13 @@ references:
   - name: agent-plugins-spec
     repository: https://github.com/agentplugins/agent-plugins-spec
     revision: 68f7a78ff1fe9f6702832a286ceb378667224169
+    compatibility_review:
+      revision: 3d00b03add3144cf21697ece5b233cb2af41d886
+      source_paths:
+        - spec/1.0.0.md
+        - spec/1.1.0.md
+      runtime_target: "1.0.0"
+      notes: docs/agent-plugin-audit.md
     license: Apache-2.0-code-CC-BY-4.0-docs
     extraction_scope:
       - Agent Plugins 1.0 plugin.json and mcp.json contracts

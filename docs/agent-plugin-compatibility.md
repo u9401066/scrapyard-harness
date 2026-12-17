@@ -1,8 +1,10 @@
 # Agent Plugins compatibility
 
-Scrapyard implements Agent Plugins **1.0.0**, the current published portable
-release. Agent Plugins 1.1 hook schemas are observed as a working draft and are
-not claimed as conformant runtime support.
+Scrapyard targets [Agent Plugins 1.0.0](https://github.com/agentplugins/agent-plugins-spec/blob/main/spec/1.0.0.md).
+Upstream has published [1.1.0](https://github.com/agentplugins/agent-plugins-spec/blob/main/spec/1.1.0.md).
+The loader recognizes the 1.0.0 schema IDs. Harness worktree hooks are separate
+from the 1.1.0 portable hook format. See the [plugin inventory, design principles
+and open issues](agent-plugin-audit.md) for measured coverage and planned work.
 
 ## Portable package layout
 
@@ -30,8 +32,7 @@ under the reverse-domain namespace:
 io.scrapyard.harness/
 ├── extension.json
 ├── agents/
-├── prompts/
-└── hooks/
+└── prompts/
 ```
 
 `extension.json` validates:
@@ -81,7 +82,9 @@ compaction checks.
 
 ## Agent Skills
 
-Skills use progressive disclosure:
+Skills use progressive disclosure in the model context. During discovery the
+loader currently reads the whole file to parse its frontmatter. The following
+steps describe what becomes visible to the model.
 
 1. startup catalog: name, description, plugin/source, logical location;
 2. explicit/model activation: body of the selected `SKILL.md`;
@@ -125,14 +128,19 @@ behavior:
 - rollback and checkpoint association.
 
 An installed plugin can add portable Skills and MCP without touching core code.
-An extension tool is enabled only when a DSH implementation with the same
-name/group/read-only contract is registered.
+DSH implementations are registered by the server. The startup check reports
+missing names and mismatched groups, read-only flags or implementation IDs.
+It does not check the reverse mapping or role parity. Runtime tool access
+depends on the selected agent, task route, scoped bus and tool policy.
 
 ## Conformance command
 
 ```sh
+npm run plugins:validate
 npm run precommit
 ```
 
-Stage the plugin changes first. The hook selects the affected plugin
-directories and validates their packages and project Agent Skills.
+The first command validates all bundled packages and project Skills. Stage the
+intended changes before the second command to run scoped checks. Use the
+[reproducible audit](agent-plugin-audit.md#如何重做盤點) for the registration
+and role comparison. These local checks do not certify full conformance.
