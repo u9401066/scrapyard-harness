@@ -9,18 +9,23 @@
 		children,
 		onnewchat,
 		navigationLabel,
+		mobileStatus,
+		keyboardInset = 0,
 	}: {
 		title?: string;
 		navigation: Snippet;
 		children: Snippet;
 		onnewchat?: () => void;
 		navigationLabel?: string;
+		mobileStatus?: Snippet;
+		keyboardInset?: number;
 	} = $props();
 	let isNavCollapsed = $state(false);
 </script>
 
 <div
-	class="fixed grid h-dvh w-screen grid-cols-1 grid-rows-[auto_1fr] overflow-hidden text-smd {!isNavCollapsed
+	style:--keyboard-inset={`${keyboardInset}px`}
+	class="layout fixed grid h-dvh w-screen grid-cols-1 grid-rows-[auto_1fr] overflow-hidden text-smd {!isNavCollapsed
 		? 'md:grid-cols-[260px_1fr]'
 		: 'md:grid-cols-[0px_1fr]'} transition-[300ms] [transition-property:grid-template-columns] md:grid-rows-[1fr] dark:text-gray-300"
 >
@@ -32,7 +37,7 @@
 			: 'left-0'} *:transition-transform"
 	/>
 
-	<MobileNav {title} {onnewchat}>
+	<MobileNav {title} {onnewchat} {mobileStatus}>
 		{@render navigation()}
 	</MobileNav>
 	<nav
@@ -45,3 +50,16 @@
 	</nav>
 	{@render children()}
 </div>
+
+<style>
+	@media (max-width: 767px) {
+		.layout {
+			height: calc(100dvh - var(--keyboard-inset));
+			padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+		}
+		.layout :global(textarea),
+		.layout :global(input[type="search"]) {
+			font-size: 16px;
+		}
+	}
+</style>

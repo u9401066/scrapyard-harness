@@ -1,6 +1,7 @@
 <script lang="ts">
 	import "../../styles/main.css";
 	import { base } from "#lib/base";
+	import orcaLicense from "#lib/orca-mobile/LICENSE?url&no-inline";
 	import { onMount, setContext } from "svelte";
 	import { createSettingsStore } from "#lib/stores/settings";
 	import { getThemePreference, setTheme } from "#lib/switchTheme";
@@ -34,7 +35,8 @@
 	);
 </script>
 
-<svelte:head
-	><link rel="icon" type="image/svg+xml" href={base + "/chatui/favicon.svg"} /></svelte:head
->
+<svelte:head>
+	<link rel="icon" type="image/svg+xml" href={base + "/chatui/favicon.svg"} />
+	<link rel="license" href={orcaLicense} title="Orca mobile components (MIT)" />
+</svelte:head>
 {@render children()}

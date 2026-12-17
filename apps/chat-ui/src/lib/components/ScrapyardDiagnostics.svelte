@@ -23,7 +23,7 @@
 	});
 </script>
 
-<details bind:open>
+<details data-workspace-section="diagnostics" bind:open>
 	<summary>{chatLabels.diagnostics}</summary>
 	{#if open}<div class="diagnostics">
 			<label>篩選事件 <input bind:value={filter} placeholder="例如 TOOL_RESULT" /></label><small

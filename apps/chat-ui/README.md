@@ -26,6 +26,12 @@ and advertise it with `SCRAPYARD_WEB_URL` on Harness.
 
 ## Maintain
 
+On phones the project tabs move to the bottom. The More drawer links to
+execution controls, agent history, diagnostics and conversation switching.
+The changes view includes a searchable checkpoint file tree. See
+[Orca mobile provenance](src/lib/orca-mobile/README.md) for the MIT components,
+the Svelte port and the source update procedure.
+
 The entry points in `src/scrapyard/routes` use the shared chat layout and
 workspace adapter in `src/lib/components`. Preserve the [license](LICENSE)
 and [change notices](NOTICE.scrapyard) on updates. Record each upstream
@@ -33,4 +39,5 @@ revision in the [reference ledger](../../references/upstreams.yaml).
 
 Run `npm run precommit` at the root. Install the test browser once with
 `npx playwright install chromium`, then run `npm run test:web:browser` for
-the composer, code block and diagnostic subscription tests.
+composer, code block, diagnostic subscription, bottom navigation, keyboard,
+drawer motion and file picker tests.

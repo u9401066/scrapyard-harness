@@ -2,7 +2,16 @@
 <script lang="ts">
 	import { chatLabels, workflowState } from "@scrapyard/client/presentation";
 	import "@scrapyard/client/presentation.css";
-	import { onMount } from "svelte";
+	import { onMount, tick } from "svelte";
+	import MobileHomeTabBar, {
+		type WorkspaceShortcut,
+		type WorkspaceView,
+	} from "#lib/orca-mobile/MobileHomeTabBar.svelte";
+	import MobileDiffReviewFilesSheet from "#lib/orca-mobile/MobileDiffReviewFilesSheet.svelte";
+	import {
+		currentSoftKeyboardHeight,
+		subscribeSoftKeyboard,
+	} from "#lib/orca-mobile/keyboard-occlusion.web";
 	import { base } from "#lib/base";
 	import { replaceState } from "$app/navigation";
 	import { page } from "$app/state";
@@ -11,7 +20,9 @@
 	import ChatLayout from "./ChatLayout.svelte";
 	import ChatWindow from "./chat/ChatWindow.svelte";
 	import NavMenu from "./NavMenu.svelte";
-	import { closeMobileNav } from "./MobileNav.svelte";
+	import { closeMobileNav, openMobileNav } from "./MobileNav.svelte";
+	import FilesIcon from "~icons/lucide/files";
+	import ChevronDown from "~icons/lucide/chevron-down";
 	import type { Message } from "#lib/types/Message";
 	import type { Model } from "#lib/types/Model";
 	import ChatIcon from "~icons/lucide/message-square";
@@ -97,7 +108,10 @@
 			sending = false;
 		}
 	}
-	let tab = $state<"chat" | "board" | "changes">("chat");
+	let tab = $state<WorkspaceView>("chat");
+	let keyboardInset = $state(0);
+	let showFiles = $state(false);
+	let boardPanel: HTMLDivElement | undefined = $state();
 	let workbench = $state<WorkspaceWorkbench | null>(null);
 	import type {
 		WorkspaceWorkbench,
@@ -240,6 +254,7 @@
 	async function select(id: string, keepDraft = false) {
 		generation++;
 		closeMobileNav();
+		showFiles = false;
 		tab = "chat";
 		followCheckpoint = true;
 		messages = [];
@@ -301,7 +316,37 @@
 	async function showChanges() {
 		tab = "changes";
 		const revision = followCheckpoint ? checkpoints[0]?.sha : sha;
-		if (revision && !anchor) await selectSha(revision);
+		if (!revision || anchor) return;
+		if (revision === sha && file) await selectFile(file);
+		else await selectSha(revision);
+	}
+	function switchView(next: WorkspaceView) {
+		if (next === tab) return;
+		showFiles = false;
+		if (next === "changes") void action(showChanges);
+		else tab = next;
+	}
+	async function openShortcut(key: WorkspaceShortcut) {
+		if (key === "conversations") {
+			await tick();
+			openMobileNav();
+			return;
+		}
+		switchView("board");
+		await tick();
+		const section = boardPanel?.querySelector<HTMLDetailsElement>(
+			`[data-workspace-section="${key}"]`
+		);
+		if (!section) return;
+		section.open = true;
+		section.querySelector("summary")?.focus({ preventScroll: true });
+		section.scrollIntoView({ block: "start" });
+	}
+	function chooseFile(path: string) {
+		if (working) return;
+		if (file !== path && note.trim() && !confirm("切換檔案會捨棄未儲存的評論，確定切換？")) return;
+		showFiles = false;
+		if (file !== path) void action(() => selectFile(path));
 	}
 	async function operate(path: string, body: object = {}, method: "POST" | "DELETE" = "POST") {
 		const id = sid;
@@ -315,6 +360,7 @@
 	}
 	async function selectSha(revision: string, manual = false) {
 		if (manual) followCheckpoint = revision === checkpoints[0]?.sha;
+		showFiles = false;
 		const version = ++generation;
 		sha = revision;
 		file = "";
@@ -389,6 +435,30 @@
 	}
 	onMount(() => {
 		let disposed = false;
+		const mobile = matchMedia("(max-width: 767px)");
+		const adjust = (height: number) => {
+			// Browser zoom and device pixel rounding can leave a fractional gap.
+			keyboardInset = mobile.matches && height > 1 ? height : 0;
+		};
+		const measure = () => adjust(currentSoftKeyboardHeight());
+		measure();
+		mobile.addEventListener("change", measure);
+		const unsubscribe = subscribeSoftKeyboard(adjust, () => adjust(0));
+		// A browser can cache the whole document without unmounting Svelte.
+		let reconnect = false;
+		const disconnect = () => {
+			reconnect = !!feed;
+			clearTimeout(retryFeed);
+			feed?.close();
+			feed = undefined;
+		};
+		const restore = (event: PageTransitionEvent) => {
+			if (!event.persisted) return;
+			measure();
+			if (reconnect && !feed) watch(sid);
+		};
+		window.addEventListener("pagehide", disconnect);
+		window.addEventListener("pageshow", restore);
 		void (async () => {
 			try {
 				const [list, models] = await Promise.all([api("sessions"), api("models")]);
@@ -412,12 +482,17 @@
 		})();
 		return () => {
 			disposed = true;
-			clearTimeout(retryFeed);
-			feed?.close();
-			feed = undefined;
+			mobile.removeEventListener("change", measure);
+			unsubscribe();
+			window.removeEventListener("pagehide", disconnect);
+			window.removeEventListener("pageshow", restore);
+			disconnect();
 		};
 	});
 	let title = $derived(current?.title || current?.plan?.objective || current?.repoId || "新對話");
+	const syncLabel = $derived(
+		live === "online" ? "即時同步中" : live === "connecting" ? "正在連線" : "同步中斷，正在重新連線"
+	);
 	const views = [
 		{ id: "chat", label: chatLabels.chat, icon: ChatIcon },
 		{ id: "board", label: chatLabels.board, icon: BoardIcon },
@@ -477,7 +552,12 @@
 	</div>
 {/snippet}
 
-<ChatLayout {title} navigationLabel="對話清單" onnewchat={() => action(create)}>
+<ChatLayout {title} {keyboardInset} navigationLabel="對話清單" onnewchat={() => action(create)}>
+	{#snippet mobileStatus()}
+		<span class="connection-dot shrink-0" data-live={live} role="status" title={syncLabel}
+			><span class="sr-only">{syncLabel}</span></span
+		>
+	{/snippet}
 	{#snippet navigation()}
 		<NavMenu
 			{conversations}
@@ -499,11 +579,7 @@
 			<span
 				role="status"
 				class="sync-status inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400"
-				><span class="connection-dot" data-live={live}></span>{live === "online"
-					? "即時同步中"
-					: live === "connecting"
-						? "正在連線"
-						: "同步中斷，正在重新連線"}</span
+				><span class="connection-dot" data-live={live}></span>{syncLabel}</span
 			>
 			{#if route}<nav
 					aria-label="工作階段檢視"
@@ -512,10 +588,7 @@
 					{#each views as v}<button
 							type="button"
 							aria-pressed={tab === v.id}
-							onclick={() => {
-								if (v.id === "changes") void action(showChanges);
-								else tab = v.id;
-							}}><v.icon />{v.label}</button
+							onclick={() => switchView(v.id)}><v.icon />{v.label}</button
 						>{/each}
 				</nav>{/if}
 		</header>
@@ -595,7 +668,7 @@
 			/>
 		</div>
 		{#if route && current && tab !== "chat"}
-			<div class="board scrollbar-custom min-h-0 flex-1 overflow-auto">
+			<div bind:this={boardPanel} class="board scrollbar-custom min-h-0 flex-1 overflow-auto">
 				<div class="mx-auto grid max-w-6xl gap-3 px-5 py-6 md:px-8">
 					{#if route && tab === "board"}
 						<h2>{chatLabels.board}</h2>
@@ -618,7 +691,7 @@
 										</article>{/each}
 								</section>{/each}
 						</div>
-						<details>
+						<details data-workspace-section="runs">
 							<summary>Agent 執行紀錄 · {route.agentRuns.length}</summary>
 							{#each route.agentRuns as run (run.id)}<article>
 									<b>{run.role}</b> · {workflowState(run.status).label} · {run.modelId}
@@ -651,13 +724,35 @@
 											>{/each}</select
 									></label
 								>
-								{#if files.length}<label
+								{#if files.length}<label class="desktop-files"
 										>檔案<select
 											value={file}
 											onchange={(e) => action(() => selectFile(e.currentTarget.value))}
 											>{#each files as f}<option>{f}</option>{/each}</select
 										></label
-									>{/if}
+									>
+									<button
+										type="button"
+										class="mobile-files"
+										disabled={working}
+										onclick={() => (showFiles = true)}
+										aria-haspopup="dialog"
+										aria-label="選擇變更檔案"
+									>
+										<FilesIcon /><span>{file}</span><small
+											>{files.indexOf(file) + 1} / {files.length}</small
+										><ChevronDown />
+									</button>
+									{#if showFiles}
+										<MobileDiffReviewFilesSheet
+											{files}
+											current={file}
+											inset={keyboardInset}
+											onselect={chooseFile}
+											onclose={() => (showFiles = false)}
+										/>
+									{/if}
+								{/if}
 							</div>
 							{#if view}<div class="diff" aria-label="檔案差異">
 									{#each view.lines as row}<div
@@ -715,6 +810,20 @@
 				</div>
 			</div>
 		{/if}
+		{#if route && current}
+			{#key sid}
+				<MobileHomeTabBar
+					active={tab}
+					repo={current.repoId}
+					inset={keyboardInset}
+					pending={(workbench?.approvals.length ?? 0) + Number(route.status === "WAITING_APPROVAL")}
+					blocked={route.steps.filter((step) => step.status === "BLOCKED").length}
+					runs={route.agentRuns.length}
+					onselect={switchView}
+					onshortcut={openShortcut}
+				/>
+			{/key}
+		{/if}
 	</main>
 </ChatLayout>
 
@@ -751,46 +860,20 @@
 	.views {
 		grid-column: 1 / -1;
 	}
-	@media (max-width: 767px) {
-		.workspace-header {
-			padding: 0.3rem 1rem 0;
-		}
-		.workspace-header:not(.with-views) {
-			min-height: 1.8rem;
-		}
-		.sync-status {
-			grid-column: 2;
-			grid-row: 1;
-		}
-		.views {
-			grid-column: 1;
-			grid-row: 1;
-			min-width: 0;
-		}
-		.views button {
-			white-space: nowrap;
-		}
-	}
-	@media (max-width: 420px) {
-		.with-views .sync-status {
-			font-size: 0;
-			gap: 0;
-		}
-		.views button {
-			padding-inline: 0.5rem;
-		}
+	.mobile-files {
+		display: none;
 	}
 	.connection-dot {
 		width: 0.45rem;
 		height: 0.45rem;
 		border-radius: 50%;
-		background: var(--sy-attention);
+		background: var(--sy-attention, #805b10);
 	}
 	.connection-dot[data-live="online"] {
-		background: var(--sy-success);
+		background: var(--sy-success, #20744e);
 	}
 	.connection-dot[data-live="offline"] {
-		background: var(--sy-error);
+		background: var(--sy-error, #a83532);
 	}
 	.views button,
 	.project-chip,
@@ -985,5 +1068,69 @@
 		padding: 0.5rem;
 		background: var(--wash);
 		white-space: pre-wrap;
+	}
+	@media (max-width: 767px) {
+		.workspace-header,
+		.board label.desktop-files {
+			display: none;
+		}
+		.board .mobile-files {
+			display: flex;
+			align-items: center;
+			width: 100%;
+			gap: 0.55rem;
+			min-height: 44px;
+			text-align: left;
+		}
+		.mobile-files span {
+			flex: 1;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+		.mobile-files small {
+			color: var(--sy-muted);
+		}
+		.mobile-files :global(svg) {
+			flex: none;
+			width: 1.1rem;
+			height: 1.1rem;
+		}
+		.board > div,
+		.tools,
+		.tools label {
+			min-width: 0;
+			max-width: 100%;
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.tools label {
+			width: 100%;
+		}
+		.board select {
+			min-height: 44px;
+			min-width: 0;
+		}
+		.lanes {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.lanes section {
+			min-height: 4rem;
+			padding: 0.7rem;
+		}
+		.lanes article {
+			font-size: 0.87rem;
+			padding: 0.55rem;
+		}
+		.board summary {
+			min-height: 44px;
+			line-height: 44px;
+		}
+		.line {
+			min-height: 2rem;
+			align-items: stretch;
+		}
+		.line code {
+			align-self: center;
+		}
 	}
 </style>

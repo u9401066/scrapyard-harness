@@ -7,5 +7,8 @@ The Web UI in apps/chat-ui is derived from Hugging Face
 Chat UI, copyright the Hugging Face team, under Apache License, Version 2.0.
 Scrapyard modifications are maintained under the same license.
 See apps/chat-ui/LICENSE and apps/chat-ui/NOTICE.scrapyard for details.
-Vibe Kanban and Orca inform independently implemented workflows.
+Selected mobile UI and supporting utilities are derived from Orca.
+Copyright (c) 2026 Lovecast Inc. Distributed under the MIT License.
+See apps/chat-ui/src/lib/orca-mobile/LICENSE and README.md in that directory.
+Vibe Kanban informs independently implemented workflows.
 Third-party product names remain the property of their respective owners.

@@ -10,9 +10,13 @@ and distributing the relevant parts of Hugging Face Chat UI
 Keep the UI under Apache-2.0, retain upstream attribution and license notices,
 identify modified files, and record the upstream revision in `NOTICE.scrapyard`
 and `references/upstreams.yaml`. Respect individual dependency and asset
-licenses. Vibe Kanban, Orca and other public agent projects remain
-reference material only. Do not copy their source, prompts, patches or generated
-output. Implement their workflow concepts independently.
+licenses. Selected MIT-licensed Orca mobile UI and its supporting TypeScript
+utilities may be imported and adapted in `apps/chat-ui/src/lib/orca-mobile`.
+Keep the Lovecast copyright, full MIT license, upstream paths and revisions
+with these files. Also update the app notices and reference ledger. Keep the
+Harness API, device pairing and approval policies in charge of execution.
+Other Orca code, Vibe Kanban and other public agent projects remain reference
+material only. Do not copy their source, prompts, patches or generated output.
 
 ## Clients and connections
 

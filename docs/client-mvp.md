@@ -12,7 +12,9 @@ VS Code 使用自行維護的 Scrapyard 外掛。微軟已把 Copilot Chat 的�
 
 [Orca](https://github.com/stablyai/orca/tree/b13072bb1f51c581a1ce4540c1769e2968bc6054) 的「Needs you」讓使用者從多個工作階段找出等待回應的項目。Scrapyard 的 VS Code 清單以鈴鐺和數量標示待核准的計畫與工具。清單只傳送計數，打開對話才會看見核准內容。核准、拒絕或取消後會更新提示。
 
-Orca 也支援[彙整行內評論](https://orca.dev/docs/review/annotate-ai-diff)和[平行工作樹](https://orca.dev/docs/model/worktrees)。Harness 沿用自己的隔離工作樹與 Shadow Git checkpoint，目前可將個別評論送給 agent。批次送出多則評論仍是後續項目。Orca 與 Vibe Kanban 只用於研究互動方式。
+手機 Web 直接採用 [Orca Mobile 的 MIT 程式碼](../apps/chat-ui/src/lib/orca-mobile/README.md)。專案對話、看板、變更與「更多」放在底部。對話顯示待核准數，看板顯示受阻數。「更多」可跳到執行控制、Agent 執行紀錄、診斷或對話清單。開啟選單不會訂閱診斷資料。變更檔案可依路徑搜尋，支援 macOS 分解字元檔名。選取檔案時保留原始路徑。
+
+Orca 也支援[彙整行內評論](https://orca.dev/docs/review/annotate-ai-diff)和[平行工作樹](https://orca.dev/docs/model/worktrees)。Harness 沿用自己的隔離工作樹與 Shadow Git checkpoint，目前可將個別評論送給 agent。批次送出多則評論仍是後續項目。
 
 ## 原 monitor 功能在新版的位置
 

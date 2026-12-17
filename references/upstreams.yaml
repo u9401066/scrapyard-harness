@@ -1,10 +1,10 @@
 version: 1
-mode: reference-only-with-web-client-exception
+mode: reference-only-with-authorized-ui-imports
 note: >
-  The references below are used for concepts only. They are implemented
-  independently in TypeScript under Apache-2.0. Runtime references are limited
-  to MIT or Apache-2.0 projects; normative standard documents may be read but
-  are not copied into runtime code.
+  The web_client and mobile_ui sections list authorized source imports.
+  Projects in the references list supply concepts only. Implement their
+  workflows independently in TypeScript under Apache-2.0. Read normative
+  standards without copying them into runtime code.
 
 web_client:
   name: Hugging Face Chat UI
@@ -15,8 +15,19 @@ web_client:
   source_policy: modified-source-with-license-and-attribution
   notice: apps/chat-ui/NOTICE.scrapyard
 
+mobile_ui:
+  name: Orca mobile
+  repository: https://github.com/stablyai/orca
+  revision: 2ba765bc0ebedd4da8f090b03a5af4794e42ebc1
+  license: MIT
+  copyright: Copyright (c) 2026 Lovecast Inc.
+  current_adaptation: apps/chat-ui/src/lib/orca-mobile
+  source_policy: selected-source-and-svelte-ports-with-mit-license
+  notice: apps/chat-ui/src/lib/orca-mobile/LICENSE
+  source_map: apps/chat-ui/src/lib/orca-mobile/README.md
+
 references:
-  - name: Orca
+  - name: Orca desktop workflows
     repository: https://github.com/stablyai/orca
     revision: b13072bb1f51c581a1ce4540c1769e2968bc6054
     documentation: https://orca.dev/docs/review/annotate-ai-diff

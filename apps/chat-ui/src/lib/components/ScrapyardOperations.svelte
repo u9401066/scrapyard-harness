@@ -51,7 +51,7 @@
 </script>
 
 <div class="operations">
-	<details>
+	<details data-workspace-section="controls">
 		<summary>執行控制</summary>
 		<fieldset disabled={busy}>
 			<div class="row">

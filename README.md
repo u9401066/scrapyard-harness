@@ -23,7 +23,9 @@ Client, the web frontend, and VS Code.
 The [Web client](apps/chat-ui) is a modified distribution of
 [Hugging Face Chat UI](https://github.com/huggingface/chat-ui) under Apache-2.0.
 Its source, license, attribution and build live in this repository.
-Vibe Kanban and Orca inform the task board, code review and approval indicators.
+The [mobile navigation and file picker](apps/chat-ui/src/lib/orca-mobile)
+adapt MIT-licensed code from [Orca](https://github.com/stablyai/orca).
+Vibe Kanban informs the task board and checkpoint review.
 
 ## Monorepo
 

@@ -2,7 +2,8 @@ Scrapyard Web includes modified source from Hugging Face Chat UI.
 Upstream: https://github.com/huggingface/chat-ui
 Base revision: 4c3e8dbcc6af77dea2f6703c0140349f194f4e61
 Copyright the Hugging Face team. Scrapyard modifications copyright 2026 Scrapyard Harness Contributors.
-Upstream and Scrapyard modifications are licensed under Apache License, Version 2.0. See LICENSE.
+The Hugging Face source and Scrapyard modifications to it are licensed under
+Apache License, Version 2.0. See LICENSE.
 The adapted Web client lives in apps/chat-ui in the Scrapyard Harness repository.
 The source import covers the components, stores, rendering utilities, styles and
 assets used by the workspace. Scrapyard maintains its routes and tests here.
@@ -10,6 +11,12 @@ Scrapyard migrated the app to SvelteKit 3, npm workspaces and shared Harness
 contracts, and replaced upstream service dependencies with the Harness API.
 The original MongoDB server, model hosting and deployment stack are excluded.
 See THIRD_PARTY_NOTICES for icon and highlighting attribution.
-Vibe Kanban and Orca informed independently implemented workflows.
+Vibe Kanban informed independently implemented workflows.
 Scrapyard shares the upstream responsive layout, mobile drawer, conversation navigation, ChatWindow, composer and Markdown renderer. The workspace adapter supplies the Harness transcript, project controls and live events in a single conversation.
 Scrapyard adds an opt-in diagnostics drawer, in-chat approvals, task controls, device pairing, and collapsible code with the upstream Markdown highlighter and clipboard control.
+
+Selected mobile components and utilities are adapted from Orca.
+Upstream: https://github.com/stablyai/orca
+Base revision: 2ba765bc0ebedd4da8f090b03a5af4794e42ebc1
+Copyright (c) 2026 Lovecast Inc. MIT License.
+See src/lib/orca-mobile/LICENSE and src/lib/orca-mobile/README.md.

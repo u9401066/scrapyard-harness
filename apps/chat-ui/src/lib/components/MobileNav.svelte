@@ -31,9 +31,10 @@
 		title: string | undefined;
 		onnewchat?: () => void;
 		children?: import("svelte").Snippet;
+		mobileStatus?: import("svelte").Snippet;
 	}
 
-	let { title = $bindable(), onnewchat, children }: Props = $props();
+	let { title = $bindable(), onnewchat, children, mobileStatus }: Props = $props();
 
 	let closeEl: HTMLButtonElement | undefined = $state();
 	let openEl: HTMLButtonElement | undefined = $state();
@@ -107,7 +108,11 @@
 
 	function onTouchStart(e: TouchEvent) {
 		// Ignore touch events when a modal is open (app is inert)
-		if (document.getElementById("app")?.hasAttribute("inert")) return;
+		if (
+			document.getElementById("app")?.hasAttribute("inert") ||
+			document.querySelector("dialog[open]")
+		)
+			return;
 
 		const touch = e.changedTouches[0];
 		touchstart = touch;
@@ -268,7 +273,8 @@
 	>
 	<div class="flex h-full items-center justify-center overflow-hidden">
 		{#if page.params?.id || onnewchat}
-			<span class="max-w-full truncate px-4 first-letter:uppercase" data-testid="chat-title"
+			{@render mobileStatus?.()}
+			<span class="min-w-0 truncate px-2 first-letter:uppercase" data-testid="chat-title"
 				>{title}</span
 			>
 		{/if}

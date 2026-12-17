@@ -25,8 +25,11 @@ repository. Public repositories may be studied for concepts and observable
 interfaces, then reimplemented independently in this TypeScript workspace.
 Record references under `references/`.
 
-The named exception is Hugging Face Chat UI in `apps/chat-ui`. Maintain it in
+One exception is Hugging Face Chat UI in `apps/chat-ui`. Maintain it in
 this repository, preserve its Apache-2.0 LICENSE and attribution, identify
 modified files, and update the recorded revision on upstream imports.
-Use the root npm workspace and shared client exports. Vibe Kanban and Orca
-remain workflow references.
+Use the root npm workspace and shared client exports. The second exception
+covers selected MIT-licensed Orca mobile components and their supporting
+utilities in `apps/chat-ui/src/lib/orca-mobile`. Preserve the license, credit
+Lovecast, document source paths and revisions, and test mobile interactions.
+Other Orca subsystems and Vibe Kanban remain workflow references.
