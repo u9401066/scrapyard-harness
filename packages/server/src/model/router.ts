@@ -5,6 +5,7 @@ import { type Settings, shouldUseLlamaContext } from "../config.js";
 import type { ILlamaContextEngine } from "../context/llama.js";
 import type { SessionControlService } from "../control/service.js";
 import type { DeltaBus } from "../http/delta-bus.js";
+import type { AgentMessageCodec } from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
 import { OpenAICompatibleAgentModel } from "./openai-agent.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "./types.js";
@@ -44,6 +45,7 @@ export class RoutedAgentModel implements AgentModel {
     deltaBus?: DeltaBus,
     reasoningAssist?: ReasoningAssistService,
     controls?: SessionControlService,
+    codec?: AgentMessageCodec,
   ) {
     this.modelId = fallback.modelId;
     const trimmed = routesJson.trim();
@@ -71,6 +73,7 @@ export class RoutedAgentModel implements AgentModel {
           deltaBus,
           reasoningAssist,
           controls,
+          codec,
         ),
       );
       if (target.harnessProfile) {

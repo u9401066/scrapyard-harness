@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { decode } from "@toon-format/toon";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentDefinitionRegistry } from "../src/agents/definitions.js";
 import { ToolRouter } from "../src/agents/tool-router.js";
@@ -145,8 +146,22 @@ describe("v0.5 adaptive reflex harness, KV-cache purity, self-repair, and atomic
     for (let i = 0; i < messages7.length; i += 1) {
       expect(messages8[i]).toEqual(messages7[i]);
     }
+    expect(String(messages7[0]?.content)).toContain("TOON");
+    expect(decode(String(messages7[1]?.content))).toEqual({
+      agent: "coder",
+      role: "coder",
+      objective: "test",
+      artifacts: {},
+    });
     // Head + tail preservation on oversized observation #0
     const firstToolMsg = String(messages7[3]?.content ?? "");
+    expect(firstToolMsg.length).toBeLessThanOrEqual(8000);
+    expect(decode(firstToolMsg)).toMatchObject({ ok: true, truncated: true });
+    expect(decode(String(messages7[5]?.content))).toEqual({ ok: true, output: "small-1" });
+    expect(messages7[4]).toMatchObject({
+      role: "assistant",
+      tool_calls: [{ function: { name: "filesystem__read_file", arguments: '{"path":"f1.txt"}' } }],
+    });
     expect(firstToolMsg).toContain("HEAD_MARKER_");
     expect(firstToolMsg).toContain("TAIL_MARKER_");
 

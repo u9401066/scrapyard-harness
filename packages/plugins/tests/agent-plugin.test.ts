@@ -17,6 +17,43 @@ afterEach(async () => {
 });
 
 describe("AgentPluginLoader", () => {
+  it("loads the TOON message codec without granting a tool or starting MCP", () => {
+    const plugin = new AgentPluginLoader().load(path.resolve("plugins/scrapyard-toon"));
+    expect(plugin.diagnostics).toEqual([]);
+    expect(plugin.harnessExtension?.messageCodec).toEqual({
+      kind: "toon",
+      maxObservationChars: 8000,
+    });
+    expect(plugin.skills.map((skill) => skill.name)).toEqual(["toon"]);
+    expect(plugin.harnessExtension?.tools).toEqual([]);
+    expect(plugin.mcpServers).toEqual([]);
+  });
+
+  it.each([
+    ["unrelated", { kind: "toon", maxObservationChars: 8000 }],
+    ["scrapyard-toon", undefined],
+    ["scrapyard-toon", { kind: "json", maxObservationChars: 8000 }],
+    ["scrapyard-toon", { kind: "toon", maxObservationChars: 9000 }],
+    ["scrapyard-toon", { kind: "toon", maxObservationChars: 8000, executable: "custom" }],
+  ])("rejects unauthorized or invalid codec declarations in %s", async (name, messageCodec) => {
+    const root = await pluginRoot();
+    const entrypoint = "io.scrapyard.harness/extension.json";
+    await writeJson(root, "plugin.json", {
+      $schema: PLUGIN_SCHEMA_ID,
+      name,
+      extensions: { "io.scrapyard.harness": { entrypoint } },
+    });
+    await writeJson(root, entrypoint, { schemaVersion: "1", messageCodec });
+    const loaded = new AgentPluginLoader().load(root);
+    expect(loaded.harnessExtension).toBeUndefined();
+    expect(loaded.diagnostics).toContainEqual(
+      expect.objectContaining({
+        severity: "error",
+        code: "invalid-scrapyard-extension",
+      }),
+    );
+  });
+
   it("validates the built-in portable plugin package", () => {
     const loaded = new AgentPluginLoader().load(
       path.join(process.cwd(), "plugins", "scrapyard-core"),

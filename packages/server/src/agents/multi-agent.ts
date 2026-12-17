@@ -25,6 +25,7 @@ import { InstructionLoader } from "../instructions.js";
 import { loadRuntimeManifestOverrides } from "../manifest-runtime.js";
 import { RoutedAgentModel } from "../model/router.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "../model/types.js";
+import type { AgentMessageCodec } from "../plugins/agent-messages.js";
 import type { ToolPolicy } from "../policy.js";
 import type { SkillRuntime } from "../skills/runtime.js";
 import type { EventStore } from "../store/event-store.js";
@@ -112,6 +113,7 @@ export class MultiAgentScheduler {
     private readonly model: AgentModel,
     private readonly skills: SkillRuntime,
     private readonly structuralDiff: StructuralDiffService | null,
+    private readonly codec: AgentMessageCodec,
     private readonly instructions = new InstructionLoader(),
     options: MultiAgentOptions = {},
   ) {
@@ -1290,11 +1292,11 @@ export class MultiAgentScheduler {
             );
           }
         }
-        // Mid-loop deterministic context projection when raw observations cross watermark
+        // Measure the exact bounded text the next agent will see.
         if (turn.observations.length - projectedCutoff > 2) {
           const uncompactedChars = turn.observations
             .slice(projectedCutoff)
-            .reduce((sum, obs) => sum + JSON.stringify(obs.output ?? "").length, 0);
+            .reduce((sum, obs) => sum + this.codec.observation(obs).length, 0);
           if (uncompactedChars >= effectiveCompactionChars) {
             const projection = await projectWorkingState(
               worktreePath,

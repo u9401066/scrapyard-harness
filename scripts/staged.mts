@@ -84,6 +84,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (milestone) {
     tests.add("packages/server/tests/workspace-review.test.ts");
     tests.add("packages/plugins/tests/agent-plugin.test.ts");
+    tests.add("packages/server/tests/agent-messages.test.ts");
     tooling = true;
   }
   const allFlows =
@@ -108,6 +109,15 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     )
       version = true;
     if (/^plugins\/[^/]+\//.test(path)) plugins.add(path.split("/").slice(0, 2).join("/"));
+    if (
+      /^plugins\/scrapyard-toon\/|^packages\/server\/src\/(?:plugins\/agent-messages|model\/(?:openai-agent|router)|agents\/multi-agent|services)\.ts$/.test(
+        path,
+      )
+    ) {
+      tests.add("packages/server/tests/agent-messages.test.ts");
+      tests.add("packages/server/tests/v05-adaptive-harness.test.ts");
+      tests.add("packages/server/tests/v06-autonomous-24x7.test.ts");
+    }
     if (!/\.(?:[mc]?[jt]s|svelte|css|html|ya?ml|json)$/.test(path)) continue;
     if (/^packages\/[^/]+\/tests\/.*\.test\.ts$/.test(path)) {
       tests.add(path);

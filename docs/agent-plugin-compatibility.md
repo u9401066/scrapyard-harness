@@ -43,6 +43,42 @@ io.scrapyard.harness/
 
 It is not copied into `plugin.json` top-level fields.
 
+## Internal agent messages
+
+The [scrapyard-toon extension](../plugins/scrapyard-toon/io.scrapyard.harness/extension.json)
+declares the internal `messageCodec`. Harness loads the bundled plugin even
+when the configured plugin paths only contain other providers. Its
+[TypeScript implementation](../packages/server/src/plugins/agent-messages.ts)
+uses the [official SDK](https://github.com/toon-format/toon). The loader
+checks the provider name, format and observation limit. A malformed codec
+declaration prevents activation. No plugin script runs to format a message.
+
+The scheduler and both default and routed models share a codec instance.
+The server applies it automatically without an extra model turn. The
+`toon` skill explains the notation when requested. The plugin grants no
+tool permissions and starts no MCP server.
+
+| Message                                                                                              | Representation                                           |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Subagent tasks, Explorer findings, repair briefs, skill metadata, structural diffs and goal evidence | TOON in the model's task message                         |
+| Compacted working state                                                                              | A separate TOON message retaining the stable task prefix |
+| Tool observations                                                                                    | TOON with success status, output and any error           |
+| Kernel values, stored events, original human turns and steering                                      | Existing typed objects or text                           |
+| Provider envelopes, tool call arguments, PlanSpec and verifier replies                               | Existing JSON contracts and validation                   |
+
+The default observation limit is 8,000 UTF-16 code units. The supported
+range is 512–8,000. Longer results carry `truncated`, `omittedChars`,
+`head` and `tail` in a valid TOON document. Compaction counts the text
+actually sent. The provider's usage report still governs token accounting.
+TOON works best with repeated columns. Deep or irregular objects can
+consume more tokens than compact JSON.
+
+The [handoff tests](../packages/server/tests/agent-messages.test.ts) exercise
+the real scheduler with simulated model replies. They check decoded values,
+worktree isolation and the original plugin catalog contract. Run
+`npm run precommit` after staging a codec change to include replay and
+compaction checks.
+
 ## Agent Skills
 
 Skills use progressive disclosure:

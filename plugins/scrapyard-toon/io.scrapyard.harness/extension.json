@@ -1,0 +1,8 @@
+{
+  "schemaVersion": "1",
+  "displayName": "Scrapyard TOON",
+  "messageCodec": {
+    "kind": "toon",
+    "maxObservationChars": 8000
+  }
+}

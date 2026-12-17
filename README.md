@@ -41,6 +41,7 @@ packages/
 
 plugins/
 ├── scrapyard-core/              # Agent Plugins 1.0 Skills + MCP + paginated FS
+├── scrapyard-toon/              # Internal agent handoffs and tool observations
 ├── scrapyard-code-hygiene/      # Silent formatter/linter and anti-cheat hooks
 ├── scrapyard-code-search/       # Repo map, search, graph, and symbol navigation
 ├── scrapyard-code-mutate/       # AST-scoped atomic fuzzy patch and AST rewrite
@@ -71,6 +72,15 @@ model/         Incremental SSE streaming + per-role RoutedAgentModel + ModelHarn
 meta-harness.ts Trace metrics, proposal, shadow replay, verified apply
 store/         SQLite WAL Event Store with transactional PubSub
 ```
+
+## Internal agent messages
+
+The built-in [scrapyard-toon plugin](plugins/scrapyard-toon) uses the
+[official TOON SDK](https://github.com/toon-format/toon) to encode structured
+inputs for Explorer, Coder and Verifier. A row of search results or skills
+can share its column names with the other rows. Nested data may cost more
+tokens. Native function arguments, verification replies and stored events
+keep their existing contracts. See [format and limits](docs/agent-plugin-compatibility.md#internal-agent-messages).
 
 ## Implemented v0.9 traits
 

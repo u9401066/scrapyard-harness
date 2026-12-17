@@ -64,6 +64,18 @@ test("only an explicit dispatch runs the read-only CI workflow", () => {
   assert.doesNotMatch(ci, /(?:^\s+(?:push|schedule|release|pull_request):|gh release |git push )/m);
 });
 
+test("message codec changes exercise handoffs, cache prefixes and context projection", () => {
+  for (const path of [
+    "plugins/scrapyard-toon/io.scrapyard.harness/extension.json",
+    "packages/server/src/model/openai-agent.ts",
+    "packages/server/src/plugins/agent-messages.ts",
+  ]) {
+    const { tests } = selectChecks([path]);
+    for (const suite of ["agent-messages", "v05-adaptive-harness", "v06-autonomous-24x7"])
+      assert.ok(tests.includes("packages/server/tests/" + suite + ".test.ts"));
+  }
+});
+
 test("version propagation leaves independent clients on their own release tracks", () => {
   const { version } = versions();
   const next = nextVersion(version, "patch");

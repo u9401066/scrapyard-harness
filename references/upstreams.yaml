@@ -28,6 +28,16 @@ mobile_ui:
   notice: apps/chat-ui/src/lib/orca-mobile/LICENSE
   source_map: apps/chat-ui/src/lib/orca-mobile/README.md
 
+runtime_dependencies:
+  - name: TOON
+    repository: https://github.com/toon-format/toon
+    package: "@toon-format/toon"
+    version: "4.4.0"
+    license: MIT
+    source_policy: npm-dependency
+    current_adaptation: packages/server/src/plugins/agent-messages.ts
+    declaration: plugins/scrapyard-toon/io.scrapyard.harness/extension.json
+
 references:
   - name: Orca desktop workflows
     repository: https://github.com/stablyai/orca

@@ -6,13 +6,11 @@ import type { ILlamaContextEngine } from "../context/llama.js";
 import type { SessionControlService } from "../control/service.js";
 import { ModelError } from "../errors.js";
 import type { DeltaBus } from "../http/delta-bus.js";
+import { type AgentMessageCodec, createToonCodec } from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "./types.js";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_OBSERVATION_CHARS = 8_000;
-const OBSERVATION_HEAD_CHARS = 4_500;
-const OBSERVATION_TAIL_CHARS = 3_300;
 const MAX_REPAIR_ATTEMPTS = 2;
 
 const toolCallSchema = z
@@ -107,6 +105,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     private readonly deltaBus?: DeltaBus,
     private readonly reasoningAssist?: ReasoningAssistService,
     private readonly controls?: SessionControlService,
+    private readonly codec: AgentMessageCodec = createToonCodec(),
   ) {
     this.modelId = modelId;
   }
@@ -133,7 +132,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       };
     });
 
-    const messages = buildStableMessages(definition, turn);
+    const messages = buildStableMessages(definition, turn, this.codec);
     const thinkingLevel =
       typeof turn.artifacts.thinkingLevel === "string" ? turn.artifacts.thinkingLevel : undefined;
     const maxReasoningChars =
@@ -705,43 +704,21 @@ function trailingTagPrefixIndex(text: string, tag: string): number {
   return -1;
 }
 
-function buildStableMessages(definition: AgentDefinition, turn: KernelTurn): ChatMessage[] {
-  const projectionText =
-    typeof turn.artifacts.midLoopProjection === "string" ? turn.artifacts.midLoopProjection : null;
-  const projectionCutoff =
-    typeof turn.artifacts.midLoopProjectionCutoff === "number"
-      ? turn.artifacts.midLoopProjectionCutoff
-      : 0;
-  const stableArtifacts = { ...turn.artifacts };
-  delete stableArtifacts.midLoopProjection;
-  delete stableArtifacts.midLoopProjectionCutoff;
-
+function buildStableMessages(
+  definition: AgentDefinition,
+  turn: KernelTurn,
+  codec: AgentMessageCodec,
+): ChatMessage[] {
+  const handoff = codec.handoff(definition, turn);
   const messages: ChatMessage[] = [
     {
       role: "system",
-      content: `${STABLE_AGENT_PREFIX}\n\n${definition.systemPrompt}`,
+      content: `${STABLE_AGENT_PREFIX}\n${codec.inputHint}\n\n${definition.systemPrompt}`,
     },
-    {
-      role: "user",
-      content: JSON.stringify({
-        agent: definition.name,
-        role: definition.role,
-        objective: turn.objective,
-        artifacts: stableArtifacts,
-      }),
-    },
+    { role: "user", content: handoff.task },
   ];
-
-  let startCursor = 0;
-  if (projectionText && projectionCutoff > 0 && projectionCutoff <= turn.observations.length) {
-    messages.push({
-      role: "user",
-      content: `${projectionText}\n(Compacted ${projectionCutoff} earlier tool observations deterministically from Git/EventStore state.)`,
-    });
-    startCursor = projectionCutoff;
-  }
-
-  let cursor = startCursor;
+  if (handoff.projection) messages.push({ role: "user", content: handoff.projection });
+  let cursor = handoff.skip;
   while (cursor < turn.observations.length) {
     const first = turn.observations[cursor] as ToolObservation;
     const group: ToolObservation[] = [first];
@@ -771,7 +748,7 @@ function buildStableMessages(definition: AgentDefinition, turn: KernelTurn): Cha
       messages.push({
         role: "tool",
         tool_call_id: obs.callId,
-        content: formatObservationImmutable(obs),
+        content: codec.observation(obs),
       });
     }
   }
@@ -782,24 +759,6 @@ function buildStableMessages(definition: AgentDefinition, turn: KernelTurn): Cha
     });
   }
   return messages;
-}
-
-/**
- * Formats a tool observation once with deterministic head+tail preservation.
- * Because earlier observations are never retroactively rewritten as the loop
- * advances, KV-cache prefixes stay valid across steps.
- */
-function formatObservationImmutable(observation: ToolObservation): string {
-  const serialized = JSON.stringify({
-    ok: observation.ok,
-    output: observation.output,
-    ...(observation.error ? { error: observation.error } : {}),
-  });
-  if (serialized.length <= MAX_OBSERVATION_CHARS) {
-    return serialized;
-  }
-  const omitted = serialized.length - OBSERVATION_HEAD_CHARS - OBSERVATION_TAIL_CHARS;
-  return `${serialized.slice(0, OBSERVATION_HEAD_CHARS)}\n...[omitted ${omitted} chars; middle truncated to preserve KV-cache stability]...\n${serialized.slice(-OBSERVATION_TAIL_CHARS)}`;
 }
 
 function parseAgentStep(

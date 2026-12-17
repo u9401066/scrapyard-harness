@@ -31,6 +31,7 @@ import { OpenAICompatiblePlanningModel } from "./model/openai.js";
 import { OpenAICompatibleAgentModel } from "./model/openai-agent.js";
 import { RoutedAgentModel } from "./model/router.js";
 import type { AgentModel, PlanningModel } from "./model/types.js";
+import { type AgentMessageCodec, loadAgentMessages } from "./plugins/agent-messages.js";
 import { registerCodeHygienePlugin } from "./plugins/code-hygiene.js";
 import { registerCodeMutationPlugin } from "./plugins/code-mutate.js";
 import { CapabilityRouter, registerCorePlugins } from "./plugins/core-plugins.js";
@@ -61,6 +62,7 @@ export type Services = {
   agentDefinitions: AgentDefinitionRegistry;
   pluginBus: PluginBus;
   agentPlugins: AgentPluginRegistry;
+  messageCodec: AgentMessageCodec;
   capabilityRouter: CapabilityRouter;
   multiAgent: MultiAgentScheduler;
   metaHarness: MetaHarness;
@@ -89,8 +91,6 @@ export function createServices(
   planningModel?: PlanningModel,
   agentModel?: AgentModel,
 ): Services {
-  const store = new EventStore(settings.databasePath);
-  store.initialize();
   const deltaBus = new DeltaBus();
   const registry = new RepositoryRegistry(settings.repositoryRoot);
   const backend = new GitWorktreeBackend(settings.worktreeRoot, settings.commandTimeoutSeconds);
@@ -123,6 +123,9 @@ export function createServices(
     }
     agentPlugins.loadLocation(resolvedLocation);
   }
+  const messageCodec = loadAgentMessages(agentPlugins);
+  const store = new EventStore(settings.databasePath);
+  store.initialize();
   // Tier 2 (User-Level Agent Plugins, e.g. ~/.scrapyard/plugins/{pubmed-search,nsforge-mcp,asset-aware-mcp}):
   // loaded automatically if present; silently skipped if not yet created.
   if (settings.userPluginDir && existsSync(settings.userPluginDir)) {
@@ -206,6 +209,7 @@ export function createServices(
         deltaBus,
         reasoningAssist ?? undefined,
         controls,
+        messageCodec,
       ),
       settings.modelRoutesJson,
       settings,
@@ -213,6 +217,7 @@ export function createServices(
       deltaBus,
       reasoningAssist ?? undefined,
       controls,
+      messageCodec,
     );
   const codeSearch = agentPlugins.get("scrapyard-code-search")
     ? new CodeSearchService(store, lspProviders, skills)
@@ -300,6 +305,7 @@ export function createServices(
     subagentModel,
     skills,
     structuralDiff,
+    messageCodec,
     new InstructionLoader(),
     {
       ...(settings.maxTokensPerSession !== undefined
@@ -325,6 +331,7 @@ export function createServices(
     pluginBus,
     capabilityRouter,
     agentPlugins,
+    messageCodec,
     multiAgent,
     metaHarness,
     mcpHub,

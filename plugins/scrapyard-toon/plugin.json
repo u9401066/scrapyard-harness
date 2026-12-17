@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "scrapyard-toon",
+  "version": "1.0.0",
+  "description": "TOON for internal agent handoffs, task evidence and tool observations.",
+  "author": { "name": "Scrapyard Harness Contributors" },
+  "license": "Apache-2.0",
+  "keywords": ["agent-plugins", "toon", "messages"],
+  "extensions": {
+    "io.scrapyard.harness": {
+      "entrypoint": "io.scrapyard.harness/extension.json"
+    }
+  }
+}

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
-const REPO_DEFAULT_PLUGINS_DIR = path.resolve(MODULE_DIR, "../../../plugins");
+export const REPO_DEFAULT_PLUGINS_DIR = path.resolve(MODULE_DIR, "../../../plugins");
 
 const settingsSchema = z.object({
   repositoryRoot: z.string().min(1).default("/repos"),

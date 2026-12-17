@@ -80,6 +80,12 @@ material only. Do not copy their source, prompts, patches or generated output.
 
 ## Plugins and interoperability
 
+- Use the internal `scrapyard-toon` Agent Plugin and the official
+  `@toon-format/toon` SDK for structured subagent handoffs, repair evidence,
+  working-state projections and tool observations. Share one codec between
+  the scheduler and all model routes. Keep typed kernel data, event history,
+  approval decisions, external protocols and native tool arguments intact.
+  Test round trips, truncation and cache stability when changing formats.
 - Every installable plugin package MUST follow Agent Plugins Specification
   v1.0.0: root `plugin.json`, immediate `skills/<name>/SKILL.md`, and optional
   root `mcp.json`.

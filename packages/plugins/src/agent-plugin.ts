@@ -131,10 +131,19 @@ const harnessLspProviderSchema = z
     }
   });
 
+export const agentMessageCodecSchema = z
+  .object({
+    kind: z.literal("toon"),
+    maxObservationChars: z.number().int().min(512).max(8_000),
+  })
+  .strict();
+export type AgentMessageCodecConfig = z.infer<typeof agentMessageCodecSchema>;
+
 const harnessExtensionSchema = z
   .object({
     schemaVersion: z.literal("1"),
     displayName: z.string().optional(),
+    messageCodec: agentMessageCodecSchema.optional(),
     tools: z.array(harnessToolSchema).default([]),
     prompts: z.array(z.string().min(1)).default([]),
     agents: z.array(z.string().min(1)).default([]),
@@ -655,6 +664,12 @@ export class AgentPluginLoader {
       );
       if (!parsed.success) {
         throw new Error(parsed.error.message);
+      }
+      if (parsed.data.messageCodec && manifest.name !== "scrapyard-toon") {
+        throw new Error("Only scrapyard-toon may provide the internal message codec");
+      }
+      if (manifest.name === "scrapyard-toon" && !parsed.data.messageCodec) {
+        throw new Error("scrapyard-toon requires a messageCodec declaration");
       }
       const extensionRoot = path.dirname(extensionPath);
       const promptPaths = parsed.data.prompts.map((relative) =>

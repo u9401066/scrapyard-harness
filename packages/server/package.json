@@ -25,6 +25,7 @@
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.5.0",
     "@xterm/headless": "^6.0.0",
+    "@toon-format/toon": "4.4.0",
     "@vscode/ripgrep": "^1.18.0",
     "commander": "^14.0.0",
     "execa": "^9.6.0",
