@@ -103,6 +103,19 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     tests.add("packages/server/tests/rename-routing.test.ts");
     tooling = true;
   }
+  if (
+    paths.some((path) =>
+      /^(?:packages\/server\/(?:src\/(?:agents\/(?:harness2|multi-agent)|workflow\/engine|manifest-runtime|http\/(?:app|rpc|openai-gateway|monitor)|store\/event-store|services|config|policy|hooks)|tests\/live-harness2)\.ts|packages\/(?:protocol|client)\/src\/index\.ts|(?:manifests\/)?scrapyard\.manifest\.yaml)$/.test(
+        path,
+      ),
+    )
+  ) {
+    tests.add("packages/server/tests/harness2.test.ts");
+  }
+  if (
+    paths.some((path) => /^packages\/server\/src\/http\/(?:openai-gateway|monitor)\.ts$/.test(path))
+  )
+    tests.add("packages/server/tests/v09-user-controls.test.ts");
   if (paths.includes("packages/server/src/model/openai-agent.ts")) {
     tests.add("packages/server/tests/hardening-regressions.test.ts");
   }

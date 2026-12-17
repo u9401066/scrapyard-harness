@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ToolScope } from "@scrapyard/plugins";
 import {
+  actRequestSchema,
   affectsTaskRoute,
   applyGoalOptionsRequestSchema,
   attachRepositorySchema,
@@ -414,15 +415,14 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       const objective = requiredString(params, "objective");
       return this.services.engine.generatePlan(sessionId, objective);
     }
-    if (method === "session.act") {
-      const profile =
-        params.profile === "adaptive" || params.profile === "fast" || params.profile === "thorough"
-          ? params.profile
-          : undefined;
-      return this.services.multiAgent.executeReadyTasks(
-        sessionId,
-        profile ? { profile } : undefined,
-      );
+    if (method === "session.act" || method === "session.continue") {
+      const request = actRequestSchema.parse({
+        profile: params.profile,
+        harness2: params.harness2,
+      });
+      return method === "session.act"
+        ? this.services.multiAgent.executeReadyTasks(sessionId, request)
+        : this.services.multiAgent.continueExecution(sessionId, request);
     }
     if (method === "session.cancel" || method === "session.stop") {
       return this.services.multiAgent.cancel(sessionId);
@@ -434,9 +434,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       const reason = typeof params.reason === "string" ? params.reason : undefined;
       return this.services.controls.pause(sessionId, reason);
     }
-    if (method === "session.continue") {
-      return this.services.multiAgent.continueExecution(sessionId);
-    }
+
     if (method === "session.retry") {
       const taskId = typeof params.taskId === "string" && params.taskId ? params.taskId : undefined;
       return this.services.multiAgent.retryTasks(sessionId, {

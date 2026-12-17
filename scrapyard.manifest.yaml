@@ -84,6 +84,11 @@ persistence:
   recovery_scan_seconds: 5
 
 meta_harness:
+  # Only used when the operator explicitly selects the harness2 profile.
+  harness2:
+    mode: sequential
+    k: 1
+    seed: 0
   propose_automatically: true
   shadow_replay_required: true
   apply_requires_explicit_approval: true

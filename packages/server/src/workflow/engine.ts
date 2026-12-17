@@ -18,8 +18,16 @@ import type { PlanningModel } from "../model/types.js";
 import { ToolPolicy } from "../policy.js";
 import type { EventStore } from "../store/event-store.js";
 
+type Promotion = { baseTree: string; resultTree: string; signal: AbortSignal };
+
 export class WorkflowEngine {
   private readonly locks = new Map<string, Promise<void>>();
+  private readonly trialRuns = new Set<string>();
+
+  guardHarnessTrial(agentRunId: string) {
+    this.trialRuns.add(agentRunId);
+    return () => this.trialRuns.delete(agentRunId);
+  }
 
   constructor(
     readonly store: EventStore,
@@ -286,11 +294,12 @@ export class WorkflowEngine {
     });
   }
 
-  async applyPatch(sessionId: string, patch: string): Promise<ToolResult> {
+  async applyPatch(sessionId: string, patch: string, promotion?: Promotion): Promise<ToolResult> {
     return this.withSessionLock(sessionId, async () => {
       const session = this.store.getSession(sessionId);
       this.policy.requireApplyPatch(session);
-      this.policy.validatePatch(patch);
+      if (promotion) this.policy.validateTrialPatch(patch);
+      else this.policy.validatePatch(patch);
       const toolCallId = randomUUID();
       const runId = this.store.createAgentRun({
         sessionId,
@@ -308,10 +317,11 @@ export class WorkflowEngine {
           toolCallId,
           patch,
           patchSha256: createHash("sha256").update(patch).digest("hex"),
+          ...(promotion ? { verifiedTree: promotion.resultTree } : {}),
         },
         { expectedVersion: session.version },
       );
-      return this.executePatch(session, runId, toolCallId, patch, false);
+      return this.executePatch(session, runId, toolCallId, patch, false, promotion);
     });
   }
 
@@ -322,11 +332,20 @@ export class WorkflowEngine {
     patch: string,
   ): Promise<ToolResult> {
     const session = this.store.getSession(sessionId);
-    if (worktreePath === session.worktreePath) {
-      return this.applyPatch(sessionId, patch);
+    if (this.trialRuns.has(agentRunId)) {
+      const run = this.store.getAgentRun(agentRunId);
+      if (
+        sessionId !== run.sessionId ||
+        worktreePath !== run.worktreePath ||
+        worktreePath === session.worktreePath
+      )
+        throw new WorkflowConflictError("Harness² requires the active isolated worktree");
+      this.policy.validateTrialPatch(patch);
+    } else {
+      if (worktreePath === session.worktreePath) return this.applyPatch(sessionId, patch);
+      this.policy.validatePatch(patch);
     }
     this.policy.requireApplyPatch(session);
-    this.policy.validatePatch(patch);
     const toolCallId = randomUUID();
     this.store.appendEvent(sessionId, agentRunId, "TOOL_PROPOSED", {
       tool: "apply_patch",
@@ -408,6 +427,8 @@ export class WorkflowEngine {
       if (session.workflowMode !== "ACT") {
         throw new WorkflowConflictError("a pending tool cannot resume before Plan approval");
       }
+      if (proposal.payload.verifiedTree)
+        throw new WorkflowConflictError("Interrupted Harness² promotion requires a new comparison");
       const toolCallId = proposal.payload.toolCallId;
       const patch = proposal.payload.patch;
       if (typeof toolCallId !== "string" || typeof patch !== "string") {
@@ -446,6 +467,7 @@ export class WorkflowEngine {
     toolCallId: string,
     patch: string,
     resumed: boolean,
+    promotion?: Promotion,
   ): Promise<ToolResult> {
     const started = performance.now();
     const hooks: HookRunResult[] = [];
@@ -461,6 +483,11 @@ export class WorkflowEngine {
         ),
         runId,
       );
+      if (promotion) {
+        promotion.signal.throwIfAborted();
+        if (before.treeSha !== promotion.baseTree)
+          throw new WorkflowConflictError("Workspace changed during Harness² trials");
+      }
       beforeCheckpointSha = before.sha;
 
       const preHooks = await this.hookRunner.run(
@@ -481,6 +508,19 @@ export class WorkflowEngine {
       );
       hooks.push(...postHooks);
       this.recordHookResults(session.id, runId, postHooks);
+      if (promotion) {
+        const applied = this.store.saveCheckpoint(
+          await this.backend.createCheckpoint(
+            session.worktreePath,
+            session.id,
+            "harness2:verify-promotion",
+          ),
+          runId,
+        );
+        promotion.signal.throwIfAborted();
+        if (applied.treeSha !== promotion.resultTree)
+          throw new WorkflowConflictError("Applied tree differs from verified Harness² output");
+      }
     } catch (error) {
       failure = errorMessage(error);
       if (beforeCheckpointSha) {
@@ -663,7 +703,7 @@ function pendingProposal(events: EventRecord[]): EventRecord | undefined {
     }
     if (event.eventType === "TOOL_RESULT") {
       completed.add(toolCallId);
-    } else if (event.eventType === "TOOL_PROPOSED") {
+    } else if (event.eventType === "TOOL_PROPOSED" && event.payload.worktreePath === undefined) {
       proposals.set(toolCallId, event);
     }
   }

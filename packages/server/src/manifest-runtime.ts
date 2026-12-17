@@ -1,10 +1,15 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { ExecutionProfile } from "@scrapyard/protocol";
+import {
+  type ExecutionProfile,
+  type Harness2Options,
+  harness2OptionsSchema,
+} from "@scrapyard/protocol";
 import { parse } from "yaml";
 
 export type RuntimeManifestOverrides = {
   executionProfile?: ExecutionProfile;
+  harness2?: Harness2Options;
   coderBestOfN?: number;
   maxRepairRounds?: number;
   explorerMaxParallel?: number;
@@ -21,20 +26,21 @@ export async function loadRuntimeManifestOverrides(
   const manifestPath = path.join(worktreePath, "scrapyard.manifest.yaml");
   let raw: string;
   try {
+    if (!(await fs.lstat(manifestPath)).isFile())
+      throw new Error("Expected a regular runtime manifest");
     raw = await fs.readFile(manifestPath, "utf8");
-  } catch {
-    return {};
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return {};
+    throw error;
   }
-  let parsed: unknown;
-  try {
-    parsed = parse(raw);
-  } catch {
-    return {};
-  }
+  const parsed: unknown = parse(raw);
   if (!isRecord(parsed)) {
     return {};
   }
   const overrides: RuntimeManifestOverrides = {};
+  const meta = parsed.meta_harness;
+  if (isRecord(meta) && meta.harness2 !== undefined)
+    overrides.harness2 = harness2OptionsSchema.parse(meta.harness2);
   const routing = isRecord(parsed.routing) ? parsed.routing : null;
   if (routing) {
     if (

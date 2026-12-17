@@ -153,6 +153,7 @@ export class OpenAiCompatibilityGateway {
             "- `/plan <objective>` — Generate a PlanSpec in PLAN mode",
             "- `/approve` | `/reject` — Approve or reject pending Plan",
             "- `/act` — Execute ready tasks in ACT mode",
+            "- `/harness2 [sequential|parallel] [1-3]` — Compare strategies on approved tasks (4 executions per budget unit)",
             "- `/steer <msg>` — Immediate mid-loop steering on next turn",
             "- `/queue <msg>` | `/queue` | `/queue clear` — Queue non-interrupting follow-up prompts",
             "- `/pause` | `/continue` | `/stop` — Pause safely, resume/continue, or stop execution",
@@ -209,6 +210,27 @@ export class OpenAiCompatibilityGateway {
       return {
         session,
         content: `Plan approved. Session \`${session.id}\` is now in **ACT** mode.`,
+      };
+    }
+    if (/^\/harness2(?:\s|$)/.test(trimmed)) {
+      const match = /^\/harness2(?:\s+(parallel|sequential)(?:\s+([123]))?)?$/.exec(trimmed);
+      if (!match) throw new WorkflowConflictError("用法為 /harness2 [sequential|parallel] [1-3]");
+      if (!this.multiAgent) throw new WorkflowConflictError("Harness² executor is unavailable");
+      const mode = match[1];
+      const result = await this.multiAgent.executeReadyTasks(sessionId, {
+        profile: "harness2",
+        harness2: {
+          ...(mode === "sequential" || mode === "parallel" ? { mode } : {}),
+          ...(match[2] ? { k: Number(match[2]) } : {}),
+        },
+      });
+      if (result.profile !== "harness2")
+        throw new WorkflowConflictError("目前有其他模式的任務執行中");
+      return {
+        session: this.workflow.getSession(sessionId),
+        content:
+          `Harness² 完成 ${result.completedTaskIds.length} 個任務，受阻 ${result.blockedTaskIds.length} 個。` +
+          (result.blockedTaskIds.length ? " 請查看診斷紀錄。" : ""),
       };
     }
     if (trimmed === "/act") {

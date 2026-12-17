@@ -1,15 +1,19 @@
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { type KernelResult, MicroKernel, type StepModel } from "@scrapyard/kernel";
 import type { PluginBus, ToolScope } from "@scrapyard/plugins";
 import type {
+  ActRequest,
   AgentDefinition,
   ExecutionProfile,
+  Harness2Options,
   HookRunResult,
   Session,
   TaskRecord,
 } from "@scrapyard/protocol";
+import { harness2OptionsSchema } from "@scrapyard/protocol";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import { createUnifiedPatch } from "../code-mutate/unified-diff.js";
 import { mergeTypeScriptEntities } from "../code-review/entity-merge.js";
@@ -22,6 +26,7 @@ import type { SessionControlService } from "../control/service.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { HookRunner } from "../hooks.js";
 import { InstructionLoader } from "../instructions.js";
+import type { DiagnosticVerifier } from "../lsp-verify/diagnostic-diff.js";
 import { loadRuntimeManifestOverrides } from "../manifest-runtime.js";
 import { RoutedAgentModel } from "../model/router.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "../model/types.js";
@@ -31,6 +36,15 @@ import type { SkillRuntime } from "../skills/runtime.js";
 import type { EventStore } from "../store/event-store.js";
 import type { WorkflowEngine } from "../workflow/engine.js";
 import type { AgentDefinitionRegistry } from "./definitions.js";
+import {
+  Harness2,
+  type HarnessTrial,
+  libraryKey,
+  type TrialOutcome,
+  taskDomain,
+  trialDefinition,
+  trialTools,
+} from "./harness2.js";
 import { ToolRouter } from "./tool-router.js";
 
 const LEASE_DURATION_MS = 60_000;
@@ -42,6 +56,7 @@ export type ExplorerSummary = {
 };
 
 export type CandidateResult = {
+  verifiedTree?: string;
   agentRunId: string;
   worktreePath: string;
   patch: string;
@@ -69,6 +84,7 @@ export type MultiAgentResult = {
 };
 
 export type MultiAgentOptions = {
+  diagnosticVerifier?: DiagnosticVerifier;
   maxTokensPerSession?: number;
   defaultProfile?: ExecutionProfile;
   maxRepairRounds?: number;
@@ -90,6 +106,8 @@ type TaskExecutionSummary = {
 };
 
 export class MultiAgentScheduler {
+  private readonly harness2 = new Harness2();
+  private readonly diagnostics: DiagnosticVerifier | undefined;
   private readonly activeControllers = new Map<string, AbortController>();
   private readonly activeRuns = new Map<string, Promise<MultiAgentResult>>();
   private readonly toolRouter: ToolRouter;
@@ -117,6 +135,7 @@ export class MultiAgentScheduler {
     private readonly instructions = new InstructionLoader(),
     options: MultiAgentOptions = {},
   ) {
+    this.diagnostics = options.diagnosticVerifier;
     this.maxTokensPerSession = options.maxTokensPerSession;
     this.defaultProfile = options.defaultProfile ?? "adaptive";
     this.maxRepairRounds = options.maxRepairRounds ?? 2;
@@ -148,7 +167,7 @@ export class MultiAgentScheduler {
 
   async continueExecution(
     sessionId: string,
-    requestOptions: { profile?: ExecutionProfile } = {},
+    requestOptions: ActRequest = {},
   ): Promise<{
     resumedFromPause: boolean;
     dequeuedPrompts: number;
@@ -238,10 +257,7 @@ export class MultiAgentScheduler {
     };
   }
 
-  executeReadyTasks(
-    sessionId: string,
-    requestOptions: { profile?: ExecutionProfile } = {},
-  ): Promise<MultiAgentResult> {
+  executeReadyTasks(sessionId: string, requestOptions: ActRequest = {}): Promise<MultiAgentResult> {
     const active = this.activeRuns.get(sessionId);
     if (active) return active;
     const run = this.runReadyTasks(sessionId, requestOptions).finally(() => {
@@ -253,7 +269,7 @@ export class MultiAgentScheduler {
 
   private async runReadyTasks(
     sessionId: string,
-    requestOptions: { profile?: ExecutionProfile },
+    requestOptions: ActRequest,
   ): Promise<MultiAgentResult> {
     const session = this.store.getSession(sessionId);
     if (session.workflowMode !== "ACT") {
@@ -314,6 +330,7 @@ export class MultiAgentScheduler {
             orchestratorRunId,
             requestOptions.profile,
             controller.signal,
+            requestOptions.harness2,
           );
           candidatesTried += result.candidatesTried;
           repairRounds += result.repairRounds;
@@ -330,6 +347,12 @@ export class MultiAgentScheduler {
           });
         } catch (error) {
           const message = errorMessage(error);
+          if (profile === "harness2")
+            candidatesTried += this.store
+              .listAgentRuns(sessionId)
+              .filter(
+                (run) => run.parentRunId === orchestratorRunId && run.role === "coder",
+              ).length;
           blockedTaskIds.push(task.id);
           this.store.updateTask(task.id, sessionId, "BLOCKED", orchestratorRunId, {
             error: message,
@@ -367,6 +390,7 @@ export class MultiAgentScheduler {
     parentRunId: string,
     requestedProfile: ExecutionProfile | undefined,
     signal: AbortSignal,
+    harnessOptions: ActRequest["harness2"],
   ): Promise<TaskExecutionSummary> {
     const projectDefinitions = await this.definitions.loadProjectDefinitions(session.worktreePath);
     const manifestOverrides = await loadRuntimeManifestOverrides(session.worktreePath);
@@ -399,6 +423,21 @@ export class MultiAgentScheduler {
     const effectiveMaxRepairRounds = ultracode ? Math.max(4, baseRepairRounds) : baseRepairRounds;
     const verifierDefinition = this.definitions.forRole("verifier", projectDefinitions);
 
+    if (profile === "harness2") {
+      const options = harness2OptionsSchema.parse({
+        ...manifestOverrides.harness2,
+        ...harnessOptions,
+      });
+      return this.refineTask(
+        session,
+        task,
+        parentRunId,
+        trialDefinition(coderDefinition),
+        trialDefinition(verifierDefinition),
+        options,
+        signal,
+      );
+    }
     if (profile === "thorough") {
       const thorough = await this.executeThorough(
         session,
@@ -943,6 +982,94 @@ export class MultiAgentScheduler {
     }
   }
 
+  private async refineTask(
+    session: Session,
+    task: TaskRecord,
+    parent: string,
+    coder: AgentDefinition,
+    verifier: AgentDefinition,
+    options: Harness2Options,
+    signal: AbortSignal,
+  ): Promise<TaskExecutionSummary> {
+    this.policy.requireApplyPatch(this.store.getSession(session.id));
+    const domain = taskDomain(task.title + " " + (session.plan?.objective ?? ""));
+    const library = libraryKey(
+      session.repoPath,
+      domain,
+      [this.modelIdFor(coder), this.modelIdFor(verifier)],
+      options,
+    );
+    const base = this.store.saveCheckpoint(
+      await this.backend.createCheckpoint(session.worktreePath, session.id, "harness2:reference"),
+      parent,
+    );
+    const steering = this.store.listSteering(session.id, true).map((m) => m.id);
+    return this.harness2.run<CandidateResult>({
+      store: this.store,
+      sessionId: session.id,
+      parent,
+      task: task.id,
+      base: base.treeSha,
+      library,
+      domain,
+      options,
+      signal,
+      execute: async (spec, index) => {
+        await this.controls?.waitIfPaused(session.id, signal);
+        this.policy.requireApplyPatch(this.store.getSession(session.id));
+        const runId = this.store.createAgentRun({
+          sessionId: session.id,
+          role: "coder",
+          modelId: this.modelIdFor(coder),
+          parentRunId: parent,
+          leaseDurationMs: LEASE_DURATION_MS,
+        });
+        const start = performance.now();
+        const trial: { spec: HarnessTrial; baseRef: string; runId: string; outcome: TrialOutcome } =
+          { spec, baseRef: base.sha, runId, outcome: "execution-error" };
+        const candidate = await this.runCandidate(
+          session,
+          task,
+          parent,
+          coder,
+          verifier,
+          [],
+          index,
+          signal,
+          trial,
+        );
+        const usage = this.store.harnessTrialUsage(runId);
+        return {
+          runId,
+          outcome: trial.outcome,
+          output: candidate?.approved ? candidate : null,
+          ...usage,
+          ms: Math.round(performance.now() - start),
+          digest: candidate ? createHash("sha256").update(candidate.diff).digest("hex") : null,
+        };
+      },
+      promote: async (winner) => {
+        await this.controls?.waitIfPaused(session.id, signal);
+        signal.throwIfAborted();
+        if (!winner.verifiedTree) throw new Error("Missing verified Harness² tree");
+        if (
+          JSON.stringify(this.store.listSteering(session.id, true).map((m) => m.id)) !==
+          JSON.stringify(steering)
+        )
+          throw new WorkflowConflictError(
+            "Steering changed during Harness² trials. Run the task again.",
+          );
+        const result = await this.workflow.applyPatch(session.id, winner.diff, {
+          baseTree: base.treeSha,
+          resultTree: winner.verifiedTree,
+          signal,
+        });
+        if (!result.ok) throw new Error(result.error ?? "Harness² promotion failed");
+        this.store.consumeSteering(steering);
+      },
+    });
+  }
+
   private async runCandidate(
     session: Session,
     task: TaskRecord,
@@ -952,20 +1079,29 @@ export class MultiAgentScheduler {
     explorerSummaries: ExplorerSummary[],
     index: number,
     signal: AbortSignal,
+    trial?: { spec: HarnessTrial; baseRef: string; runId: string; outcome: TrialOutcome },
   ): Promise<CandidateAttempt> {
-    const runId = this.store.createAgentRun({
-      sessionId: session.id,
-      role: "coder",
-      modelId: this.modelIdFor(definition),
-      parentRunId,
-      leaseDurationMs: LEASE_DURATION_MS,
-    });
+    const runId =
+      trial?.runId ??
+      this.store.createAgentRun({
+        sessionId: session.id,
+        role: "coder",
+        modelId: this.modelIdFor(definition),
+        parentRunId,
+        leaseDurationMs: LEASE_DURATION_MS,
+      });
     const worktreeId = `${session.id}-candidate-${runId}`;
-    const baseRef = await this.backend.headSha(session.worktreePath);
-    const worktreePath = await this.backend.createWorktree(session.repoPath, worktreeId, baseRef);
+    const unguard = trial ? this.workflow.guardHarnessTrial(runId) : undefined;
     const started = performance.now();
     const hooks: HookRunResult[] = [];
+    let worktreePath: string | undefined;
+    let generatedUsage:
+      | { promptTokens: number; cachedTokens: number; completionTokens: number }
+      | undefined;
     try {
+      const baseRef = trial?.baseRef ?? (await this.backend.headSha(session.worktreePath));
+      const checkout = await this.backend.createWorktree(session.repoPath, worktreeId, baseRef);
+      worktreePath = checkout;
       this.store.updateAgentRunWorktree(runId, worktreePath);
       this.store.appendEvent(session.id, runId, "SUBAGENT_DISPATCHED", {
         definition: definition.name,
@@ -984,17 +1120,31 @@ export class MultiAgentScheduler {
           verification: task.artifact?.verification ?? null,
           explorerSummaries,
           candidate: index + 1,
+          ...(trial ? { harness2: trial.spec } : {}),
         },
         signal,
+        trial?.spec,
       );
+      generatedUsage = generated.usage;
       const statusResult = await this.backend.runCommand(worktreePath, [
         "git",
         "status",
         "--porcelain",
       ]);
+      if (statusResult.exitCode !== 0) throw new Error("Cannot inspect candidate worktree");
       const mutatedViaTools = statusResult.exitCode === 0 && statusResult.stdout.trim().length > 0;
       let patch = "";
-      if (!mutatedViaTools) {
+      if (!mutatedViaTools && trial) {
+        if (
+          !definition.toolNames.includes("apply_patch") ||
+          !definition.toolGroups.includes("filesystem")
+        )
+          throw new Error("Candidate patch outside agent scope");
+        patch = extractPatch(generated.result);
+        const result = await this.workflow.applyPatchForRun(session.id, runId, worktreePath, patch);
+        if (!result.ok) throw new Error(result.error ?? "Isolated candidate patch failed");
+        hooks.push(...result.hooks);
+      } else if (!mutatedViaTools) {
         patch = extractPatch(generated.result);
         this.policy.validatePatch(patch);
         const preHooks = await this.hookRunner.run(worktreePath, "pre_tool_use", "apply_patch", {
@@ -1029,8 +1179,9 @@ export class MultiAgentScheduler {
       if (diffResult.exitCode !== 0) {
         throw new Error(diffResult.stderr);
       }
-      if (mutatedViaTools) {
-        this.policy.validatePatch(diffResult.stdout);
+      if (mutatedViaTools || trial) {
+        if (trial) this.policy.validateTrialPatch(diffResult.stdout);
+        else this.policy.validatePatch(diffResult.stdout);
         patch = diffResult.stdout;
       }
       const structuralDiff: StructuralDiffReport = this.structuralDiff
@@ -1040,14 +1191,33 @@ export class MultiAgentScheduler {
             checkpoint.sha,
           )
         : emptyStructuralDiff(checkpoint.parentSha);
+      if (trial) {
+        if (!this.diagnostics || !structuralDiff.files.length)
+          throw new Error("Harness² requires diagnostic evidence and a nonempty change");
+        this.diagnostics.clear(checkout);
+        this.diagnostics.clear(session.worktreePath);
+        for (const { file } of structuralDiff.files) {
+          const scope = {
+            sessionId: session.id,
+            agentRunId: parentRunId,
+            role: definition.role,
+            groups: definition.toolGroups,
+          };
+          const request = { scope: "file", filePath: file, severity: "error" } as const;
+          const before = await this.diagnostics.snapshot(scope, request);
+          const after = await this.diagnostics.snapshot({ ...scope, agentRunId: runId }, request);
+          if (this.diagnostics.diff(before, after).length)
+            throw new Error("Harness² diagnostic delta rejected candidate");
+        }
+      }
       const mergeInputs = await Promise.all(
         structuralDiff.files.map(async (file) => {
-          const base = await this.backend.runCommand(worktreePath, [
+          const base = await this.backend.runCommand(checkout, [
             "git",
             "show",
             `${checkpoint.parentSha}:${file.file}`,
           ]);
-          const candidate = await this.backend.runCommand(worktreePath, [
+          const candidate = await this.backend.runCommand(checkout, [
             "git",
             "show",
             `${checkpoint.sha}:${file.file}`,
@@ -1070,6 +1240,7 @@ export class MultiAgentScheduler {
         verifierDefinition,
         signal,
       );
+      if (trial) trial.outcome = verification.approved ? "approved" : "verifier-rejected";
       const wallTimeMs = Math.round(performance.now() - started);
       this.store.finishAgentRun(runId, {
         status: verification.approved ? "completed" : "failed",
@@ -1088,6 +1259,7 @@ export class MultiAgentScheduler {
       return {
         agentRunId: runId,
         worktreePath,
+        ...(trial ? { verifiedTree: checkpoint.treeSha } : {}),
         patch,
         diff: diffResult.stdout,
         hooks,
@@ -1098,9 +1270,24 @@ export class MultiAgentScheduler {
         mergeInputs,
       };
     } catch (error) {
+      if (trial) {
+        const message = errorMessage(error);
+        trial.outcome = signal.aborted
+          ? "cancelled"
+          : /token budget exceeded/i.test(message)
+            ? "budget"
+            : /diagnostic delta/i.test(message)
+              ? "diagnostics"
+              : /did not contain an apply_patch|patch cannot be empty/.test(message)
+                ? "no-edit"
+                : error instanceof Error && error.name === "HookError"
+                  ? "hook"
+                  : "execution-error";
+      }
       this.store.finishAgentRun(runId, {
         status: "failed",
         wallTimeMs: Math.round(performance.now() - started),
+        ...generatedUsage,
       });
       this.store.appendEvent(session.id, runId, "SUBAGENT_RESULT", {
         definition: definition.name,
@@ -1111,7 +1298,11 @@ export class MultiAgentScheduler {
       });
       return null;
     } finally {
-      await this.backend.removeWorktree(session.repoPath, worktreePath);
+      unguard?.();
+      if (worktreePath) {
+        if (trial) this.diagnostics?.clear(worktreePath);
+        await this.backend.removeWorktree(session.repoPath, worktreePath);
+      }
     }
   }
 
@@ -1221,6 +1412,7 @@ export class MultiAgentScheduler {
     definition: AgentDefinition,
     artifacts: Record<string, unknown>,
     signal: AbortSignal,
+    trial?: HarnessTrial,
   ): Promise<{
     result: KernelResult;
     usage: {
@@ -1349,10 +1541,11 @@ export class MultiAgentScheduler {
           },
         };
         this.store.renewAgentRunLease(runId, LEASE_DURATION_MS);
+        const visible = trial ? trialTools(trial, descriptors, turn.observations) : descriptors;
         const generation = (await this.model.step(
           definition,
           turnForModel,
-          descriptors,
+          visible,
           stepSignal,
           ({ kind, attempt, limit }) => {
             this.store.appendEvent(session.id, runId, "MODEL_RESPONSE_REJECTED", {
@@ -1371,6 +1564,20 @@ export class MultiAgentScheduler {
           promptTokens: generation.promptTokens,
           cachedTokens: generation.cachedTokens,
         });
+        if (trial && visible !== descriptors) {
+          const step = generation.step;
+          if (step.type === "tool") {
+            const batch = step.calls?.length ? step.calls : [step.call];
+            if (batch.some((c) => !visible.some((d) => d.name === c.name)))
+              throw new Error("Tool outside current Harness² phase");
+          } else if (
+            !turn.observations.some(
+              (o) => o.ok && ["apply_patch", "lsp_refactor", "ast_rewrite"].includes(o.name),
+            )
+          ) {
+            throw new Error("Harness² requires the selected tool phase before an edit");
+          }
+        }
         return generation.step;
       },
     };

@@ -4,7 +4,9 @@
 
 **Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。**
 
-v0.12.2 的真實模型改名測試，第一輪 6 組都通過，換種子後卻有 1 組失敗。修補後重跑，兩組各完成 12/12。加入 LSP 的一組少了 12 次工具執行錯誤，但有 17 次回覆含未知工具，比基準多 3 次。[查看逐題結果與重現方法](docs/failure-evidence.md) · [離線回歸案例](packages/server/tests/failure-evidence.test.ts)
+**v0.13.0 加入 [Harness² 任務比較](docs/harness2.md)。** 在已核准的 ACT 工作階段輸入 `/harness2 sequential 1`，或在 VS Code 選擇 **Scrapyard: Run Harness² (ACT)**。每個任務會實際執行 4 次。合成結果通過驗證後才寫回，有對照證據的策略會保留給後續任務。平常沿用原本的執行模式。
+
+[真實模型測試與失敗重播](docs/failure-evidence.md) · [離線回歸案例](packages/server/tests/failure-evidence.test.ts)
 
 Scrapyard is a local-first TypeScript harness for coding agents. Start a conversation on
 the Web, continue in VS Code and review a patch on your phone. The server keeps the
@@ -245,7 +247,10 @@ keep their existing contracts. See [format and limits](docs/agent-plugin-compati
   per-route `harnessProfile` tuning (`maxTools`, `patchStyle`,
   `maxRepairRounds`, `compactionTriggerRatio`) so small and frontier models each
   receive their optimal tool budget, compaction threshold, and repair loop depth.
-- **True closed-loop Harness² (`MetaHarness`):** trace metrics track `passRate`,
+- **[Harness²](docs/harness2.md)** runs fresh reference, general, domain and
+  composed candidates on the same snapshot. Verified outcomes feed an
+  isolated, persistent strategy library.
+- **Manifest tuning (`MetaHarness`)** tracks `passRate`,
   `cacheHitRate`, `repairAttempts`, `escalations`, `compactions`, and
   `averageTokensPerRun`; verified proposals written to `scrapyard.manifest.yaml`
   (`best_of_n`, `max_repair_rounds`, `max_parallel`, `execution_profile`,
@@ -280,7 +285,7 @@ keep their existing contracts. See [format and limits](docs/agent-plugin-compati
   Git state; `ToolPolicy` supports `allow`/`ask`/`deny` wildcard rules; the
   remote `/monitor` UI exposes Living Multi-Goals, Pending Interactive
   Approvals, Profile selection, Cancel, Fork, Land Branch, VS Code Sync, and
-  Harness² Evolution Propose/Replay/Apply controls.
+  Harness² execution and manifest Propose/Replay/Apply controls.
 - **External certification benchmark ledger:** tracks
   [FrontierHarness Eval](https://github.com/frontier-harness-eval/eval) in
   `references/upstreams.yaml` as an external evaluation target (no benchmark
@@ -298,10 +303,9 @@ keep their existing contracts. See [format and limits](docs/agent-plugin-compati
 - **VS Code:** JSON-RPC attachment, task/steering controls, server-to-node
   diagnostics/references/hover, native `vscode.diff`, and modal approval for
   local patch/terminal operations.
-- **Harness²:** deterministic trace metrics produce a manifest proposal; a
-  separate worktree shadows/replays successful patch traces; only a verified
-  proposal can be applied, and `EVOLUTION_ACCEPTED` is explicit. It never pushes
-  Git automatically.
+- **Manifest evolution** uses trace metrics and replays successful session
+  patches in a separate worktree. Applying a verified proposal requires
+  explicit approval. It never pushes Git automatically.
 - **Portable plugins:** `plugin.json`, `skills/*/SKILL.md`, and optional
   `mcp.json` are validated by the Agent Plugins 1.0 loader. Client-owned
   agents, prompts, tools, hooks, terminal, and LSP providers stay under

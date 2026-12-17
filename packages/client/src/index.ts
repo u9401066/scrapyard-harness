@@ -1,6 +1,7 @@
 import {
   type ActivatedPrompt,
   type ActivatedSkill,
+  type ActRequest,
   type ApplyPatchInput,
   type AstRewriteInput,
   activatedPromptSchema,
@@ -8,6 +9,7 @@ import {
   type EventRecord,
   type EvolutionMetrics,
   type EvolutionProposal,
+  type ExecutionProfile,
   eventSchema,
   evolutionMetricSchema,
   evolutionProposalSchema,
@@ -104,9 +106,10 @@ export class ScrapyardClient {
     return eventSchema.array().parse(value);
   }
 
-  async act(sessionId: string): Promise<MultiAgentResult> {
+  async act(sessionId: string, options?: ActRequest): Promise<MultiAgentResult> {
     return this.request(`/v1/sessions/${sessionId}/act`, multiAgentResultSchema, {
       method: "POST",
+      ...(options ? { body: JSON.stringify(options) } : {}),
     });
   }
 
@@ -206,10 +209,7 @@ export class ScrapyardClient {
     });
   }
 
-  async continueSession(
-    sessionId: string,
-    profile?: "fast" | "adaptive" | "thorough",
-  ): Promise<unknown> {
+  async continueSession(sessionId: string, profile?: ExecutionProfile): Promise<unknown> {
     return this.request(
       `/v1/sessions/${sessionId}/continue`,
       { parse: (value: unknown) => value },

@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import type { ExtensionContext, WebviewView } from "vscode";
 import { createApp } from "../../server/src/http/app.js";
-import { FakePlanningModel, fixtureWorkspace } from "../../server/tests/helpers.js";
+import {
+  createPlan,
+  FakeAgentModel,
+  FakePlanningModel,
+  fixtureWorkspace,
+} from "../../server/tests/helpers.js";
 import type { ChatState, ChatView } from "../src/chat-view.js";
 import { activate, deactivate } from "../src/extension.js";
 
@@ -12,6 +17,8 @@ const host = vi.hoisted(() => ({
   registerView: vi.fn(),
   createPanel: vi.fn(),
   registerTree: vi.fn(),
+  quickPick: vi.fn(),
+  info: vi.fn(),
 }));
 vi.mock("vscode", () => {
   const disposable = () => ({ dispose() {} });
@@ -31,6 +38,8 @@ vi.mock("vscode", () => {
     TreeItemCollapsibleState: { Collapsed: 1 },
     window: {
       createWebviewPanel: host.createPanel,
+      showQuickPick: host.quickPick,
+      showInformationMessage: host.info,
       registerUriHandler: disposable,
       createOutputChannel: () => ({ ...disposable(), appendLine: vi.fn() }),
       createStatusBarItem: () => ({ ...disposable(), show: vi.fn() }),
@@ -237,3 +246,41 @@ it("[side.return] routes a selection to an adjacent panel, restores its child ro
     await fixture.cleanup();
   }
 });
+
+it("[harness2.ide] cancels the picker without execution and runs an approved task over WebSocket", async () => {
+  const fixture = await fixtureWorkspace(),
+    app = createApp(fixture.settings, new FakePlanningModel(), new FakeAgentModel());
+  const subscriptions: { dispose(): void }[] = [];
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { engine, store } = app.services;
+    const { id } = await engine.createSession("demo");
+    await engine.submitPlan(id, createPlan());
+    await engine.resolveApproval(id, true);
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update: async () => {} },
+    } as unknown as ExtensionContext);
+    await host.commands.get("scrapyard.attachSession")?.(id);
+    const start = host.commands.get("scrapyard.harness2")!;
+    host.quickPick.mockResolvedValueOnce(undefined);
+    await start();
+    expect(store.listEvents(id).some((e) => e.eventType === "HARNESS2_TRIAL")).toBe(false);
+    host.quickPick.mockImplementationOnce((items: unknown[]) => items[0]);
+    await start();
+    const events = store.listEvents(id);
+    expect(events.filter((e) => e.eventType === "HARNESS2_TRIAL")).toHaveLength(4);
+    expect(events.find((e) => e.eventType === "HARNESS2_ADOPTED")?.payload).toMatchObject({
+      mode: "sequential",
+      k: 1,
+    });
+    expect(host.info).toHaveBeenCalledWith(expect.stringContaining("Harness² 完成 1"));
+  } finally {
+    for (const item of subscriptions) item?.dispose();
+    deactivate();
+    await app.close();
+    await fixture.cleanup();
+  }
+}, 15000);

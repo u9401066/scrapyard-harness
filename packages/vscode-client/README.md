@@ -60,3 +60,13 @@ With extension 0.10.1 and Harness 0.12.2, the same panel lists
 `MODEL_RESPONSE_REJECTED` for a rejected model reply and `KERNEL_FAILURE`
 for a failed execution attempt. A later success can follow either event.
 The panel shows event types and timing. Detailed records stay on the server.
+
+## Run Harness²
+
+Connect to Scrapyard Harness 0.13.0 or later and approve the plan. In the
+Command Palette, choose **Scrapyard: Run Harness² (ACT)**. Pick one comparison
+(4 executions per ready task), two sequential rounds (8) or a parallel pool
+(8 with up to two running at once). Press Escape to cancel the choice.
+Only a verified composition can update the session worktree. The **診斷紀錄**
+panel shows `HARNESS2_TRIAL` and `HARNESS2_ADOPTED`. Use the ordinary
+**Scrapyard: Run ACT** command for the server's default profile.

@@ -13,6 +13,7 @@ import {
   ideCatalogSchema,
   ideQuerySchema,
   lspRefactorInputSchema,
+  multiAgentResultSchema,
   type SideChatSummary,
   sideChatKeySchema,
   sideChatSchema,
@@ -665,6 +666,43 @@ export function activate(context: vscode.ExtensionContext): void {
       const result = await client.call("session.act", { sessionId });
       output.appendLine(`ACT result: ${JSON.stringify(result)}`);
       void vscode.window.showInformationMessage("Scrapyard ACT execution finished.");
+    }),
+    vscode.commands.registerCommand("scrapyard.harness2", async () => {
+      const client = requireSession();
+      const id = sessionId;
+      const choice = await vscode.window.showQuickPick(
+        [
+          { label: "單輪比較", description: "每個任務執行 4 次", mode: "sequential", k: 1 },
+          { label: "循序改進", description: "每個任務分兩輪執行 8 次", mode: "sequential", k: 2 },
+          {
+            label: "平行比較",
+            description: "每個任務執行 8 次，同時最多 2 次",
+            mode: "parallel",
+            k: 2,
+          },
+        ],
+        { title: "Harness² · 只會執行已核准的 ACT 任務", placeHolder: "選擇比較方式，按 Esc 取消" },
+      );
+      if (!choice) return;
+      if (id !== sessionId || client !== rpc) throw new Error("對話已切換，請重新選擇任務。");
+      const result = multiAgentResultSchema.parse(
+        await client.call("session.act", {
+          sessionId: id,
+          profile: "harness2",
+          harness2: { mode: choice.mode, k: choice.k },
+        }),
+      );
+      if (result.profile !== "harness2") throw new Error("目前執行中的任務使用其他模式。");
+      const summary =
+        "Harness² 完成 " +
+        result.completedTaskIds.length +
+        " 個任務，受阻 " +
+        result.blockedTaskIds.length +
+        " 個。";
+      output.appendLine(summary);
+      if (result.blockedTaskIds.length)
+        void vscode.window.showWarningMessage(summary + " 請查看診斷紀錄。");
+      else void vscode.window.showInformationMessage(summary);
     }),
     vscode.commands.registerCommand("scrapyard.syncToWorkspace", async () => {
       const client = requireSession();

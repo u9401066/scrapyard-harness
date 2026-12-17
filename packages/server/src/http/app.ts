@@ -994,10 +994,7 @@ export function createApp(
       },
     },
     async (request) =>
-      services.multiAgent.executeReadyTasks(
-        request.params.sessionId,
-        request.body?.profile ? { profile: request.body.profile } : undefined,
-      ),
+      services.multiAgent.executeReadyTasks(request.params.sessionId, request.body),
   );
 
   app.post(
@@ -1269,10 +1266,7 @@ export function createApp(
       },
     },
     async (request) =>
-      services.multiAgent.continueExecution(
-        request.params.sessionId,
-        request.body?.profile ? { profile: request.body.profile } : undefined,
-      ),
+      services.multiAgent.continueExecution(request.params.sessionId, request.body),
   );
 
   app.post(

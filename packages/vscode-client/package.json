@@ -2,7 +2,7 @@
   "name": "@scrapyard/vscode-client",
   "displayName": "Scrapyard Harness",
   "description": "Native VS Code node for scrapyard-harness sessions",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "private": true,
   "license": "Apache-2.0",
   "publisher": "scrapyard",
@@ -18,6 +18,7 @@
     "onCommand:scrapyard.createSession",
     "onCommand:scrapyard.planSession",
     "onCommand:scrapyard.actSession",
+    "onCommand:scrapyard.harness2",
     "onCommand:scrapyard.syncToWorkspace",
     "onCommand:scrapyard.steerSession",
     "onCommand:scrapyard.queuePrompt",
@@ -65,6 +66,10 @@
       {
         "command": "scrapyard.actSession",
         "title": "Scrapyard: Run ACT"
+      },
+      {
+        "command": "scrapyard.harness2",
+        "title": "Scrapyard: Run Harness² (ACT)"
       },
       {
         "command": "scrapyard.syncToWorkspace",

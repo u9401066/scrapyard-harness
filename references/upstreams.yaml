@@ -369,6 +369,50 @@ references:
         difference: 以 TypeScript 分析器實作，沒有上游完整語言支援
         acceptance: 逐語言加入格式、行為改動與解析失敗樣本，不能把語意變動標成純格式
 
+  - name: google-research-harness2
+    repository: https://github.com/google-research/harness2
+    revision: 6868817518876de8fd170c6a8354daca273b6191
+    license: Apache-2.0
+    extraction_scope:
+      - Propose, probe and compose on the same coding task
+      - Parallel and sequential recursion with an evidence-backed library
+    current_adaptation:
+      - packages/server/src/agents/harness2.ts
+      - packages/server/src/agents/multi-agent.ts
+      - packages/server/src/store/event-store.ts
+      - packages/server/tests/live-harness2.ts
+      - docs/harness2.md
+    adaptation_decision: independent-typescript-implementation
+    source_policy: public-reference-only-no-copy
+    contract:
+      input: 已核准的 ACT 任務、相同的工作樹快照、模型、模式、預算和種子
+      output: 逐次驗證事件、採用的合成結果與有實際對照支持的策略
+      roles: 使用者指定模式，排程器提出及合成策略，Coder 隔離執行，Verifier 獨立審核
+      permissions: 禁止 PLAN 執行，候選只使用角色授權的本機讀寫子集，不取得終端、MCP、Git 操作或外部發布權限
+    capabilities:
+      harness2.probes:
+        upstream: 固定任務與環境，比較基準、通用策略及領域策略，再執行合成版本
+        retained: 平行模式以相同快照執行四組比較，所有合成都可查看完整探測池，僅寫回通過驗證的結果
+        tests: [harness2.isolation, harness2.denied, harness2.diagnostics, harness2.stale, harness2.recovery]
+      harness2.recursion:
+        upstream: 沿用前一輪策略與執行證據，跨任務保留採用版本及反思
+        retained: 循序模式逐輪傳遞執行紀錄，按專案、領域、模型與參數隔離經驗庫，服務重啟後保留有證據的策略
+        tests: [harness2.library, harness2.boundaries, harness2.tools]
+      harness2.execution:
+        upstream: 明確指定遞迴模式及每個任務的預算
+        retained: ACT API、Web 聊天指令、VS Code 和監控頁可啟動，支援中止、拒絕及清理工作樹
+        tests: [harness2.chat, harness2.ide, harness2.cancel]
+    gaps:
+      harness2.editors:
+        difference: 以有界的策略、工具可見範圍及回饋紀錄合成，未開放模型任意重寫八類元件或自由選擇執行腳本
+        acceptance: 逐類驗證提案、編譯、權限不增加、對照結果和可回復性，再擴充可編輯元件
+      harness2.executors:
+        difference: 使用 Scrapyard 的 Coder 與 Verifier，未接上游 OpenCode、Codex 或三個外部評測套件
+        acceptance: 使用相同隔離規則驗證各執行器，獨立核對資料授權與評分，阻止取得評分答案
+      harness2.resume:
+        difference: 跨任務採用紀錄可持久化，尚未在中斷後逐次接續同一個未完成的探測池
+        acceptance: 以相同快照、參數、模型和任務驗證斷點續跑，確認不會重複套用或混入舊資料
+
   - name: frontier-harness-eval
     repository: https://github.com/frontier-harness-eval/eval
     revision: 84a29789534af5b316df642be279c23c84caa2e4

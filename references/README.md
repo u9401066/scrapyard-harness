@@ -84,7 +84,10 @@ TypeScript and licensed with this project under Apache-2.0.
 - Claude Code: use only public workflow concepts; no proprietary source claim.
 - OpenClaw: independently implement event persistence, leases, and continuous
   recovery.
-- Harness²: independently implement trace proposal and shadow replay.
+- [Google Research Harness²](https://github.com/google-research/harness2):
+  [independent ACT implementation](../docs/harness2.md) with paired task
+  executions, composition and retained evidence. MetaHarness still handles
+  manifest proposals and shadow replay separately.
 - FrontierHarness Eval (`https://github.com/frontier-harness-eval/eval`):
   recorded as an external certification benchmark suite to evaluate Scrapyard
   Harness end-to-end without vendoring benchmark tasks or upstream source.

@@ -594,6 +594,33 @@ export class EventStore {
     return rows.map((row) => this.eventFromRow(row));
   }
 
+  harnessLibrary(library: string): EventRecord[] {
+    const rows = this.database
+      .prepare(
+        `SELECT * FROM events WHERE event_type='HARNESS2_ADOPTED'
+       AND json_extract(payload_json,'$.library')=? ORDER BY seq DESC LIMIT 8`,
+      )
+      .all(library) as EventRow[];
+    return rows.map((row) => this.eventFromRow(row));
+  }
+
+  harnessTrialUsage(runId: string) {
+    const usage = this.database
+      .prepare(
+        `SELECT COALESCE(SUM(prompt_tokens+completion_tokens),0) AS tokens FROM agent_runs WHERE id=? OR parent_run_id=?`,
+      )
+      .get(runId, runId) as { tokens: number };
+    const failures = this.database
+      .prepare(
+        `SELECT COUNT(*) AS failures FROM events WHERE agent_run_id IN
+        (SELECT id FROM agent_runs WHERE id=? OR parent_run_id=?) AND
+        (event_type IN ('KERNEL_FAILURE','MODEL_RESPONSE_REJECTED') OR
+        (event_type='TOOL_RESULT' AND json_extract(payload_json,'$.ok')=0))`,
+      )
+      .get(runId, runId) as { failures: number };
+    return { tokens: usage.tokens, failures: failures.failures };
+  }
+
   listEvents(sessionId: string, afterSeq = 0, limit = 500): EventRecord[] {
     const rows = this.database
       .prepare(

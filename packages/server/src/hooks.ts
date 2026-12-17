@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { type CommandResult, HARNESS_VERSION, type HookRunResult } from "@scrapyard/protocol";
 import { parse } from "yaml";
 import { z } from "zod";
@@ -80,6 +81,10 @@ export class HookRunner {
         continue;
       }
       const argv = parseCommand(spec.command);
+      // Detached worktrees have no node_modules. Resolve our runtime even
+      // when the server was launched directly without npm's PATH setup.
+      if (argv[0] === "tsx")
+        argv.splice(0, 1, process.execPath, fileURLToPath(import.meta.resolve("tsx/cli")));
       const result = await this.backend.runCommand(worktreePath, argv, {
         input: canonicalJson(payload),
         env: {
@@ -143,7 +148,8 @@ export class HookRunner {
     const manifestPath = path.join(worktreePath, "scrapyard.manifest.yaml");
     let stats: Awaited<ReturnType<typeof fs.stat>>;
     try {
-      stats = await fs.stat(manifestPath);
+      stats = await fs.lstat(manifestPath);
+      if (!stats.isFile()) throw new HookError("Expected a regular hook manifest");
     } catch (error) {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") {
         return manifestSchema.parse({});

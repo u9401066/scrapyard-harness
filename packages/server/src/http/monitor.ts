@@ -71,7 +71,7 @@ export function renderMonitorHtml(): string {
         <div id="nodeList" class="mono">None attached</div>
       </div>
       <div class="card">
-        <h2>Harness² Evolution</h2>
+        <h2>Manifest Evolution</h2>
         <div class="row" style="margin-bottom:8px">
           <button id="proposeBtn">Propose</button>
           <button id="refreshProposalsBtn">Refresh</button>
@@ -92,6 +92,7 @@ export function renderMonitorHtml(): string {
             <option value="adaptive">adaptive</option>
             <option value="fast">fast</option>
             <option value="thorough">thorough</option>
+            <option value="harness2">Harness² (4 × k executions)</option>
           </select>
           <button id="actBtn" class="primary">Run ACT</button>
           <button id="ultracodeBtn">UltraCode</button>

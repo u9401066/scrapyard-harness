@@ -233,6 +233,7 @@ export class MetaHarness {
       .filter(
         (event) =>
           event.eventType === "TOOL_PROPOSED" &&
+          event.payload.worktreePath === undefined &&
           typeof event.payload.toolCallId === "string" &&
           successful.has(event.payload.toolCallId) &&
           typeof event.payload.patch === "string",

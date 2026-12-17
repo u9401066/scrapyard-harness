@@ -72,6 +72,27 @@ export class ToolPolicy {
     }
   }
 
+  validateTrialPatch(patch: string) {
+    this.validatePatch(patch);
+    if (
+      /^(?:new file mode 120000|new mode 120000|rename (?:from|to) |copy (?:from|to) |GIT binary patch)/m.test(
+        patch,
+      )
+    )
+      throw new PolicyViolationError("Harness² requires ordinary text edits");
+    for (const raw of pathsFromPatch(patch)) {
+      const name = path.posix.normalize(raw.replace(/^[ab]\//, ""));
+      if (
+        name
+          .split("/")
+          .some((part) =>
+            ["scrapyard.manifest.yaml", "AGENTS.md", ".scrapyard", ".agents"].includes(part),
+          )
+      )
+        throw new PolicyViolationError("Harness² trials cannot rewrite execution policy");
+    }
+  }
+
   validatePatch(patch: string): void {
     if (!patch.trim()) {
       throw new PolicyViolationError("patch cannot be empty");

@@ -1,0 +1,482 @@
+// SPDX-License-Identifier: Apache-2.0
+import { randomUUID } from "node:crypto";
+import { readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { actRequestSchema } from "@scrapyard/protocol";
+import { expect, it, onTestFinished } from "vitest";
+import { AgentDefinitionRegistry } from "../src/agents/definitions.js";
+import type { HarnessTrial } from "../src/agents/harness2.js";
+import { libraryKey, trialDefinition } from "../src/agents/harness2.js";
+import { createApp } from "../src/http/app.js";
+import { loadRuntimeManifestOverrides } from "../src/manifest-runtime.js";
+import type { AgentModel } from "../src/model/types.js";
+import {
+  createPlan,
+  FakeAgentModel,
+  FakePlanningModel,
+  fixtureWorkspace,
+  helloPatch,
+} from "./helpers.js";
+
+it("[harness2.isolation] executes matched probes before promoting one verified successor through ACT", async () => {
+  const fixture = await fixtureWorkspace();
+  const app = createApp(fixture.settings, new FakePlanningModel(), new FakeAgentModel());
+  onTestFinished(async () => {
+    await app.close();
+    await fixture.cleanup();
+  });
+  const { engine, store } = app.services;
+  const session = await engine.createSession("demo");
+  expect((await app.inject({ method: "GET", url: "/monitor" })).body).toContain('value="harness2"');
+  const act = (k: number) =>
+    app.inject({
+      method: "POST",
+      url: "/v1/sessions/" + session.id + "/act",
+      payload: { profile: "harness2", harness2: { mode: "parallel", k, seed: 3 } },
+    });
+  expect((await act(1)).statusCode).toBe(409);
+  await engine.submitPlan(session.id, createPlan());
+  await engine.resolveApproval(session.id, true);
+  expect((await act(4)).statusCode).toBe(400);
+  const response = await act(2);
+  expect(response.statusCode).toBe(200);
+  expect(response.json()).toMatchObject({
+    profile: "harness2",
+    candidatesTried: 8,
+    blockedTaskIds: [],
+  });
+  const events = store.listEvents(session.id);
+  const trials = events.filter((e) => e.eventType === "HARNESS2_TRIAL");
+  expect(trials.map((t) => t.payload.phase).sort()).toEqual([
+    "compose",
+    "compose",
+    "domain",
+    "domain",
+    "invariant",
+    "invariant",
+    "reference",
+    "reference",
+  ]);
+  expect(new Set(trials.map((t) => t.payload.base))).toHaveLength(1);
+  expect(new Set(trials.map((t) => t.agentRunId))).toHaveLength(8);
+  for (const t of trials.filter((t) => t.payload.phase === "compose"))
+    expect(t.payload.considered).toHaveLength(6);
+  expect(events.find((e) => e.eventType === "HARNESS2_ADOPTED")?.payload.supported).toEqual([]);
+  expect(events.filter((e) => e.eventType === "HARNESS2_ADOPTED")).toHaveLength(1);
+  expect(await readFile(join(session.worktreePath, "hello.txt"), "utf8")).toBe(
+    "hello\nscrapyard\n",
+  );
+  expect(await readFile(join(fixture.repoPath, "hello.txt"), "utf8")).toBe("hello\n");
+  expect(
+    (await readdir(fixture.settings.worktreeRoot)).filter((n) => n.includes("-candidate-")),
+  ).toEqual([]);
+});
+
+async function approved(fixture: Awaited<ReturnType<typeof fixtureWorkspace>>, model: AgentModel) {
+  const app = createApp(fixture.settings, new FakePlanningModel(), model);
+  const { engine } = app.services;
+  const session = await engine.createSession("demo");
+  await engine.submitPlan(session.id, createPlan());
+  await engine.resolveApproval(session.id, true);
+  return { app, session };
+}
+
+function scripted(run: (spec: HarnessTrial) => Promise<string> | string): AgentModel {
+  const fake = new FakeAgentModel();
+  return {
+    modelId: "test-harness2",
+    async step(def, turn, tools) {
+      if (def.role !== "coder") return fake.step(def, turn, tools);
+      if (tools.length && tools.every((t) => t.readOnly) && !turn.observations.length) {
+        return {
+          step: {
+            type: "tool",
+            call: {
+              id: randomUUID(),
+              name: "filesystem.read_file",
+              group: "filesystem",
+              arguments: { path: "hello.txt" },
+            },
+          },
+          promptTokens: 12,
+          cachedTokens: 0,
+          completionTokens: 2,
+        };
+      }
+      const patch = await run(turn.artifacts.harness2 as HarnessTrial);
+      return {
+        step: {
+          type: "final",
+          content: patch,
+          artifact: patch.startsWith("diff --git ") ? { patch } : null,
+        },
+        promptTokens: 30,
+        cachedTokens: 0,
+        completionTokens: 20,
+      };
+    },
+  };
+}
+
+it("[harness2.library] chains rounds and restores only contrast-backed guidance across sessions", async () => {
+  const fixture = await fixtureWorkspace();
+  onTestFinished(fixture.cleanup);
+  const seen: HarnessTrial[] = [];
+  const model = scripted((spec) => {
+    seen.push(spec);
+    if (spec.phase === "reference" || (spec.phase === "domain" && spec.lane === 0))
+      throw new Error("private case text");
+    return helloPatch();
+  });
+  const first = await approved(fixture, model);
+  const options = { profile: "harness2", harness2: { k: 2, mode: "sequential", seed: 0 } } as const;
+  try {
+    const result = await first.app.services.multiAgent.executeReadyTasks(first.session.id, options);
+    expect(result.candidatesTried).toBe(8);
+    expect(seen.map((s) => s.phase)).toEqual([
+      "reference",
+      "reference",
+      "invariant",
+      "domain",
+      "compose",
+      "invariant",
+      "domain",
+      "compose",
+    ]);
+    expect(seen[4]?.tactics).toEqual(["contract"]);
+    expect(seen[5]?.history).toHaveLength(5);
+    expect(seen[5]?.tactics[0]).toBe("contract");
+    const events = first.app.services.store
+      .listEvents(first.session.id)
+      .filter((e) => e.eventType.startsWith("HARNESS2_"));
+    expect(events.at(-1)?.payload).toMatchObject({ supported: ["contract"], prior: [] });
+    expect(JSON.stringify(events)).not.toMatch(/private case text|hello.txt|diff --git/);
+  } finally {
+    await first.app.close();
+  }
+  const next: HarnessTrial[] = [];
+  const second = await approved(
+    fixture,
+    scripted((spec) => {
+      next.push(spec);
+      return helloPatch();
+    }),
+  );
+  try {
+    const result = await second.app.services.multiAgent.executeReadyTasks(
+      second.session.id,
+      options,
+    );
+    expect(result.completedTaskIds).toHaveLength(1);
+    expect(next[0]?.tactics).toEqual([]);
+    expect(next[2]?.tactics).toEqual(["contract"]);
+    const events = second.app.services.store.listEvents(second.session.id);
+    expect(events.find((e) => e.eventType === "HARNESS2_ADOPTED")?.payload).toMatchObject({
+      prior: ["contract"],
+      supported: [],
+    });
+  } finally {
+    await second.app.close();
+  }
+}, 20000);
+
+it("[harness2.denied] keeps rejected compositions and interrupted probe patches out of the session", async () => {
+  const fixture = await fixtureWorkspace();
+  const { app, session } = await approved(
+    fixture,
+    scripted((spec) => (spec.phase === "compose" ? "no edit" : helloPatch())),
+  );
+  onTestFinished(async () => {
+    await app.close();
+    await fixture.cleanup();
+  });
+  const { multiAgent, store, engine } = app.services;
+  const outcome = await multiAgent.executeReadyTasks(session.id, { profile: "harness2" });
+  expect(outcome.blockedTaskIds).toHaveLength(1);
+  expect(outcome.candidatesTried).toBe(4);
+  const events = store.listEvents(session.id);
+  expect(events.filter((e) => e.eventType === "HARNESS2_TRIAL")).toHaveLength(4);
+  expect(events.filter((e) => e.eventType === "HARNESS2_TRIAL").at(-1)?.payload).toMatchObject({
+    outcome: "no-edit",
+    approved: false,
+  });
+  expect(events.some((e) => e.eventType === "HARNESS2_ADOPTED")).toBe(false);
+  store.appendEvent(session.id, store.getOrchestratorRunId(session.id), "TOOL_PROPOSED", {
+    toolCallId: "interrupted-probe",
+    patch: helloPatch(),
+    worktreePath: "candidate",
+  });
+  expect(await engine.resume(session.id)).toBeNull();
+  expect(await readFile(join(session.worktreePath, "hello.txt"), "utf8")).toBe("hello\n");
+});
+
+it("[harness2.stale] preserves edits made during probes and rejects stale promotion", async () => {
+  const fixture = await fixtureWorkspace();
+  let file = "";
+  const { app, session } = await approved(
+    fixture,
+    scripted(async (spec) => {
+      if (spec.phase === "compose") await writeFile(file, "belongs to the user\n");
+      return helloPatch();
+    }),
+  );
+  file = join(session.worktreePath, "other.txt");
+  onTestFinished(async () => {
+    await app.close();
+    await fixture.cleanup();
+  });
+  const result = await app.services.multiAgent.executeReadyTasks(session.id, {
+    profile: "harness2",
+  });
+  expect(result.blockedTaskIds).toHaveLength(1);
+  expect(await readFile(file, "utf8")).toBe("belongs to the user\n");
+  expect(await readFile(join(session.worktreePath, "hello.txt"), "utf8")).toBe("hello\n");
+  expect(
+    app.services.store.listEvents(session.id).some((e) => e.eventType === "HARNESS2_ADOPTED"),
+  ).toBe(false);
+});
+
+it("[harness2.boundaries] separates libraries and never grants unlisted or external tools", async () => {
+  expect(
+    actRequestSchema.parse({ profile: "harness2", harness2: { mode: "parallel" } }).harness2,
+  ).toEqual({ mode: "parallel" });
+  expect(actRequestSchema.safeParse({ profile: "fast", harness2: { k: 1 } }).success).toBe(false);
+  const opts = { mode: "sequential", k: 1, seed: 0 } as const;
+  const key = libraryKey("repo", "rename", ["model"], opts);
+  for (const different of [
+    libraryKey("other", "rename", ["model"], opts),
+    libraryKey("repo", "testing", ["model"], opts),
+    libraryKey("repo", "rename", ["other"], opts),
+    libraryKey("repo", "rename", ["model"], { ...opts, k: 2 }),
+    libraryKey("repo", "rename", ["model"], { ...opts, mode: "parallel" }),
+    libraryKey("repo", "rename", ["model"], { ...opts, seed: 1 }),
+  ])
+    expect(different).not.toBe(key);
+  const registry = new AgentDefinitionRegistry();
+  for (const role of ["coder", "verifier"] as const) {
+    const definition = registry.forRole(role);
+    expect(trialDefinition({ ...definition, toolNames: [] }).toolNames).toEqual([]);
+    expect(trialDefinition(definition).toolNames.join(",")).not.toMatch(
+      /terminal|github|mcp|git\.|goals|skills/,
+    );
+  }
+  const fixture = await fixtureWorkspace();
+  onTestFinished(fixture.cleanup);
+  const path = join(fixture.repoPath, "scrapyard.manifest.yaml");
+  await writeFile(path, "meta_harness:\n  harness2: { k: 8 }\n");
+  await expect(loadRuntimeManifestOverrides(fixture.repoPath)).rejects.toThrow();
+  await writeFile(path, "meta_harness:\n  harness2: { mode: parallel, k: 2 }\n");
+  expect((await loadRuntimeManifestOverrides(fixture.repoPath)).harness2).toEqual({
+    mode: "parallel",
+    k: 2,
+    seed: 0,
+  });
+  await symlink(path, join(fixture.root, "scrapyard.manifest.yaml"));
+  await expect(loadRuntimeManifestOverrides(fixture.root)).rejects.toThrow(/regular/);
+});
+
+it("[harness2.chat] accepts an explicit chat command only after approval and deduplicates delivery", async () => {
+  const fixture = await fixtureWorkspace();
+  const app = createApp(fixture.settings, new FakePlanningModel(), new FakeAgentModel());
+  onTestFinished(async () => {
+    await app.close();
+    await fixture.cleanup();
+  });
+  const { engine, store } = app.services;
+  const session = await engine.createSession("demo");
+  await engine.submitPlan(session.id, createPlan());
+  const send = (content: string, messageId?: string) =>
+    app.inject({
+      method: "POST",
+      url: "/v1/sessions/" + session.id + "/chat",
+      payload: { content, ...(messageId ? { messageId } : {}) },
+    });
+  expect((await send("/harness2")).statusCode).toBe(409);
+  expect(store.getSession(session.id).workflowMode).toBe("PLAN");
+  await engine.resolveApproval(session.id, true);
+  expect((await send("/harness2 parallel 9")).statusCode).toBe(409);
+  const id = "480f8cc8-080a-4917-ac33-b32fd4e0030e";
+  for (let i = 0; i < 2; i++) {
+    const response = await send("/harness2 sequential 1", id);
+    expect(response.statusCode).toBe(200);
+    expect(response.json().content).toContain("Harness² 完成 1");
+  }
+  expect(store.listEvents(session.id).filter((e) => e.eventType === "HARNESS2_TRIAL")).toHaveLength(
+    4,
+  );
+});
+
+it("[harness2.diagnostics] rejects introduced TypeScript errors even if the model would approve them", async () => {
+  const fixture = await fixtureWorkspace();
+  const patch =
+    "diff --git a/broken.ts b/broken.ts\nnew file mode 100644\n--- /dev/null\n+++ b/broken.ts\n@@ -0,0 +1 @@\n+export const broken: number = false;\n";
+  const { app, session } = await approved(
+    fixture,
+    scripted(() => patch),
+  );
+  onTestFinished(async () => {
+    await app.close();
+    await fixture.cleanup();
+  });
+  const result = await app.services.multiAgent.executeReadyTasks(session.id, {
+    profile: "harness2",
+  });
+  expect(result.blockedTaskIds).toHaveLength(1);
+  const trials = app.services.store
+    .listEvents(session.id)
+    .filter((e) => e.eventType === "HARNESS2_TRIAL");
+  expect(trials.map((t) => t.payload.outcome)).toEqual(Array(4).fill("diagnostics"));
+  expect(await readdir(session.worktreePath)).not.toContain("broken.ts");
+}, 20000);
+
+it("[harness2.cancel] records cancellation and cleans up the active comparison without promotion", async () => {
+  const fixture = await fixtureWorkspace();
+  let stop = () => {};
+  const { app, session } = await approved(
+    fixture,
+    scripted(() => {
+      stop();
+      return helloPatch();
+    }),
+  );
+  onTestFinished(async () => {
+    await app.close();
+    await fixture.cleanup();
+  });
+  stop = () => {
+    app.services.multiAgent.cancel(session.id);
+  };
+  const result = await app.services.multiAgent.executeReadyTasks(session.id, {
+    profile: "harness2",
+  });
+  expect(result.blockedTaskIds).toHaveLength(1);
+  const events = app.services.store.listEvents(session.id);
+  expect(
+    events.filter((e) => e.eventType === "HARNESS2_TRIAL").map((e) => e.payload.outcome),
+  ).toEqual(["cancelled"]);
+  expect(events.some((e) => e.eventType === "HARNESS2_ADOPTED")).toBe(false);
+  expect(
+    (await readdir(fixture.settings.worktreeRoot)).filter((n) => n.includes("-candidate-")),
+  ).toEqual([]);
+  expect(await readFile(join(session.worktreePath, "hello.txt"), "utf8")).toBe("hello\n");
+});
+
+it("[harness2.tools] changes the tool surface for probes and rechecks the verified contract", async () => {
+  const fixture = await fixtureWorkspace();
+  const fake = new FakeAgentModel();
+  const seen: string[][] = [];
+  const model: AgentModel = {
+    modelId: "test-model",
+    async step(def, turn, tools) {
+      const spec = turn.artifacts.harness2 as HarnessTrial | undefined;
+      if (def.role === "coder" && spec?.phase === "invariant") {
+        seen.push(tools.map((t) => t.name));
+        if (!turn.observations.length)
+          return {
+            step: {
+              type: "tool",
+              call: {
+                id: randomUUID(),
+                group: "filesystem",
+                name: "filesystem.read_file",
+                arguments: { path: "hello.txt" },
+              },
+            },
+            promptTokens: 10,
+            cachedTokens: 0,
+            completionTokens: 1,
+          };
+      }
+      return fake.step(def, turn, tools);
+    },
+  };
+  const { app, session } = await approved(fixture, model);
+  onTestFinished(async () => {
+    await app.close();
+    await fixture.cleanup();
+  });
+  const result = await app.services.multiAgent.executeReadyTasks(session.id, {
+    profile: "harness2",
+  });
+  expect(result.completedTaskIds).toHaveLength(1);
+  expect(seen[0]).toContain("filesystem.read_file");
+  expect(seen[0]).not.toContain("apply_patch");
+  expect(seen[1]).toContain("apply_patch");
+  expect(seen.flat()).not.toContain("terminal.exec");
+  const events = app.services.store.listEvents(session.id);
+  expect(events.find((e) => e.eventType === "HARNESS2_ADOPTED")?.payload.supported).toEqual([]);
+  const proposals = events.filter(
+    (e) => e.eventType === "TOOL_PROPOSED" && e.payload.worktreePath === undefined,
+  );
+  expect(proposals).toHaveLength(1);
+  expect(proposals[0]?.payload.verifiedTree).toMatch(/^[0-9a-f]+$/);
+});
+
+it("does not let an isolated edit replace the execution manifest", async () => {
+  const fixture = await fixtureWorkspace();
+  const patch =
+    "diff --git a/scrapyard.manifest.yaml b/scrapyard.manifest.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/scrapyard.manifest.yaml\n@@ -0,0 +1 @@\n+hooks: {}\n";
+  const { app, session } = await approved(
+    fixture,
+    scripted(() => patch),
+  );
+  onTestFinished(async () => {
+    await app.close();
+    await fixture.cleanup();
+  });
+  const result = await app.services.multiAgent.executeReadyTasks(session.id, {
+    profile: "harness2",
+  });
+  expect(result.blockedTaskIds).toHaveLength(1);
+  const events = app.services.store.listEvents(session.id);
+  expect(events.some((e) => e.eventType === "TOOL_PROPOSED")).toBe(false);
+  expect(events.some((e) => e.eventType === "HARNESS2_ADOPTED")).toBe(false);
+  expect(await readdir(session.worktreePath)).not.toContain("scrapyard.manifest.yaml");
+});
+
+it("[harness2.recovery] accepts a recovered identical edit without learning and blocks a different regression", async () => {
+  for (const same of [true, false]) {
+    const fixture = await fixtureWorkspace();
+    const fake = new FakeAgentModel();
+    const model: AgentModel = {
+      modelId: "recovery",
+      async step(def, turn, tools, _signal, onRejected) {
+        const spec = turn.artifacts.harness2 as HarnessTrial | undefined;
+        if (spec?.phase === "compose") {
+          onRejected?.({ kind: "invalid-response", attempt: 1, limit: 3 });
+          if (!same) {
+            const patch = helloPatch().replace("+scrapyard", "+different");
+            return {
+              step: { type: "final", content: patch, artifact: { patch } },
+              promptTokens: 100,
+              cachedTokens: 40,
+              completionTokens: 25,
+            };
+          }
+        }
+        return fake.step(def, turn, tools);
+      },
+    };
+    const { app, session } = await approved(fixture, model);
+    try {
+      const result = await app.services.multiAgent.executeReadyTasks(session.id, {
+        profile: "harness2",
+        harness2: { seed: 1 },
+      });
+      const events = app.services.store.listEvents(session.id);
+      expect(events.filter((e) => e.eventType === "HARNESS2_TRIAL").at(-1)?.payload.failures).toBe(
+        1,
+      );
+      expect(result.completedTaskIds).toHaveLength(same ? 1 : 0);
+      const adopted = events.find((e) => e.eventType === "HARNESS2_ADOPTED");
+      if (same) expect(adopted?.payload.supported).toEqual([]);
+      else expect(adopted).toBeUndefined();
+      expect(await readFile(join(session.worktreePath, "hello.txt"), "utf8")).toBe(
+        same ? "hello\nscrapyard\n" : "hello\n",
+      );
+    } finally {
+      await app.close();
+      await fixture.cleanup();
+    }
+  }
+}, 15000);

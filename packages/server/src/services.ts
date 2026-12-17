@@ -311,6 +311,7 @@ export function createServices(
       ...(settings.maxTokensPerSession !== undefined
         ? { maxTokensPerSession: settings.maxTokensPerSession }
         : {}),
+      diagnosticVerifier,
       defaultProfile: settings.executionProfile,
       maxRepairRounds: settings.maxRepairRounds,
       compactionTriggerChars: settings.compactionTriggerChars,

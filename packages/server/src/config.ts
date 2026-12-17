@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { executionProfileSchema } from "@scrapyard/protocol";
 import { z } from "zod";
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -16,7 +17,7 @@ const settingsSchema = z.object({
   modelApiKey: z.string().min(1).default("local"),
   modelRoutesJson: z.string().default("{}"),
   maxTokensPerSession: z.coerce.number().int().positive().optional(),
-  executionProfile: z.enum(["adaptive", "fast", "thorough"]).default("adaptive"),
+  executionProfile: executionProfileSchema.default("adaptive"),
   maxRepairRounds: z.coerce.number().int().min(0).max(5).default(2),
   compactionTriggerChars: z.coerce.number().int().min(4_000).max(500_000).default(48_000),
   maxReasoningChars: z.coerce.number().int().min(500).max(200_000).default(12_000),

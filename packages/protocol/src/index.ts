@@ -23,7 +23,7 @@ export type SessionStatus = z.infer<typeof sessionStatusSchema>;
 export const executionModeSchema = z.enum(["REMOTE_REPO", "VSCODE_LOCAL", "CHAT_ONLY"]);
 export type ExecutionMode = z.infer<typeof executionModeSchema>;
 
-export const executionProfileSchema = z.enum(["adaptive", "fast", "thorough"]);
+export const executionProfileSchema = z.enum(["adaptive", "fast", "thorough", "harness2"]);
 export type ExecutionProfile = z.infer<typeof executionProfileSchema>;
 
 export const permissionActionSchema = z.enum(["allow", "ask", "deny"]);
@@ -94,6 +94,8 @@ export const eventTypeSchema = z.enum([
   "WORKTREE_GC",
   "LEASE_RENEWED",
   "AGENT_RECOVERED",
+  "HARNESS2_TRIAL",
+  "HARNESS2_ADOPTED",
   "EVOLUTION_PROPOSED",
   "EVOLUTION_REPLAYED",
   "EVOLUTION_ACCEPTED",
@@ -451,11 +453,25 @@ export const lspRefactorResultSchema = z
   .strict();
 export type LspRefactorApiResult = z.infer<typeof lspRefactorResultSchema>;
 
+const harness2Overrides = z.strictObject({
+  mode: z.enum(["sequential", "parallel"]),
+  k: z.int().min(1).max(3),
+  seed: z.int().min(0).max(2147483647),
+});
+export const harness2OptionsSchema = z.strictObject({
+  mode: harness2Overrides.shape.mode.default("sequential"),
+  k: harness2Overrides.shape.k.default(1),
+  seed: harness2Overrides.shape.seed.default(0),
+});
+export type Harness2Options = z.infer<typeof harness2OptionsSchema>;
 export const actRequestSchema = z
-  .object({
+  .strictObject({
     profile: executionProfileSchema.optional(),
+    harness2: harness2Overrides.partial().optional(),
   })
-  .strict();
+  .refine((input) => input.harness2 === undefined || input.profile === "harness2", {
+    message: "Harness² options require the harness2 execution profile",
+  });
 export type ActRequest = z.infer<typeof actRequestSchema>;
 
 export const forkSessionRequestSchema = z
