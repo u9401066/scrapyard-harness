@@ -63,6 +63,13 @@ it("restores the paused IDE indicator, updates it on Web commands and leaves an 
     host.address = await app.listen({ host: "127.0.0.1", port: 0 });
     const { id } = await app.services.engine.createSession("demo");
     app.services.controls.pause(id);
+    const store = app.services.store;
+    const runId = store.getOrchestratorRunId(id);
+    store.appendEvent(id, runId, "MODEL_RESPONSE_REJECTED", {
+      kind: "unknown-tool",
+      attempt: 1,
+      limit: 3,
+    });
     host.registerView.mockReturnValue({ dispose() {} });
     activate({
       extensionUri: "ext",
@@ -72,12 +79,17 @@ it("restores the paused IDE indicator, updates it on Web commands and leaves an 
     } as unknown as ExtensionContext);
     const view = host.registerView.mock.calls[0]?.[1] as ChatView;
     const states: ChatState[] = [];
+    const diagnosticMessages: unknown[] = [];
+    let receive!: (msg: unknown) => Promise<void>;
     view.resolveWebviewView({
       webview: {
-        onDidReceiveMessage: vi.fn(),
+        onDidReceiveMessage: (fn: typeof receive) => {
+          receive = fn;
+        },
         asWebviewUri: (s: unknown) => s,
         postMessage: (data: ChatState & { type: string }) => {
           if (data.type === "state") states.push(data);
+          if (data.type === "diagnostics") diagnosticMessages.push(data);
           return Promise.resolve(true);
         },
       },
@@ -91,6 +103,7 @@ it("restores the paused IDE indicator, updates it on Web commands and leaves an 
     await app.inject({ method: "POST", url: `/v1/sessions/${id}/pause`, payload: {} });
     await vi.waitFor(() => expect(states.at(-1)?.progress).toContain("已暫停"));
     const count = states.length;
+    store.appendEvent(id, runId, "KERNEL_FAILURE", { kind: "step-limit", step: 16, limit: 16 });
     for (let i = 0; i < 20; i++)
       app.services.store.appendEvent(
         id,
@@ -99,6 +112,19 @@ it("restores the paused IDE indicator, updates it on Web commands and leaves an 
         {},
       );
     await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(states).toHaveLength(count);
+    expect(diagnosticMessages).toHaveLength(0);
+    await receive({ type: "diagnostics", id, open: true });
+    await vi.waitFor(() =>
+      expect(diagnosticMessages.at(-1)).toMatchObject({
+        id,
+        events: expect.arrayContaining([
+          expect.objectContaining({ eventType: "MODEL_RESPONSE_REJECTED" }),
+          expect.objectContaining({ eventType: "KERNEL_FAILURE" }),
+        ]),
+      }),
+    );
+    expect(JSON.stringify(diagnosticMessages)).not.toMatch(/unknown-tool|step-limit/);
     expect(states).toHaveLength(count);
   } finally {
     for (const item of subscriptions) item?.dispose();

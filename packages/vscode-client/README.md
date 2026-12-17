@@ -55,3 +55,8 @@ Use **加入選取程式碼** to put a selection from the linked, trusted worktr
 the draft. **程式碼變更** opens an immutable checkpoint in VS Code's diff
 editor. **診斷紀錄** shows recent event types on demand. A new remote event
 preserves the draft, editor focus, scroll position and expanded code blocks.
+
+With extension 0.10.1 and Harness 0.12.2, the same panel lists
+`MODEL_RESPONSE_REJECTED` for a rejected model reply and `KERNEL_FAILURE`
+for a failed execution attempt. A later success can follow either event.
+The panel shows event types and timing. Detailed records stay on the server.
