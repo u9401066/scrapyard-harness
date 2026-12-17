@@ -2,6 +2,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, lstatSync } from "node:fs";
 import { resolve } from "node:path";
+import { checkPorts, selectPortTests } from "./ports.mts";
 import { ideBrowserTest, selectChecks } from "./staged.mts";
 
 function git(...args: string[]) {
@@ -49,6 +50,19 @@ const dirty = new Set(staged ? git("diff", "--name-only", "-z") : []);
 for (const path of files) {
   if (dirty.has(path)) throw new Error("Staged and working copies differ for " + path);
   if (lstatSync(path).isSymbolicLink()) throw new Error("Cannot verify a symlink: " + path);
+}
+delete env.SCRAPYARD_PORT_CASES;
+if (staged && (selected.smoke || paths.includes("apps/chat-ui/src/lib/orca-mobile/README.md"))) {
+  const required = selectPortTests(selected, paths, checkPorts(dirty));
+  if (required.length) env.SCRAPYARD_PORT_CASES = required.join(",");
+  for (const path of [...selected.tests, "apps/chat-ui/scripts/port-coverage.ts"]) {
+    if (dirty.has(path)) throw new Error("Unstaged changes in selected evidence: " + path);
+  }
+  if (
+    selected.flows.length &&
+    [...dirty].some((path) => /^apps\/chat-ui\/src\/.*\.test\.ts$/.test(path))
+  )
+    throw new Error("Unstaged browser tests could change the selected regression results");
 }
 delete env.SCRAPYARD_IDE_FLOWS;
 if (selected.tests.includes(ideBrowserTest)) env.SCRAPYARD_IDE_FLOWS = "1";
@@ -98,6 +112,7 @@ if (!webOnly) {
       "--experimental-strip-types",
       "--test",
       "scripts/development.test.mts",
+      "scripts/ports.test.mts",
     ]);
   }
   if (selected.tests.length || selected.plugins.length) {

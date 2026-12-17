@@ -19,7 +19,7 @@ describe("MCP interoperability", () => {
     await fixture.cleanup();
   });
 
-  it("serves Scrapyard over standard Streamable HTTP MCP", async () => {
+  it("[mcp.http] serves Scrapyard over standard Streamable HTTP MCP", async () => {
     const app = createApp(fixture.settings, new FakePlanningModel());
     const address = await app.listen({ host: "127.0.0.1", port: 0 });
     const client = new Client({ name: "scrapyard-mcp-test", version: "1.0.0" });
@@ -49,7 +49,7 @@ describe("MCP interoperability", () => {
     await app.close();
   });
 
-  it("turns an installed mcp.json server into a scoped DSH capability", async () => {
+  it("[mcp.scope] turns an installed mcp.json server into a scoped DSH capability", async () => {
     const app = createApp(fixture.settings, new FakePlanningModel());
     const address = await app.listen({ host: "127.0.0.1", port: 0 });
     const hub = new McpHub(
@@ -103,7 +103,7 @@ describe("MCP interoperability", () => {
     await app.close();
   });
 
-  it("installs an Agent Plugin stdio MCP server without changing core code", async () => {
+  it("[mcp.stdio] installs an Agent Plugin stdio MCP server without changing core code", async () => {
     const pluginRoot = path.join(fixture.root, "plugins", "echo-plugin");
     await fs.mkdir(pluginRoot, { recursive: true });
     await fs.writeFile(

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compareFile } from "../src/code-review/structural-diff.js";
 
 describe("StructuralDiffService", () => {
-  it("ignores formatting-only churn", () => {
+  it("[diff.formatting] ignores formatting-only churn", () => {
     const report = compareFile(
       "src/example.ts",
       `export function value(){return 42;}`,
@@ -14,7 +14,7 @@ describe("StructuralDiffService", () => {
     expect(report.changes).toEqual([]);
   });
 
-  it("classifies moved functions, renames, and implementation changes", () => {
+  it("[diff.entities] classifies moved functions, renames, and implementation changes", () => {
     const report = compareFile(
       "src/example.ts",
       `export function first() {

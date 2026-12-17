@@ -108,7 +108,7 @@ it("restores the paused IDE indicator, updates it on Web commands and leaves an 
   }
 });
 
-it("routes a selection to an adjacent panel, restores its child row and rejects cross-session returns", async () => {
+it("[side.return] routes a selection to an adjacent panel, restores its child row and rejects cross-session returns", async () => {
   const fixture = await fixtureWorkspace(),
     app = createApp(fixture.settings, new FakePlanningModel());
   const subscriptions: { dispose(): void }[] = [];

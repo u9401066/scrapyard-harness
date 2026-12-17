@@ -20,6 +20,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run plugins:validate
+      - run: npm run ports:check
       - run: npx --no-install playwright install --with-deps --only-shell chromium
       - run: npm test
       - run: npm run test:web:browser

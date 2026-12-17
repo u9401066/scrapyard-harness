@@ -16,19 +16,18 @@ export const smokeTests = [
 const webRules: [RegExp, string][] = [
   [
     /PortFlows\.svelte\.test/,
-    "chat.drafts chat.delivery catalog.pending review.ranges review.batch review.limit",
+    "chat.drafts chat.delivery catalog.pending board.retry review.ranges review.batch review.limit",
   ],
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "chat.live chat.drafts chat.retry catalog.pending review.ranges review.batch mobile.shortcuts mobile.restore",
+    "chat.live chat.drafts chat.retry catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore",
   ],
-  [
-    /Nav(Menu|ConversationItem)|MobileNav|workspace-updates/,
-    "catalog.pending chat.drafts mobile.shortcuts",
-  ],
+  [/Nav(Menu|ConversationItem)|MobileNav/, "catalog.pending chat.drafts mobile.shortcuts"],
   [/composerDrafts|ChatInput|ChatWindow/, "chat.drafts chat.delivery chat.retry chat.live"],
-  [/Diagnostics|Operations/, "chat.diagnostics mobile.shortcuts"],
+  [/workspace-updates/, "catalog.pending chat.drafts mobile.shortcuts board.retry"],
+  [/Operations/, "board.retry chat.diagnostics mobile.shortcuts"],
+  [/Diagnostics/, "chat.diagnostics mobile.shortcuts"],
   [/orca-mobile\/.*(tree|search|FilesSheet)/, "mobile.files"],
   [/orca-mobile\/.*keyboard/, "mobile.keyboard"],
   [/orca-mobile\/.*(Drawer|drawer|motion)/, "mobile.drawer mobile.shortcuts"],
@@ -77,6 +76,13 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     device = false,
     version = false;
   const milestone = paths.some((path) => /^releases\/v\d+\.\d+\.\d+\.md$/.test(path));
+  const allPorts =
+    milestone ||
+    paths.some((path) =>
+      /^(?:references\/upstreams\.yaml|scripts\/(?:ports(?:\.test)?|smoke-coverage)\.mts|apps\/chat-ui\/scripts\/port-coverage\.ts)$/.test(
+        path,
+      ),
+    );
   const smoke =
     smokeOnly ||
     milestone ||
@@ -85,7 +91,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     for (const test of smokeTests) tests.add(test);
     device = true;
   }
-  if (milestone) {
+  if (allPorts) {
     tests.add(ideBrowserTest);
     tests.add(sideChatTest);
     tests.add(conversationTest);
@@ -95,7 +101,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     tooling = true;
   }
   const allFlows =
-    milestone ||
+    allPorts ||
     paths.some((path) =>
       /^apps\/chat-ui\/(?:scripts\/port-coverage\.ts|package\.json|vitest\.config\.ts|vite\.config\.ts)$/.test(
         path,
@@ -178,5 +184,6 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     version,
     smoke,
     allFlows,
+    allPorts,
   };
 }

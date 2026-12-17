@@ -36,7 +36,7 @@ vi.mock("vscode", () => ({
   },
 }));
 
-it("native conversation rows open the existing server ID", async () => {
+it("[sidebar.sessions] native conversation rows open the existing server ID", async () => {
   const item = {
     id: "47d81b19-e107-48da-9531-78bb342ea388",
     title: "Temperature tests",
@@ -58,7 +58,7 @@ it("native conversation rows open the existing server ID", async () => {
   list.dispose();
 });
 
-it("marks plan and tool decisions in the session list without switching conversations", () => {
+it("[sidebar.approvals] marks plan and tool decisions in the session list without switching conversations", () => {
   const list = new SessionList(
     async () => [],
     () => null,

@@ -1,4 +1,4 @@
-version: 1
+version: 2
 mode: reference-only-with-authorized-ui-imports
 note: >
   The web_client and mobile_ui sections list authorized source imports.
@@ -16,6 +16,30 @@ web_client:
   composer_drafts: apps/chat-ui/src/lib/stores/composerDrafts.ts
   source_policy: modified-source-with-license-and-attribution
   notice: apps/chat-ui/NOTICE.scrapyard
+  extraction_scope:
+    - 對話版面、導覽、編輯器、草稿、Markdown 渲染與相關資產，不含 MongoDB 與模型後端
+  contract:
+    input: 對話 ID、使用者文字、工具核准事件及程式碼區塊
+    output: 同一份逐字稿、個別對話草稿、送出回條和依需求展開的診斷
+    roles: 已配對的網頁使用者、Web adapter、Harness 伺服器
+    permissions: 裝置授權限於 Web 操作，撤銷後拒絕存取，工作區執行仍需伺服器核准
+  capabilities:
+    hf.drafts:
+      upstream: 按對話保存編輯中的訊息
+      retained: 切換對話取回文字與重試 ID，舊回條不清除新稿
+      tests: [chat.drafts, chat.delivery, chat.retry]
+    hf.render:
+      upstream: 對話視窗、Markdown 與程式碼工具
+      retained: 背景事件保留輸入焦點、草稿、摺疊狀態與程式原文
+      tests: [chat.live, chat.code]
+    hf.session:
+      upstream: 登入後開啟聊天工作區
+      retained: 改由 Harness 記住可撤銷的裝置，診斷僅在展開時訂閱
+      tests: [web.pairing, chat.diagnostics]
+  gaps:
+    hf.attachments:
+      difference: 文字快取限同頁最近 20 個對話，沒有附件與跨裝置草稿
+      acceptance: 驗證附件大小、讀取權限、裝置撤銷及切換對話後的草稿隔離
 
 mobile_ui:
   name: Orca mobile
@@ -27,6 +51,30 @@ mobile_ui:
   source_policy: selected-source-and-svelte-ports-with-mit-license
   notice: apps/chat-ui/src/lib/orca-mobile/LICENSE
   source_map: apps/chat-ui/src/lib/orca-mobile/README.md
+  extraction_scope:
+    - 只取逐檔對照表所列的手機導覽、抽屜、鍵盤與差異檔案選擇器及其工具函式
+  contract:
+    input: 窄螢幕、手勢、視窗尺寸、檔案清單與搜尋文字
+    output: 工作區分頁、抽屜位置、鍵盤避讓與原始檔案路徑
+    roles: 手機瀏覽器使用者、Svelte 元件、Harness 工作區
+    permissions: 僅顯示目前工作階段可讀的 checkpoint，不提供 Git 暫存或原生宿主權限
+  capabilities:
+    mobile.navigation:
+      upstream: 手機底部分頁和更多操作
+      retained: 在對話、診斷和執行控制間切換，回復快取頁時保留草稿
+      tests: [mobile.shortcuts, mobile.restore]
+    mobile.motion:
+      upstream: 手勢抽屜與鍵盤遮擋計算
+      retained: 支援短拖曳和快速滑動，縮放不誤判鍵盤
+      tests: [mobile.drawer, mobile.keyboard]
+    mobile.tree:
+      upstream: 差異檔案樹與路徑搜尋
+      retained: 保留原始路徑與摺疊狀態，支援組合與分解字元
+      tests: [mobile.files]
+  gaps:
+    mobile.native:
+      difference: 只有手機 Web，尚未驗證原生通知、安全區及背景恢復
+      acceptance: 在 iOS 和 Android 實機檢查鍵盤、旋轉、背景重開及通知權限
 
 runtime_dependencies:
   - name: TOON
@@ -37,6 +85,26 @@ runtime_dependencies:
     source_policy: npm-dependency
     current_adaptation: packages/server/src/plugins/agent-messages.ts
     declaration: plugins/scrapyard-toon/io.scrapyard.harness/extension.json
+    extraction_scope:
+      - 使用官方 npm 編解碼器處理內部 agent 結構化訊息
+    contract:
+      input: 排程器交接資料、工具觀察結果與修復證據
+      output: 模型邊界的 TOON 文字和可解碼的截斷摘要
+      roles: scrapyard-toon、Explorer、Coder、Verifier 和模型 adapter
+      permissions: 純編解碼，無工具或 MCP 權限，原生工具參數、核准與事件維持原格式
+    capabilities:
+      toon.values:
+        upstream: 結構化資料往返及表格欄位共用
+        retained: 保留列序、值、特殊字元與快取前綴，遵守各模型的長度限制
+        tests: [toon.roundtrip, toon.rows, toon.limits]
+      toon.integration:
+        upstream: 套件可嵌入序列化流程
+        retained: 內部交接經同一外掛，宣告錯誤時回報失敗
+        tests: [toon.handoff, toon.declaration, toon.scope]
+    gaps:
+      toon.cost:
+        difference: 格式往返已驗證，節省的 token 數會依模型和資料形狀改變
+        acceptance: 同模型同任務比較原始與壓縮資料的有效值、完成率和實測輸入 token
 
 references:
   - name: Orca desktop workflows
@@ -52,15 +120,64 @@ references:
       - apps/chat-ui/src/lib/components/ScrapyardReview.svelte
     adaptation_decision: share approval counts and send selected checkpoint notes as one Harness instruction
     source_policy: reference-only
+    contract:
+      input: 待核准數、checkpoint SHA、檔案、行號和勾選評論
+      output: 對話列提示、跨檔評論批次與單一指示
+      roles: Web 審查者、IDE 使用者、Harness agent
+      permissions: 僅接受目前工作階段的 checkpoint 與有效行號，評論不授予執行權
+    capabilities:
+      review.attention:
+        upstream: 待處理工作階段提示
+        retained: 清單即時顯示待核准數並在取消時清除
+        tests: [catalog.pending, sidebar.approvals, approvals.count]
+      review.selection:
+        upstream: 行內差異註解與提交回饋
+        retained: 多行錨點、跨檔勾選、長度限制與失敗後保留選取
+        tests: [review.ranges, review.batch, review.limit, checkpoint.ranges]
+    gaps:
+      review.threads:
+        difference: 欠缺跨 checkpoint 討論串與解決狀態
+        acceptance: 新版本無法唯一定位時保留原錨點，以新增事件記錄狀態
+      review.retry:
+        difference: 回應遺失後再次送出可能重複指示
+        acceptance: 重用批次 ID，在伺服器已收件但回應中斷時只建立一筆指示
+      review.ide:
+        difference: IDE 可看相同 diff，未提供原生評論串或目標 agent 選擇
+        acceptance: 在相同 SHA 核對兩端評論，限制可選 agent 屬於目前工作階段
+      review.worktrees:
+        difference: 這組互動沒有移植上游的平行工作區管理器
+        acceptance: 若增加切換操作，驗證每個隔離工作樹的評論與核准互不流用
+
   - name: Vibe Kanban
     repository: https://github.com/BloopAI/vibe-kanban
     revision: 09576b3e6589abe3ee11d090fc1abd506bc39272
     license: Apache-2.0
     extraction_scope:
       - task boards and checkpoint review
-    current_adaptation: apps/chat-ui/src/lib/components/ScrapyardOperations.svelte
+    current_adaptation:
+      - apps/chat-ui/src/lib/components/ScrapyardOperations.svelte
+      - apps/chat-ui/src/lib/components/ScrapyardWorkspace.svelte
     adaptation_decision: present Harness tasks and immutable checkpoint diffs
     source_policy: reference-only
+    contract:
+      input: 工作階段步驟、狀態、失敗原因和 checkpoint
+      output: 按狀態分欄的任務、重試結果及不可變差異
+      roles: 專案使用者、看板和 Harness 伺服器
+      permissions: Plan 沒有執行重試按鈕，Act 透過目前工作階段操作，禁止跨階段讀取
+    capabilities:
+      board.tasks:
+        upstream: 看板追蹤工作和恢復受阻項目
+        retained: 由伺服器狀態分欄，進入 Act 後可重試並更新結果
+        tests: [board.retry]
+      board.review:
+        upstream: 檢閱任務差異
+        retained: Web 和 IDE 讀取相同 checkpoint 的不可變文字
+        tests: [checkpoint.access]
+    gaps:
+      board.drag:
+        difference: 沒有拖曳改派或任意改動狀態
+        acceptance: 若加入操作，先檢查相依任務與權限，拒絕時保留伺服器狀態
+
   - name: GitHub Copilot Chat in VS Code
     repository: https://github.com/microsoft/vscode
     former_repository: https://github.com/microsoft/vscode-copilot-chat
@@ -86,6 +203,25 @@ references:
     current_adaptation: packages/vscode-client
     adaptation_decision: use stable VS Code views and commands with Harness sessions
     source_policy: reference-only
+    contract:
+      input: 工作階段 ID、可見回合、選取文字或 /btw 問題
+      output: 原對話及獨立保存的並排問答，可附加答案到原稿
+      roles: VS Code 使用者、擴充套件和 Harness 對話模型
+      permissions: 限制來源與工作階段，側聊唯讀、無工具，帶回草稿後由人送出
+    capabilities:
+      ide.navigation:
+        upstream: 從工作階段清單開啟對話
+        retained: 重開原伺服器 ID 並標示等待決策的對話
+        tests: [sidebar.sessions, sidebar.approvals]
+      ide.sidechat:
+        upstream: 從選取內容或 /btw 開啟並排追問
+        retained: 固定來源回合、獨立重試、重開歷史及草稿帶回
+        tests: [ide.side, side.return, side.context, side.access, side.retry]
+    gaps:
+      ide.host:
+        difference: 使用穩定版 Webview API，原生選單及並排位置只有模擬主機驗證
+        acceptance: 在桌面 VS Code 實測選取、開窗位置、重開及不覆寫草稿
+
   - name: agent-plugins-spec
     repository: https://github.com/agentplugins/agent-plugins-spec
     revision: 68f7a78ff1fe9f6702832a286ceb378667224169
@@ -106,6 +242,20 @@ references:
       - plugins/
     adaptation_decision: normative-interface-reference
     source_policy: public-reference-only-no-copy
+    contract:
+      input: 外掛根目錄、plugin.json、直屬技能與可選的 mcp.json
+      output: 可攜 manifest、已載入元件和逐項診斷
+      roles: 套件作者、AgentPluginLoader 和 DSH 主機
+      permissions: 路徑限制於外掛根目錄，禁止以頂層欄位授予主機能力
+    capabilities:
+      plugin.portable:
+        upstream: 1.0.0 可攜套件探索與路徑限制
+        retained: 分別載入技能和 MCP，拒絕越界 manifest
+        tests: [plugin.discovery, plugin.containment]
+    gaps:
+      plugin.version:
+        difference: 執行目標固定 1.0.0，尚未宣告相容 1.1.0
+        acceptance: 依外掛盤點逐條驗證雙版本案例和未知欄位，保留 1.0.0 回歸
 
   - name: agentskills
     repository: https://github.com/agentskills/agentskills
@@ -120,6 +270,20 @@ references:
       - packages/server/src/skills/runtime.ts
     adaptation_decision: independent-typeScript-implementation
     source_policy: public-reference-only-no-copy
+    contract:
+      input: 直屬技能的 SKILL.md 和指定技能名稱
+      output: 先建立名稱與說明目錄，啟用後取得指令正文
+      roles: 技能作者、目錄載入器和啟用技能的 agent
+      permissions: 隔離格式錯誤的技能，啟用指令不擴張工具權限
+    capabilities:
+      skills.lazy:
+        upstream: 技能探索和漸進揭露
+        retained: 只在啟用時提供選中技能的正文，無效技能不妨礙其他元件
+        tests: [skills.activate, skills.isolate]
+    gaps:
+      skills.global:
+        difference: 專案與已安裝的外掛優先，未探索任意全域技能路徑
+        acceptance: 如支援使用者目錄，測試同名優先順序、明確信任與越界拒絕
 
   - name: agents-md
     repository: https://github.com/agentsmd/agents.md
@@ -133,6 +297,20 @@ references:
       - packages/server/src/instructions.ts
     adaptation_decision: independent-typeScript-implementation
     source_policy: public-reference-only-no-copy
+    contract:
+      input: 工作樹根目錄與操作相對路徑
+      output: 依根目錄到子目錄順序排列的 AGENTS.md 內容和來源
+      roles: 儲存庫維護者、InstructionLoader 和執行 agent
+      permissions: 只讀取工作樹內的指示，文字不凌駕工具政策
+    capabilities:
+      instructions.hierarchy:
+        upstream: 依作用域繼承專案指示
+        retained: 組合根目錄和操作路徑上的巢狀說明
+        tests: [instructions.scoped, instructions.boundary]
+    gaps:
+      instructions.conflicts:
+        difference: 載入器依序保留文字，沒有自動裁定衝突規則
+        acceptance: 變更合併策略前以父子衝突案例核對來源順序與權限邊界
 
   - name: modelcontextprotocol-typescript-sdk
     repository: https://github.com/modelcontextprotocol/typescript-sdk
@@ -147,6 +325,24 @@ references:
       - packages/server/src/http/mcp-server.ts
     adaptation_decision: dependency-use-plus-independent-integration
     source_policy: Apache-2.0-npm-dependency-no-source-copy
+    packages:
+      "@modelcontextprotocol/client": "2.5.0"
+      "@modelcontextprotocol/node": "2.1.2"
+      "@modelcontextprotocol/server": "2.5.0"
+    contract:
+      input: mcp.json 宣告的傳輸方式、伺服器和工具參數
+      output: 已探索的工具及結構化呼叫結果
+      roles: 官方 SDK、McpHub、MCP 服務端和有權呼叫的 agent
+      permissions: 透過 mcp.call 和伺服器工具範圍路由，連線關閉時釋放傳輸
+    capabilities:
+      mcp.lifecycle:
+        upstream: stdio 與 Streamable HTTP 客戶端及工具註冊
+        retained: 載入 stdio 外掛、提供 HTTP 工具並經 DSH 呼叫指定工具
+        tests: [mcp.stdio, mcp.http, mcp.scope]
+    gaps:
+      mcp.roles:
+        difference: SDK 連線可用不保證每個角色的路由都能選到工具
+        acceptance: 依角色測試可呼叫與拒絕案例，核對路由後的實際工具清單
 
   - name: difftastic
     repository: https://github.com/Wilfred/difftastic
@@ -158,6 +354,20 @@ references:
     current_adaptation: packages/server/src/code-review
     adaptation_decision: independently-implemented-TS-entity-review
     source_policy: no-binary-bundle-no-source-copy
+    contract:
+      input: 相同檔案前後的文字
+      output: 格式變化標記和實體變更清單
+      roles: 審查者與 TypeScript 差異分析器
+      permissions: 僅分析差異，無寫入、外部執行檔或自動套用權限
+    capabilities:
+      diff.structure:
+        upstream: 依語法減少純排版差異
+        retained: 以本地實體分析辨別格式、移動、改名和實作變化
+        tests: [diff.formatting, diff.entities]
+    gaps:
+      diff.languages:
+        difference: 以 TypeScript 分析器實作，沒有上游完整語言支援
+        acceptance: 逐語言加入格式、行為改動與解析失敗樣本，不能把語意變動標成純格式
 
   - name: frontier-harness-eval
     repository: https://github.com/frontier-harness-eval/eval
@@ -170,3 +380,17 @@ references:
       - packages/server/src/meta-harness.ts
     adaptation_decision: external-evaluation-benchmark-only
     source_policy: external-benchmark-only-no-copy
+    contract:
+      input: 本機 agent 執行統計與待驗證的 manifest 提案
+      output: 影子重播結果與驗證事件，沒有外部認證分數
+      roles: 維護者、MetaHarness 和隔離測試工作區
+      permissions: 只以方法作參考，不下載題庫、不送出結果，套用提案仍須通過原有檢查
+    capabilities:
+      evaluation.local:
+        upstream: 以可重現執行結果評估可靠性
+        retained: 只驗證本機提案、影子重播和事件流程，沒有執行外部基準
+        tests: [evaluation.replay]
+    gaps:
+      evaluation.external:
+        difference: 未接入外部 Pass@1、token 效率或認證流程
+        acceptance: 另行確認評測授權，固定模型、任務和版本再記錄通過率、用量及失敗樣本

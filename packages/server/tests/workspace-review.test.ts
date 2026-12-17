@@ -65,7 +65,7 @@ it("anchors comments to authorized session checkpoints and replays the same chat
   expect(app.services.engine.listSessions()).toHaveLength(2);
 });
 
-it("returns only notes anchored to regular files in the requested checkpoint and validates both range ends", async () => {
+it("[checkpoint.ranges] returns only notes anchored to regular files in the requested checkpoint and validates both range ends", async () => {
   const session = await app.services.engine.createSession("demo");
   const id = session.id,
     path = "/v1/sessions/" + id;
@@ -317,7 +317,7 @@ it("promotes an ordinary chat into the same isolated project and keeps its plann
   ]);
 });
 
-it("remembers a paired device across Harness restarts, limits its scope, and forgets only that device", async () => {
+it("[web.pairing] remembers a paired device across Harness restarts, limits its scope, and forgets only that device", async () => {
   const peer = await app.services.engine.createSession("demo");
   const device = "/v1/web/device";
   const enroll = async () => {
@@ -413,7 +413,7 @@ it("pushes shared conversation-list changes before a VS Code window opens any ch
   }
 });
 
-it("counts pending approvals for unopened sessions and clears the indicator on cancellation", async () => {
+it("[approvals.count] counts pending approvals for unopened sessions and clears the indicator on cancellation", async () => {
   const address = await app.listen({ host: "127.0.0.1", port: 0 });
   const catalog = new ScrapyardRpcClient(
     address,
@@ -535,7 +535,7 @@ it("keeps diagnostic bursts out of both transcripts and only returns bounded met
   }
 });
 
-it("reads identical immutable text in the native diff and Web checkpoint, and keeps device operations session-scoped", async () => {
+it("[checkpoint.access] reads identical immutable text in the native diff and Web checkpoint, and keeps device operations session-scoped", async () => {
   const a = await app.services.engine.createSession("demo"),
     b = await app.services.engine.createSession("demo");
   await app.services.engine.submitPlan(a.id, createPlan());

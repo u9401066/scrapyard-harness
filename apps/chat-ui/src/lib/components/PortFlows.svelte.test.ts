@@ -130,6 +130,61 @@ it("[catalog.pending] combines project search with live pending counts for unope
 	await expect.element(link(/註冊流程/)).toBeVisible();
 });
 
+it("[board.retry] follows a blocked task from Plan to Act and refreshes after one retry", async () => {
+	let mode = "PLAN";
+	const retries: unknown[] = [];
+	vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
+		const path = url.replace("/workspaces/api/", "");
+		if (path === catalog) return Response.json([project]);
+		if (path === "models") return Response.json({ data: [] });
+		if (path === "sessions/first/messages") return Response.json({ messages: [], more: false });
+		if (path === "sessions/first/checkpoints") return Response.json([]);
+		if (path === "sessions/first/workbench")
+			return Response.json({
+				controls: { paused: false },
+				approvals: [],
+				queue: [],
+				goals: [],
+				proposals: [],
+				nodes: 0,
+			});
+		if (path === "sessions/first/task-route")
+			return Response.json({
+				status: "RUNNING",
+				workflowMode: mode,
+				agentRuns: [],
+				steps: [
+					{
+						id: "login",
+						title: "核對登入提示",
+						status: retries.length ? "DONE" : "BLOCKED",
+						error: retries.length ? undefined : "缺少測試資料",
+						verification: retries.length ? "驗證成功" : undefined,
+					},
+				],
+			});
+		if (path === "sessions/first/retry" && options?.method === "POST") {
+			retries.push(JSON.parse(String(options.body)));
+			return Response.json({});
+		}
+		throw new Error(path);
+	});
+	render(WorkspaceHost);
+	await button("有任務受阻，查看任務看板").click();
+	await expect.element(page.getByText("缺少測試資料")).toBeVisible();
+	await page.getByText("執行控制", { exact: true }).click();
+	const retry = button("重試受阻任務");
+	await expect.element(button("立即回覆")).toBeVisible();
+	await expect.element(retry).not.toBeInTheDocument();
+	mode = "ACT";
+	notify({ route: true });
+	await retry.click();
+	await expect.element(page.getByText("驗證成功")).toBeVisible();
+	await expect.element(page.getByText("缺少測試資料")).not.toBeInTheDocument();
+	await expect.element(retry).toBeDisabled();
+	expect(retries).toEqual([{ bumpThinking: true, execute: true }]);
+});
+
 function reviewFixture(notes: CheckpointNote[]) {
 	const sent: { content: string; sourceClient: string }[] = [];
 	mount((path, options) => {

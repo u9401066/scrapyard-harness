@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 describe("AgentPluginLoader", () => {
-  it("loads the TOON message codec without granting a tool or starting MCP", () => {
+  it("[toon.scope] loads the TOON message codec without granting a tool or starting MCP", () => {
     const plugin = new AgentPluginLoader().load(path.resolve("plugins/scrapyard-toon"));
     expect(plugin.diagnostics).toEqual([]);
     expect(plugin.harnessExtension?.messageCodec).toEqual({
@@ -74,7 +74,7 @@ describe("AgentPluginLoader", () => {
     expect(loaded.diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
   });
 
-  it("loads portable manifest, immediate skills, and independent MCP entries", async () => {
+  it("[plugin.discovery] loads portable manifest, immediate skills, and independent MCP entries", async () => {
     const root = await pluginRoot();
     await writeJson(root, "plugin.json", {
       $schema: PLUGIN_SCHEMA_ID,
@@ -111,7 +111,7 @@ describe("AgentPluginLoader", () => {
     );
   });
 
-  it("rejects a plugin manifest outside the plugin root through a symlink", async () => {
+  it("[plugin.containment] rejects a plugin manifest outside the plugin root through a symlink", async () => {
     const root = await pluginRoot();
     const outsideRoot = await pluginRoot();
     const outside = path.join(outsideRoot, "outside-plugin.json");
@@ -123,7 +123,7 @@ describe("AgentPluginLoader", () => {
     expect(() => new AgentPluginLoader().load(root)).toThrow(AgentPluginLoadError);
   });
 
-  it("skips malformed skills while loading valid independent components", async () => {
+  it("[skills.isolate] skips malformed skills while loading valid independent components", async () => {
     const root = await pluginRoot();
     await writeJson(root, "plugin.json", {
       $schema: PLUGIN_SCHEMA_ID,
@@ -145,7 +145,7 @@ describe("AgentPluginLoader", () => {
     );
   });
 
-  it("progressively discloses metadata and activates only the selected skill", async () => {
+  it("[skills.activate] progressively discloses metadata and activates only the selected skill", async () => {
     const root = await pluginRoot();
     await writeJson(root, "plugin.json", {
       $schema: PLUGIN_SCHEMA_ID,

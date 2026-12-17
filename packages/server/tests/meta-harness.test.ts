@@ -34,7 +34,7 @@ hooks: {}
     await fixture.cleanup();
   });
 
-  it("proposes, shadow-replays, and applies only a verified manifest change", async () => {
+  it("[evaluation.replay] proposes, shadow-replays, and applies only a verified manifest change", async () => {
     const services = createServices(
       fixture.settings,
       new FakePlanningModel(),

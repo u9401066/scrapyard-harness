@@ -2,13 +2,15 @@
 name: scrapyard-development
 description: Develop Scrapyard Harness changes while preserving TypeScript, Agent Plugins 1.0, DSH isolation, precommit evidence, and Apache-2.0 reference-only policy.
 license: Apache-2.0
-compatibility: Requires Node.js 24 or Node.js 22.17+, npm 11, Git, and Docker for container validation.
 metadata:
+  compatibility: Requires Node.js 24 or Node.js 22.17+, npm 11, Git, and Docker for container validation.
   project: scrapyard-harness
   workflow: local-staged-precommit
 ---
 
 Read the root `AGENTS.md`, then use the narrowest package and task route. Keep Agent Plugins portable data in `plugin.json`, `skills/`, and `mcp.json`; keep prompts, agents, hooks, LSP providers, and DSH implementation mapping under `io.scrapyard.harness/`.
+
+For an upstream import, upgrade or workflow adaptation, inspect `npm run ports:check -- --list` and follow [the port checklist](../../../references/README.md). Update the pinned source, contract, retained capabilities, gaps and regression IDs together. Reproduce a gap before patching it and link its resolution to a tested capability. Report the remaining differences.
 
 Keep agent message formatting in the internal `scrapyard-toon` plugin. Send typed artifacts to the codec once at the model boundary. Preserve native tool JSON, event payloads, approvals and repair checks. Test the actual model requests and verify decoded values.
 

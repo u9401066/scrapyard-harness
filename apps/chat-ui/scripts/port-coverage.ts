@@ -13,6 +13,7 @@ export const clientFlows = [
 	"chat.drafts",
 	"chat.delivery",
 	"catalog.pending",
+	"board.retry",
 	"mobile.shortcuts",
 	"mobile.restore",
 	"mobile.files",

@@ -18,6 +18,23 @@ Harness API, device pairing and approval policies in charge of execution.
 Other Orca code, Vibe Kanban and other public agent projects remain reference
 material only. Do not copy their source, prompts, patches or generated output.
 
+## Preserve capabilities across ports
+
+For every open-source component, dependency integration or independently
+adapted workflow, keep five records together in `references/upstreams.yaml`.
+
+1. Pin the source revision or package version, license, reuse policy and scope.
+2. Define inputs, outputs, roles and permissions, including denial boundaries.
+3. List the upstream behaviors in scope and what users can do locally.
+4. Record omissions and differences with concrete acceptance criteria.
+5. Link each retained capability to runnable regression IDs. Keep those IDs
+   stable across patches. Close a gap with `closed_by` and tested behavior.
+
+Read `references/README.md` for the schema. Use `npm run ports:check -- --list`
+to inspect coverage. Compare upgrades against the actual upstream manually.
+The hook checks registered evidence and runs affected cases. A ledger change
+or release runs every protected case. Recording a source grants no new rights.
+
 ## Clients and connections
 
 - Keep one Harness conversation ID for the Web chat, the VS Code chat and the

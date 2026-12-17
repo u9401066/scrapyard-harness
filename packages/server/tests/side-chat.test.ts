@@ -64,7 +64,7 @@ afterEach(async () => {
   await fixture.cleanup();
 });
 
-it("pins visible context and keeps nested follow-ups, retries and a restart outside the project event stream", async () => {
+it("[side.context] pins visible context and keeps nested follow-ups, retries and a restart outside the project event stream", async () => {
   const first = request();
   const key = { sessionId, sideId: first.sideId };
   await attach();
@@ -112,7 +112,7 @@ it("pins visible context and keeps nested follow-ups, retries and a restart outs
   await expect(ask({ ...first, sessionId: other })).rejects.toThrow("Invalid");
 });
 
-it("rejects unattached, invisible, forged and oversized sources, and supports an unanswered user turn", async () => {
+it("[side.access] rejects unattached, invisible, forged and oversized sources, and supports an unanswered user turn", async () => {
   const first = request();
   await expect(ask(first)).rejects.toThrow("Attach");
   await attach();
@@ -131,7 +131,7 @@ it("rejects unattached, invisible, forged and oversized sources, and supports an
   expect(String(model.mock.calls[0]?.[1]?.body)).toContain("Later");
 });
 
-it("allows retry after provider failure and serializes requests per side chat", async () => {
+it("[side.retry] allows retry after provider failure and serializes requests per side chat", async () => {
   await attach();
   const first = request();
   model.mockResolvedValueOnce(new Response(null, { status: 503 }));

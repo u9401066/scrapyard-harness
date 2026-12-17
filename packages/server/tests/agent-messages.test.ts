@@ -37,7 +37,7 @@ const task: KernelTurn = {
   },
 };
 
-it("round-trips JSON values and keeps compacted history separate from the cached task", () => {
+it("[toon.roundtrip] round-trips JSON values and keeps compacted history separate from the cached task", () => {
   const codec = createToonCodec();
   const first = codec.handoff(coder, task);
   expect(decode(first.task)).toStrictEqual(
@@ -73,7 +73,7 @@ it("round-trips JSON values and keeps compacted history separate from the cached
   });
 });
 
-it("keeps rows in order and preserves values without per-row key repetition", () => {
+it("[toon.rows] keeps rows in order and preserves values without per-row key repetition", () => {
   const output = Array.from({ length: 40 }, (_, index) => ({
     file: "src/example.ts",
     line: index + 1,
@@ -86,7 +86,7 @@ it("keeps rows in order and preserves values without per-row key repetition", ()
   expect(decode(text)).toStrictEqual({ ok: true, output });
 });
 
-it("keeps escaped multi-byte excerpts valid and applies each provider's own limit", () => {
+it("[toon.limits] keeps escaped multi-byte excerpts valid and applies each provider's own limit", () => {
   const value = { ...observation, error: "START" + '🧰"\r\n\\'.repeat(300) + "END" };
   const codec = createToonCodec({ kind: "toon", maxObservationChars: 512 });
   const text = codec.observation(value);
@@ -104,7 +104,7 @@ it("keeps escaped multi-byte excerpts valid and applies each provider's own limi
   expect(decode(full)).toEqual({ ok: false, output: null, error: value.error });
 });
 
-it("uses the built-in provider for custom plugin roots and fails on a broken declaration", () => {
+it("[toon.declaration] uses the built-in provider for custom plugin roots and fails on a broken declaration", () => {
   const registry = new AgentPluginRegistry();
   expect(loadAgentMessages(registry).config.kind).toBe("toon");
   const plugin = registry.get("scrapyard-toon");
@@ -113,7 +113,7 @@ it("uses the built-in provider for custom plugin roots and fails on a broken dec
   expect(() => loadAgentMessages(registry)).toThrow(/messageCodec/);
 });
 
-it("routes real Explorer, Coder and Verifier handoffs through the installed plugin", async () => {
+it("[toon.handoff] routes real Explorer, Coder and Verifier handoffs through the installed plugin", async () => {
   const fixture = await fixtureWorkspace();
   const app = createApp(
     {
