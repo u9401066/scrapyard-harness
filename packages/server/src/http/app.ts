@@ -101,6 +101,7 @@ import {
   StoreError,
   WorkflowConflictError,
 } from "../errors.js";
+import { fetchCompletion } from "../model/retry-after.js";
 import type { AgentModel, PlanningModel } from "../model/types.js";
 import { ContinuousRunner } from "../persistence/continuous-runner.js";
 import { createServices, type Services } from "../services.js";
@@ -159,16 +160,19 @@ export function createApp(
     services.controls,
     services.goals,
     async (messages) => {
-      const response = await fetch(settings.modelBaseUrl.replace(/\/$/, "") + "/chat/completions", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: "Bearer " + settings.modelApiKey,
+      const response = await fetchCompletion(
+        settings.modelBaseUrl.replace(/\/$/, "") + "/chat/completions",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer " + settings.modelApiKey,
+          },
+          redirect: "error",
+          body: JSON.stringify({ model: settings.modelName, stream: false, messages }),
+          signal: AbortSignal.timeout(settings.modelTimeoutSeconds * 1000),
         },
-        redirect: "error",
-        body: JSON.stringify({ model: settings.modelName, stream: false, messages }),
-        signal: AbortSignal.timeout(settings.modelTimeoutSeconds * 1000),
-      });
+      );
       if (!response.ok) {
         checkContextOverflow(response.status, await response.text());
         throw new Error(`Chat model returned HTTP ${response.status}`);

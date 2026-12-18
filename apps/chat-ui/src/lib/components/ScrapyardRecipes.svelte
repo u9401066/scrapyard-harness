@@ -1,8 +1,15 @@
 <!-- Scrapyard Agent Builder • Apache-2.0 -->
 <script lang="ts">
 	import { onMount, tick } from "svelte";
-	import { compareRecipe, recipeLabels } from "@scrapyard/client/presentation";
 	import {
+		activationLabel,
+		activationLabels,
+		compareRecipe,
+		recipeLabels,
+	} from "@scrapyard/client/presentation";
+	import {
+		discoveryPlugins,
+		type ActivationRule,
 		type RecipeSpec,
 		type RecipeBook,
 		type RecipeRequest,
@@ -47,7 +54,8 @@
 	const dirty = $derived(
 		!!draft &&
 			!!source &&
-			(draft.strategy !== source.strategy ||
+			(JSON.stringify(draft.conditions ?? []) !== JSON.stringify(source.conditions ?? []) ||
+				draft.strategy !== source.strategy ||
 				draft.minimal !== source.minimal ||
 				draft.editor !== source.editor ||
 				draft.profile !== source.profile ||
@@ -122,6 +130,29 @@
 		draft.disabled = draft.disabled.includes(name)
 			? draft.disabled.filter((n) => n !== name)
 			: [...draft.disabled, name];
+		notice = "";
+	}
+	let editing = $state("");
+	const plugin = $derived(
+		book?.controls.find((c) => c.name === editing)?.name ?? book?.controls[0]?.name ?? ""
+	);
+	const condition = $derived(draft?.conditions?.find((r) => r.plugin === plugin));
+	function setRule(
+		fields: Partial<Pick<ActivationRule, "role" | "intent">> & { includeReads?: boolean }
+	) {
+		if (!draft || !plugin) return;
+		const next: ActivationRule = {
+			plugin,
+			role: condition?.role ?? "any",
+			intent: condition?.intent ?? "any",
+			...(fields.role ? { role: fields.role } : {}),
+			...(fields.intent ? { intent: fields.intent } : {}),
+		};
+		if ((fields.includeReads ?? condition?.includeReads) && next.intent !== "any")
+			next.includeReads = true;
+		const list = (draft.conditions ?? []).filter((r) => r.plugin !== plugin);
+		if (next.role !== "any" || next.intent !== "any") list.push(next);
+		draft.conditions = list.sort((a, b) => a.plugin.localeCompare(b.plugin));
 		notice = "";
 	}
 	function save() {
@@ -219,6 +250,79 @@
 								</button>
 							{/each}
 						</div>
+						{#if book.controls.length}
+							<details class="rules">
+								<summary>外掛啟動條件 <small>{draft.conditions?.length ?? 0} 條規則</small></summary
+								>
+								<p>兩個條件都符合，才保留路由為這個角色選中的工具。停用設定優先。</p>
+								<div class="choices">
+									<label
+										>外掛<select
+											aria-label="條件外掛"
+											value={plugin}
+											onchange={(e) => (editing = e.currentTarget.value)}
+										>
+											{#each book.controls as c}<option value={c.name}
+													>{kinds.get(c.name)?.label ?? c.name}</option
+												>{/each}
+										</select></label
+									>
+									<label
+										>啟動角色<select
+											value={condition?.role ?? "any"}
+											onchange={(e) =>
+												setRule({ role: e.currentTarget.value as ActivationRule["role"] })}
+										>
+											{#each Object.entries(activationLabels.role) as [key, text]}<option
+													value={key}>{text}</option
+												>{/each}
+										</select></label
+									>
+									<label
+										>任務條件<select
+											value={condition?.intent ?? "any"}
+											onchange={(e) =>
+												setRule({ intent: e.currentTarget.value as ActivationRule["intent"] })}
+										>
+											{#each Object.entries(activationLabels.intent) as [key, text]}<option
+													value={key}>{text}</option
+												>{/each}
+										</select></label
+									>
+								</div>
+								{#if discoveryPlugins.some((p) => p === plugin) && condition && condition.intent !== "any"}
+									<label class="minimal"
+										><input
+											type="checkbox"
+											checked={!!condition.includeReads}
+											onchange={(e) => setRule({ includeReads: e.currentTarget.checked })}
+										/>條件命中時，加入此角色可用的本機唯讀工具</label
+									>
+								{/if}
+								{#if draft.disabled.includes(plugin)}<p>這個外掛已停用，條件暫不生效。</p>{/if}
+								{#each draft.conditions ?? [] as rule}
+									<div class="rule">
+										<b>{kinds.get(rule.plugin)?.label ?? rule.plugin}</b><span
+											>{activationLabel(rule)}</span
+										>
+										<button
+											type="button"
+											class="sub"
+											aria-label={"移除條件 " + rule.plugin}
+											onclick={() => {
+												if (draft)
+													draft.conditions = (draft.conditions ?? []).filter(
+														(r) => r.plugin !== rule.plugin
+													);
+											}}>移除</button
+										>
+									</div>
+								{/each}
+								<p>
+									例如限定終端機只在驗證角色執行測試時可用。套用後到組裝圖輸入任務，即可檢查結果。
+								</p>
+							</details>
+						{/if}
 						<h4>閱讀與編輯</h4>
 						<div class="choices">
 							<label
@@ -302,7 +406,7 @@
 							{#each active.removed as t}<code class="removed">− {t}</code>{/each}
 							{#each active.added as t}<code>+ {t}</code>{/each}
 							{#if !active.added.length && !active.removed.length}<p>
-									這個角色的可用工具維持不變。
+									角色的工具權限維持不變。實際選用仍受啟動條件限制。
 								</p>{/if}
 						{/if}
 						<div class="changes">
@@ -453,6 +557,47 @@
 	.choices {
 		grid-template-columns: repeat(3, minmax(0, 1fr));
 		margin-bottom: 14px;
+	}
+	.rules {
+		border-block: 1px solid var(--line);
+		margin-bottom: 18px;
+		padding: 12px 0;
+	}
+	.rules summary {
+		cursor: pointer;
+		font-weight: 650;
+		color: var(--sy-accent);
+	}
+	.rules summary small {
+		display: inline;
+		margin-left: 6px;
+	}
+	.rules .choices {
+		margin: 12px 0;
+		gap: 8px;
+	}
+	.rules .choices select {
+		width: 100%;
+		min-width: 0;
+	}
+	.rule {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex-wrap: wrap;
+		background: var(--soft);
+		padding: 6px 10px;
+		border-radius: 8px;
+		font-size: 13px;
+		margin: 6px 0;
+	}
+	.rule button {
+		margin-left: auto;
+	}
+	@media (max-width: 640px) {
+		.rules .choices {
+			grid-template-columns: 1fr;
+		}
 	}
 	.recipes button.plugin {
 		padding: 13px 12px;

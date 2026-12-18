@@ -1,4 +1,10 @@
-import type { AgentDefinition, ExecutionProfile } from "@scrapyard/protocol";
+import type {
+  ActivationIntent,
+  ActivationTrace,
+  AgentDefinition,
+  ExecutionProfile,
+} from "@scrapyard/protocol";
+import { activationSignals, instructionProse, requestedWrite, signaled } from "./activation.js";
 
 const minimal = new Set([
   "code_search.search",
@@ -33,6 +39,7 @@ export type ToolRouteInput = {
 export type ToolRouteDecision = {
   toolNames: string[];
   activatedBundles: ToolBundleName[];
+  signals: ActivationTrace["signals"];
   recommendedProfile: ExecutionProfile;
   reason: string;
 };
@@ -112,7 +119,7 @@ const RESTRICT_RENAME =
 function renameIntent(input: ToolRouteInput): "refactor" | "rename" | undefined {
   let requested: "refactor" | "rename" | undefined;
   for (const instruction of [input.objective, input.taskTitle, ...(input.steering ?? [])]) {
-    const prose = instruction.replace(/\x60{3}[\s\S]*?\x60{3}|\x60[^\x60\n]*\x60/g, " ");
+    const prose = instructionProse(instruction);
     for (const match of prose.matchAll(RENAME)) {
       if (RESTRICT_RENAME.test(prose.slice(0, match.index))) return undefined;
       // Preserve the existing English tool bundle. For a new Chinese intent
@@ -123,13 +130,16 @@ function renameIntent(input: ToolRouteInput): "refactor" | "rename" | undefined 
   }
   return requested;
 }
-const GIT_PATTERN = /\b(git|commit|blame|history|bisect|regression|branch|diff|changelog)\b/i;
-const GITHUB_PATTERN = /\b(github|pull request|\bpr\b|issue\s*#?\d+|ci checks?)\b/i;
-const GOALS_PATTERN = /\b(sub-?goal|goal mode|living goal|revise goal|acceptance criteria)\b/i;
-const REASONING_PATTERN =
-  /\b(root cause|debug|hypothesis|critique|race condition|deadlock|architecture|prove|derive|formula)\b/i;
-const INTERACTIVE_SHELL_PATTERN =
-  /\b(dev server|watch mode|interactive|pty|repl|tail -f|daemon)\b/i;
+const signalsForBundle: Record<ToolBundleName, ActivationIntent> = {
+  rename: "change",
+  refactor: "change",
+  "git-forensics": "git",
+  github: "github",
+  goals: "goals",
+  reasoning: "debug",
+  "interactive-shell": "terminal",
+  mcp: "mcp",
+};
 const THOROUGH_PATTERN =
   /\b(architecture|security|auth|migration|multi-package|breaking change|concurrency|race condition)\b/i;
 
@@ -150,15 +160,21 @@ export class ToolRouter {
       if (!override) {
         return deterministic;
       }
-      const bundles = override.activatedBundles ?? deterministic.activatedBundles;
+      const bundles = (override.activatedBundles ?? deterministic.activatedBundles).filter(
+        (b) =>
+          !deterministic.signals.some((s) => s.negative && s.intent === signalsForBundle[b]) &&
+          (b !== "github" || input.githubEnabled) &&
+          (b !== "mcp" || input.hasMcpServers),
+      );
       return {
         toolNames: this.resolveToolNames(
           input.definition,
           bundles,
           input.githubEnabled,
           input.hasMcpServers,
-        ),
+        ).filter((t) => requestedWrite(input, t)),
         activatedBundles: bundles,
+        signals: deterministic.signals,
         recommendedProfile: override.recommendedProfile ?? deterministic.recommendedProfile,
         reason: `${deterministic.reason}; refined by out-of-context reflex router`,
       };
@@ -175,37 +191,33 @@ export class ToolRouter {
       ...(input.steering ?? []),
     ].join("\n");
 
+    const signals = activationSignals(input);
     const bundles: ToolBundleName[] = [];
     const rename = renameIntent(input);
-    if (REFACTOR_PATTERN.test(corpus) || rename === "refactor") bundles.push("refactor");
-    else if (rename) bundles.push(rename);
-    if (GIT_PATTERN.test(corpus)) {
-      bundles.push("git-forensics");
-    }
-    if (input.githubEnabled && GITHUB_PATTERN.test(corpus)) {
-      bundles.push("github");
-    }
-    if (GOALS_PATTERN.test(corpus)) {
-      bundles.push("goals");
-    }
-    if (REASONING_PATTERN.test(corpus)) {
-      bundles.push("reasoning");
-    }
-    if (INTERACTIVE_SHELL_PATTERN.test(corpus)) {
-      bundles.push("interactive-shell");
-    }
-    if (
-      input.hasMcpServers &&
-      /\b(mcp|pubmed|nsforge|asset-aware|formula|derivation|citation|pdf|docx|pptx|zotero)\b/i.test(
-        corpus,
+    const prose = [input.objective, input.taskTitle, ...(input.steering ?? [])]
+      .map(instructionProse)
+      .join("\n");
+    if (signaled(signals, "change")) {
+      if (
+        REFACTOR_PATTERN.test(prose) ||
+        /重構|改寫|搬移|遷移/.test(prose) ||
+        rename === "refactor"
       )
-    ) {
-      bundles.push("mcp");
+        bundles.push("refactor");
+      else if (rename) bundles.push("rename");
     }
+    if (signaled(signals, "git")) bundles.push("git-forensics");
+    if (input.githubEnabled && signaled(signals, "github")) bundles.push("github");
+    if (signaled(signals, "goals")) bundles.push("goals");
+    if (signaled(signals, "debug")) bundles.push("reasoning");
+    if (signaled(signals, "terminal")) bundles.push("interactive-shell");
+    if (input.hasMcpServers && signaled(signals, "mcp")) bundles.push("mcp");
 
-    const recommendedProfile: ExecutionProfile = THOROUGH_PATTERN.test(corpus)
-      ? "thorough"
-      : "adaptive";
+    const recommendedProfile: ExecutionProfile =
+      THOROUGH_PATTERN.test(corpus) ||
+      (signaled(signals, "debug") && /架構設計|競態|死鎖/.test(prose))
+        ? "thorough"
+        : "adaptive";
     const toolNames = this.resolveToolNames(
       input.definition,
       bundles,
@@ -213,7 +225,8 @@ export class ToolRouter {
       input.hasMcpServers,
     );
     return {
-      toolNames,
+      toolNames: toolNames.filter((t) => requestedWrite(input, t)),
+      signals,
       activatedBundles: bundles,
       recommendedProfile,
       reason:

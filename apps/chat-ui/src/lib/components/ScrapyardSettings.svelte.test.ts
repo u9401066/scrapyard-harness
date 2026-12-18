@@ -250,6 +250,40 @@ function setup(fail = false, withMessages = false, external = false) {
 			sessionId,
 			canActivate: !!sessionId,
 			assembly: {
+				previews: [
+					{
+						agent: "coder",
+						trace: {
+							visible: [],
+							signals: [{ intent: "debug", source: "objective", negative: false }],
+							decisions: [
+								{
+									plugin: "scrapyard-code-search",
+									rule: { plugin: "scrapyard-code-search", role: "verifier", intent: "debug" },
+									reason: "role",
+									tools: [],
+								},
+							],
+						},
+					},
+				],
+				recent: [
+					{
+						role: "coder",
+						seq: 5,
+						trace: {
+							visible: ["code_search.search"],
+							signals: [],
+							decisions: [
+								{
+									plugin: "scrapyard-code-search",
+									reason: "selected",
+									tools: ["code_search.search"],
+								},
+							],
+						},
+					},
+				],
 				blocks: [
 					...(external
 						? [
@@ -838,4 +872,35 @@ it("[desk.phone] opens verification from More, returns to the same workflow and 
 	await expect.element(chat).toHaveValue("手機對話");
 	expect(actions).toEqual([{ action: "read" }]);
 	expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth);
+});
+
+it("[recipes.conditions] explains preview and previous model tools separately, reviews a conditional recipe before applying", async () => {
+	await page.viewport(1366, 880);
+	const { shelf } = setup();
+	await button("工作區選單").click();
+	await button("Agent 組裝圖").click();
+	await button("檢視 scrapyard-code-search").click();
+	await expect.element(page.getByText("預覽 · 角色不符")).toBeVisible();
+	await expect.element(page.getByText("最近送模 · 已選用 · code_search.search")).toBeVisible();
+	await button("管理配方").click();
+	await page.getByText("外掛啟動條件", { exact: false }).first().click();
+	await page.getByLabelText("啟動角色").selectOptions("verifier");
+	await page.getByLabelText("任務條件").selectOptions("verify");
+	await page.getByRole("textbox", { name: "新配方名稱" }).fill("驗證工具");
+	await button("儲存配方").click();
+	await button("套用至對話").click();
+	await expect
+		.element(page.getByRole("dialog", { name: /套用配方/ }))
+		.toHaveTextContent("自動路由 → 驗證 · 測試審查");
+	expect(shelf.current).not.toHaveProperty("conditions");
+	await button("確認套用").click();
+	await expect.element(page.getByText("已套用至目前對話。")).toBeVisible();
+	expect(shelf.current).toMatchObject({
+		conditions: [{ plugin: "scrapyard-code-search", role: "verifier", intent: "verify" }],
+	});
+	await page.viewport(390, 850);
+	await button("移除條件 scrapyard-code-search").click();
+	await expect.element(button("套用至對話")).toBeDisabled();
+	await button("還原草稿").click();
+	await expect.element(page.getByLabelText("啟動角色")).toHaveValue("verifier");
 });

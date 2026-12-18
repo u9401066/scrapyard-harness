@@ -53,7 +53,8 @@ describe("v0.5 adaptive reflex harness, KV-cache purity, self-repair, and atomic
     expect(refactorAndGit.activatedBundles).toContain("refactor");
     expect(refactorAndGit.activatedBundles).toContain("git-forensics");
     expect(refactorAndGit.toolNames).toContain("ast_rewrite");
-    expect(refactorAndGit.toolNames).toContain("git.commit");
+    expect(refactorAndGit.toolNames).toContain("git.log");
+    expect(refactorAndGit.toolNames).not.toContain("git.commit");
     expect(refactorAndGit.toolNames).not.toContain("github.pr_create");
 
     const withReflex = new ToolRouter({
@@ -69,7 +70,8 @@ describe("v0.5 adaptive reflex harness, KV-cache purity, self-repair, and atomic
       hasMcpServers: false,
     });
     expect(refined.recommendedProfile).toBe("thorough");
-    expect(refined.toolNames).toContain("github.pr_create");
+    expect(refined.toolNames).toContain("github.issue_read");
+    expect(refined.toolNames).not.toContain("github.pr_create");
   });
 
   it("keeps prior observation messages byte-identical across steps (KV-cache pure) and supports SSE streaming", async () => {

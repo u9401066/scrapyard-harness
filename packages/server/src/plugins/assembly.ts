@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { AgentPluginRegistry } from "@scrapyard/plugins";
-import { type Assembly, assemblySchema } from "@scrapyard/protocol";
+import { type Assembly, activationTraceSchema, assemblySchema } from "@scrapyard/protocol";
 import type { EventStore } from "../store/event-store.js";
 
 // Only fixed classifications and public identifiers may cross this boundary.
@@ -67,7 +67,29 @@ export function inspectAssembly(
  FROM steps WHERE strategy IN ('sliding','brief','batch','adaptive')
  GROUP BY role,strategy ORDER BY role,strategy`)
     .all(id);
+  const recent = db
+    .prepare(`SELECT role,seq,payload_json FROM (
+   SELECT r.role,e.seq,e.payload_json,ROW_NUMBER() OVER(PARTITION BY r.role ORDER BY e.seq DESC) pos
+   FROM events e JOIN agent_runs r ON r.id=e.agent_run_id AND r.session_id=e.session_id
+   WHERE e.session_id=? AND e.event_type='PLUGIN_ROUTE_EVALUATED'
+   ) WHERE pos=1 ORDER BY seq DESC`)
+    .all(id)
+    .map((row) => {
+      const trace = activationTraceSchema.parse(JSON.parse(String(row.payload_json)).trace);
+      return {
+        role: row.role,
+        seq: row.seq,
+        trace: {
+          ...trace,
+          visible: trace.visible.filter((name) => registered.has(name)),
+          decisions: trace.decisions
+            .filter((d) => publicNames.has(d.plugin))
+            .map((d) => ({ ...d, tools: d.tools.filter((t) => registered.has(t)) })),
+        },
+      };
+    });
   return assemblySchema.parse({
+    recent,
     blocks,
     attempts,
     strategies,

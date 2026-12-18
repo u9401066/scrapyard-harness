@@ -719,3 +719,183 @@ it("[recipes.catalog] refuses an earlier plugin catalog even after refresh and r
   expect((await list()).current.minimal).toBe(false);
   expect((await recipe({ ...item, action: "delete" })).statusCode).toBe(200);
 });
+
+it("[recipes.activation] limits by role and intent, records only effective descriptors and persists the rule independently of the preset", async () => {
+  const { engine, integrations, pluginBus, store, agentDefinitions } = app.services;
+  const { id: sessionId } = await engine.createSession("demo");
+  const list = async () => (await recipe({ action: "list", sessionId })).json();
+  const plugin = "scrapyard-code-search";
+  const rule = { plugin, role: "coder", intent: "debug" };
+  const original = await list();
+  const save = (conditions: object[]) =>
+    recipe({
+      action: "save",
+      sessionId,
+      title: "除錯",
+      revision: original.revision,
+      spec: { ...original.current, conditions },
+    });
+  expect((await save([{ ...rule, plugin: "scrapyard-core" }])).statusCode).toBe(409);
+  expect((await save([rule, rule])).statusCode).toBe(400);
+  expect((await save([{ ...rule, intent: "any shell command" }])).statusCode).toBe(400);
+  const saved = (await save([rule])).json();
+  expect(saved.current.conditions).toBeUndefined();
+  const control = agentDefinitions.get("coder");
+  const scope = {
+    sessionId,
+    agentRunId: store.getOrchestratorRunId(sessionId),
+    role: control.role,
+    groups: control.toolGroups,
+    toolNames: control.toolNames,
+  };
+  const before = integrations.scoped(pluginBus, scope);
+  expect(before.has("code_search.search")).toBe(true);
+  const request = {
+    action: "apply",
+    id: saved.items[0].id,
+    sessionId,
+    revision: saved.revision,
+    approved: true,
+  };
+  expect((await recipe({ ...request, approved: false })).statusCode).toBe(400);
+  const updated = (await recipe(request)).json();
+  expect(updated.current.conditions).toEqual([rule]);
+  expect(before.has("code_search.search")).toBe(false);
+  const preview = async (objective: string) =>
+    workspaceIntegrationsSchema.parse(
+      (await post({ sessionId, action: "preview", objective })).json(),
+    );
+  const quiet = await preview("修改畫面");
+  const decision = (book: typeof quiet, agent: string) =>
+    book.assembly?.previews
+      ?.find((r) => r.agent === agent)
+      ?.trace.decisions.find((d) => d.plugin === plugin);
+  expect(decision(quiet, "coder")).toMatchObject({ reason: "intent", tools: [] });
+  expect(quiet.agents.find((a) => a.name === "coder")?.selected).not.toContain(
+    "code_search.search",
+  );
+  const active = await preview("找出死鎖的根因");
+  expect(decision(active, "coder")?.reason).toBe("selected");
+  expect(decision(active, "explorer")?.reason).toBe("role");
+  expect(decision(await preview("不要搜尋，找出死鎖的根因"), "coder")?.reason).toBe("negative");
+  expect(active.assembly?.recent).toEqual([]);
+  expect(
+    (await recipe({ ...request, action: "delete", revision: updated.revision })).statusCode,
+  ).toBe(200);
+  expect((await list()).current.conditions).toEqual([rule]);
+  const recorded: string[][] = [];
+  const originalStep = model.step.bind(model);
+  vi.spyOn(model, "step").mockImplementation(async (d, t, tools) => {
+    if (d.role === "coder") recorded.push(tools.map((tool) => tool.name));
+    return originalStep(d, t, tools);
+  });
+  await engine.submitPlan(sessionId, createPlan("修改畫面 private-marker"));
+  await engine.resolveApproval(sessionId, true);
+  const run = await app.inject({
+    method: "POST",
+    url: "/v1/sessions/" + sessionId + "/act",
+    headers,
+    payload: { profile: "fast" },
+  });
+  expect(run.statusCode).toBe(200);
+  expect(recorded.length).toBeGreaterThan(0);
+  expect(recorded.flat()).not.toContain("code_search.search");
+  await app.close();
+  app = make();
+  headers = pair();
+  const recent = (await read(sessionId)).assembly?.recent?.find((r) => r.role === "coder");
+  expect(recent?.trace.visible).toEqual(recorded.at(-1));
+  expect(recent?.trace.decisions.find((d) => d.plugin === plugin)?.reason).toBe("intent");
+  expect(JSON.stringify(recent)).not.toContain("private-marker");
+});
+
+it("[assembly.limit] filters conditions before model limits without starting a model or disclosing the prompt", async () => {
+  const { id: sessionId } = await app.services.engine.createSession("demo");
+  vi.spyOn(app.services.multiAgent, "toolLimit").mockReturnValue(4);
+  const res = await post({
+    sessionId,
+    action: "preview",
+    objective: "debug private-marker git history",
+  });
+  expect(res.body).not.toContain("private-marker");
+  const body = workspaceIntegrationsSchema.parse(res.json());
+  const preview = body.assembly?.previews?.find((row) => row.agent === "coder");
+  expect(preview?.trace.visible).toHaveLength(4);
+  expect(preview?.trace.visible).toEqual(body.agents.find((a) => a.name === "coder")?.selected);
+  expect(preview?.trace.decisions.some((d) => d.reason === "limited")).toBe(true);
+  expect(body.assembly?.recent).toEqual([]);
+});
+
+it("[recipes.reads] offers opt-in local history for debugging only inside the approved role, then revokes it", async () => {
+  const { engine, store, integrations, pluginBus, agentDefinitions } = app.services;
+  const { id: sessionId } = await engine.createSession("demo");
+  const list = async () => (await recipe({ action: "list", sessionId })).json();
+  const book = await list();
+  const rule = {
+    plugin: "scrapyard-git-workflow",
+    intent: "debug",
+    role: "coder",
+    includeReads: true,
+  };
+  const save = (r: object) =>
+    recipe({
+      action: "save",
+      sessionId,
+      title: "歷史查核",
+      spec: { ...book.current, conditions: [r] },
+      revision: book.revision,
+    });
+  expect((await save({ ...rule, plugin: "scrapyard-github" })).statusCode).toBe(400);
+  expect((await save({ ...rule, intent: "any" })).statusCode).toBe(400);
+  const saved = (await save(rule)).json();
+  const apply = {
+    action: "apply",
+    sessionId,
+    id: saved.items[0].id,
+    approved: true,
+    revision: saved.revision,
+  };
+  expect((await recipe(apply)).statusCode).toBe(200);
+  const preview = async (objective: string) => {
+    const res = await post({ action: "preview", objective, sessionId });
+    return workspaceIntegrationsSchema
+      .parse(res.json())
+      .assembly!.previews!.find((r) => r.agent === "coder")!.trace;
+  };
+  const active = await preview("定位競態條件");
+  expect(active.visible).toContain("git.log");
+  expect(active.visible).not.toContain("git.commit");
+  expect((await preview("定位競態條件，請不要使用 Git")).visible).not.toContain("git.log");
+  expect((await preview("搜尋代碼")).visible).not.toContain("git.log");
+  const coder = agentDefinitions.get("coder");
+  const scope = {
+    sessionId,
+    agentRunId: store.getOrchestratorRunId(sessionId),
+    role: coder.role,
+    groups: coder.toolGroups,
+    toolNames: ["filesystem.read_file"],
+  };
+  const restricted = integrations.scoped(pluginBus, scope, active.signals, [
+    "filesystem.read_file",
+  ]);
+  expect(restricted.has("git.log")).toBe(false);
+  const running = integrations.scoped(pluginBus, scope, active.signals, coder.toolNames);
+  expect(running.has("git.log")).toBe(true);
+  expect(running.has("git.commit")).toBe(false);
+  const limited = integrations.scoped(pluginBus, scope, active.signals, coder.toolNames);
+  limited.recordSelection(limited.descriptors().filter((t) => t.name !== "git.log"));
+  expect(limited.has("git.log")).toBe(false);
+  const reset = (
+    await recipe({
+      action: "save",
+      sessionId,
+      title: "預設",
+      spec: book.current,
+      revision: (await list()).revision,
+    })
+  ).json();
+  expect(
+    (await recipe({ ...apply, id: reset.items[0].id, revision: reset.revision })).statusCode,
+  ).toBe(200);
+  expect(running.has("git.log")).toBe(false);
+});

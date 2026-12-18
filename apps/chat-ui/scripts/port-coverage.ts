@@ -28,6 +28,7 @@ export const clientFlows = [
 	"workflow.lock",
 	"workflow.review",
 	"recipes.web",
+	"recipes.conditions",
 	"recipes.stale",
 	"assembly.graph",
 	"assembly.compare",

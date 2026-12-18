@@ -1,13 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ToolExecutor } from "@scrapyard/kernel";
 import type { PluginBus, ToolScope } from "@scrapyard/plugins";
-import type { PluginInspection } from "@scrapyard/protocol";
+import type {
+  ActivationIntent,
+  ActivationRule,
+  ActivationTrace,
+  AgentRole,
+  PluginInspection,
+} from "@scrapyard/protocol";
 import { z } from "zod";
 import { WorkflowConflictError } from "../errors.js";
 import type { AgentToolDescriptor } from "../model/types.js";
 import type { EventStore } from "../store/event-store.js";
 
-export type ScopeAgentTools = (scope: ToolScope) => ToolExecutor & {
+type Signals = ActivationTrace["signals"];
+export type ScopeAgentTools = (
+  scope: ToolScope,
+  signals?: Signals,
+  eligible?: readonly string[],
+) => ToolExecutor & {
+  recordSelection(tools: readonly AgentToolDescriptor[]): AgentToolDescriptor[];
   descriptors(): AgentToolDescriptor[];
 };
 
@@ -21,6 +33,36 @@ const optionalPlugins = new Set([
   "scrapyard-reasoning-assist",
   "scrapyard-smart-terminal",
 ]);
+const localReads = new Set([
+  "code_search.search",
+  "code_search.repo_map",
+  "code_search.read_symbol",
+  "code_search.symbol_nav",
+  "git.log",
+  "git.show",
+  "git.blame",
+  "git.branch_diff",
+]);
+const ownIntent: Record<string, ActivationIntent> = {
+  "scrapyard-code-search": "search",
+  "scrapyard-git-workflow": "git",
+  "scrapyard-github": "github",
+  "scrapyard-goal-mode": "goals",
+  "scrapyard-reasoning-assist": "debug",
+  "scrapyard-smart-terminal": "terminal",
+};
+
+function exclusion(name: string, role: AgentRole, signals: Signals, rule?: ActivationRule) {
+  if (signals.some((s) => s.negative && ownIntent[name] === s.intent)) return "negative";
+  if (rule && rule.role !== "any" && rule.role !== role) return "role";
+  if (
+    rule &&
+    rule.intent !== "any" &&
+    !signals.some((s) => s.intent === rule.intent && !s.negative)
+  )
+    return "intent";
+  return undefined;
+}
 const change = z.strictObject({
   kind: z.enum(["plugin", "mcp"]),
   name: z.string(),
@@ -45,6 +87,7 @@ export function integrationOptOuts(store: EventStore, sessionId?: string) {
   return { plugin, mcp };
 }
 export class IntegrationAccess {
+  private readonly reads = new Set<string>();
   private readonly plugins = new Map<string, string[]>();
   constructor(
     private readonly store: EventStore,
@@ -56,6 +99,7 @@ export class IntegrationAccess {
       if (!tool.registered || tool.owners.length !== 1 || !name || !optionalPlugins.has(name))
         continue;
       if (report.issues.some((issue) => issue.target === tool.name)) continue;
+      if (tool.readOnly && localReads.has(tool.name)) this.reads.add(tool.name);
       const owned = this.plugins.get(name) ?? [];
       owned.push(tool.name);
       this.plugins.set(name, owned);
@@ -73,12 +117,99 @@ export class IntegrationAccess {
     }
     return { plugin, mcp, tools };
   }
+  // The role remains the outer bound. Opt-in additions are fixed local read tools only.
+  candidates(
+    sessionId: string | undefined,
+    role: AgentRole,
+    signals: Signals,
+    base: readonly string[],
+    eligible: readonly string[],
+    minimal: boolean,
+  ) {
+    if (!sessionId || minimal) return [...base];
+    const selected = new Set(base);
+    for (const rule of this.store.activationRules(sessionId)) {
+      if (!rule.includeReads || exclusion(rule.plugin, role, signals, rule)) continue;
+      for (const name of this.plugins.get(rule.plugin) ?? [])
+        if (this.reads.has(name) && eligible.includes(name)) selected.add(name);
+    }
+    return eligible.filter((t) => selected.has(t));
+  }
+  evaluate(
+    sessionId: string | undefined,
+    role: AgentRole,
+    signals: Signals,
+    candidates: readonly string[],
+    offered: readonly string[],
+    minimal: boolean,
+  ) {
+    const disabled = this.state(sessionId);
+    const rules = sessionId ? this.store.activationRules(sessionId) : [];
+    const denied = new Set(disabled.tools);
+    const decisions: ActivationTrace["decisions"] = [];
+    for (const [plugin, tools] of this.plugins) {
+      const rule = rules.find((r) => r.plugin === plugin);
+      const blocked = exclusion(plugin, role, signals, rule);
+      if (blocked) for (const name of tools) denied.add(name);
+      const selected = offered.filter((t) => tools.includes(t) && !denied.has(t));
+      const reason = disabled.plugin.has(plugin)
+        ? "disabled"
+        : (blocked ??
+          (selected.length
+            ? "selected"
+            : tools.some((t) => candidates.includes(t))
+              ? minimal
+                ? "minimal"
+                : "limited"
+              : "idle"));
+      decisions.push({ plugin, reason, tools: selected, ...(rule ? { rule } : {}) });
+    }
+    return {
+      denied,
+      trace: { signals, decisions, visible: offered.filter((t) => !denied.has(t)) },
+    };
+  }
   // Both the main scheduler and independent goal verifiers receive this
   // restricted interface. Re-check before execution if a tool was revoked
   // while the model was still producing a response.
-  scoped(bus: PluginBus, scope: ToolScope): ReturnType<ScopeAgentTools> {
-    const scoped = bus.scoped(scope);
-    const denied = () => this.state(scope.sessionId).tools;
+  scoped(
+    bus: PluginBus,
+    scope: ToolScope,
+    signals: Signals = [],
+    eligible?: readonly string[],
+  ): ReturnType<ScopeAgentTools> {
+    const { sessionId, role } = scope;
+    const base = scope.toolNames;
+    const minimal = !!this.store.contextPolicy(sessionId).minimal;
+    const permitted =
+      eligible && base
+        ? bus
+            .scoped({ ...scope, toolNames: eligible })
+            .list()
+            .map((t) => t.name)
+        : undefined;
+    const candidates = () =>
+      permitted && base
+        ? this.candidates(sessionId, role, signals, base, permitted, minimal)
+        : base;
+    const initial = candidates();
+    const scoped = bus.scoped(initial ? { ...scope, toolNames: initial } : scope);
+    const evaluate = (offered: string[] = []) =>
+      this.evaluate(sessionId, role, signals, initial ?? [], offered, minimal);
+    const restricted = evaluate().denied;
+    let visible: Set<string> | undefined;
+    // Never add to the original scope. Re-check revocation and withdrawn opt-ins.
+    const denied = () => {
+      for (const name of evaluate().denied) restricted.add(name);
+      if (initial && permitted) {
+        const current = new Set(candidates());
+        for (const name of initial) if (!current.has(name)) restricted.add(name);
+      }
+      return restricted;
+    };
+    const allowed = (name: string) =>
+      (!visible || visible.has(name)) && scoped.has(name) && !denied().has(name);
+    let previous = "";
     const routed = scoped.list().map((tool) => ({
       name: tool.name,
       group: tool.group,
@@ -87,14 +218,29 @@ export class IntegrationAccess {
       ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
     }));
     return {
+      recordSelection: (offered) => {
+        const disabled = denied();
+        const selected = offered.filter((t) => scoped.has(t.name) && !disabled.has(t.name));
+        visible = new Set(selected.map((t) => t.name));
+        const { trace } = evaluate([...visible]);
+        const key = JSON.stringify(trace);
+        if (previous !== key) {
+          this.store.appendEvent(scope.sessionId, scope.agentRunId, "PLUGIN_ROUTE_EVALUATED", {
+            role: scope.role,
+            trace,
+          });
+          previous = key;
+        }
+        return selected;
+      },
       descriptors() {
         const disabled = denied();
         return disabled.size ? routed.filter((tool) => !disabled.has(tool.name)) : routed;
       },
-      has: (name) => scoped.has(name) && !denied().has(name),
-      isReadOnly: (name) => scoped.isReadOnly(name) && !denied().has(name),
+      has: allowed,
+      isReadOnly: (name) => allowed(name) && scoped.isReadOnly(name),
       execute: async (call, turn) => {
-        if (denied().has(call.name)) throw new Error("Tool disabled in this session");
+        if (!allowed(call.name)) throw new Error("Tool disabled in this session");
         return scoped.execute(call, turn);
       },
     };

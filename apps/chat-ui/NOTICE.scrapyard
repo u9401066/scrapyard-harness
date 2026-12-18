@@ -77,3 +77,6 @@ Scrapyard 0.55.1 modifies HF ChatWindow and src/lib/utils/scroll/{chatScroll.sve
 Scrapyard added chat-to-project review and selected conversation excerpts to
 ScrapyardWorkspace.svelte, ScrapyardPromote.svelte and the paired workspace
 deep links in src/lib/server/scrapyard.ts. These are local Apache-2.0 changes.
+Scrapyard added role- and task-conditioned recipe controls and routing
+evidence to ScrapyardRecipes.svelte and ScrapyardAssembly.svelte. The
+ScrapyardSettings browser tests cover these local Apache-2.0 adaptations.

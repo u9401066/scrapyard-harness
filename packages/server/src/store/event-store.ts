@@ -5,6 +5,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import {
   type AgentRole,
   type AgentRunRecord,
+  activationRulesSchema,
   agentRunSchema,
   type BranchMemory,
   type BranchSessionRequest,
@@ -767,6 +768,17 @@ export class EventStore {
       last ? JSON.parse(String(last.payload_json)) : { profile: "inherit", strong: false },
     );
   }
+  activationRules(sessionId: string) {
+    const row = this.database
+      .prepare(
+        "SELECT payload_json FROM events WHERE session_id=? AND event_type='AGENT_RECIPE_APPLIED' ORDER BY session_seq DESC LIMIT 1",
+      )
+      .get(sessionId);
+    return activationRulesSchema.parse(
+      row ? (JSON.parse(String(row.payload_json)).conditions ?? []) : [],
+    );
+  }
+
   commitRecipe(
     sessionId: string,
     sourceClient: "WEB" | "VSCODE",

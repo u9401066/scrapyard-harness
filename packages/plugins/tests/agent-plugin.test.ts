@@ -1,7 +1,8 @@
-import { promises as fs } from "node:fs";
+import nativeFs, { promises as fs } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AgentPluginLoadError,
   AgentPluginLoader,
@@ -234,6 +235,61 @@ describe("AgentPluginLoader", () => {
       "Read the diff and test report.\nNever read chain-of-thought.",
     );
     expect(activated.instructions).not.toContain("name: review");
+  });
+  it("[skills.lazyload] reads only bounded frontmatter and revalidates the selected file before reading instructions", async () => {
+    const root = await pluginRoot();
+    await writeJson(root, "plugin.json", { $schema: PLUGIN_SCHEMA_ID, name: "lazy" });
+    const file = path.join(root, "skills", "review", "SKILL.md");
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const header = "---\r\nname: review\r\ndescription: 檢查變更\r\n---\r\n";
+    await fs.writeFile(file, header + "x".repeat(1024 * 1024));
+    const registry = new AgentPluginRegistry();
+    const reads = vi.spyOn(nativeFs, "readSync");
+    const files = vi.spyOn(nativeFs, "readFileSync");
+    syncBuiltinESMExports();
+    try {
+      const loaded = new AgentPluginLoader().discoverSkills(root);
+      expect(loaded.diagnostics).toEqual([]);
+      expect(loaded.skills).toMatchObject([{ name: "review", description: "檢查變更" }]);
+      expect(files).not.toHaveBeenCalled();
+      expect(reads.mock.results.reduce((n, r) => n + Number(r.value), 0)).toBe(
+        Buffer.byteLength(header),
+      );
+    } finally {
+      reads.mockRestore();
+      files.mockRestore();
+      syncBuiltinESMExports();
+    }
+    registry.loadPath(root);
+    await fs.writeFile(file, header + "最新內容\n---\n下一段");
+    expect(registry.activateSkill("review").instructions).toBe("最新內容\n---\n下一段");
+    await fs.writeFile(file, header.replace("檢查變更", "不同用途") + "new instructions");
+    expect(() => registry.activateSkill("review")).toThrow("metadata or location changed");
+    const outside = path.join(await pluginRoot(), "outside.md");
+    await fs.writeFile(outside, header + "outside");
+    await fs.unlink(file);
+    await fs.symlink(outside, file);
+    expect(() => registry.activateSkill("review")).toThrow("escapes the plugin root");
+  });
+
+  it("isolates oversized or unterminated skill headers, including a fence beyond the byte limit", async () => {
+    const root = await pluginRoot();
+    for (const [name, tail] of [
+      ["long", "# " + "字".repeat(6000) + "\n---\n"],
+      ["open", ""],
+      ["valid", "---"],
+    ] as const) {
+      const dir = path.join(root, "skills", name);
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(
+        path.join(dir, "SKILL.md"),
+        "---\nname: " + name + "\ndescription: test\n" + tail,
+      );
+    }
+    const loaded = new AgentPluginLoader().discoverSkills(root);
+    expect(loaded.skills.map((s) => s.name)).toEqual(["valid"]);
+    expect(loaded.diagnostics.map((d) => d.code)).toEqual(["invalid-skill", "invalid-skill"]);
+    expect(loaded.diagnostics.every((d) => d.message.includes("16 KiB"))).toBe(true);
   });
 });
 

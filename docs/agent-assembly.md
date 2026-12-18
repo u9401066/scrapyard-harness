@@ -1,5 +1,7 @@
 # Agent 怎麼組起來
 
+v0.57.0 加入[外掛啟動條件和路由實測](plugin-activation.md)。先用角色和任務條件縮小工具集合，也能明確選擇補上本機唯讀工具。下文圖例保留早期版本的驗證基準。
+
 在 Web 側欄開啟「Agent 組裝圖」，或到「工作區設定 → 組裝圖」。配對後也能直接開啟 `/workspaces?view=settings&section=assembly`。只看伺服器目錄即可試算。實際切換工具時需要選擇進行中的專案對話。
 
 ![搜尋外掛與 coder 的工具選擇、離線試驗及控制](images/agent-assembly.png)

@@ -12,6 +12,7 @@ import {
 } from "@scrapyard/protocol";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { activationSignals } from "../agents/activation.js";
 import { minimalTool } from "../agents/tool-router.js";
 import { WorkflowConflictError } from "../errors.js";
 import { inspectAssembly } from "../plugins/assembly.js";
@@ -64,6 +65,40 @@ export function registerIntegrationRoutes(
     const minimal = sessionId && store.contextPolicy(sessionId).minimal;
     const excluded = (t: string) => disabled.tools.has(t) || (minimal && !minimalTool(t));
     const allowed = (tools: string[]) => tools.filter((t) => !excluded(t) && publicId(t));
+    const signals = activationSignals({ objective: objective ?? "", taskTitle: objective ?? "" });
+    const routes = services.multiAgent.modelRoutes();
+    const previews = report.agents.map((a) => {
+      const agent = label(a.name);
+      const route = routes.find((r) => r.agent === a.name);
+      const limit = route ? services.multiAgent.toolLimit(route.route) : undefined;
+      const candidates = integrations.candidates(
+        sessionId,
+        a.role,
+        signals,
+        a.selected.filter(publicId),
+        a.eligible.filter(publicId),
+        !!minimal,
+      );
+      const eligible = allowed(candidates);
+      const { denied } = integrations.evaluate(
+        sessionId,
+        a.role,
+        signals,
+        candidates,
+        eligible,
+        !!minimal,
+      );
+      const offered = eligible.filter((t) => !denied.has(t)).slice(0, limit);
+      const { trace } = integrations.evaluate(
+        sessionId,
+        a.role,
+        signals,
+        candidates,
+        offered,
+        !!minimal,
+      );
+      return { agent, trace };
+    });
     let hooks: WorkspaceIntegrations["hooks"] = [];
     let hookStatus: WorkspaceIntegrations["hookStatus"] = "no-project";
     if (dir) {
@@ -88,18 +123,21 @@ export function registerIntegrationRoutes(
         !(s.source === "project" && s.location.startsWith("agent-plugin://")),
     );
     return {
-      assembly: inspectAssembly(
-        services.agentPlugins,
-        store,
-        new Set(report.plugins.map((p) => p.name).filter(publicId)),
-        new Set(
-          report.tools
-            .filter((t) => t.registered)
-            .map((t) => t.name)
-            .filter(publicId),
+      assembly: {
+        previews,
+        ...inspectAssembly(
+          services.agentPlugins,
+          store,
+          new Set(report.plugins.map((p) => p.name).filter(publicId)),
+          new Set(
+            report.tools
+              .filter((t) => t.registered)
+              .map((t) => t.name)
+              .filter(publicId),
+          ),
+          sessionId,
         ),
-        sessionId,
-      ),
+      },
       sessionId: sessionId ?? null,
       canActivate,
       plugins: report.plugins.map((p) => ({
@@ -113,12 +151,12 @@ export function registerIntegrationRoutes(
             : null,
       })),
       tools: report.tools.map((t) => ({ ...t, name: label(t.name), owners: t.owners.map(label) })),
-      agents: report.agents.map((a) => ({
+      agents: report.agents.map((a, index) => ({
         ...a,
         name: label(a.name),
         ...(a.provider ? { provider: label(a.provider) } : {}),
         eligible: allowed(a.eligible),
-        selected: allowed(a.selected),
+        selected: previews[index]!.trace.visible,
         blocked: [
           ...a.blocked.map((b) => ({ ...b, name: label(b.name) })),
           ...a.eligible
@@ -131,7 +169,7 @@ export function registerIntegrationRoutes(
         owner: issue.owner === null ? null : label(issue.owner),
         target: visibleServer(issue.target) ? issue.target : "(hidden)",
       })),
-      modelRoutes: services.multiAgent.modelRoutes().map(({ agent, route, model, fallback }) => ({
+      modelRoutes: routes.map(({ agent, route, model, fallback }) => ({
         agent: label(agent),
         route: label(route),
         model: modelLabel(model),

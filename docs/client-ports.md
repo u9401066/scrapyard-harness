@@ -163,6 +163,8 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 
 ## Agent 組裝圖
 
+[啟動條件與執行證據](plugin-activation.md)由 `recipes.conditions` 保護，包含設定角色和任務、檢視生效差異、取消或還原草稿、分開顯示預覽與最近送模工具。伺服器以 `recipes.activation`、`recipes.reads`、`assembly.limit` 核對權限、選用上限和重啟。
+
 [桌面、深色與行動版圖解](agent-assembly.md)。`assembly.graph` 覆蓋未知元件、動態連線、角色與核准後更新，`assembly.compare` 覆蓋無寫入試算，`assembly.probe` 核對圖中離線搜尋資料。窄螢幕用雙欄清單和可返回的詳情。仍待補每個外掛的配對任務與逐個驗證員的獨立統計。
 
 ## v0.35.0 專案配方

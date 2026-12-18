@@ -36,11 +36,11 @@ const webRules: [RegExp, string][] = [
   ],
   [
     /ScrapyardRecipes|(?:protocol\/src|server\/src\/http)\/(?:recipes|integration-guard)/,
-    "recipes.web recipes.stale",
+    "recipes.web recipes.stale recipes.conditions",
   ],
   [
     /ScrapyardAssembly|pluginKinds|assembly-fixture/,
-    "recipes.web assembly.graph assembly.compare settings.plugins",
+    "recipes.web recipes.conditions assembly.graph assembly.compare settings.plugins",
   ],
   [/ScrapyardLab|context-fixture/, "assembly.compare lab.compare"],
   [
@@ -164,6 +164,11 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     smokeOnly ||
     milestone ||
     paths.some((path) => !/\.(?:md|txt|png|jpg|svg)$/i.test(path) || path.startsWith("plugins/"));
+  if (
+    milestone ||
+    paths.some((p) => /model\/(retry-after|openai|openai-agent)\.ts$|http\/app\.ts$/.test(p))
+  )
+    tests.add("packages/server/tests/retry-after.test.ts");
   if (smoke) {
     for (const test of smokeTests) tests.add(test);
     device = true;
@@ -171,7 +176,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     milestone ||
     paths.some((path) =>
-      /^(?:packages\/kernel\/src\/|packages\/server\/(?:src\/(?:agents\/(?:multi-agent|tool-router)|goals\/service|plugins\/lsp-verify|model\/(?:openai-agent|router|types))|tests\/live-rename)\.ts$|docs\/evidence\/.*\.jsonl$|scripts\/(?:evidence\.test|failure-evidence|rename-score)\.mts$)/.test(
+      /^(?:packages\/kernel\/src\/|packages\/server\/(?:src\/(?:agents\/(?:multi-agent|activation|tool-router)|goals\/service|plugins\/lsp-verify|model\/(?:openai-agent|router|types))|tests\/live-rename)\.ts$|docs\/evidence\/.*\.jsonl$|scripts\/(?:evidence\.test|failure-evidence|rename-score)\.mts$)/.test(
         path,
       ),
     )
@@ -256,7 +261,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     allPorts ||
     paths.some((path) =>
-      /packages\/(server\/src\/(http\/(integrations|web-access|app|openai-gateway)|services|plugins\/(integration-access|capabilities|assembly)|agents\/multi-agent|goals\/service|mcp\/hub|skills\/runtime|hooks|store\/event-store|workflow\/engine)|protocol\/src\/index)\.ts$|workspaces\/api\//.test(
+      /packages\/(server\/src\/(http\/(integrations|web-access|app|openai-gateway)|services|plugins\/(integration-access|capabilities|assembly)|agents\/(multi-agent|activation|tool-router)|goals\/service|mcp\/hub|skills\/runtime|hooks|store\/event-store|workflow\/engine)|protocol\/src\/index)\.ts$|workspaces\/api\//.test(
         path,
       ),
     )
@@ -399,6 +404,14 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     }
     const devicePath = /^apps\/chat-ui\/(tests\/|src\/(scrapyard|lib\/server)\/)/.test(path);
     if (devicePath) device = true;
+    if (
+      /agents\/(?:activation|tool-router)|plugins\/integration-access|client\/src\/presentation|ScrapyardSettings|http\/integrations/.test(
+        path,
+      )
+    ) {
+      flows.add("recipes.conditions");
+      flows.add("assembly.graph");
+    }
     const web = webRules.find(([pattern]) => pattern.test(path));
     if (web) for (const id of web[1].split(" ")) flows.add(id);
     else if (path.startsWith("apps/chat-ui/src/") && !devicePath) flows.add("chat.live");

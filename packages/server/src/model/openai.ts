@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ILlamaContextEngine } from "../context/llama.js";
 import { ModelError } from "../errors.js";
 import { remapGeneration } from "../workflow/plan.js";
+import { fetchCompletion } from "./retry-after.js";
 import type { PlanGeneration, PlanningModel } from "./types.js";
 
 const MAX_REPAIR_ATTEMPTS = 2;
@@ -107,7 +108,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
     for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
       let response: Response;
       try {
-        response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+        response = await fetchCompletion(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
           method: "POST",
           headers: {
             authorization: `Bearer ${this.apiKey}`,

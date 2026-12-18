@@ -14,6 +14,7 @@ import {
   encodeContext,
 } from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
+import { retryAfterMs, retryWindowMs } from "./retry-after.js";
 import type {
   AgentModel,
   AgentStepGeneration,
@@ -354,6 +355,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     signal?: AbortSignal,
   ): Promise<DecodedCompletion> {
     const maxTransientAttempts = 3;
+    const retryDeadline = Date.now() + Math.min(this.timeoutSeconds * 1000, retryWindowMs);
     let lastError: Error | null = null;
     for (let attempt = 0; attempt < maxTransientAttempts; attempt += 1) {
       if (signal?.aborted) {
@@ -388,29 +390,41 @@ export class OpenAICompatibleAgentModel implements AgentModel {
           throw new ModelError(`agent model request was aborted: ${errorMessage(error)}`);
         }
         lastError = new ModelError(`agent model request failed: ${errorMessage(error)}`);
-        if (attempt < maxTransientAttempts - 1) {
+        if (attempt < maxTransientAttempts - 1 && Date.now() + 200 * 2 ** attempt < retryDeadline) {
           await sleepWithAbort(200 * 2 ** attempt, signal);
           continue;
         }
         throw lastError;
       }
       if (!response.ok) {
-        unregisterAbort?.();
-        const bodyText = await response.text();
-        checkContextOverflow(response.status, bodyText);
-        lastError = new ModelError(
-          `agent model request failed with HTTP ${response.status}: ${bodyText}`,
-        );
-        const isTransient =
-          response.status === 429 ||
-          response.status === 502 ||
-          response.status === 503 ||
-          response.status === 504;
-        if (isTransient && attempt < maxTransientAttempts - 1) {
-          await sleepWithAbort(200 * 2 ** attempt, signal);
-          continue;
+        try {
+          const bodyText = await response.text();
+          checkContextOverflow(response.status, bodyText);
+          lastError = new ModelError(
+            `agent model request failed with HTTP ${response.status}: ${bodyText}`,
+          );
+          const isTransient =
+            response.status === 429 ||
+            response.status === 502 ||
+            response.status === 503 ||
+            response.status === 504;
+          const wait = Math.max(200 * 2 ** attempt, retryAfterMs(response) ?? 0);
+          if (
+            isTransient &&
+            attempt < maxTransientAttempts - 1 &&
+            Date.now() + wait < retryDeadline
+          ) {
+            await sleepWithAbort(wait, combinedSignal);
+            continue;
+          }
+          throw lastError;
+        } catch (error) {
+          if (localAbort.signal.aborted && localAbort.signal.reason === "answer_now")
+            return { choices: [{ message: { content: null } }], interruptedForAnswerNow: true };
+          throw error;
+        } finally {
+          unregisterAbort?.();
         }
-        throw lastError;
       }
       const contentType = response.headers.get("content-type") ?? "";
       if (this.streaming || contentType.includes("text/event-stream")) {

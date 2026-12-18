@@ -272,7 +272,8 @@ export function createServices(
     registerGithubPlugin(pluginBus, github);
   }
   // Resolve the inventory on use, after the goal plugin itself has registered.
-  const scopeAgentTools: ScopeAgentTools = (scope) => integrations.scoped(pluginBus, scope);
+  const scopeAgentTools: ScopeAgentTools = (scope, signals, eligible) =>
+    integrations.scoped(pluginBus, scope, signals, eligible);
   const goals = agentPlugins.get("scrapyard-goal-mode")
     ? new LivingGoalService(
         store,

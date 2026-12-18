@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { chatAttachmentsSchema } from "./attachments.js";
-import { executionProfileSchema } from "./recipes.js";
+import { activationTraceSchema, executionProfileSchema } from "./recipes.js";
 import type { QueuedPrompt, SessionControlState } from "./tools/controls.js";
 import type { SubGoal } from "./tools/goals.js";
 
@@ -23,7 +23,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.56.0" as const;
+export const HARNESS_VERSION = "0.57.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -64,6 +64,7 @@ export const eventTypeSchema = z.enum([
   "AGENT_RECIPE_SAVED",
   "AGENT_RECIPE_DELETED",
   "AGENT_RECIPE_APPLIED",
+  "PLUGIN_ROUTE_EVALUATED",
   "WORK_AGENT_COMPOSED",
   "REVIEW_COMMENTED",
   "SESSION_CHAT",
@@ -962,6 +963,18 @@ export const integrationActionSchema = z.discriminatedUnion("action", [
 export type IntegrationAction = z.infer<typeof integrationActionSchema>;
 const tally = z.number().int().nonnegative();
 export const assemblySchema = z.strictObject({
+  previews: z
+    .array(z.strictObject({ agent: integrationName, trace: activationTraceSchema }))
+    .optional(),
+  recent: z
+    .array(
+      z.strictObject({
+        role: agentRoleSchema,
+        seq: z.int().positive(),
+        trace: activationTraceSchema,
+      }),
+    )
+    .optional(),
   blocks: z.array(
     z.strictObject({
       name: integrationName,

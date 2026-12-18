@@ -21,8 +21,65 @@ const title = z
   .regex(/^[\p{L}\p{N} _.-]+$/u);
 const revision = z.string().regex(/^[0-9a-f]{64}$/);
 const id = z.string().uuid();
+export const activationIntentSchema = z.enum([
+  "search",
+  "change",
+  "verify",
+  "debug",
+  "git",
+  "github",
+  "goals",
+  "terminal",
+  "mcp",
+]);
+export type ActivationIntent = z.infer<typeof activationIntentSchema>;
+export const discoveryPlugins = ["scrapyard-code-search", "scrapyard-git-workflow"] as const;
+export const activationRuleSchema = z
+  .strictObject({
+    plugin: key,
+    role: z.enum(["any", "coder", "explorer", "verifier", "custom", "orchestrator"]),
+    intent: activationIntentSchema.or(z.literal("any")),
+    includeReads: z.literal(true).optional(),
+  })
+  .refine(
+    (r) => !r.includeReads || (r.intent !== "any" && discoveryPlugins.some((p) => p === r.plugin)),
+  );
+export type ActivationRule = z.infer<typeof activationRuleSchema>;
+export const activationRulesSchema = z
+  .array(activationRuleSchema)
+  .max(128)
+  .refine((rules) => new Set(rules.map((r) => r.plugin)).size === rules.length);
+export const activationTraceSchema = z.strictObject({
+  visible: names,
+  signals: z.array(
+    z.strictObject({
+      intent: activationIntentSchema,
+      source: z.enum(["objective", "task", "steering"]),
+      negative: z.boolean(),
+    }),
+  ),
+  decisions: z.array(
+    z.strictObject({
+      plugin: key,
+      rule: activationRuleSchema.optional(),
+      reason: z.enum([
+        "selected",
+        "idle",
+        "disabled",
+        "role",
+        "intent",
+        "negative",
+        "minimal",
+        "limited",
+      ]),
+      tools: names,
+    }),
+  ),
+});
+export type ActivationTrace = z.infer<typeof activationTraceSchema>;
 export const recipeSpecSchema = z.strictObject({
   disabled: names,
+  conditions: activationRulesSchema.optional(),
   strategy: contextPolicySchema.shape.strategy.unwrap().or(z.literal("inherit")),
   minimal: z.boolean(),
   editor: contextPolicySchema.shape.editor.unwrap(),

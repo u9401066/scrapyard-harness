@@ -1,5 +1,17 @@
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { parse } from "yaml";
 import { z } from "zod";
 
@@ -424,13 +436,19 @@ export class AgentPluginRegistry {
       if (!skill) {
         continue;
       }
-      const content = readFileSync(skill.skillPath, "utf8");
-      return {
-        name: skill.name,
-        description: skill.description,
-        plugin: plugin.manifest.name,
-        instructions: markdownBody(content),
-      };
+      return withSkill(plugin.root, skill.name, (current, fd) => {
+        if (
+          current.skillPath !== skill.skillPath ||
+          !isDeepStrictEqual(current.frontmatter, skill.frontmatter)
+        )
+          throw new Error("Skill metadata or location changed since discovery");
+        return {
+          name: skill.name,
+          description: skill.description,
+          plugin: plugin.manifest.name,
+          instructions: readFileSync(fd, "utf8").trim(),
+        };
+      });
     }
     throw new Error(`agent skill ${JSON.stringify(name)} is not installed`);
   }
@@ -581,26 +599,7 @@ export class AgentPluginLoader {
         continue;
       }
       try {
-        const resolvedSkill = containedFile(root, path.relative(root, skillPath));
-        if (!statSync(resolvedSkill).isFile()) {
-          throw new Error("SKILL.md must resolve to a regular file");
-        }
-        const content = readFileSync(resolvedSkill, "utf8");
-        const parsedFrontmatter = markdownFrontmatter(content);
-        const parsed = skillFrontmatterSchema.safeParse(parsedFrontmatter);
-        if (!parsed.success) {
-          throw new Error(parsed.error.message);
-        }
-        if (parsed.data.name !== entry.name) {
-          throw new Error("skill name must match its parent directory");
-        }
-        skills.push({
-          name: parsed.data.name,
-          description: parsed.data.description,
-          directory: path.dirname(resolvedSkill),
-          skillPath: resolvedSkill,
-          frontmatter: parsed.data,
-        });
+        skills.push(withSkill(root, entry.name, (skill) => skill));
       } catch (error) {
         diagnostics.push({
           severity: "error",
@@ -743,13 +742,63 @@ export class AgentPluginLoader {
   }
 }
 
+const maxSkillHeaderBytes = 16 * 1024;
+
+// Even a short skill must not expose any instruction bytes during discovery.
+// Leave the descriptor immediately after the closing fence for activation.
+function readSkillHeader(fd: number, size: number): SkillFrontmatter {
+  const bytes = Buffer.allocUnsafe(Math.min(size, maxSkillHeaderBytes));
+  let line = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    if (readSync(fd, bytes, i, 1, null) !== 1) throw new Error("SKILL.md changed during discovery");
+    if (bytes[i] !== 10 && i + 1 !== size) continue;
+    const fence = /^---[ \t]*\r?\n?$/.test(bytes.toString("utf8", line, i + 1));
+    if (line === 0 && !fence) throw new Error("SKILL.md requires YAML frontmatter");
+    if (line > 0 && fence)
+      return skillFrontmatterSchema.parse(markdownFrontmatter(bytes.toString("utf8", 0, i + 1)));
+    line = i + 1;
+  }
+  throw new Error("SKILL.md frontmatter must end within 16 KiB");
+}
+
+function withSkill<T>(root: string, name: string, use: (skill: LoadedSkill, fd: number) => T): T {
+  const relative = path.join("skills", name, "SKILL.md");
+  const skillPath = containedFile(root, relative);
+  const expected = statSync(skillPath);
+  if (!expected.isFile()) throw new Error("SKILL.md must resolve to a regular file");
+  const fd = openSync(skillPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const actual = fstatSync(fd);
+    if (
+      actual.dev !== expected.dev ||
+      actual.ino !== expected.ino ||
+      containedFile(root, relative) !== skillPath
+    )
+      throw new Error("SKILL.md changed during discovery");
+    const frontmatter = readSkillHeader(fd, actual.size);
+    if (frontmatter.name !== name) throw new Error("skill name must match its parent directory");
+    return use(
+      {
+        name,
+        description: frontmatter.description,
+        directory: path.dirname(skillPath),
+        skillPath,
+        frontmatter,
+      },
+      fd,
+    );
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function markdownBody(content: string): string {
-  const match = content.match(/^---\s*\n[\s\S]*?\n---\s*\n?([\s\S]*)$/);
+  const match = content.match(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/);
   return match?.[1]?.trim() ?? content.trim();
 }
 
 export function markdownFrontmatter(content: string): Record<string, unknown> {
-  const match = content.match(/^---\s*\n([\s\S]*?)\n---\s*\n?/);
+  const match = content.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
   if (!match?.[1]) {
     throw new Error("SKILL.md requires YAML frontmatter");
   }

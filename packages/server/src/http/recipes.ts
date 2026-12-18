@@ -44,7 +44,9 @@ function project(services: Services, sessionId: string): RecipeBook {
     minimalTools,
   ]);
   const policy = store.contextPolicy(sessionId);
+  const conditions = store.activationRules(sessionId);
   const current = {
+    ...(conditions.length ? { conditions } : {}),
     disabled: controls.filter((c) => disabled.plugin.has(c.name)).map((c) => c.name),
     profile: policy.profile,
     strategy: policy.strategy ?? "inherit",
@@ -123,13 +125,27 @@ export function recipes(
         book.items.length >= 24
       )
         throw new WorkflowConflictError("請使用不同的簡短名稱。每個專案最多可保留 24 個配方。");
-      if (input.spec.disabled.some((name) => !book.controls.some((c) => c.name === name)))
+      if (
+        [...input.spec.disabled, ...(input.spec.conditions ?? []).map((r) => r.plugin)].some(
+          (name) => !book.controls.some((c) => c.name === name),
+        )
+      )
         throw stale();
       const payload = savedRecipeSchema.parse({
         id: randomUUID(),
         title,
         catalog: book.catalog,
-        spec: { ...input.spec, disabled: [...input.spec.disabled].sort() },
+        spec: {
+          ...input.spec,
+          disabled: [...input.spec.disabled].sort(),
+          ...(input.spec.conditions
+            ? {
+                conditions: input.spec.conditions
+                  .slice()
+                  .sort((a, b) => a.plugin.localeCompare(b.plugin)),
+              }
+            : {}),
+        },
       });
       return [{ type: "AGENT_RECIPE_SAVED", payload }];
     }
@@ -170,12 +186,14 @@ export function recipes(
       book.current.editor !== spec.editor ||
       book.current.minimal !== spec.minimal ||
       book.current.strategy !== spec.strategy;
-    if (!events.length && !policyChanged) return composition;
+    const rulesChanged =
+      JSON.stringify(book.current.conditions ?? []) !== JSON.stringify(spec.conditions ?? []);
+    if (!events.length && !policyChanged && !rulesChanged) return composition;
     return [
       ...composition,
       ...events,
       ...(policyChanged ? [{ type: "CONTEXT_POLICY_CHANGED" as const, payload: next }] : []),
-      { type: "AGENT_RECIPE_APPLIED", payload: { id: item.id } },
+      { type: "AGENT_RECIPE_APPLIED", payload: { id: item.id, conditions: spec.conditions ?? [] } },
     ];
   });
   return project(services, sessionId);

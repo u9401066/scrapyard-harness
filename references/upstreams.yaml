@@ -550,6 +550,60 @@ references:
         difference: 未實作 Pi 的工作階段樹切換摘要及外部壓縮掛鉤
         acceptance: 切換分支後能依來源重建摘要，驗證來源可見性、取消、回滾及耗用上限
         closed_by: pi.tree
+  - name: OpenCode agent permissions and lifecycle
+    repository: https://github.com/anomalyco/opencode
+    revision: af61279cc079a90a911258eea4d20790a4ad2ac7
+    license: MIT
+    source_policy: public-reference-only-no-copy
+    extraction_scope: [角色與工具分層、事件篩選、模型工具限制、供應者重試等待]
+    current_adaptation:
+      - packages/server/src/agents/activation.ts
+      - packages/server/src/agents/tool-router.ts
+      - packages/server/src/agents/multi-agent.ts
+      - packages/server/src/goals/service.ts
+      - packages/server/src/plugins/integration-access.ts
+      - packages/server/src/plugins/assembly.ts
+      - packages/server/src/http/integrations.ts
+      - packages/server/src/http/recipes.ts
+      - packages/server/src/model/retry-after.ts
+      - packages/server/src/model/openai-agent.ts
+      - packages/server/src/model/openai.ts
+      - packages/server/src/http/app.ts
+      - packages/protocol/src/recipes.ts
+      - packages/client/src/presentation.ts
+      - apps/chat-ui/src/lib/components/ScrapyardAssembly.svelte
+      - apps/chat-ui/src/lib/components/ScrapyardRecipes.svelte
+      - docs/plugin-activation.md
+    contract:
+      input: 主機安裝目錄、角色、目標、當前步驟、指引、經確認的會話配方與模型限制
+      output: 有效工具清單、條件結果與最後一次送模的分類證據。限流重送共用等待規則
+      roles: 已配對者或受信任的 IDE 核准配方，排程器與目標驗證員共用執行前檢查
+      permissions: 不從任務安裝或執行外掛。額外候選僅限角色既有的本機唯讀搜尋與 Git 工具，停用和必要核准優先
+    capabilities:
+      activation.routing:
+        upstream: 角色、模型及工具策略共同決定可用集合，依條件分派生命週期事件
+        retained: 本地另以中英文規則與配方判斷候選，分開模型收到的清單及真實工具結果，支援撤回與重啟
+        tests:
+          [
+            routing.conditions,
+            recipes.activation,
+            recipes.reads,
+            assembly.limit,
+            recipes.conditions,
+            integrations.plugins,
+            integrations.goals,
+          ]
+      activation.retry:
+        upstream: 依伺服器建議和有限次數等待重試
+        retained: HTTP 429 與 503 在明確指定等待時間時才讓聊天和規劃重送，執行保留有界退避
+        tests: [model.backoff, model.wait]
+    gaps:
+      activation.install:
+        difference: 只控制已載入的受信任工具，缺跨版本試載和回復
+        acceptance: 本機套件內容釘選、權限差異可審查，試載失敗保留舊版，進行中的工作來源不漂移
+      activation.wait:
+        difference: 等待能被傳入的中止訊號取消，尚無三條路徑共用的取消介面或重試倒數
+        acceptance: Web 和 IDE 看見同一則等待條件及剩餘時間，跨裝置取消後沒有後續請求
   - name: OpenCode command palette
     repository: https://github.com/anomalyco/opencode
     revision: ce279199f8c63c2717e5c9b88089935b88d37b9a
@@ -852,7 +906,7 @@ references:
       skills.lazy:
         upstream: 技能探索和漸進揭露
         retained: 只在啟用時提供選中技能的正文，無效技能不妨礙其他元件
-        tests: [skills.activate, skills.isolate]
+        tests: [skills.activate, skills.isolate, skills.lazyload]
     gaps:
       skills.global:
         difference: 專案與已安裝的外掛優先，未探索任意全域技能路徑

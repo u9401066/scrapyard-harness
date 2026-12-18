@@ -912,6 +912,11 @@ export class MultiAgentScheduler {
   strongCoderAvailable() {
     return this.model instanceof RoutedAgentModel && this.model.hasRoute("coder_strong");
   }
+  toolLimit(route: string) {
+    return this.model instanceof RoutedAgentModel
+      ? this.model.profileForRoute(route)?.maxTools
+      : undefined;
+  }
   modelRoutes() {
     return this.definitions.list().map((definition) => ({
       agent: definition.name,
@@ -1493,7 +1498,7 @@ export class MultiAgentScheduler {
       groups: definition.toolGroups,
       toolNames: routedToolNames,
     };
-    const tools = this.scopeAgentTools(scope);
+    const tools = this.scopeAgentTools(scope, routeDecision.signals, definition.toolNames);
     const manifestOverrides = await loadRuntimeManifestOverrides(worktreePath);
     const routeProfile =
       this.model instanceof RoutedAgentModel
@@ -1655,11 +1660,12 @@ export class MultiAgentScheduler {
         const generate = async (emergency: boolean) => {
           const candidate = await context.prepare(input, selected, emergency);
           stepSignal?.throwIfAborted();
+          const submitted = tools.recordSelection(selected);
           context.delivered(candidate);
           return this.model.step(
             definition,
             candidate,
-            visible,
+            submitted,
             stepSignal,
             ({ kind, attempt, limit }) => {
               this.store.appendEvent(session.id, runId, "MODEL_RESPONSE_REJECTED", {

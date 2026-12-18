@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared by the Chat UI workspace and the VS Code extension.
-import type { RecipeBook, RecipeSpec } from "@scrapyard/protocol";
+import type { ActivationRule, ActivationTrace, RecipeBook, RecipeSpec } from "@scrapyard/protocol";
 export const chatLabels = {
   pending: "待核准",
   rename: "重新命名",
@@ -102,6 +102,52 @@ export const recipeLabels = {
   },
   profile: { balanced: "平衡", compact: "優先縮減", preserve: "保留細節" },
 } as const;
+export const activationLabels = {
+  role: {
+    any: "不限角色",
+    coder: "實作",
+    explorer: "探索",
+    verifier: "驗證",
+    orchestrator: "主 Agent",
+    custom: "自訂角色",
+  },
+  intent: {
+    any: "不限任務",
+    search: "搜尋定位",
+    change: "程式修改",
+    verify: "測試審查",
+    debug: "除錯分析",
+    git: "Git 歷史",
+    github: "GitHub 協作",
+    goals: "子目標",
+    terminal: "互動終端",
+    mcp: "MCP 檢索",
+  },
+  reason: {
+    selected: "已選用",
+    disabled: "對話已停用",
+    negative: "指令排除",
+    role: "角色不符",
+    intent: "任務條件未命中",
+    idle: "路由未選用",
+    minimal: "精簡模式已排除",
+    limited: "受階段或模型上限限制",
+  },
+  source: { objective: "目標", task: "步驟", steering: "指引" },
+} as const satisfies {
+  role: Record<ActivationRule["role"], string>;
+  intent: Record<ActivationRule["intent"], string>;
+  reason: Record<ActivationTrace["decisions"][number]["reason"], string>;
+  source: Record<ActivationTrace["signals"][number]["source"], string>;
+};
+export function activationLabel(rule?: ActivationRule) {
+  return rule
+    ? activationLabels.role[rule.role] +
+        " · " +
+        activationLabels.intent[rule.intent] +
+        (rule.includeReads ? " · 加入唯讀工具" : "")
+    : "自動路由";
+}
 export function compareRecipe(book: RecipeBook, target: RecipeSpec) {
   const from = book.current;
   const changes: string[] = [];
@@ -112,6 +158,11 @@ export function compareRecipe(book: RecipeBook, target: RecipeSpec) {
   for (const c of book.controls)
     if (from.disabled.includes(c.name) !== target.disabled.includes(c.name))
       changes.push((target.disabled.includes(c.name) ? "停用 " : "啟用 ") + c.name);
+  for (const c of book.controls) {
+    const before = activationLabel(from.conditions?.find((r) => r.plugin === c.name));
+    const after = activationLabel(target.conditions?.find((r) => r.plugin === c.name));
+    if (before !== after) changes.push(c.name + " 啟動條件 " + before + " → " + after);
+  }
   if (from.minimal !== target.minimal)
     changes.push(target.minimal ? "啟用精簡工具" : "關閉精簡工具");
   if (from.strategy !== target.strategy)

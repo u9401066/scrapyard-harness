@@ -1,5 +1,6 @@
 <!-- Scrapyard Harness • Apache-2.0 -->
 <script lang="ts">
+	import { activationLabel, activationLabels } from "@scrapyard/client/presentation";
 	import { tick } from "svelte";
 	import type { WorkspaceIntegrations, IntegrationAction } from "@scrapyard/protocol";
 	import type { SettingsSection } from "./ScrapyardSettings.svelte";
@@ -72,12 +73,17 @@
 			data.agents.find((a) => a.role === "coder") ??
 			data.agents[0]
 	);
+	const previewTrace = $derived(
+		data.assembly?.previews?.find((p) => p.agent === agent?.name)?.trace
+	);
+	const recent = $derived(data.assembly?.recent?.find((p) => p.role === agent?.role));
 	const route = $derived(data.modelRoutes.find((m) => m.agent === agent?.name));
 	const attempts = $derived(data.assembly?.attempts.filter((a) => a.role === agent?.role) ?? []);
 	const blocks = $derived.by(() => {
 		const result = (data.assembly?.blocks ?? []).map((block) => {
 			const name = block.name;
 			const control = data.pluginControls.find((c) => c.name === name);
+			const reasonLabel = previewTrace?.decisions.find((d) => d.plugin === name)?.reason;
 			const plugin = data.plugins.find((p) => p.name === name);
 			const tools = data.tools
 				.filter((t) => t.owners.includes(name))
@@ -124,6 +130,7 @@
 			return {
 				...block,
 				...info,
+				reasonLabel,
 				control,
 				plugin,
 				tools,
@@ -259,9 +266,11 @@
 					<span class="text"
 						><b>{b.label}</b>
 						<small
-							>{status[b.state]}{b.picked
+							>{b.reasonLabel && b.reasonLabel !== "idle" && b.state === "available"
+								? activationLabels.reason[b.reasonLabel]
+								: status[b.state]}{b.picked
 								? " · " + b.picked + " 項"
-								: b.state === "available"
+								: b.state === "available" && (!b.reasonLabel || b.reasonLabel === "idle")
 									? " · " + b.eligible + " 項"
 									: ""}</small
 						></span
@@ -318,6 +327,20 @@
 			</div>
 			<button type="submit" disabled={busy}><Route />預覽路由</button>
 		</form>
+		{#if previewTrace}
+			<div class="signals">
+				<b>任務判斷</b>
+				{#each previewTrace.signals as s}<span class:excluded={s.negative}
+						>{activationLabels.source[s.source]} · {s.negative ? "排除 " : ""}{activationLabels
+							.intent[s.intent]}</span
+					>
+				{:else}<small>使用角色預設路由</small>{/each}
+				{#if recent}<details>
+						<summary>最近一次送模 · {recent.trace.visible.length} 項工具</summary>
+						<p>同一角色最近一次模型請求的工具清單。工具是否執行請看呼叫紀錄。</p>
+						<p>{recent.trace.visible.join("、") || "未提供工具"}</p>
+					</details>{/if}
+			</div>{/if}
 		<div class="stage">
 			<div class="board">
 				<div class="bar">
@@ -384,6 +407,9 @@
 			</div>
 			{#if selected}
 				{@const b = selected}
+				{@const decision = previewTrace?.decisions.find((d) => d.plugin === b.name)}
+				{@const actual = recent?.trace.decisions.find((d) => d.plugin === b.name)}
+
 				{@const Icon = b.icon}
 				<aside tabindex="-1" aria-label="外掛詳情" bind:this={detail}>
 					<button class="back" onclick={() => graph?.scrollIntoView({ block: "start" })}
@@ -399,6 +425,21 @@
 					<div class="tags">
 						{#each b.interfaces as type}<span>{types[type]}</span>{/each}
 					</div>
+					{#if decision}
+						<div class="condition">
+							<b>啟動條件 · {activationLabel(decision.rule)}</b>
+							<p>
+								預覽 · {activationLabels.reason[decision.reason]}{decision.tools.length
+									? " · " + decision.tools.length + " 項工具"
+									: ""}
+							</p>
+							{#if actual}<p>
+									最近送模 · {activationLabels.reason[actual.reason]}{actual.tools.length
+										? " · " + actual.tools.join("、")
+										: ""}
+								</p>{/if}
+						</div>
+					{/if}
 					{#if b.agents.length}<p>提供 {b.agents.map((a) => a.name).join("、")} 角色</p>{/if}
 					{#if b.name === agent.provider}<p class="source"><Check />定義目前角色</p>{/if}
 					{#if b.control}
@@ -472,6 +513,44 @@
 </div>
 
 <style>
+	.signals {
+		margin: 0 0 14px;
+		font-size: 12px;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex-wrap: wrap;
+		color: var(--sy-muted);
+	}
+	.signals span,
+	.condition {
+		background: color-mix(in srgb, var(--sy-accent) 8%, var(--sy-canvas));
+		color: var(--sy-accent);
+		border-radius: 8px;
+		padding: 4px 8px;
+	}
+	.signals .excluded {
+		color: var(--sy-error);
+	}
+	.signals details {
+		margin-left: auto;
+		max-width: 100%;
+		overflow-wrap: anywhere;
+	}
+	.signals details[open] {
+		width: 100%;
+	}
+	.signals summary {
+		cursor: pointer;
+		color: var(--sy-accent);
+	}
+	.condition {
+		font-size: 13px;
+		padding: 10px 12px;
+		line-height: 1.6;
+		margin: 10px 0;
+		overflow-wrap: anywhere;
+	}
 	.actions {
 		display: flex;
 		gap: 6px;

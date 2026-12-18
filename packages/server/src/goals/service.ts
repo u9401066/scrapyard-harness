@@ -16,12 +16,14 @@ import type {
   SetGoalsRequest,
   SubGoal,
 } from "@scrapyard/protocol";
+import { activationSignals } from "../agents/activation.js";
 import type { AgentDefinitionRegistry } from "../agents/definitions.js";
 import { minimalTool } from "../agents/tool-router.js";
 import type { InteractiveApprovalGate } from "../approvals/gate.js";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import type { StructuralDiffService } from "../code-review/structural-diff.js";
 import { WorkflowConflictError } from "../errors.js";
+import { RoutedAgentModel } from "../model/router.js";
 import type { AgentModel, AgentStepGeneration } from "../model/types.js";
 import type { ScopeAgentTools } from "../plugins/integration-access.js";
 import type { EventStore } from "../store/event-store.js";
@@ -712,16 +714,25 @@ export class LivingGoalService {
         ? definition.toolNames.filter(minimalTool)
         : definition.toolNames,
     };
-    const tools = this.scopeAgentTools(scope);
+    const tools = this.scopeAgentTools(
+      scope,
+      activationSignals({ objective: goal.title, taskTitle: goal.title }),
+    );
 
     const usage = { promptTokens: 0, cachedTokens: 0, completionTokens: 0 };
     const started = performance.now();
     const stepModel: StepModel = {
       next: async (turn, stepSignal) => {
+        const limit =
+          this.model instanceof RoutedAgentModel
+            ? this.model.profileForRoute(definition.modelRoute)?.maxTools
+            : undefined;
+        const selected = tools.descriptors().slice(0, limit);
+        const submitted = tools.recordSelection(selected);
         const generation = (await this.model.step(
           definition,
           turn,
-          tools.descriptors(),
+          submitted,
           stepSignal,
           ({ kind, attempt, limit }) => {
             this.store.appendEvent(sessionId, runId, "MODEL_RESPONSE_REJECTED", {

@@ -73,3 +73,60 @@ describe("rename intent", () => {
     ).not.toContain("lsp_refactor");
   });
 });
+
+it("[routing.conditions] separates instructions, denials, verification and read versus write requests", () => {
+  const router = new ToolRouter();
+  const route = (
+    message: string,
+    extra: Partial<ReturnType<typeof input>> & { verification?: string; steering?: string[] } = {},
+  ) =>
+    router.routeDeterministic({
+      ...input(message),
+      githubEnabled: true,
+      hasMcpServers: true,
+      ...extra,
+    });
+  for (const text of [
+    "請不要使用 GitHub，僅解釋",
+    "Do not use MCP or GitHub",
+    "Example: `git log` and `mcp.call`",
+    "Explain git diff without changes",
+    "Do not refactor",
+    "請說明 `move` 的用法",
+    "範例：GitHub PR",
+    "「重構、MCP、GitHub」",
+    "\x60\x60\x60ts\nmove(); // GitHub\n\x60\x60\x60",
+    "一般需求\n\n驗收條件\nGitHub PR",
+  ]) {
+    expect(route(text).activatedBundles, text).toEqual([]);
+  }
+  expect(
+    route("修正錯誤", { verification: "GitHub PR, git blame, MCP, move" }).activatedBundles,
+  ).toEqual([]);
+  expect(route("檢查 GitHub issue #2", { steering: ["不用 GitHub"] }).activatedBundles).toEqual([]);
+  expect(route("檢查 GitHub issue #2", { githubEnabled: false }).activatedBundles).toEqual([]);
+  expect(route("透過 MCP 查詢", { hasMcpServers: false }).activatedBundles).toEqual([]);
+  expect(route("重構資料層").toolNames).toContain("ast_rewrite");
+  expect(route("檢查版本歷史與提交紀錄、定位競態條件和死鎖")).toMatchObject({
+    activatedBundles: ["git-forensics", "reasoning"],
+    recommendedProfile: "thorough",
+  });
+  const read = route("check GitHub issue #2 and git log");
+  expect(read.toolNames).toContain("github.issue_read");
+  expect(read.toolNames).toContain("git.log");
+  expect(read.toolNames).not.toContain("github.pr_create");
+  expect(read.toolNames).not.toContain("git.commit");
+  expect(route("Commit the changes and create a GitHub PR").toolNames).toEqual(
+    expect.arrayContaining(["git.commit", "github.pr_create"]),
+  );
+  expect(route("請建立 GitHub PR").toolNames).toContain("github.pr_create");
+  expect(route("請提交修改，並建立 PR").toolNames).toEqual(
+    expect.arrayContaining(["git.commit", "github.pr_create"]),
+  );
+  expect(route("一般工作", { taskTitle: "定位死鎖", steering: ["測試邊界"] }).signals).toEqual(
+    expect.arrayContaining([
+      { intent: "debug", negative: false, source: "task" },
+      { intent: "verify", negative: false, source: "steering" },
+    ]),
+  );
+});
