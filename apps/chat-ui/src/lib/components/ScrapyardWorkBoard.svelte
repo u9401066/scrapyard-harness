@@ -1,21 +1,26 @@
 <!-- Scrapyard longitudinal work across independent repositories. Apache-2.0. -->
 <script lang="ts">
-	import { onMount } from "svelte";
+	import { onMount, untrack } from "svelte";
 	import type { WorkBoard, WorkRequest, WorkspaceTask, ProjectCatalog } from "@scrapyard/protocol";
 	import { workflowState } from "@scrapyard/client/presentation";
 	import WorkAgent from "./WorkAgent.svelte";
 	import WorkGitHub from "./WorkGitHub.svelte";
 	import WorkEnvironment from "./WorkEnvironment.svelte";
+	import Search from "~icons/lucide/search";
 	import Folder from "~icons/lucide/folder-kanban";
 	import Branch from "~icons/lucide/git-branch";
 	import Refresh from "~icons/lucide/refresh-cw";
 	let {
+		workId,
+		revision,
 		api,
 		visit,
 		tasks,
 		busy = $bindable(false),
 		refresh,
 	}: {
+		workId: string;
+		revision: number;
 		api: <T>(path: string, body?: object) => Promise<T>;
 		visit: (id: string, view: "chat" | "board" | "changes") => Promise<void>;
 		tasks: WorkspaceTask[];
@@ -27,6 +32,9 @@
 		error = $state(""),
 		name = $state(""),
 		projectId = $state(""),
+		query = $state(""),
+		focus = $state(""),
+		show = $state("all"),
 		objective = $state(""),
 		acceptance = $state(""),
 		editing = $state(false),
@@ -39,7 +47,24 @@
 	let draftId = crypto.randomUUID();
 	let project = $derived(data?.projects.find((p) => p.id === projectId));
 	let items = $derived(data?.items.filter((w) => w.projectId === projectId) ?? []);
+	const openItems = $derived(items.filter((i) => !i.accepted));
+	const shown = $derived(
+		items.filter(
+			(i) =>
+				(!focus || i.id === focus) &&
+				(show === "all" || (show === "open" ? !i.accepted : i.accepted)) &&
+				[i.objective, i.acceptance, ...i.members.map((m) => m.repoId)].some((s) =>
+					s.toLowerCase().includes(query.trim().toLowerCase())
+				)
+		)
+	);
+	let pending = false;
+	function clearFilter() {
+		query = focus = "";
+		show = "all";
+	}
 	function reset() {
+		clearFilter();
 		editing = false;
 		adding = false;
 		objective = acceptance = name = "";
@@ -54,6 +79,7 @@
 	async function send(request: WorkRequest) {
 		if (busy) return;
 		busy = true;
+		serial++;
 		error = "";
 		try {
 			if (request.action === "read") catalog = await api<ProjectCatalog>("workspace/projects");
@@ -67,11 +93,51 @@
 			error = String(e);
 		} finally {
 			busy = false;
+			if (pending) {
+				pending = false;
+				void sync();
+			}
 		}
 	}
-	onMount(() => void send({ action: "read" }));
+	onMount(() => {
+		void send({ action: "read" }).then(() => {
+			const current = data?.items.find((i) => i.id === workId);
+			if (current) {
+				projectId = current.projectId;
+				focus = current.id;
+			}
+		});
+	});
+	let serial = 0;
+	async function sync() {
+		if (busy) {
+			pending = true;
+			return;
+		}
+		const tick = ++serial;
+		try {
+			const fresh = await api<WorkBoard>("workspace/projects/work", { action: "read" });
+			if (tick === serial && !busy) data = fresh;
+		} catch {
+			if (tick === serial) error = "工作狀態未更新，請重新讀取。";
+		}
+	}
+	$effect(() => {
+		if (revision > 0) untrack(() => void sync());
+	});
 </script>
 
+{#snippet heading(item: WorkBoard["items"][number])}
+	{@const members = item.members.filter((m) => !m.referenceOnly)}
+	{@const delivered = members.filter((m) => m.review?.note).length}
+	<div class="heading">
+		<h3>{item.objective}</h3>
+		<span class="meter">
+			<progress max={members.length} value={delivered} aria-label="儲存庫交付進度"
+			></progress>{delivered} / {members.length} 已交付
+		</span>
+	</div>
+{/snippet}
 <section class="portfolio">
 	<div class="toolbar">
 		<Folder />
@@ -187,10 +253,35 @@
 				}}>新增工作項目</button
 			>
 		</div>
-		{#each items as item (item.id)}
+		{#if items.length}
+			<div class="filters">
+				{#if focus}<button onclick={clearFilter}>顯示整個專案</button>
+				{:else}
+					<label
+						><Search /><input
+							type="search"
+							bind:value={query}
+							placeholder="搜尋工作、驗收或儲存庫"
+							aria-label="搜尋專案工作"
+						/></label
+					>
+					<div class="states">
+						<button aria-pressed={show === "all"} onclick={() => (show = "all")}
+							>全部 {items.length}</button
+						>
+						<button aria-pressed={show === "open"} onclick={() => (show = "open")}
+							>未驗收 {openItems.length}</button
+						>
+						<button aria-pressed={show === "done"} onclick={() => (show = "done")}
+							>已驗收 {items.length - openItems.length}</button
+						>
+					</div>{/if}
+			</div>{/if}
+		{#each shown as item (item.id)}
 			{@const first = item.members.find((m) => m.repoId === item.leadRepoId)}
 			<article>
-				<h3>{item.objective}</h3>
+				{@render heading(item)}
+
 				<p>驗收　{item.acceptance}</p>
 				<WorkGitHub {api} {item} reload={() => send({ action: "read" })} />
 
@@ -202,6 +293,13 @@
 					{@const task = tasks.find((t) => t.id === member.sessionId)}
 					<div class="member">
 						<Branch /><span>{member.repoId}</span><code>{member.sha.slice(0, 8)}</code>
+						{#if task?.archived}<small>已封存</small>{/if}
+						{#if member.environments?.[0]?.receipt}<small
+								class:passed={member.environments[0].receipt.stage === "passed"}
+								>{member.environments[0].receipt.stage === "passed"
+									? "基準測試通過"
+									: "基準驗證未通過"}</small
+							>{/if}
 						{#if head(member.repoId) !== member.sha}<small>來源已變動或無法讀取</small>{/if}
 						{#if member.referenceOnly}<small>僅供比對</small>{:else if member.sessionId}
 							{#if task}<small
@@ -263,11 +361,93 @@
 						>確認整體驗收</button
 					>{/if}
 			</article>
-		{:else}<p>新增一項工作，記錄共同目標、驗收條件與儲存庫版本。</p>{/each}
+		{:else}<p>
+				{items.length
+					? "沒有符合條件的工作。"
+					: "新增一項工作，記錄共同目標、驗收條件與儲存庫版本。"}
+			</p>{/each}
 	{:else if busy}<p>正在取得工作資料…</p>{/if}
 </section>
 
 <style>
+	.filters,
+	.filters label,
+	.states,
+	.heading,
+	.meter {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.filters,
+	.heading {
+		justify-content: space-between;
+		flex-wrap: wrap;
+	}
+	.heading h3 {
+		flex: 1;
+		min-width: 150px;
+	}
+	.filters {
+		margin-bottom: 16px;
+	}
+	.filters label {
+		margin: 0;
+		flex: 1;
+		min-width: 200px;
+		border: 1px solid var(--line);
+		padding: 0 12px;
+		border-radius: 10px;
+	}
+	.filters label:focus-within {
+		border-color: var(--sy-accent);
+	}
+	.filters input[type="search"] {
+		padding: 9px 0;
+		background: transparent;
+		border: 0;
+		outline: none;
+	}
+	.states {
+		gap: 2px;
+		background: var(--tint);
+		padding: 3px;
+		border-radius: 10px;
+	}
+	.states button[aria-pressed="true"] {
+		background: var(--sy-canvas);
+		box-shadow: 0 1px 4px #0002;
+		color: var(--sy-accent);
+	}
+	.meter {
+		font-size: 12px;
+		color: var(--sy-muted);
+	}
+	.meter progress {
+		max-width: 80px;
+		height: 6px;
+		accent-color: var(--sy-accent);
+	}
+	.member small.passed {
+		color: var(--sy-accent);
+	}
+	@media (max-width: 560px) {
+		.states {
+			width: 100%;
+		}
+		.states button {
+			flex: 1;
+			white-space: nowrap;
+			padding: 4px;
+		}
+		.filters input[type="search"] {
+			font-size: 16px;
+		}
+		.meter {
+			flex-basis: 100%;
+		}
+	}
+
 	.delivery {
 		flex-basis: 100%;
 	}

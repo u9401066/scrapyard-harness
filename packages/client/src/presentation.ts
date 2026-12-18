@@ -30,6 +30,7 @@ export function pendingDecisions(session: {
 
 type Tone = "neutral" | "active" | "attention" | "success" | "error";
 const statuses: Record<string, { label: string; tone: Tone }> = {
+  STEPS_DONE: { label: "步驟已完成", tone: "success" },
   IDLE: { label: "尚未規劃", tone: "neutral" },
   REJECTED: { label: "計畫已退回", tone: "attention" },
   CANCELLED: { label: "已停止", tone: "neutral" },

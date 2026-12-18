@@ -26,7 +26,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardOperations/, "board.retry"],
   [
     /ScrapyardWorkBoard|WorkEnvironment|WorkAgent|WorkGitHub|github-work|work-app|work-handoffs|work-environments|work-board|ScrapyardTaskCenter/,
-    "work.ui work.order work.device work.agent",
+    "work.ui work.order work.device work.agent hub.archived hub.web hub.group",
   ],
   [/WorkspaceCommands/, "desk.commands desk.jump desk.mobile"],
   [

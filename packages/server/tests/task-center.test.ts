@@ -251,3 +251,28 @@ it("[hub.approvals] counts pending tools without exposing their payload and clea
   }
   expect((await read()).tasks[0]).toMatchObject({ state: "IDLE", decisions: 0 });
 });
+it("[hub.archive] keeps an archived decision visible and distinguishes completed steps from a closed session", async () => {
+  const { engine, store } = app.services;
+  const { id } = await engine.createSession("demo");
+  await engine.submitPlan(id, createPlan("Before"));
+  store.organizeConversation(id, { action: "rename", title: "After" }, "VSCODE");
+  store.organizeConversation(id, { action: "archive" }, "WEB");
+  expect((await read()).tasks[0]).toMatchObject({
+    archived: true,
+    title: "After",
+    state: "WAITING_APPROVAL",
+    attention: true,
+  });
+  await engine.resolveApproval(id, true);
+  const run = store.getOrchestratorRunId(id);
+  const task = store.claimReadyTask(id, run, 30000)!;
+  store.updateTask(task.id, id, "DONE", run);
+  expect((await read()).tasks[0]).toMatchObject({
+    archived: true,
+    title: "After",
+    state: "STEPS_DONE",
+    done: 1,
+  });
+  store.organizeConversation(id, { action: "restore" }, "WEB");
+  expect((await read()).tasks[0].archived).not.toBe(true);
+});

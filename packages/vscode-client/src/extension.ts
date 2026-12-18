@@ -954,6 +954,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const items = tasks.map((t) => ({
         label: t.title,
         description: [
+          t.archived ? chatLabels.archived : "",
           t.projectName,
           t.repoId,
           workflowState(t.state).label,

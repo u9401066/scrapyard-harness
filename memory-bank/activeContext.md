@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.49.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.49.0) · Web v0.46.0 · [VSIX v0.24.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.49.0/scrapyard-vscode-client-0.24.0.vsix)
+[Harness Server / Client v0.50.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.50.0) · Web v0.47.0 · [VSIX v0.25.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.50.0/scrapyard-vscode-client-0.25.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.50.0 · [專案工作總覽與交付追蹤](../../docs/project-model.md)**　從任務中心搜尋跨庫工作、查看交付進度，直接前往對話、流程與變更。GitHub App 連結、Agent 配方和環境驗證集中在同一項工作。
 
 **v0.49.0 · [讓工作選擇 Agent 配方與執行策略](../../docs/project-model.md)**　每庫可在計畫核准前預覽配方、角色工具數與主機路由，選擇執行和驗證方式。
 

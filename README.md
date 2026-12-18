@@ -8,13 +8,22 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.49.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.49.0) · Web v0.46.0 · [VSIX v0.24.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.49.0/scrapyard-vscode-client-0.24.0.vsix)
+[Harness Server / Client v0.50.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.50.0) · Web v0.47.0 · [VSIX v0.25.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.50.0/scrapyard-vscode-client-0.25.0.vsix)
 
 <!-- /scrapyard:release -->
 
+**v0.50.0 · [專案工作總覽與交付追蹤](docs/project-model.md)**　從任務中心搜尋跨庫工作、查看交付進度，直接前往對話、流程與變更。GitHub App 連結、Agent 配方和環境驗證集中在同一項工作。
+
+[![專案工作列出三個儲存庫，API 的基準測試通過，Web 正在等待前置交付](docs/images/project-work-board.png)](docs/project-model.md)
+
+[GitHub App 安裝與授權](docs/project-model.md#github-app-工作連結) · [手機版畫面](docs/images/project-work-mobile.png) · [專案與對話的關係](docs/project-model.md)
+
+<details>
+<summary>v0.43.1 至 v0.49.0 的功能與限制</summary>
+
 **v0.49.0 · [讓工作選擇 Agent 配方與執行策略](docs/project-model.md)**　每庫可在計畫核准前預覽配方、角色工具數與主機路由，選擇執行和驗證方式。
 
-**v0.48.0 · [GitHub App 工作連結](docs/project-model.md)**　已配對瀏覽器可安裝及連結 GitHub App，預覽指定 Issue 或 PR，確認後將連結與狀態附在工作項目。
+**v0.48.0 · [GitHub App 工作連結](docs/project-model.md)**　完成安裝後，已配對瀏覽器可連結 GitHub App，預覽指定 Issue 或 PR，確認後將連結與狀態附在工作項目。
 
 **v0.47.0 · [跨庫交付與整體驗收](docs/project-model.md)**　可指定先交付的儲存庫。其餘庫在收到人工確認的摘要後各自規劃，最後按版本整體驗收。
 
@@ -25,6 +34,8 @@
 **v0.44.0 · [專案與工作項目](docs/project-model.md)**　從任務中心開啟「專案工作」，保存跨儲存庫的共同目標與驗收。工作階段保留各自的對話與核准，IDE 可見專案名和工作編號。
 
 **v0.43.1 · [複製與派工核准](docs/workspace-desk.md)**　看板複製工作樹後，副本需重新核准。任務中心依相依與暫緩顯示可執行步驟。新建的溫度練習含建置檢查。
+
+</details>
 
 在 Web 配對頁點「下載 VS Code 擴充套件」，到使用 Scrapyard 的 VS Code 視窗執行 **Extensions: Install from VSIX…**。用 Remote SSH 時，請確認安裝在實際執行擴充套件的主機。展開「安裝與連線」比對版本，依提示重新載入編輯器並核准自己的配對碼。
 

@@ -191,3 +191,5 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 - v0.48.0 已配對瀏覽器可安裝及連結 GitHub App，預覽指定 Issue 或 PR，確認後將連結與狀態附在工作項目。 [操作與限制](project-model.md)。
 
 - v0.49.0 每庫可在計畫核准前預覽配方、角色工具數與主機路由，選擇執行和驗證方式。 [操作與限制](project-model.md)。
+
+- v0.50.0 從任務中心搜尋跨庫工作、查看交付進度，直接前往對話、流程與變更。GitHub App 連結、Agent 配方和環境驗證集中在同一項工作。 [操作與限制](project-model.md)。

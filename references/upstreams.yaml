@@ -1033,6 +1033,8 @@ references:
         tests:
           [
             hub.inbox,
+            hub.archive,
+            hub.archived,
             hub.approvals,
             hub.live,
             hub.web,

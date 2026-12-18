@@ -19,6 +19,7 @@ type Row = Pick<
   WorkspaceTask,
   "id" | "repoId" | "title" | "updatedAt" | "done" | "total" | "checkpoints"
 > & {
+  archived: number | null;
   projectName: string | null;
   workId: string | null;
   status: string;
@@ -40,6 +41,7 @@ function classify(row: Row, decisions: number, services: Services): WorkspaceTas
   if (row.outcome === "PLAN_REJECTED") return "REJECTED";
   if (row.blocked !== null || row.outcome === "ESCALATED") return "BLOCKED";
   if (row.active !== null) return "IN_PROGRESS";
+  if (row.mode === "ACT" && row.total > 0 && row.done === row.total) return "STEPS_DONE";
   if (row.mode === "ACT" && !row.next && row.done < row.total) return "HELD";
   if (row.mode === "ACT") return "PENDING";
   if (row.outcome === "MODEL_REQUESTED" || (row.submitted && !row.outcome)) return "INTERRUPTED";
@@ -59,6 +61,7 @@ const order: Record<WorkspaceTask["state"], number> = {
   PENDING: 2,
   IDLE: 5,
   COMPLETED: 6,
+  STEPS_DONE: 4,
   CANCELLED: 6,
 };
 
@@ -73,7 +76,7 @@ export function taskCenter(services: Services): TaskCenter {
      min(CASE WHEN status='BLOCKED' THEN substr(title,1,140) END) AS blocked
    FROM tasks GROUP BY session_id
  )
- SELECT wp.name AS projectName, wi.id AS workId, s.id, s.repo_id AS repoId, s.status, s.workflow_mode AS mode, s.updated_at AS updatedAt,
+ SELECT (SELECT json_extract(payload_json,'$.archived') FROM events WHERE session_id=s.id AND event_type='SESSION_ORGANIZED' ORDER BY session_seq DESC LIMIT 1) archived, wp.name AS projectName, wi.id AS workId, s.id, s.repo_id AS repoId, s.status, s.workflow_mode AS mode, s.updated_at AS updatedAt,
    coalesce(p.total,0) AS total, coalesce(p.done,0) AS done, p.active, p.blocked,
    (SELECT substr(title,1,140) FROM tasks WHERE id=(${readyTaskSql("s.id")})) AS next,
    (SELECT count(*) FROM checkpoints WHERE session_id=s.id) AS checkpoints,
@@ -81,7 +84,8 @@ export function taskCenter(services: Services): TaskCenter {
    (SELECT event_type FROM events WHERE session_id=s.id AND event_type IN
      ('PLAN_CREATED','PLAN_APPROVED','PLAN_REJECTED','MODEL_REQUESTED','TASK_RETRIED','TASK_CLAIMED',
       'SESSION_CANCELLED','FAILED','ESCALATED','COMPLETED') ORDER BY session_seq DESC LIMIT 1) AS outcome,
-   coalesce((SELECT substr(json_extract(payload_json,'$.objective'),1,160)
+   coalesce((SELECT json_extract(payload_json,'$.title') FROM events WHERE session_id=s.id AND event_type='SESSION_ORGANIZED' ORDER BY session_seq DESC LIMIT 1),
+   (SELECT substr(json_extract(payload_json,'$.objective'),1,160)
      FROM events WHERE session_id=s.id AND event_type IN ('MODEL_REQUESTED','PLAN_CREATED') ORDER BY session_seq DESC LIMIT 1),
      substr(json_extract(s.plan_json,'$.objective'),1,160),s.repo_id) AS title
  FROM sessions s LEFT JOIN progress p ON p.session_id=s.id
@@ -98,6 +102,7 @@ export function taskCenter(services: Services): TaskCenter {
     return {
       id,
       repoId,
+      ...(row.archived ? { archived: true } : {}),
       ...(row.workId && row.projectName
         ? { workId: row.workId, projectName: row.projectName }
         : {}),

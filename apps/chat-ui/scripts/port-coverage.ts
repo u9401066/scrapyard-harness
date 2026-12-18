@@ -51,6 +51,7 @@ export const clientFlows = [
 	"work.order",
 	"work.device",
 	"work.agent",
+	"hub.archived",
 	"hub.web",
 	"hub.group",
 	"connect.web",

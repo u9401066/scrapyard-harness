@@ -11,7 +11,7 @@ afterEach(async () => {
 	vi.unstubAllGlobals();
 	await page.viewport(...desktop);
 });
-function setup(pinned = false) {
+function setup(pinned = false, archived = false) {
 	const board: {
 		projects: object[];
 		items: { members: { repoId: string; environments?: object[] }[] }[];
@@ -40,7 +40,9 @@ function setup(pinned = false) {
 	const tasks = ["api", "web", "other"].map((repoId, i) => ({
 		repoId,
 		id: "id" + i,
-		state: i ? "IN_PROGRESS" : "BLOCKED",
+		archived: archived && i !== 1,
+		state: archived && i === 2 ? "IDLE" : i ? "IN_PROGRESS" : "BLOCKED",
+
 		decisions: 0,
 		title: ["金流相容", "訂單流程", "搜尋"][i],
 		done: 0,
@@ -285,6 +287,13 @@ it("[work.order] waits for the lead before the other repository can be planned",
 	await page.getByLabelText("交付順序").selectOptions("api");
 	await button("儲存工作").click();
 	await expect.element(page.getByText(/先交付 api/)).toBeVisible();
+	await button("已驗收 0").click();
+	await expect.element(page.getByText("沒有符合條件的工作。")).toBeVisible();
+	await button("未驗收 1").click();
+	const search = page.getByRole("searchbox", { name: "搜尋專案工作" });
+	await search.fill("nothing");
+	await expect.element(page.getByText("沒有符合條件的工作。")).toBeVisible();
+	await search.fill("API");
 	await expect.element(button("送出規劃").first()).toBeEnabled();
 	await expect.element(button("送出規劃").last()).toBeDisabled();
 });
@@ -328,4 +337,18 @@ it("[work.agent] previews a work member’s role limits before saving an executi
 	await button("確認儲存組裝").click();
 	await expect.element(page.getByText(/仍須核准計畫/)).toBeVisible();
 	await expect.element(page.getByLabelText("執行與驗證")).toHaveValue("fast");
+});
+it("[hub.archived] keeps outstanding decisions visible when archived work is hidden", async () => {
+	await page.viewport(360, 780);
+	setup(false, true);
+	await button("任務中心").click();
+	await expect.element(button("金流相容")).toBeVisible();
+	await expect.element(button("搜尋")).not.toBeInTheDocument();
+	await button("包含已封存").click();
+	await expect.element(button("搜尋")).toBeVisible();
+	await button("隱藏已封存").click();
+	await expect.element(button("搜尋")).not.toBeInTheDocument();
+	await expect.element(button("專案工作")).toBeVisible();
+	const dialog = page.getByRole("dialog", { name: "任務中心" }).element();
+	expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth + 1);
 });

@@ -20,6 +20,7 @@ export const taskCenterSchema = z
         .object({
           id: z.string().uuid(),
           repoId: z.string(),
+          archived: z.boolean().optional(),
           workId: z.string().uuid().optional(),
           projectName: z.string().optional(),
           title: z.string(),
@@ -35,6 +36,7 @@ export const taskCenterSchema = z
             "IN_PROGRESS",
             "PENDING",
             "COMPLETED",
+            "STEPS_DONE",
             "IDLE",
             "REJECTED",
             "CANCELLED",

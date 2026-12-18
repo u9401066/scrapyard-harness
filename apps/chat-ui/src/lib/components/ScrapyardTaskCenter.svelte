@@ -14,7 +14,13 @@
 	import Board from "~icons/lucide/columns-3";
 	import Diff from "~icons/lucide/git-compare-arrows";
 	import WorkBoard from "./ScrapyardWorkBoard.svelte";
-	let portfolio = $state(false);
+	let portfolio = $state(false),
+		workId = $state(""),
+		includeArchive = $state(false);
+	function showWork(id = "") {
+		workId = id;
+		portfolio = true;
+	}
 	import TaskForm from "./ScrapyardTaskForm.svelte";
 	let {
 		api,
@@ -75,6 +81,10 @@
 	const selected = $derived(
 		tasks.filter(
 			(t) =>
+				(!t.archived ||
+					includeArchive ||
+					t.attention ||
+					["IN_PROGRESS", "PLANNING"].includes(t.state)) &&
 				(!scope || group?.repoIds.includes(t.repoId) || "r:" + t.repoId === scope) &&
 				[t.title, t.projectName, t.repoId, t.step, t.id, workflowState(t.state).label].some((s) =>
 					s?.toLowerCase().includes(search.trim().toLowerCase())
@@ -84,7 +94,7 @@
 	function matches(t: WorkspaceTask, key: string) {
 		if (key === "attention") return t.attention;
 		if (key === "active") return ["IN_PROGRESS", "PLANNING"].includes(t.state);
-		if (key === "done") return t.state === "COMPLETED";
+		if (key === "done") return t.state === "COMPLETED" || t.state === "STEPS_DONE";
 		return true;
 	}
 	const filters = [
@@ -138,7 +148,11 @@
 		</h2>
 		{#if portfolio}<button disabled={busy} onclick={() => (portfolio = false)}>返回清單</button
 			>{:else if !creating}
-			<span class="sync">{live}</span>
+			<span class="sync">{live}</span><button
+				class="worktab"
+				disabled={busy}
+				onclick={() => showWork()}>專案工作</button
+			>
 			<button
 				class="primary"
 				onclick={() => {
@@ -152,7 +166,7 @@
 		>
 	</header>
 	{#if portfolio}
-		<WorkBoard {api} {visit} {tasks} bind:busy {refresh} />
+		<WorkBoard {workId} {revision} {api} {visit} {tasks} bind:busy {refresh} />
 	{:else if creating}
 		<TaskForm {api} initial={scope} bind:busy onback={back} {onprojects} />
 	{:else}
@@ -194,9 +208,8 @@
 					<div class="summary">
 						<div class="meta">
 							<Repo /><b>{t.projectName ? t.projectName + " / " : ""}{t.repoId}</b><span>·</span
-							><code>{t.id.slice(0, 8)}</code>{#if t.id === sid}<em>目前</em>{/if}<time
-								>{date.format(t.updatedAt)}</time
-							>
+							><code>{t.id.slice(0, 8)}</code>{#if t.archived}<em>{chatLabels.archived}</em
+								>{/if}{#if t.id === sid}<em>目前</em>{/if}<time>{date.format(t.updatedAt)}</time>
 						</div>
 						<h3><button disabled={busy} onclick={() => visit(t.id, "chat")}>{t.title}</button></h3>
 						{#if t.step}<small>{t.step}</small>{/if}
@@ -211,6 +224,9 @@
 							</div>{/if}
 					</div>
 					<div class="actions">
+						{#if t.workId}<button disabled={busy} onclick={() => showWork(t.workId)}
+								>所屬工作</button
+							>{/if}
 						<button disabled={busy} onclick={() => visit(t.id, "chat")}
 							><Chat />{t.decisions ? "檢視核准" : "對話"}</button
 						>
@@ -229,7 +245,11 @@
 			{/each}
 		</div>
 		<footer>
-			<button disabled={busy} onclick={() => (portfolio = true)}>專案工作</button>
+			{#if tasks.some((t) => t.archived)}<button
+					aria-pressed={includeArchive}
+					onclick={() => (includeArchive = !includeArchive)}
+					>{includeArchive ? "隱藏已封存" : "包含已封存"}</button
+				>{/if}
 			<button onclick={onprojects}><Repo />管理專案與群組</button><span
 				>{visible.length} 個工作階段</span
 			>
@@ -258,6 +278,15 @@
 	dialog[open] {
 		display: flex;
 		flex-direction: column;
+	}
+	.worktab,
+	footer button[aria-pressed="true"] {
+		background: var(--tint);
+		color: var(--sy-accent);
+	}
+	footer,
+	.actions {
+		flex-wrap: wrap;
 	}
 	dialog::backdrop {
 		background: #090e13a1;
@@ -573,6 +602,24 @@
 		}
 		time {
 			margin-left: auto;
+		}
+	}
+	@media (max-width: 480px) {
+		header {
+			gap: 4px;
+		}
+		h2 {
+			font-size: 16px;
+		}
+		header h2 :global(svg) {
+			display: none;
+		}
+		header :global(button.primary),
+		header button.worktab {
+			padding-inline: 7px;
+		}
+		footer span {
+			display: none;
 		}
 	}
 	@media (max-width: 360px) {
