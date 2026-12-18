@@ -9,6 +9,7 @@ import {
   checkpointReviewRequestSchema,
   checkpointSchema,
   conversationCatalogChanged,
+  createSessionRequestSchema,
   type EventRecord,
   type JsonRpcRequest,
   type JsonRpcResponse,
@@ -318,6 +319,10 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       };
     }
     if (method === "session.create") {
+      if (params.reuseWorkflow !== undefined) {
+        const { reuseWorkflow } = createSessionRequestSchema.parse(params);
+        if (reuseWorkflow) return this.services.engine.reuseWorkflow(reuseWorkflow);
+      }
       const repoId = params.repoId === undefined ? undefined : requiredString(params, "repoId");
       const externalChatId =
         typeof params.externalChatId === "string" && params.externalChatId

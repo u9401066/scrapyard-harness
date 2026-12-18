@@ -56,8 +56,10 @@ import {
   terminalResultSchema,
   toolResultSchema,
   type WorkflowRequest,
+  type WorkflowReuse,
   workflowBoardSchema,
   workflowRequestSchema,
+  workflowReuseSchema,
 } from "@scrapyard/protocol";
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -88,6 +90,13 @@ export class ScrapyardClient {
     return this.request("/v1/workspace/tasks", taskReceiptSchema, {
       method: "POST",
       body: JSON.stringify(taskSubmissionSchema.parse(input)),
+    });
+  }
+
+  async reuseWorkflow(input: WorkflowReuse): Promise<Session> {
+    return this.request("/v1/sessions", sessionSchema, {
+      method: "POST",
+      body: JSON.stringify({ reuseWorkflow: workflowReuseSchema.parse(input) }),
     });
   }
 
@@ -427,6 +436,12 @@ export class ScrapyardRpcClient {
 
   registerMethod(method: string, handler: RpcMethodHandler): void {
     this.methods.set(method, handler);
+  }
+
+  async reuseWorkflow(input: WorkflowReuse): Promise<Session> {
+    return sessionSchema.parse(
+      await this.call("session.create", { reuseWorkflow: workflowReuseSchema.parse(input) }),
+    );
   }
 
   async workflow(input: WorkflowRequest) {

@@ -7,6 +7,7 @@ import type {
   SteeringMessage,
   TaskRoute,
   ToolResult,
+  WorkflowReuse,
 } from "@scrapyard/protocol";
 import { maxSteeringLength } from "@scrapyard/protocol";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
@@ -45,11 +46,37 @@ export class WorkflowEngine {
     private readonly instructions = new InstructionLoader(),
   ) {}
 
+  async reuseWorkflow({ sessionId, planSeq, requestId }: WorkflowReuse): Promise<Session> {
+    return this.withSessionLock(sessionId, async () => {
+      const digest = createHash("sha256")
+        .update(JSON.stringify(["reuse-workflow", sessionId, planSeq]))
+        .digest("hex");
+      const previous = this.store.database
+        .prepare("SELECT session_id,digest FROM workspace_submissions WHERE request_id=?")
+        .get(requestId);
+      if (previous) {
+        if (previous.digest !== digest) throw new WorkflowConflictError("重用請求識別碼已被使用。");
+        return this.store.getSession(String(previous.session_id));
+      }
+      const source = this.store.getConversation(sessionId);
+      if (
+        source.executionMode !== "REMOTE_REPO" ||
+        !source.plan ||
+        this.store.workflowInbox(sessionId).planSeq !== planSeq
+      )
+        throw new WorkflowConflictError("請先確認目前專案的計畫版本。");
+      const seed = { sourceId: source.id, planSeq, plan: remapPlan(source.plan) };
+      // Resolve the registered repository head. No session files, grants or queue entries follow the plan.
+      return this.createSession(source.repoId, undefined, undefined, { requestId, digest }, seed);
+    });
+  }
+
   async createSession(
     repoId?: string,
     externalChatId?: string,
     baseSha?: string,
     submission?: { requestId: string; digest: string },
+    seed?: { sourceId: string; planSeq: number; plan: PlanSpec },
   ): Promise<Session> {
     if (repoId === undefined)
       return this.store.createSession({
@@ -64,14 +91,17 @@ export class WorkflowEngine {
     const sessionId = randomUUID();
     const worktreePath = await this.backend.createSessionWorktree(repoPath, sessionId, baseSha);
     try {
-      return this.store.createSession({
-        id: sessionId,
-        ...(submission ? { submission } : {}),
-        repoId,
-        repoPath,
-        worktreePath,
-        ...(externalChatId ? { externalChatId } : {}),
-      }).session;
+      return this.store.createSession(
+        {
+          id: sessionId,
+          ...(submission ? { submission } : {}),
+          repoId,
+          repoPath,
+          worktreePath,
+          ...(externalChatId ? { externalChatId } : {}),
+        },
+        seed,
+      ).session;
     } catch (error) {
       await this.backend.removeWorktree(repoPath, worktreePath);
       await this.backend.removeBranch(repoPath, `scrapyard/session/${sessionId}`);

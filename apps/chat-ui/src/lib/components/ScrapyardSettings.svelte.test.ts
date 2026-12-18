@@ -87,6 +87,10 @@ function setup(fail = false, withMessages = false, external = false) {
 	);
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "sessions" && init?.body) {
+			actions.push(JSON.parse(String(init.body)));
+			return Response.json({}, { status: 503 });
+		}
 		if (path === "workspace/workflow") {
 			const cmd = JSON.parse(String(init?.body));
 			if (cmd.action !== "read") {
@@ -166,7 +170,12 @@ function setup(fail = false, withMessages = false, external = false) {
 		}
 		if (path.endsWith("/chat")) actions.push({ main: true });
 		if (path.endsWith("/task-route"))
-			return Response.json({ workflowMode: "PLAN", status: "RUNNING", steps: [], agentRuns: [] });
+			return Response.json({
+				workflowMode: "PLAN",
+				status: "RUNNING",
+				steps: flow.nodes,
+				agentRuns: [],
+			});
 		if (path.endsWith("/workbench"))
 			return Response.json({
 				controls: { paused: false },
@@ -556,7 +565,10 @@ it("[workflow.chart] visits the dependency chart, keeps node drafts, edits and w
 	await button("工作流程").click();
 	const note = page.getByRole("textbox", { name: "節點說明" });
 	await note.fill("準備草稿");
-	await page.getByRole("button", { name: /驗證介面/ }).click();
+	await page
+		.getByRole("region", { name: "任務相依圖" })
+		.getByRole("button", { name: /驗證介面/ })
+		.click();
 	await expect.element(note).toHaveValue("");
 	await page.getByRole("combobox", { name: "交付對象" }).selectOptions("verifier");
 	await note.fill("核對邊界");
@@ -602,6 +614,7 @@ it("[workflow.review] draws actual edges, holds dispatch during editing and expl
 	await button("工作流程").click();
 	await button("暫緩派工").click();
 	await expect.element(button("解除暫緩")).toBeVisible();
+	await button("展開面板").click();
 	await vi.waitFor(() => expect(document.querySelectorAll(".wires path")).toHaveLength(1));
 	const input = page.getByRole("textbox", { name: "節點說明" });
 	await input.fill("暫緩期間保留");
@@ -620,4 +633,120 @@ it("[workflow.review] draws actual edges, holds dispatch during editing and expl
 	await button("排入下次重試").click();
 	await expect.element(page.getByText("僅供第 2 次派工")).toBeVisible();
 	expect(actions[3]).toMatchObject({ action: "add", retryFor: 2, text: "重試才用" });
+});
+
+it("[desk.split] keeps the conversation and both drafts while inspecting a plan, switching panels or expanding it", async () => {
+	await page.viewport(1440, 900);
+	setup(false, true);
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill("未送出對話");
+	await button("工作流程").click();
+	await expect.element(draft).toBeVisible();
+	const note = page.getByRole("textbox", { name: "節點說明" });
+	await note.fill("未送出指引");
+	await button("展開面板").click();
+	await expect.element(draft).not.toBeVisible();
+	await expect.element(page.getByText("能力檢查", { exact: true })).toBeVisible();
+	await button("並排顯示").click();
+	await button("程式碼變更").click();
+	await expect.element(page.getByText(/Agent 產生 checkpoint/)).toBeVisible();
+	await expect.element(draft).toBeVisible();
+	await button("工作流程").click();
+	await expect.element(note).toHaveValue("未送出指引");
+	await button("關閉面板").click();
+	await expect.element(draft).toHaveValue("未送出對話");
+	await button("工作流程").click();
+	await expect.element(note).toHaveValue("未送出指引");
+});
+it("[desk.commands] filters with the keyboard, respects composition and opens a setting without submitting or discarding a draft", async () => {
+	await page.viewport(1360, 900);
+	const { actions } = setup();
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill("未送出內容");
+	const shortcut = () =>
+		window.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }),
+		);
+	shortcut();
+	const input = page.getByRole("combobox", { name: "搜尋快速操作" });
+	await input.fill("mcp");
+	const enter = (isComposing: boolean) =>
+		input.element().dispatchEvent(
+			new KeyboardEvent("keydown", {
+				key: "Enter",
+				isComposing,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+	enter(true);
+	await expect.element(input).toBeVisible();
+	enter(false);
+	await expect.element(button("檢查 search/docs 連線")).toBeVisible();
+	shortcut();
+	await expect.element(input).not.toBeInTheDocument();
+	await button("關閉工作區設定").click();
+	await expect.element(draft).toHaveValue("未送出內容");
+	expect(actions).toEqual([]);
+});
+it("[desk.mobile] reaches the workflow and command picker directly on a phone without losing the conversation", async () => {
+	await page.viewport(360, 800);
+	setup();
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill("手機草稿");
+	await button("工作流程").click();
+	await expect.element(page.getByRole("textbox", { name: "節點說明" })).toBeVisible();
+	await expect.element(draft).not.toBeVisible();
+	await button("快速操作").click();
+	const search = page.getByRole("combobox", { name: "搜尋快速操作" });
+	await search.fill("變更");
+	expect(
+		getComputedStyle(page.getByRole("dialog", { name: "快速操作" }).element()).backgroundColor,
+	).not.toBe("rgba(0, 0, 0, 0)");
+	await page.getByRole("option", { name: /程式碼變更/ }).click();
+	await expect.element(page.getByText(/Agent 產生 checkpoint/)).toBeVisible();
+	await button("專案對話").click();
+	await expect.element(draft).toHaveValue("手機草稿");
+	expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth);
+});
+
+it("[desk.reuse] confirms a pinned plan and retries the exact request without sending chat or approvals", async () => {
+	await page.viewport(1400, 880);
+	const { actions } = setup();
+	await button("工作流程").click();
+	const accept = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+	try {
+		await button("重用流程").click();
+		expect(actions).toHaveLength(0);
+		const draft = page.getByRole("textbox", { name: "節點說明" });
+		await draft.fill("先保留這一筆");
+		await button("重用流程").click();
+		await expect.element(page.getByText(/請先保存或清空/)).toBeVisible();
+		expect(actions).toHaveLength(0);
+		await draft.fill("");
+		await button("重用流程").click();
+		await expect.element(page.getByRole("alert")).toHaveTextContent("HTTP 503");
+		await button("重用流程").click();
+		expect(actions).toHaveLength(2);
+		expect(actions[0]).toEqual({
+			reuseWorkflow: { sessionId: id, requestId: expect.any(String), planSeq: 21 },
+		});
+		expect(actions[1]).toEqual(actions[0]);
+	} finally {
+		accept.mockRestore();
+	}
+});
+it("[desk.jump] searches a task and opens its own inspector while the message draft remains available", async () => {
+	await page.viewport(1400, 880);
+	const { actions, flow } = setup();
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill("先不要送");
+	await button("快速操作").click();
+	await page.getByRole("combobox", { name: "搜尋快速操作" }).fill("驗證介面");
+	await page.getByRole("option", { name: "驗證介面" }).click();
+	await expect.element(page.getByRole("heading", { name: "驗證介面" })).toBeVisible();
+	await page.getByRole("textbox", { name: "節點說明" }).fill("檢查");
+	await button("排入指引").click();
+	expect(actions[0]).toMatchObject({ action: "add", taskId: flow.nodes[1]!.id });
+	await expect.element(draft).toHaveValue("先不要送");
 });

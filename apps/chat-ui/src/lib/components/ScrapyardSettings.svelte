@@ -9,7 +9,7 @@
 	import Flask from "~icons/lucide/flask-conical";
 	import Blocks from "~icons/lucide/blocks";
 	import Recipes from "~icons/lucide/sliders-horizontal";
-	const pages = [
+	export const pages = [
 		{ id: "recipes", label: "Agent 配方", icon: Recipes },
 		{ id: "assembly", label: "組裝圖", icon: Blocks },
 		{ id: "lab", label: "實驗室", icon: Flask },

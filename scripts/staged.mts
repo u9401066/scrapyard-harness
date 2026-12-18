@@ -14,9 +14,10 @@ export const smokeTests = [
 ];
 
 const webRules: [RegExp, string][] = [
+  [/WorkspaceCommands/, "desk.commands desk.jump desk.mobile"],
   [
     /ScrapyardWorkflow|planned-guidance|src\/http\/workflow|protocol\/src\/workflow/,
-    "workflow.chart workflow.lock workflow.review",
+    "desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review",
   ],
   [
     /ScrapyardRecipes|(?:protocol\/src|server\/src\/http)\/(?:recipes|integration-guard)/,
@@ -40,7 +41,7 @@ const webRules: [RegExp, string][] = [
   [/BranchConversation|ChatIme/, "branches.web branches.regenerate chat.ime"],
   [
     /ScrapyardSettings|IntegrationList|server\/src\/http\/integrations/,
-    "workflow.chart workflow.lock workflow.review recipes.web recipes.stale assembly.graph assembly.compare lab.compare settings.plugins settings.integrations settings.roles settings.appearance side.composer side.empty",
+    "desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale assembly.graph assembly.compare lab.compare settings.plugins settings.integrations settings.roles settings.appearance side.composer side.empty",
   ],
   [
     /ScrapyardAppearance|AppearanceHost|switchTheme|messageSize|ChatMessage/,
@@ -49,7 +50,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardSideChat|server\/src\/http\/side-chat/, "side.web side.composer side.empty"],
   [
     /workspaces\/api\//,
-    "workflow.chart workflow.lock workflow.review recipes.web recipes.stale context.web context.tree context.inherit settings.plugins settings.integrations side.web side.composer side.empty attachments.delivery drafts.web",
+    "desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale context.web context.tree context.inherit settings.plugins settings.integrations side.web side.composer side.empty attachments.delivery drafts.web",
   ],
   [
     /ScrapyardLinks|routes\/workspaces\/pair|routes\/\+layout.server|lib\/server\/scrapyard/,
@@ -67,7 +68,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "workflow.chart workflow.lock workflow.review recipes.web recipes.stale assembly.graph assembly.compare lab.compare context.web context.tree context.inherit attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
+    "desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale assembly.graph assembly.compare lab.compare context.web context.tree context.inherit attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
   ],
   [
     /Nav(Menu|ConversationItem)|MobileNav|OrganizeConversation|ConvSidebar/,
@@ -75,7 +76,7 @@ const webRules: [RegExp, string][] = [
   ],
   [
     /composerDrafts|ChatInput|ChatWindow/,
-    "attachments.delivery attachments.paste branches.web branches.regenerate chat.ime chat.drafts chat.delivery chat.retry chat.live side.composer side.empty side.web",
+    "desk.split desk.jump desk.reuse attachments.delivery attachments.paste branches.web branches.regenerate chat.ime chat.drafts chat.delivery chat.retry chat.live side.composer side.empty side.web",
   ],
   [/workspace-updates/, "catalog.pending chat.drafts mobile.shortcuts board.retry hub.web"],
   [
@@ -88,12 +89,12 @@ const webRules: [RegExp, string][] = [
   [/orca-mobile\/.*(Drawer|drawer|motion)/, "mobile.drawer mobile.shortcuts"],
   [
     /orca-mobile\/mobile\.svelte\.test/,
-    "mobile.shortcuts mobile.restore mobile.files mobile.keyboard mobile.drawer",
+    "desk.mobile mobile.shortcuts mobile.restore mobile.files mobile.keyboard mobile.drawer",
   ],
   [/orca-mobile\//, "mobile.shortcuts"],
   [
     /client\/src\/presentation\.ts/,
-    "workflow.chart workflow.lock workflow.review recipes.web recipes.stale chat.code chat.live",
+    "desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale chat.code chat.live",
   ],
   [/presentation\.|CodeBlock|Markdown/, "chat.code chat.live"],
 ];
@@ -322,7 +323,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   }
   if (
     paths.some((p) =>
-      /planned-workflow|planned-guidance|continuous-runner|workflow\/|src\/model\/openai(?:-agent)?\.ts|protocol\/src\/(index|workflow)|event-store|multi-agent|ScrapyardWorkflow|src\/http\/(workflow|rpc|web-access)/.test(
+      /WorkspaceCommands|planned-workflow|planned-guidance|continuous-runner|workflow\/|src\/model\/openai(?:-agent)?\.ts|protocol\/src\/(index|workflow)|event-store|multi-agent|ScrapyardWorkflow|src\/http\/(workflow|rpc|web-access)/.test(
         p,
       ),
     )

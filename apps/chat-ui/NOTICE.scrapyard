@@ -48,3 +48,8 @@ and apply project recipes. Goose supplied design references only.
 Scrapyard added ScrapyardWorkflow.svelte and changed the workspace,
 pairing return route and proxy to display a Harness plan and edit queued
 node guidance. The workflow is an independent Scrapyard implementation.
+Scrapyard 0.42 modifies ChatWindow, ScrapyardWorkspace, ScrapyardWorkflow,
+ScrapyardSettings, the device return helper and related tests. It adds
+WorkspaceCommands as an independent TypeScript/Svelte implementation.
+MobileHomeTabBar is an additional local modification of the attributed Orca
+port. See src/lib/orca-mobile/README.md and its MIT license.

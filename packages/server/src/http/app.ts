@@ -498,6 +498,8 @@ export function createApp(
     },
     async (request, reply) => {
       reply.code(201);
+      if (request.body.reuseWorkflow)
+        return services.engine.reuseWorkflow(request.body.reuseWorkflow);
       return services.engine.createSession(request.body.repoId, request.body.externalChatId);
     },
   );

@@ -1,12 +1,13 @@
 <!-- Port of Orca MobileHomeTabBar and MobileHomeMoreTab. Copyright (c) 2026 Lovecast Inc. MIT, see LICENSE. -->
 <script module lang="ts">
-	export type WorkspaceView = "chat" | "board" | "changes";
+	export type WorkspaceView = "chat" | "board" | "changes" | "workflow";
 	export type WorkspaceShortcut = "controls" | "runs" | "diagnostics" | "conversations";
 </script>
 
 <script lang="ts">
 	import { chatLabels } from "@scrapyard/client/presentation";
 	import Chat from "~icons/lucide/message-square";
+	import Workflow from "~icons/lucide/workflow";
 	import Board from "~icons/lucide/columns-3";
 	import Changes from "~icons/lucide/git-compare-arrows";
 	import Activity from "~icons/lucide/activity";
@@ -39,6 +40,7 @@
 	let open = $state(false);
 	const tabs = $derived([
 		{ id: "chat", label: chatLabels.chat, icon: Chat, badge: pending, reason: "待核准" },
+		{ id: "workflow", label: chatLabels.workflow, icon: Workflow, badge: 0, reason: "" },
 		{ id: "board", label: chatLabels.board, icon: Board, badge: blocked, reason: "受阻" },
 		{ id: "changes", label: chatLabels.changes, icon: Changes, badge: 0, reason: "" },
 	] as const);
@@ -70,7 +72,13 @@
 						>{tab.badge > 99 ? "99+" : tab.badge}</span
 					>{/if}
 			</span>
-			{tab.label}
+			{tab.id === "chat"
+				? "對話"
+				: tab.id === "workflow"
+					? "流程"
+					: tab.id === "changes"
+						? "變更"
+						: "看板"}
 		</button>
 	{/each}
 	<button type="button" aria-haspopup="dialog" aria-expanded={open} onclick={() => (open = true)}>

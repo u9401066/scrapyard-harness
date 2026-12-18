@@ -1,5 +1,15 @@
 <!-- Scrapyard workspace and checkpoint review, Apache-2.0. -->
 <script lang="ts">
+	import WorkspaceCommands, { type WorkspaceCommand } from "./WorkspaceCommands.svelte";
+	import CommandIcon from "~icons/lucide/search";
+	import Expand from "~icons/lucide/maximize-2";
+	import Shrink from "~icons/lucide/minimize-2";
+	import Close from "~icons/lucide/x";
+	import HistoryIcon from "~icons/lucide/history";
+	import TerminalIcon from "~icons/lucide/square-terminal";
+	import CircleAlert from "~icons/lucide/circle-alert";
+	import Approve from "~icons/lucide/check";
+	import Return from "~icons/lucide/undo-2";
 	import ScrapyardWorkflow from "./ScrapyardWorkflow.svelte";
 	import FlowIcon from "~icons/lucide/workflow";
 	import { chatLabels, pendingDecisions, workflowState } from "@scrapyard/client/presentation";
@@ -19,6 +29,7 @@
 	import { replaceState } from "$app/navigation";
 	import { page } from "$app/state";
 	import ScrapyardSettings, {
+		pages as settingsPages,
 		settingsSection,
 		type SettingsSection,
 	} from "./ScrapyardSettings.svelte";
@@ -119,6 +130,7 @@
 	function settingsUrl(next: SettingsSection | undefined) {
 		const q = new URLSearchParams();
 		if (sid) q.set("session", sid);
+		if (!next && route && tab !== "chat") q.set("view", tab);
 		if (next) {
 			q.set("view", "settings");
 			q.set("section", next);
@@ -149,8 +161,10 @@
 			await select(id);
 		} else await refresh();
 		if (sid !== id) throw new Error("對話已切換，請重新選擇。");
-		if (next === "changes") await showChanges();
-		else switchView(next);
+		if (next === "changes") {
+			expanded = false;
+			await showChanges();
+		} else switchView(next);
 		taskCenter = false;
 	}
 	function scanned(ids: string[]) {
@@ -375,7 +389,13 @@
 			sending = false;
 		}
 	}
-	let tab = $state<WorkspaceView | "workflow">("chat"),
+	let tab = $state<WorkspaceView>("chat"),
+		wide = $state(false),
+		expanded = $state(false),
+		commandsOpen = $state(false),
+		visitedFlow = $state(false),
+		focusedTask = $state<{ id: string }>(),
+		previewed = $state(false),
 		workflowRevision = $state(0);
 	let keyboardInset = $state(0);
 	let showFiles = $state(false);
@@ -414,6 +434,8 @@
 		message = $state(""),
 		working = $state(false);
 	let current = $derived(sessions.find((s) => s.id === sid));
+	const split = $derived(!!route && tab !== "chat" && wide && !expanded);
+	const panelVisible = $derived(!!route && !!current && tab !== "chat");
 	type Entry = {
 		seq: number;
 		sourceClient: string;
@@ -536,6 +558,11 @@
 		closeMobileNav();
 		showFiles = false;
 		tab = "chat";
+		visitedFlow = false;
+		previewed = false;
+		focusedTask = undefined;
+		expanded = false;
+		commandsOpen = false;
 		followCheckpoint = true;
 		messages = [];
 		older = false;
@@ -585,6 +612,19 @@
 		]);
 		if (sid !== id || version !== boardRequest) return;
 		route = next;
+		if (next.status === "WAITING_APPROVAL" && next.steps.length && !previewed) {
+			previewed = true;
+			if (
+				wide &&
+				!draft.trim() &&
+				tab === "chat" &&
+				!settings &&
+				!commandsOpen &&
+				!taskCenter &&
+				!new URLSearchParams(location.search).has("view")
+			)
+				switchView("workflow");
+		}
 		workflowRevision++;
 		checkpoints = [...cps].reverse();
 		if (
@@ -604,22 +644,55 @@
 	}
 	async function showChanges() {
 		tab = "changes";
+		updateView();
 		const revision =
 			followCheckpoint && !anchor && !selectedNotes.length ? checkpoints[0]?.sha : sha;
 		if (!revision) return;
 		if (revision === sha && file && view) await refreshNotes();
 		else await selectSha(revision);
 	}
-	function switchView(next: WorkspaceView | "workflow") {
+	function updateView() {
+		if (sid && !settings) replaceState(base + "/workspaces" + settingsUrl(undefined), page.state);
+	}
+	function switchView(next: WorkspaceView) {
 		if (next === tab) return;
-		if (sid && (next === "workflow" || tab === "workflow"))
-			replaceState(
-				base + "/workspaces?session=" + sid + (next === "workflow" ? "&view=workflow" : ""),
-				page.state
-			);
+		if (boardPanel) boardPanel.scrollTop = 0;
 		showFiles = false;
-		if (next === "changes") void action(showChanges);
-		else tab = next;
+		expanded = false;
+		if (next === "changes") {
+			void action(showChanges);
+			return;
+		}
+		tab = next;
+		if (next === "workflow") visitedFlow = true;
+		updateView();
+	}
+	function jumpToStep(id: string) {
+		if (!route?.steps.some((s) => s.id === id)) return;
+		focusedTask = { id };
+		switchView("workflow");
+	}
+	function openCommands() {
+		if (!ready || commandsOpen || document.querySelector("dialog[open]")) return;
+		closeMobileNav();
+		commandsOpen = true;
+	}
+	function shortcut(e: KeyboardEvent) {
+		if (
+			e.defaultPrevented ||
+			e.repeat ||
+			e.isComposing ||
+			e.keyCode === 229 ||
+			e.altKey ||
+			e.shiftKey ||
+			!(e.ctrlKey || e.metaKey) ||
+			e.key.toLowerCase() !== "k"
+		)
+			return;
+		if (!ready || (!commandsOpen && document.querySelector("dialog[open]"))) return;
+		e.preventDefault();
+		if (commandsOpen) commandsOpen = false;
+		else openCommands();
 	}
 	async function openShortcut(key: WorkspaceShortcut) {
 		if (key === "conversations") {
@@ -725,6 +798,22 @@
 		await api(url(name), body);
 		await refresh();
 	}
+	async function reusePlan(planSeq: number, requestId: string) {
+		const id = sid,
+			project = current?.repoId;
+		if (!project || !id || working || sending) return;
+		await action(async () => {
+			const copy: Session = await api("sessions", {
+				reuseWorkflow: { sessionId: id, planSeq, requestId },
+			});
+			if (copy.id === id || copy.repoId !== project || !copy.plan)
+				throw Error("無法確認新計畫的來源，請檢查任務中心。");
+			sessions = [copy, ...sessions.filter((s) => s.id !== copy.id)];
+			if (id !== sid) return;
+			await select(copy.id);
+			if (sid === copy.id) switchView("workflow");
+		});
+	}
 	async function startSession(project?: string, keepDraft = false) {
 		const previous = sid;
 		const session: Session = await api("sessions", project ? { repoId: project } : {});
@@ -777,6 +866,14 @@
 	onMount(() => {
 		let disposed = false;
 		const mobile = matchMedia("(max-width: 767px)");
+		const desktop = matchMedia("(min-width: 1152px)");
+		const layout = () => {
+			wide = desktop.matches;
+			if (!wide) expanded = false;
+		};
+		layout();
+		desktop.addEventListener("change", layout);
+		window.addEventListener("keydown", shortcut);
 		const adjust = (height: number) => {
 			// Browser zoom and device pixel rounding can leave a fractional gap.
 			keyboardInset = mobile.matches && height > 1 ? height : 0;
@@ -817,13 +914,15 @@
 					const wantsSettings = q.get("view") === "settings";
 					await select(
 						selected?.id ??
-							((wantsSettings || q.get("view") === "workflow") && id
+							((wantsSettings || ["workflow", "changes", "board"].includes(q.get("view") ?? "")) &&
+							id
 								? ""
 								: (sessions.find((s) => !s.archived)?.id ?? ""))
 					);
 					ready = true;
 					if (q.get("view") === "changes" && route) await showChanges();
 					if (q.get("view") === "workflow" && route) switchView("workflow");
+					if (q.get("view") === "board" && route) switchView("board");
 					if (q.get("view") === "tasks") await openCenter();
 					if (wantsSettings) await openSettings(settingsSection(q.get("section")));
 				}
@@ -834,6 +933,8 @@
 		return () => {
 			disposed = true;
 			mobile.removeEventListener("change", measure);
+			desktop.removeEventListener("change", layout);
+			window.removeEventListener("keydown", shortcut);
 			unsubscribe();
 			window.removeEventListener("pagehide", disconnect);
 			window.removeEventListener("pageshow", restore);
@@ -850,6 +951,93 @@
 		{ id: "board", label: chatLabels.board, icon: BoardIcon },
 		{ id: "changes", label: chatLabels.changes, icon: DiffIcon },
 	] as const;
+	const commands = $derived.by(() => {
+		const items: WorkspaceCommand[] = [];
+		if (route) {
+			for (const v of views)
+				items.push({
+					id: v.id,
+					group: "目前對話",
+					label: v.label,
+					icon: v.icon,
+					keywords:
+						v.id === "workflow"
+							? "計畫 指引 暫緩 plan"
+							: v.id === "changes"
+								? "diff review 檔案 審查"
+								: "",
+					run: () => switchView(v.id),
+				});
+			items.push(
+				{
+					id: "controls",
+					group: "目前對話",
+					label: "執行控制",
+					icon: SettingsIcon,
+					keywords: "暫停 繼續 重試",
+					run: () => void openShortcut("controls"),
+				},
+				{
+					id: "runs",
+					group: "目前對話",
+					label: "Agent 執行紀錄",
+					icon: HistoryIcon,
+					run: () => void openShortcut("runs"),
+				},
+				{
+					id: "diagnostics",
+					group: "目前對話",
+					label: chatLabels.diagnostics,
+					icon: TerminalIcon,
+					run: () => void openShortcut("diagnostics"),
+				}
+			);
+		}
+		if (sid)
+			items.push({
+				id: "side",
+				group: "目前對話",
+				label: "側邊提問",
+				icon: SideIcon,
+				keywords: "btw",
+				run: () => openSide(),
+			});
+		items.push({
+			id: "tasks",
+			group: "工作區",
+			label: chatLabels.taskCenter,
+			icon: PlanIcon,
+			run: () => void openCenter(),
+		});
+		if (!working && !sending)
+			items.push({
+				id: "projects",
+				group: "工作區",
+				label: "專案管理",
+				keywords: "環境 建置 同步 repo",
+				icon: FolderIcon,
+				run: () => (manageProjects = true),
+			});
+		if (route)
+			for (const step of route.steps)
+				items.push({
+					id: "step-" + step.id,
+					group: "流程節點",
+					label: step.title,
+					icon: FlowIcon,
+					keywords: "指引 " + workflowState(step.status).label,
+					run: () => jumpToStep(step.id),
+				});
+		for (const p of settingsPages)
+			items.push({
+				id: p.id,
+				group: "工作區設定",
+				label: p.label,
+				icon: p.icon,
+				run: () => void openSettings(p.id),
+			});
+		return items;
+	});
 </script>
 
 <svelte:head><title>{title} · Scrapyard</title></svelte:head>
@@ -892,7 +1080,7 @@
 				type="button"
 				class="project-chip min-w-0"
 				disabled={!route}
-				onclick={() => (tab = "board")}
+				onclick={() => switchView("board")}
 				title="開啟專案看板"><FolderIcon /> <span class="truncate">{current.repoId}</span></button
 			>
 		{:else if ready && repos.length}
@@ -962,6 +1150,29 @@
 		>{:else}一般對話{/if}
 	<span class="ml-auto hidden sm:inline">Shift + Enter 換行</span>
 {/snippet}
+{#snippet planPreview()}
+	{#if route}
+		<section class="plan-preview" aria-label="計畫摘要">
+			<div class="plan-line"><PlanIcon />計畫摘要</div>
+			<h2>{route.objective || title}</h2>
+			<p>任務拆解 · {route.steps.length} 項</p>
+			<ol>
+				{#each route.steps as task}
+					<li>
+						<button type="button" title="查看節點與預排指引" onclick={() => jumpToStep(task.id)}>
+							<span class="mark"><FlowIcon /></span>
+							<span
+								><b>{task.title}</b>{#if tab !== "board" && task.verification}<small
+										>{task.verification}</small
+									>{/if}</span
+							>
+						</button>
+					</li>
+				{/each}
+			</ol>
+		</section>
+	{/if}
+{/snippet}
 {#snippet introduction(fill: (prompt: string) => void)}
 	<p class="mx-auto -mt-5 max-w-sm px-3 text-sm leading-relaxed text-gray-600 dark:text-gray-300">
 		{#if current?.repoId}
@@ -980,6 +1191,7 @@
 	</div>
 {/snippet}
 
+{#if commandsOpen}<WorkspaceCommands {commands} dismiss={() => (commandsOpen = false)} />{/if}
 {#if sharing && sid}
 	<SharedDraft
 		{sid}
@@ -1051,6 +1263,13 @@
 <ChatLayout {title} {keyboardInset} navigationLabel="對話清單" onnewchat={() => action(create)}>
 	{#snippet mobileStatus()}
 		<button
+			type="button"
+			class="flex size-9 shrink-0 items-center justify-center"
+			aria-label="快速操作"
+			aria-haspopup="dialog"
+			onclick={openCommands}><CommandIcon class="size-5" /></button
+		>
+		<button
 			class="flex size-10 shrink-0 items-center justify-center"
 			aria-label={chatLabels.taskCenter}
 			aria-haspopup="dialog"
@@ -1075,12 +1294,21 @@
 			}}
 		/>
 	{/snippet}
-	<main data-sy-shell class="isolate flex min-h-0 min-w-0 flex-col overflow-hidden">
+	<main data-sy-shell class="isolate flex min-h-0 min-w-0 flex-col overflow-hidden" class:split>
 		<header class="workspace-header" class:with-views={!!route}>
 			<div class="identity">
 				<h1 {title}>{title}</h1>
 				{#if current?.repoId}<span><FolderIcon />{current.repoId}</span>{/if}
 			</div>
+			<button
+				type="button"
+				aria-label="快速操作"
+				aria-haspopup="dialog"
+				aria-keyshortcuts="Control+k Meta+k"
+				title="快速操作 (Ctrl / ⌘ + K)"
+				class="command-trigger"
+				onclick={openCommands}><CommandIcon /><span>快速操作</span><kbd>⌘ / Ctrl K</kbd></button
+			>
 			<span
 				role="status"
 				class="sync-status inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400"
@@ -1128,206 +1356,247 @@
 			>
 				{message || chatError}
 			</p>{/if}
-		{#if route && (route.status === "COMPLETED" || route.status === "FAILED" || route.status === "WAITING_APPROVAL" || workbench?.approvals.length || route.steps.some((step) => step.status === "BLOCKED"))}
-			<div class="decisions scrollbar-custom max-h-[28dvh] shrink-0 overflow-auto px-5 md:px-8">
-				{#if route.status === "COMPLETED" || route.status === "FAILED"}<div class="outcome">
-						<b>{route.status === "COMPLETED" ? "任務已完成" : "任務需要處理"}</b> · {route.steps.filter(
-							(t) => t.status === "DONE"
-						).length}/{route.steps.length} 個步驟完成
-						{#if route.steps.some((t) => t.status === "BLOCKED")}
-							· {route.steps.filter((t) => t.status === "BLOCKED").length} 個步驟受阻{/if}
-					</div>{/if}
-				{#if route.status === "WAITING_APPROVAL"}<div class="decision">
-						<strong>{chatLabels.planApproval}</strong>{#if tab !== "workflow"}<button
-								onclick={() => switchView("workflow")}>在流程圖加指引</button
-							>{/if}
-						{#if route.steps.length}<details>
-								<summary>查看計畫 · {route.steps.length} 項任務</summary>
-								<ol>
-									{#each route.steps as t}<li>
-											{t.title}{#if t.verification}
-												· {t.verification}{/if}
-										</li>{/each}
-								</ol>
-							</details>{/if}
-						<button
-							disabled={working}
-							onclick={() => action(() => command("approval", { approved: true }))}
-							>{chatLabels.approvePlan}</button
-						>
-						<button
-							disabled={working}
-							onclick={() => action(() => command("approval", { approved: false }))}
-							>{chatLabels.rejectPlan}</button
-						>
-					</div>{/if}
-				{#each workbench?.approvals ?? [] as a (a.id)}<div class="decision">
-						<strong>需要授權 · {a.tool}</strong>
-						<p>{a.summary}</p>
-						<button
-							disabled={working}
-							onclick={() => action(() => command("approvals/" + a.id, { approved: true }))}
-							>{chatLabels.allowOnce}</button
-						>
-						<button
-							disabled={working}
-							onclick={() => action(() => command("approvals/" + a.id, { approved: false }))}
-							>{chatLabels.rejectOnce}</button
-						>
-					</div>{/each}
-				{#if route.steps.some((step) => step.status === "BLOCKED") && tab === "chat"}<button
-						onclick={() => (tab = "board")}>有任務受阻，查看任務看板</button
-					>{/if}
-			</div>
-		{/if}
-		<div class="chat-pane isolate min-h-0 flex-1" hidden={!!route && tab !== "chat"}>
-			<ChatWindow
-				currentModel={harness}
-				models={[harness]}
-				messages={chatMessages}
-				bind:draft
-				onmessage={send}
-				workspace={{
-					id: sid,
-					submitting: !ready || sending || working || attachmentBusy,
-					attachments: {
-						add: (files) => {
-							void picker?.add(files);
-						},
-					},
-					attachmentsBar,
-					sendLabel: chatLabels.send,
-					placeholder: current?.repoId ? "輸入開發需求或接續指令…" : "輸入訊息…",
-					loadEarlier: older ? () => action(loadOlder) : undefined,
-					turnActions,
-					tools: composerTools,
-					footer,
-					introduction,
-				}}
-			/>
-		</div>
-		{#if route && current && tab !== "chat"}
-			<div bind:this={boardPanel} class="board scrollbar-custom min-h-0 flex-1 overflow-auto">
-				<div class="mx-auto grid max-w-6xl gap-3 px-5 py-6 md:px-8">
-					{#if route && tab === "workflow"}
-						{#key sid}<ScrapyardWorkflow
-								{sid}
-								{api}
-								revision={workflowRevision}
-								openBoard={() => switchView("board")}
-							/>{/key}
-					{:else if route && tab === "board"}
-						<h2>{chatLabels.board}</h2>
-						<button class="tools" onclick={() => switchView("workflow")}
-							><FlowIcon />工作流程與預排指引</button
-						>
-						<div class="lanes">
-							{#each lanes as lane}<section>
-									<h3>
-										<span class="sy-state" data-tone={workflowState(lane).tone}
-											>{workflowState(lane).label}</span
-										>
-										<small>{route.steps.filter((t) => t.status === lane).length}</small>
-										{#if live === "offline"}<a
-												href={base + "/workspaces/login" + (sid ? "?session=" + sid : "")}
-												>重新登入</a
-											>{/if}
-									</h3>
-									{#each route.steps.filter((t) => t.status === lane) as task}<article>
-											<b>{task.title}</b>{#if task.verification}<p>
-													{task.verification}
-												</p>{/if}{#if task.error}<p>{task.error}</p>{/if}
-										</article>{/each}
-								</section>{/each}
-						</div>
-						<details data-workspace-section="runs">
-							<summary>Agent 執行紀錄 · {route.agentRuns.length}</summary>
-							{#each route.agentRuns as run (run.id)}<article>
-									<b>{run.role}</b> · {workflowState(run.status).label} · {run.modelId}
-								</article>{/each}
-						</details>
-						<details>
-							<summary>隔離工作區</summary><code>{current.worktreePath}</code>
-							<p>工作階段 <code>{sid}</code></p>
-						</details>
-						{#key sid}
-							{#if workbench}<ScrapyardOperations
-									{sid}
-									state={workbench}
-									mode={route.workflowMode}
-									status={route.status}
-									blocked={route.steps.some((s) => s.status === "BLOCKED")}
-									{operate}
-								/>{/if}
-							<ScrapyardDiagnostics id={sid} />
-						{/key}
-					{:else if route && tab === "changes"}
-						<h2>Checkpoint 差異與逐行評論</h2>
-						{#if checkpoints.length}
-							<div class="tools">
-								<label
-									>Checkpoint<select
-										disabled={working}
-										value={sha}
-										onchange={(e) => action(() => selectSha(e.currentTarget.value, true))}
-										>{#each checkpoints as c}<option value={c.sha} title={c.label + " · " + c.sha}
-												>{checkpointLabel(c.label)} · {c.sha.slice(0, 8)}</option
-											>{/each}</select
-									></label
-								>
-								{#if files.length}<label class="desktop-files"
-										>檔案<select
-											disabled={working}
-											value={file}
-											onchange={(e) => chooseFile(e.currentTarget.value)}
-											>{#each files as f}<option>{f}</option>{/each}</select
-										></label
-									>
-									<button
-										type="button"
-										class="mobile-files"
-										disabled={working}
-										onclick={() => (showFiles = true)}
-										aria-haspopup="dialog"
-										aria-label="選擇變更檔案"
-									>
-										<FilesIcon /><span>{file}</span><small
-											>{files.indexOf(file) + 1} / {files.length}</small
-										><ChevronDown />
-									</button>
-									{#if showFiles}
-										<MobileDiffReviewFilesSheet
-											{files}
-											current={file}
-											inset={keyboardInset}
-											onselect={chooseFile}
-											onclose={() => (showFiles = false)}
-										/>
-									{/if}
-								{/if}
-							</div>
-							{#if receipt}<p role="status">{receipt}</p>{/if}
-							{#if view}
-								<ScrapyardReview
-									{view}
-									{notes}
-									busy={working}
-									bind:draft={anchor}
-									bind:selected={selectedNotes}
-									onsave={() => action(comment)}
-									onsend={(content, count, batch) =>
-										action(() => sendReview(content, count, batch))}
-								/>
-							{:else if !files.length}<p>這個 checkpoint 沒有可審查的檔案變更。</p>{/if}
-						{:else}<p>Agent 產生 checkpoint 後，這裡會顯示 diff。</p>{/if}
-					{/if}
+		<div class="deck">
+			{#if route && (route.status === "COMPLETED" || route.status === "FAILED" || route.status === "WAITING_APPROVAL" || workbench?.approvals.length || route.steps.some((step) => step.status === "BLOCKED"))}
+				<div class="decisions scrollbar-custom max-h-[28dvh] shrink-0 overflow-auto px-5 md:px-8">
+					{#if route.status === "COMPLETED" || route.status === "FAILED"}<div class="outcome">
+							<b>{route.status === "COMPLETED" ? "任務已完成" : "任務需要處理"}</b> · {route.steps.filter(
+								(t) => t.status === "DONE"
+							).length}/{route.steps.length} 個步驟完成
+							{#if route.steps.some((t) => t.status === "BLOCKED")}
+								· {route.steps.filter((t) => t.status === "BLOCKED").length} 個步驟受阻{/if}
+						</div>{/if}
+					{#if route.status === "WAITING_APPROVAL"}<div class="decision plan">
+							<strong><CircleAlert />{chatLabels.planApproval}</strong
+							>{#if tab !== "workflow"}<button onclick={() => switchView("workflow")}
+									>在流程圖加指引</button
+								>{/if}
+							{#if route.steps.length}<details>
+									<summary>查看計畫 · {route.steps.length} 項任務</summary>
+									<ol>
+										{#each route.steps as t}<li>
+												<button class="step-link" onclick={() => jumpToStep(t.id)}>{t.title}</button
+												>{#if t.verification}
+													· {t.verification}{/if}
+											</li>{/each}
+									</ol>
+								</details>{/if}
+							<button
+								class="approve"
+								disabled={working}
+								onclick={() => action(() => command("approval", { approved: true }))}
+								><Approve />{chatLabels.approvePlan}</button
+							>
+							<button
+								disabled={working}
+								onclick={() => action(() => command("approval", { approved: false }))}
+								><Return />{chatLabels.rejectPlan}</button
+							>
+						</div>{/if}
+					{#each workbench?.approvals ?? [] as a (a.id)}<div class="decision">
+							<strong>需要授權 · {a.tool}</strong>
+							<p>{a.summary}</p>
+							<button
+								disabled={working}
+								onclick={() => action(() => command("approvals/" + a.id, { approved: true }))}
+								>{chatLabels.allowOnce}</button
+							>
+							<button
+								disabled={working}
+								onclick={() => action(() => command("approvals/" + a.id, { approved: false }))}
+								>{chatLabels.rejectOnce}</button
+							>
+						</div>{/each}
+					{#if route.steps.some((step) => step.status === "BLOCKED") && tab === "chat"}<button
+							onclick={() => switchView("board")}>有任務受阻，查看任務看板</button
+						>{/if}
 				</div>
+			{/if}
+			<div class="chat-pane isolate min-h-0 flex-1" hidden={panelVisible && !split}>
+				<ChatWindow
+					currentModel={harness}
+					models={[harness]}
+					messages={chatMessages}
+					bind:draft
+					onmessage={send}
+					workspace={{
+						id: sid,
+						submitting: !ready || sending || working || attachmentBusy,
+						attachments: {
+							add: (files) => {
+								void picker?.add(files);
+							},
+						},
+						attachmentsBar,
+						sendLabel: chatLabels.send,
+						placeholder: current?.repoId ? "輸入開發需求或接續指令…" : "輸入訊息…",
+						loadEarlier: older ? () => action(loadOlder) : undefined,
+						turnActions,
+						tools: composerTools,
+						footer,
+						introduction,
+						planPreview: route?.steps.length ? planPreview : undefined,
+					}}
+				/>
 			</div>
-		{/if}
+			{#if route && current && (panelVisible || visitedFlow)}
+				<aside class="inspector" hidden={!panelVisible} aria-label="對話工具面板">
+					<div class="panel-head">
+						{#each views as v}{#if tab === v.id}<div>
+									<v.icon />
+									<h2>{v.label}</h2>
+								</div>{/if}{/each}
+						{#if wide}
+							<button
+								aria-label={expanded ? "並排顯示" : "展開面板"}
+								title={expanded ? "並排顯示" : "展開面板"}
+								onclick={() => (expanded = !expanded)}
+								>{#if expanded}<Shrink />{:else}<Expand />{/if}</button
+							>
+						{/if}
+						<button aria-label="關閉面板" title="關閉面板" onclick={() => switchView("chat")}
+							><Close /></button
+						>
+					</div>
+					<div bind:this={boardPanel} class="board scrollbar-custom min-h-0 flex-1 overflow-auto">
+						<div class="content mx-auto grid max-w-6xl gap-3">
+							{#if visitedFlow}
+								<div hidden={tab !== "workflow"} class="min-w-0">
+									{#key sid}<ScrapyardWorkflow
+											{sid}
+											{api}
+											active={tab === "workflow"}
+											compact={split}
+											target={focusedTask}
+											reuse={reusePlan}
+											busy={working || sending}
+											project={current.repoId}
+											revision={workflowRevision}
+											openBoard={() => switchView("board")}
+										/>{/key}
+								</div>
+							{/if}
+							{#if tab === "board"}
+								<button class="tools" onclick={() => switchView("workflow")}
+									><FlowIcon />工作流程與預排指引</button
+								>
+								<div class="lanes">
+									{#each lanes as lane}<section>
+											<h3>
+												<span class="sy-state" data-tone={workflowState(lane).tone}
+													>{workflowState(lane).label}</span
+												>
+												<small>{route.steps.filter((t) => t.status === lane).length}</small>
+												{#if live === "offline"}<a
+														href={base + "/workspaces/login" + (sid ? "?session=" + sid : "")}
+														>重新登入</a
+													>{/if}
+											</h3>
+											{#each route.steps.filter((t) => t.status === lane) as task}<article>
+													<b
+														><button
+															class="step-link"
+															title="查看節點與預排指引"
+															onclick={() => jumpToStep(task.id)}>{task.title}</button
+														></b
+													>{#if task.verification}<p>
+															{task.verification}
+														</p>{/if}{#if task.error}<p>{task.error}</p>{/if}
+												</article>{/each}
+										</section>{/each}
+								</div>
+								<details data-workspace-section="runs">
+									<summary>Agent 執行紀錄 · {route.agentRuns.length}</summary>
+									{#each route.agentRuns as run (run.id)}<article>
+											<b>{run.role}</b> · {workflowState(run.status).label} · {run.modelId}
+										</article>{/each}
+								</details>
+								<details>
+									<summary>隔離工作區</summary><code>{current.worktreePath}</code>
+									<p>工作階段 <code>{sid}</code></p>
+								</details>
+								{#key sid}
+									{#if workbench}<ScrapyardOperations
+											{sid}
+											state={workbench}
+											mode={route.workflowMode}
+											status={route.status}
+											blocked={route.steps.some((s) => s.status === "BLOCKED")}
+											{operate}
+										/>{/if}
+									<ScrapyardDiagnostics id={sid} />
+								{/key}
+							{:else if route && tab === "changes"}
+								<h2>Checkpoint 差異與逐行評論</h2>
+								{#if checkpoints.length}
+									<div class="tools">
+										<label
+											>Checkpoint<select
+												disabled={working}
+												value={sha}
+												onchange={(e) => action(() => selectSha(e.currentTarget.value, true))}
+												>{#each checkpoints as c}<option
+														value={c.sha}
+														title={c.label + " · " + c.sha}
+														>{checkpointLabel(c.label)} · {c.sha.slice(0, 8)}</option
+													>{/each}</select
+											></label
+										>
+										{#if files.length}<label class="desktop-files"
+												>檔案<select
+													disabled={working}
+													value={file}
+													onchange={(e) => chooseFile(e.currentTarget.value)}
+													>{#each files as f}<option>{f}</option>{/each}</select
+												></label
+											>
+											<button
+												type="button"
+												class="mobile-files"
+												disabled={working}
+												onclick={() => (showFiles = true)}
+												aria-haspopup="dialog"
+												aria-label="選擇變更檔案"
+											>
+												<FilesIcon /><span>{file}</span><small
+													>{files.indexOf(file) + 1} / {files.length}</small
+												><ChevronDown />
+											</button>
+											{#if showFiles}
+												<MobileDiffReviewFilesSheet
+													{files}
+													current={file}
+													inset={keyboardInset}
+													onselect={chooseFile}
+													onclose={() => (showFiles = false)}
+												/>
+											{/if}
+										{/if}
+									</div>
+									{#if receipt}<p role="status">{receipt}</p>{/if}
+									{#if view}
+										<ScrapyardReview
+											{view}
+											{notes}
+											busy={working}
+											bind:draft={anchor}
+											bind:selected={selectedNotes}
+											onsave={() => action(comment)}
+											onsend={(content, count, batch) =>
+												action(() => sendReview(content, count, batch))}
+										/>
+									{:else if !files.length}<p>這個 checkpoint 沒有可審查的檔案變更。</p>{/if}
+								{:else}<p>Agent 產生 checkpoint 後，這裡會顯示 diff。</p>{/if}
+							{/if}
+						</div>
+					</div>
+				</aside>
+			{/if}
+		</div>
 		{#if route && current}
 			{#key sid}
 				<MobileHomeTabBar
-					active={tab === "workflow" ? "board" : tab}
+					active={tab}
 					repo={current.repoId}
 					inset={keyboardInset}
 					pending={pendingDecisions({
@@ -1715,5 +1984,367 @@
 	.chat-pane .utility :global(svg) {
 		height: 18px;
 		width: 18px;
+	}
+	.deck {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-height: 0;
+		min-width: 0;
+	}
+	main {
+		--tool-width: clamp(378px, 30.4vw, 500px);
+		--divider: color-mix(in srgb, var(--sy-border) 50%, transparent);
+		--soft: color-mix(in srgb, var(--sy-accent) 9%, var(--sy-canvas));
+	}
+	.split .deck {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) var(--tool-width);
+		grid-template-rows: auto minmax(0, 1fr);
+	}
+	.split .chat-pane {
+		grid-column: 1;
+		grid-row: 2;
+	}
+	.chat-pane {
+		min-width: 0;
+		container-type: inline-size;
+	}
+	.split .decisions {
+		grid-column: 1;
+		grid-row: 1;
+		padding: 0 18px;
+	}
+	.inspector:not([hidden]) {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
+		flex: 1;
+	}
+	.split .inspector {
+		grid-column: 2;
+		grid-row: 1/-1;
+		border-left: 1px solid var(--divider);
+	}
+	.panel-head,
+	.panel-head > div,
+	.command-trigger,
+	.decision.plan > strong,
+	.decision.plan > button,
+	.plan-line,
+	.plan-preview button {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.panel-head {
+		padding: 12px 18px 6px;
+		gap: 3px;
+	}
+	.panel-head > div {
+		margin-right: auto;
+	}
+	.panel-head h2 {
+		font-weight: 660;
+		font-size: 16px;
+	}
+	.panel-head button {
+		padding: 8px;
+		border-radius: 7px;
+		color: var(--sy-muted);
+	}
+	.panel-head button:hover,
+	.command-trigger:hover,
+	.plan-preview button:hover {
+		background: var(--soft);
+		color: var(--sy-accent);
+	}
+	.panel-head :global(svg),
+	.command-trigger :global(svg),
+	.plan-line :global(svg),
+	.plan-preview :global(svg),
+	.decision.plan :global(svg) {
+		width: 16px;
+		height: 16px;
+		flex-shrink: 0;
+	}
+	.command-trigger {
+		border: 1px solid var(--divider);
+		border-radius: 8px;
+		padding: 7px 11px;
+		font-size: 13px;
+		margin-left: auto;
+		white-space: nowrap;
+	}
+	.command-trigger kbd {
+		font-size: 11px;
+		font-family: inherit;
+		color: var(--sy-muted);
+	}
+	.workspace-header .sync-status {
+		order: 0;
+		margin-left: 0;
+	}
+	.workspace-header.with-views .identity {
+		flex: 1;
+		min-width: 0;
+		max-width: none;
+		padding-right: 0;
+		border: 0;
+	}
+	.workspace-header.with-views {
+		padding-right: 0;
+	}
+	.workspace-header .views {
+		margin-left: 6px;
+		padding-inline: 10px;
+		align-items: stretch;
+		justify-content: space-between;
+		border-left: 1px solid var(--divider);
+	}
+	.split .views {
+		width: var(--tool-width);
+		padding-inline: 16px;
+	}
+	.views button {
+		justify-content: center;
+		flex: 1;
+		white-space: nowrap;
+	}
+	.content {
+		padding: 14px 26px 32px;
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.split .content {
+		padding: 0 18px 24px;
+	}
+	.split .lanes {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	}
+	.split .lanes section {
+		min-height: 0;
+		padding: 0.65rem;
+	}
+	.split .board article {
+		padding: 0.4rem;
+		font-size: 13px;
+	}
+	.split .tools,
+	.split .tools label,
+	.split .tools select {
+		width: 100%;
+		min-width: 0;
+	}
+	.split .board {
+		font-size: 14px;
+		overflow-wrap: anywhere;
+	}
+	.decision.plan {
+		display: flex;
+		align-items: center;
+		gap: 7px 10px;
+		flex-wrap: wrap;
+		padding: 11px 13px;
+		border: none;
+		border-radius: 10px;
+		margin-top: 16px;
+	}
+	.decision.plan strong {
+		font-size: 14px;
+	}
+	.decision.plan strong :global(svg) {
+		color: var(--sy-attention);
+	}
+	.decision.plan details {
+		margin-right: auto;
+		color: var(--sy-muted);
+	}
+	.decision.plan details[open] {
+		flex-basis: 100%;
+	}
+	.decision.plan li {
+		margin-block: 5px;
+	}
+	.decision.plan > button {
+		font-weight: 550;
+		background: var(--sy-canvas);
+		border-color: var(--divider);
+		margin: 0;
+		min-height: 32px;
+	}
+	.decision.plan > button.approve {
+		background: var(--sy-accent);
+		border-color: var(--sy-accent);
+		color: var(--sy-canvas);
+	}
+	main .step-link {
+		border: 0;
+		text-align: left;
+		padding: 0;
+		background: none;
+		margin: 0;
+	}
+	main .step-link:hover {
+		color: var(--sy-accent);
+		text-decoration: underline;
+	}
+	.plan-preview {
+		padding: 0 6px 14px;
+		max-width: 44rem;
+		margin: auto;
+	}
+	.plan-line {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--sy-accent);
+	}
+	.plan-preview h2 {
+		font-size: 22px;
+		font-weight: 660;
+		line-height: 1.45;
+		margin: 10px 0 20px;
+		overflow-wrap: anywhere;
+	}
+	.plan-preview p {
+		font-size: 14px;
+		font-weight: 600;
+	}
+	.plan-preview ol {
+		display: grid;
+		gap: 3px;
+		margin: 6px -8px;
+	}
+	.plan-preview button {
+		width: 100%;
+		align-items: flex-start;
+		gap: 12px;
+		padding: 10px 8px;
+		border-radius: 9px;
+		text-align: left;
+		font-size: 15px;
+		overflow-wrap: anywhere;
+	}
+	.plan-preview .mark {
+		display: grid;
+		place-items: center;
+		border-radius: 50%;
+		background: var(--soft);
+		color: var(--sy-accent);
+		width: 29px;
+		height: 29px;
+		flex: none;
+	}
+	.plan-preview small {
+		display: block;
+		font-size: 14px;
+		color: var(--sy-muted);
+		margin-top: 3px;
+	}
+	@container (max-width:615px) {
+		.chat-pane .utility span {
+			display: none;
+		}
+		.chat-pane .project-chip {
+			padding-inline: 6px;
+		}
+	}
+	@media (max-width: 1280px) {
+		.command-trigger kbd {
+			display: none;
+		}
+		.workspace-header .sync-status {
+			font-size: 0;
+		}
+	}
+	@media (max-width: 1023px) {
+		.workspace-header.with-views .identity {
+			min-width: 0;
+		}
+		.workspace-header .command-trigger span {
+			display: none;
+		}
+		.workspace-header .views {
+			padding-inline: 4px;
+			gap: 0;
+			margin-left: 0;
+		}
+	}
+	@media (max-width: 767px) {
+		.content {
+			padding: 6px 14px 24px;
+		}
+		.panel-head {
+			padding: 6px 14px;
+		}
+		.decision.plan {
+			margin-top: 6px;
+			padding: 8px;
+			gap: 6px;
+		}
+		.decisions {
+			padding-inline: 12px;
+		}
+		.decision.plan strong,
+		.decision.plan > button {
+			font-size: 12px;
+		}
+		.plan-preview {
+			padding-inline: 0;
+		}
+		.plan-preview h2 {
+			font-size: 19px;
+		}
+	}
+	@media (max-width: 767px) {
+		.decision.plan {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			gap: 7px 10px;
+			align-items: center;
+		}
+		.decision.plan details {
+			grid-column: 1;
+			grid-row: 2;
+		}
+		.decision.plan > button {
+			justify-content: center;
+			padding: 4px 8px;
+			margin: 0;
+		}
+		.decision.plan > .approve {
+			grid-column: 2;
+			grid-row: 1;
+		}
+		.decision.plan > button:last-child {
+			grid-column: 2;
+			grid-row: 2;
+		}
+		.decision.plan > button:first-of-type:not(.approve) {
+			grid-column: 1/-1;
+			grid-row: 3;
+		}
+		.decision.plan details[open] {
+			grid-column: 1/-1;
+			grid-row: 4;
+		}
+		.decision.plan details[open] ol {
+			padding-left: 12px;
+		}
+		.decision.plan summary {
+			font-size: 12px;
+		}
+	}
+	@media (min-width: 1152px) and (max-width: 1250px) {
+		.split .decision.plan {
+			padding-inline: 10px;
+			gap: 6px;
+		}
+		.split .decision.plan > button {
+			padding-inline: 7px;
+		}
+		.split .decision.plan > button :global(svg) {
+			display: none;
+		}
 	}
 </style>

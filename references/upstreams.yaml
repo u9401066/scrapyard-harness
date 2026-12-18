@@ -24,6 +24,10 @@ web_client:
     roles: 已配對的網頁使用者、Web adapter、Harness 伺服器
     permissions: 裝置授權限於 Web 操作，撤銷後拒絕存取，工作區執行仍需伺服器核准
   capabilities:
+    hf.inspector:
+      upstream: 對話、草稿與側面板並存
+      retained: 工作流、看板及差異共用可展開的工具面板，保留對話及未送出的節點內容
+      tests: [desk.split, desk.jump]
     hf.recipes:
       upstream: 導覽與工作區設定，Scrapyard 自建配方介面
       retained: 編輯、另存、比較、確認後套用，窄螢幕可刪除且保留對話設定，過期時拒絕寫入
@@ -130,8 +134,8 @@ mobile_ui:
   capabilities:
     mobile.navigation:
       upstream: 手機底部分頁和更多操作
-      retained: 在對話、診斷和執行控制間切換，回復快取頁時保留草稿
-      tests: [mobile.shortcuts, mobile.restore]
+      retained: 底列可直達流程、看板和變更，快速搜尋可開啟設定和執行控制，回復快取頁時保留草稿
+      tests: [mobile.shortcuts, mobile.restore, desk.mobile]
     mobile.motion:
       upstream: 手勢抽屜與鍵盤遮擋計算
       retained: 支援短拖曳和快速滑動，縮放不誤判鍵盤
@@ -220,6 +224,10 @@ references:
       roles: 規劃模型、使用者、伺服器排程器
       permissions: 拒絕循環、懸空與重複相依，僅於原有核准與隔離範圍內執行
     capabilities:
+      pathway.reuse:
+        upstream: 依工作流定義重用任務關係
+        retained: 只重用原始計畫、驗收與相依，重新編號，在同專案的獨立工作樹等候新核准，重送同一請求只有一份副本
+        tests: [workflow.reuse, desk.reuse]
       pathway.handoff:
         upstream: 依上下游關係傳遞節點資料
         retained: 只接受通過驗收的勝出 Coder 給直接下游的指引，無效目標只記錄拒絕原因
@@ -415,6 +423,29 @@ references:
         difference: 未實作 Pi 的工作階段樹切換摘要及外部壓縮掛鉤
         acceptance: 切換分支後能依來源重建摘要，驗證來源可見性、取消、回滾及耗用上限
         closed_by: pi.tree
+  - name: OpenCode command palette
+    repository: https://github.com/anomalyco/opencode
+    revision: ce279199f8c63c2717e5c9b88089935b88d37b9a
+    license: MIT
+    source_policy: reference-only
+    extraction_scope: [packages/tui/src/component/command-palette.tsx, 鍵盤搜尋與依情境列出命令]
+    current_adaptation:
+      - apps/chat-ui/src/lib/components/WorkspaceCommands.svelte
+      - apps/chat-ui/src/lib/components/ScrapyardWorkspace.svelte
+    contract:
+      input: 使用者查詢、目前對話的節點、可開啟的設定與工作區入口
+      output: 篩選結果、選取位置和指定面板，未送出文字留在原對話
+      roles: 已配對的 Web 使用者
+      permissions: 只導向現有入口，不會從搜尋字串執行指令、核准或修改設定
+    capabilities:
+      palette.navigation:
+        upstream: 依上下文列出可用指令並支援鍵盤篩選
+        retained: 以標題、別名搜尋目前節點和工具，使用方向鍵與 Enter 開啟，組字時不執行，手機可點選
+        tests: [desk.commands, desk.jump, desk.mobile]
+    gaps:
+      palette.bindings:
+        difference: 快捷鍵固定，未提供使用者自行映射
+        acceptance: 可檢查鍵位衝突，重新載入後保留個人選擇且不劫持組字與對話框
   - name: OpenCode context
     repository: https://github.com/anomalyco/opencode
     revision: ce279199f8c63c2717e5c9b88089935b88d37b9a

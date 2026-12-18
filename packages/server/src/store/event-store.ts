@@ -284,8 +284,24 @@ export class EventStore {
     this.database.close();
   }
 
-  createSession(input: CreateSessionInput): { session: Session; event: EventRecord } {
-    return this.transaction(() => this.createSessionLocked(input));
+  createSession(
+    input: CreateSessionInput,
+    seed?: { sourceId: string; planSeq: number; plan: PlanSpec },
+  ): { session: Session; event: EventRecord } {
+    return this.transaction(() => {
+      if (!seed) return this.createSessionLocked(input);
+      const source = this.getSession(seed.sourceId);
+      if (
+        !source.plan ||
+        source.repoId !== input.repoId ||
+        source.repoPath !== input.repoPath ||
+        this.workflowInbox(source.id).planSeq !== seed.planSeq
+      )
+        throw new WorkflowConflictError("來源計畫或專案已更新，請重新整理。");
+      const result = this.createSessionLocked(input);
+      this.recordPlanLocked(input.id, result.event.agentRunId, planSpecSchema.parse(seed.plan), []);
+      return { ...result, session: this.getSession(input.id) };
+    });
   }
 
   branchSession(sourceSessionId: string, request: BranchSessionRequest): SessionBranch {
@@ -732,52 +748,59 @@ export class EventStore {
     guidance: readonly PlannerGuidance[] = [],
   ): EventRecord {
     const plan = planSpecSchema.parse(input);
-    return this.transaction(() => {
-      const event = this.appendEventLocked(sessionId, agentRunId, "PLAN_CREATED", plan, {
-        update: {
-          plan,
-          status: "WAITING_APPROVAL",
-        },
-      });
-      this.database.prepare("DELETE FROM tasks WHERE session_id = ?").run(sessionId);
-      const statement = this.database.prepare(
-        `INSERT INTO tasks (
+    return this.transaction(() => this.recordPlanLocked(sessionId, agentRunId, plan, guidance));
+  }
+
+  private recordPlanLocked(
+    sessionId: string,
+    agentRunId: string,
+    plan: PlanSpec,
+    guidance: readonly PlannerGuidance[],
+  ) {
+    const event = this.appendEventLocked(sessionId, agentRunId, "PLAN_CREATED", plan, {
+      update: {
+        plan,
+        status: "WAITING_APPROVAL",
+      },
+    });
+    this.database.prepare("DELETE FROM tasks WHERE session_id = ?").run(sessionId);
+    const statement = this.database.prepare(
+      `INSERT INTO tasks (
           id, session_id, assigned_run_id, title, status,
           artifact_json, attempt, error, updated_at
         ) VALUES (?, ?, NULL, ?, 'PENDING', ?, 0, NULL, ?)`,
+    );
+    const now = Date.now();
+    for (const [index, task] of plan.tasks.entries()) {
+      statement.run(
+        task.id,
+        sessionId,
+        task.title,
+        canonicalJson({ verification: task.verification }),
+        now + index,
       );
-      const now = Date.now();
-      for (const [index, task] of plan.tasks.entries()) {
-        statement.run(
-          task.id,
+    }
+    const link = this.database.prepare(
+      "INSERT INTO task_dependencies (task_id,depends_on) VALUES (?,?)",
+    );
+    for (const task of plan.tasks)
+      for (const dep of task.dependencies ?? []) link.run(task.id, dep);
+    for (const { taskId, ...detail } of guidance) {
+      const note = prepareChange(
+        this.database,
+        {
+          action: "add",
+          id: randomUUID(),
           sessionId,
-          task.title,
-          canonicalJson({ verification: task.verification }),
-          now + index,
-        );
-      }
-      const link = this.database.prepare(
-        "INSERT INTO task_dependencies (task_id,depends_on) VALUES (?,?)",
+          planSeq: event.seq,
+          taskId,
+          ...plannerGuidanceSchema.parse(detail),
+        },
+        "orchestrator",
       );
-      for (const task of plan.tasks)
-        for (const dep of task.dependencies ?? []) link.run(task.id, dep);
-      for (const { taskId, ...detail } of guidance) {
-        const note = prepareChange(
-          this.database,
-          {
-            action: "add",
-            id: randomUUID(),
-            sessionId,
-            planSeq: event.seq,
-            taskId,
-            ...plannerGuidanceSchema.parse(detail),
-          },
-          "orchestrator",
-        );
-        if (note) this.appendEventLocked(sessionId, agentRunId, "WORKFLOW_NOTE", note);
-      }
-      return event;
-    });
+      if (note) this.appendEventLocked(sessionId, agentRunId, "WORKFLOW_NOTE", note);
+    }
+    return event;
   }
 
   conversationBeforeBinding(id: string): string {

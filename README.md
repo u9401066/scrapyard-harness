@@ -4,6 +4,14 @@
 
 **Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。**
 
+## [v0.42.0](releases/v0.42.0.md) · 在對話旁處理工作
+
+在桌面打開流程、看板或變更時，對話和輸入框可以留在畫面上。按 **Ctrl / ⌘ + K**，輸入節點名稱、MCP、技能或執行紀錄，就能直達該處。手機底列可直接開「流程」。需要同樣的步驟時，按「重用流程」，新工作區會等你重新核准。
+
+[![對話與購物車折扣計畫並排，右側正在編輯第二個節點的指引](docs/images/workspace-desk.png)](docs/workspace-desk.md)
+
+[桌面、手機與快捷鍵操作](docs/workspace-desk.md) · [重用流程與分支的差異](docs/workspace-desk.md#重用流程)
+
 ## [v0.41.0](releases/v0.41.0.md) · 在流程圖上預排指引
 
 Agent 排好路線後，選一個還沒開始的步驟，指定要提醒誰。可以只在圖上留註，或把指引交給該節點的 Coder、Explorer、Verifier。需要等你確認時，按 **暫緩派工**。其他獨立工作仍能繼續。VS Code 的 **Scrapyard: Workflow** 也能加入指引。

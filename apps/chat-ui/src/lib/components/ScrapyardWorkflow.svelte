@@ -22,17 +22,30 @@
 	import Send from "~icons/lucide/send";
 	import Note from "~icons/lucide/message-square-text";
 	import Check from "~icons/lucide/check-check";
+	import Copy from "~icons/lucide/copy-plus";
 	import Pulse from "~icons/lucide/activity";
 	let {
 		sid,
 		revision,
 		api,
 		openBoard,
+		active,
+		compact,
+		target,
+		reuse,
+		busy,
+		project,
 	}: {
 		sid: string;
 		revision: number;
 		api: (path: string, body: object) => Promise<unknown>;
 		openBoard: () => void;
+		active: boolean;
+		compact: boolean;
+		target?: { id: string };
+		reuse: (version: number, requestId: string) => Promise<void>;
+		busy: boolean;
+		project: string;
 	} = $props();
 	let board = $state<WorkflowBoard>(),
 		selected = $state(""),
@@ -74,7 +87,11 @@
 		message = "";
 		if (focus) {
 			await tick();
-			if (matchMedia("(max-width: 1060px)").matches) inspector?.scrollIntoView({ block: "start" });
+			if (
+				matchMedia("(max-width: 1151px)").matches ||
+				(inspector && inspector.getBoundingClientRect().top > innerHeight - 130)
+			)
+				inspector?.scrollIntoView({ block: "start" });
 		}
 	}
 	async function sync(request: WorkflowRequest) {
@@ -146,8 +163,20 @@
 		return sync({ action: "read", sessionId: sid });
 	}
 	$effect(() => {
+		if (!active) return;
 		void revision;
 		untrack(() => void read());
+	});
+	let lastTarget: { id: string } | undefined;
+	$effect(() => {
+		const request = target;
+		if (!active || !request || lastTarget === request || !board || saving) return;
+		lastTarget = request;
+		if (board.nodes.some((n) => n.id === request.id)) {
+			untrack(() => void select(request.id, true));
+		} else {
+			error = "此節點已不在目前的計畫，請重新核對流程。";
+		}
 	});
 	function edit(note: PlannedNote) {
 		drafts[selected] = {
@@ -226,13 +255,32 @@
 		String((board?.nodes.findIndex((n) => n.id === id) ?? -1) + 1).padStart(2, "0");
 	const count = (id: string) =>
 		board?.notes.filter((n) => n.taskId === id && !n.withdrawn).length ?? 0;
+	let reuseRequest: { planSeq: number; requestId: string } | undefined;
+	function copyPlan() {
+		if (!board?.planSeq || busy || saving || stale) return;
+		if (Object.values(drafts).some((d) => d.text.trim())) {
+			message = "請先保存或清空各節點的草稿，再重用流程。";
+			return;
+		}
+		if (
+			!window.confirm(
+				"在 " +
+					project +
+					" 的最新版本建立獨立工作區？只沿用原計畫、相依關係與驗收條件。工作檔、指引、暫緩和核准都不會帶入。新計畫需要重新核准。"
+			)
+		)
+			return;
+		if (reuseRequest?.planSeq !== board.planSeq)
+			reuseRequest = { planSeq: board.planSeq, requestId: crypto.randomUUID() };
+		void reuse(reuseRequest.planSeq, reuseRequest.requestId);
+	}
 	const current = $derived(board?.nodes.filter((n) => n.status === "DONE").length ?? 0);
 	let network = $state<HTMLElement>();
 	let connectors = $state<{ from: string; to: string; path: string }[]>([]);
 	$effect(() => {
 		const root = network;
 		const nodes = board?.nodes;
-		if (!root || !nodes) return;
+		if (!root || !nodes || !active || compact) return;
 		const cards = Array.from(root.querySelectorAll<HTMLButtonElement>(".node"));
 		const measure = () => {
 			const origin = root.getBoundingClientRect();
@@ -268,40 +316,47 @@
 	});
 </script>
 
-<div class="workflow">
+<div class="workflow" class:compact>
 	<div class="top">
 		<div>
-			<h2><Flow />工作流程</h2>
+			<h2><Flow />執行路線</h2>
 			<p>選取節點，預先補充執行指引。</p>
 		</div>
-		<button onclick={() => read()} disabled={saving}><Refresh />重新整理</button>
+		<button onclick={() => read()} disabled={saving} aria-label="重新整理" title="重新整理"
+			><Refresh />{#if !compact}重新整理{/if}</button
+		>
 	</div>
 	{#if error}<p role="alert">{error}</p>{/if}
 	{#if board}
-		<div class="health">
-			<div class="line"><Pulse /><strong>能力檢查</strong><span>Coder · 工具上限</span></div>
-			<div class="caps">
-				{#each board.capabilities as cap}
-					<details>
-						<summary
-							><b class:ready={cap.state === "available"} class:fallback={cap.state === "fallback"}
-							></b>{capabilityLabels[cap.name]} · {cap.state === "available"
-								? "可用"
-								: cap.state === "fallback"
-									? "替代"
-									: cap.state === "unchecked"
-										? "未檢查"
-										: "缺少"}</summary
-						>
-						<small
-							>{cap.provider ?? "目前沒有可用的提供者"}{#if cap.name === "external"}
-								· 已連線 {board.mcp.connected} / {board.mcp.enabled} · 異常 {board.mcp
-									.failed}{/if}</small
-						>
-					</details>
-				{/each}
+		<details class="health-details">
+			<summary><Pulse />能力檢查</summary>
+			<div class="health">
+				<div class="line"><span>Coder · 工具上限</span></div>
+				<div class="caps">
+					{#each board.capabilities as cap}
+						<details>
+							<summary
+								><b
+									class:ready={cap.state === "available"}
+									class:fallback={cap.state === "fallback"}
+								></b>{capabilityLabels[cap.name]} · {cap.state === "available"
+									? "可用"
+									: cap.state === "fallback"
+										? "替代"
+										: cap.state === "unchecked"
+											? "未檢查"
+											: "缺少"}</summary
+							>
+							<small
+								>{cap.provider ?? "目前沒有可用的提供者"}{#if cap.name === "external"}
+									· 已連線 {board.mcp.connected} / {board.mcp.enabled} · 異常 {board.mcp
+										.failed}{/if}</small
+							>
+						</details>
+					{/each}
+				</div>
 			</div>
-		</div>
+		</details>
 		{#if !board.nodes.length}<div class="empty">
 				<Flow />
 				<h3>還沒有任務</h3>
@@ -311,7 +366,13 @@
 			<div class="studio">
 				<section class="map" aria-label="任務相依圖">
 					<div class="row">
-						<strong>執行路線</strong><small>{current} / {board.nodes.length} 完成</small>
+						<strong>{compact ? "執行路線" : "相依圖"}</strong>
+						{#if board.planSeq}<button
+								class="reuse"
+								title="以此計畫建立新對話"
+								disabled={busy || stale || saving}
+								onclick={copyPlan}><Copy />重用流程</button
+							>{/if}<small>{current} / {board.nodes.length} 完成</small>
 					</div>
 					<progress value={current} max={board.nodes.length} aria-label="流程進度"></progress>
 					<div class="network" bind:this={network}>
@@ -325,6 +386,7 @@
 								{#each board.nodes.filter((n) => n.depth === level) as n (n.id)}
 									<button
 										class="node"
+										title={n.title}
 										data-task={n.id}
 										aria-pressed={selected === n.id}
 										disabled={saving}
@@ -354,7 +416,7 @@
 							</div>
 						{/each}
 					</div>
-					<button class="link" onclick={openBoard}>查看執行紀錄與核准 →</button>
+					{#if !compact}<button class="link" onclick={openBoard}>查看執行紀錄與核准 →</button>{/if}
 				</section>
 				<section class="inspect" bind:this={inspector} aria-label="節點指引">
 					{#if node && draft}
@@ -365,19 +427,22 @@
 								>{node.gate.held ? "已暫緩" : workflowState(node.status).label}</span
 							>
 						</div>
-						<h3>{node.title}</h3>
-						{#if node.status === "PENDING"}
-							<div class="gate" class:held={node.gate.held}>
-								<small>{node.gate.held ? "暫緩中，可先補充指引。" : "想在派工前再確認一次？"}</small
-								>
-								<button
-									disabled={stale || saving || (node.gate.held && !!draft.text.trim())}
-									onclick={gate}
-								>
-									{#if node.gate.held}<Play />解除暫緩{:else}<Pause />暫緩派工{/if}
-								</button>
-							</div>
-						{/if}
+						<div class="task-heading">
+							<h3>{node.title}</h3>
+							{#if node.status === "PENDING"}
+								<div class="gate" class:held={node.gate.held}>
+									<small
+										>{node.gate.held ? "暫緩中，可先補充指引。" : "想在派工前再確認一次？"}</small
+									>
+									<button
+										disabled={stale || saving || (node.gate.held && !!draft.text.trim())}
+										onclick={gate}
+									>
+										{#if node.gate.held}<Play />解除暫緩{:else}<Pause />暫緩派工{/if}
+									</button>
+								</div>
+							{/if}
+						</div>
 						{#if node.attempt && pending}
 							<p class="verify">
 								第 {node.attempt} 次未完成。新指引只供第 {node.attempt + 1} 次使用。儲存不會觸發重試，請到看板操作。
@@ -446,13 +511,15 @@
 								<textarea
 									bind:this={editor}
 									aria-label="節點說明"
-									rows="3"
+									rows={compact ? 2 : 3}
 									maxlength="800"
 									bind:value={draft.text}
 									disabled={saving}
-									placeholder="例如，先確認所有呼叫端，再更新函式名稱。"
+									placeholder={draft.audience === "board"
+										? "只留在圖上的備註…"
+										: "輸入指引、檔案路徑或驗收要求…"}
 								></textarea>
-								<p>
+								<p class="hint">
 									{draft.audience === "board"
 										? "只顯示在圖上，不傳給模型。"
 										: "派工時鎖定，僅交給此節點實際啟動的指定角色。指引不會授予權限。"}
@@ -834,5 +901,321 @@
 		.network {
 			padding-inline: 6px;
 		}
+	}
+	.health-details {
+		grid-row: 2;
+		border: 0;
+	}
+	.health-details > summary {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		color: var(--sy-muted);
+		font-size: 13px;
+		font-weight: 560;
+		margin-bottom: 7px;
+	}
+	.compact {
+		gap: 8px;
+		position: relative;
+	}
+	.compact .health-details {
+		grid-row: auto;
+		order: 3;
+		border-top: 1px solid var(--edge);
+		padding: 14px 0 0;
+	}
+	.compact .top {
+		position: absolute;
+		top: 0;
+		right: 0;
+	}
+	.compact .top > div {
+		display: none;
+	}
+	.compact .top button {
+		padding: 4px;
+		border: 0;
+		color: var(--sy-muted);
+	}
+	.compact .studio {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 15px;
+	}
+	.compact .map,
+	.compact .inspect {
+		border: 0;
+		border-radius: 0;
+		padding: 0;
+		background: none;
+	}
+	.compact .map {
+		border-bottom: 1px solid var(--edge);
+		padding-bottom: 14px;
+	}
+	.compact .map > .row {
+		padding-right: 34px;
+		min-height: 26px;
+	}
+	.compact .map > .row strong {
+		font-size: 13px;
+		color: var(--sy-muted);
+		font-weight: 500;
+	}
+	.compact .network {
+		padding: 0 0 0 24px;
+		max-height: min(27dvh, 18rem);
+		overflow: auto;
+		scrollbar-width: thin;
+	}
+	.compact .network .wires {
+		display: none;
+	}
+	.compact progress {
+		height: 4px;
+		margin: 6px 0 12px;
+		border-radius: 6px;
+		overflow: hidden;
+	}
+	.compact .level {
+		grid-template-columns: 1fr;
+		gap: 2px;
+	}
+	.compact .level + .level {
+		margin-top: 2px;
+	}
+	.compact .node {
+		grid-template-columns: auto minmax(0, 1fr) auto auto;
+		align-items: center;
+		column-gap: 9px;
+		row-gap: 0;
+		min-height: 40px;
+		padding: 7px 9px;
+		background: transparent;
+		border: 0;
+		border-radius: 8px;
+		position: relative;
+	}
+	.compact .node .row {
+		display: contents;
+	}
+	.compact .node .num {
+		grid-column: 1;
+		grid-row: 1;
+		font-variant-numeric: tabular-nums;
+	}
+	.compact .node strong {
+		grid-column: 2;
+		grid-row: 1;
+		font-size: 14px;
+		font-weight: 550;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+	.compact .node small {
+		display: none;
+	}
+	.compact .node .sy-state {
+		grid-column: 4;
+		font-size: 12px;
+		white-space: nowrap;
+		grid-row: 1;
+	}
+	.compact .node .count {
+		font-size: 12px;
+		grid-column: 3;
+		grid-row: 1;
+		gap: 2px;
+	}
+	.compact .node::before {
+		content: "";
+		position: absolute;
+		left: -17px;
+		top: -2px;
+		bottom: -2px;
+		background: var(--edge);
+		width: 2px;
+	}
+	.compact .level:first-of-type .node:first-child::before {
+		top: 50%;
+	}
+	.compact .level:last-child .node:last-child::before {
+		bottom: 50%;
+	}
+	.compact .node::after {
+		content: "";
+		position: absolute;
+		left: -22px;
+		top: calc(50% - 6px);
+		width: 12px;
+		height: 12px;
+		border: 2px solid var(--sy-border);
+		border-radius: 50%;
+		background: var(--panel);
+	}
+	.compact .node[aria-pressed="true"]::after {
+		border: 3px solid var(--ink);
+	}
+	.compact .node[aria-pressed="true"],
+	.compact .node:hover {
+		box-shadow: none;
+		background: var(--tint);
+		color: var(--ink);
+	}
+	.compact .inspect {
+		gap: 9px;
+	}
+	.compact .inspect > .row:first-child .num {
+		background: var(--tint);
+		padding: 3px 8px;
+		border-radius: 6px;
+	}
+	.compact .inspect > .row:first-child .sy-state {
+		display: none;
+	}
+	.compact .inspect h3 {
+		font-size: 18px;
+		line-height: 1.5;
+	}
+	.compact .verify {
+		padding: 9px 12px;
+		font-size: 13px;
+	}
+	.compact .gate small {
+		font-size: 12px;
+	}
+	.compact .gate button {
+		padding: 4px 8px;
+	}
+	.compact .compose {
+		gap: 8px;
+		padding-top: 10px;
+	}
+	.compact .compose p,
+	.compact .subtle {
+		font-size: 12px;
+	}
+	.compact .compose label {
+		font-size: 13px;
+	}
+	.compact .compose .primary {
+		justify-content: center;
+		flex: 1;
+		min-height: 36px;
+	}
+	.compact h4 {
+		margin-top: 1px;
+	}
+
+	.compact .note p {
+		white-space: pre-wrap;
+	}
+	.compact .note {
+		white-space: normal;
+		font-size: 13px;
+	}
+	.compact .note .row {
+		gap: 2px;
+	}
+	.compact .note .actions {
+		margin-top: 4px;
+	}
+	.task-heading {
+		display: grid;
+		gap: 10px;
+	}
+	.compact .task-heading {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+	.compact .task-heading .gate {
+		margin-left: auto;
+		flex-shrink: 0;
+	}
+	.compact .task-heading .gate small {
+		display: none;
+	}
+	.compact .compose .hint {
+		order: 4;
+	}
+	.compact .inspect .note {
+		padding: 9px 11px;
+	}
+	.compact .inspect .note .actions button {
+		font-size: 12px;
+		padding: 2px;
+	}
+	.compact .note .actions {
+		margin-top: 1px;
+	}
+	.compact .studio {
+		gap: 12px;
+	}
+	.compact .map {
+		padding-bottom: 12px;
+	}
+	progress {
+		appearance: none;
+		border: 0;
+		background: var(--edge);
+		border-radius: 6px;
+		overflow: hidden;
+	}
+	progress::-webkit-progress-bar {
+		background: var(--edge);
+	}
+	progress::-webkit-progress-value {
+		background: var(--ink);
+	}
+	progress::-moz-progress-bar {
+		background: var(--ink);
+	}
+	@media (max-width: 767px) {
+		.workflow .top h2 {
+			display: none;
+		}
+		.workflow .top p {
+			display: block;
+			margin: 0;
+		}
+		.top button {
+			font-size: 13px;
+			padding: 6px 9px;
+		}
+		.workflow .health-details {
+			order: 4;
+		}
+		.workflow .map > .link {
+			margin-top: 6px;
+		}
+		.workflow .top {
+			gap: 4px;
+		}
+		.workflow .top p {
+			font-size: 12px;
+		}
+	}
+	.map .reuse {
+		margin-left: auto;
+		display: inline-flex;
+		font-size: 12px;
+		gap: 5px;
+		background: transparent;
+		padding: 4px 7px;
+		min-height: 28px;
+		color: var(--ink);
+	}
+	.map .reuse :global(svg) {
+		width: 14px;
+		height: 14px;
+	}
+	.workflow .health-details {
+		grid-row: auto;
+		order: 4;
+	}
+	.compact .top {
+		top: 2px;
 	}
 </style>

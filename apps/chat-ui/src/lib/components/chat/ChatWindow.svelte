@@ -143,6 +143,7 @@
 			loadEarlier?: () => void;
 			tools: import("svelte").Snippet;
 			footer: import("svelte").Snippet;
+			planPreview?: import("svelte").Snippet;
 			introduction: import("svelte").Snippet<[(prompt: string) => void]>;
 		};
 		messages?: Message[];
@@ -1316,6 +1317,10 @@
 							isAuthor={!shared && !workspace}
 							readOnly={isReadOnly || !!workspace}
 						/>
+					</div>
+				{:else if workspace?.planPreview}
+					<div style:padding-bottom="{chatScroll.bottomClearancePx}px">
+						{@render workspace.planPreview()}
 					</div>
 				{:else}
 					<ChatIntroduction

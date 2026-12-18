@@ -20,7 +20,7 @@ export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.41.0" as const;
+export const HARNESS_VERSION = "0.42.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -1141,12 +1141,23 @@ export const attachRepositorySchema = z
   .object({ repoId: z.string().trim().min(1).max(500) })
   .strict();
 
+export const workflowReuseSchema = z.strictObject({
+  sessionId: z.string().uuid(),
+  planSeq: z.number().int().positive(),
+  requestId: z.string().uuid(),
+});
+export type WorkflowReuse = z.infer<typeof workflowReuseSchema>;
 export const createSessionRequestSchema = z
   .object({
     repoId: attachRepositorySchema.shape.repoId.optional(),
+    reuseWorkflow: workflowReuseSchema.optional(),
     externalChatId: z.string().trim().min(1).max(500).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (r) => !r.reuseWorkflow || (!r.repoId && !r.externalChatId),
+    "Workflow reuse selects its own project",
+  );
 export type CreateSessionRequest = z.infer<typeof createSessionRequestSchema>;
 
 export const generatePlanRequestSchema = z

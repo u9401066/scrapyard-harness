@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+
 import { randomUUID } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { planSpecSchema } from "@scrapyard/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApp } from "../src/http/app.js";
@@ -444,4 +447,64 @@ it("[workflow.recovery] preserves the failure, scopes extra guidance to exactly 
   expect(calls.at(-1)).toMatchObject([{ text: "original" }]);
   expect(store.listEvents(sessionId)).toContainEqual(immutable);
   expect(store.workflowInbox(sessionId).notes[1]!.receipts).toEqual([]);
+});
+
+it("[workflow.reuse] reuses only a pinned plan on the registered project head, once, with fresh approval", async () => {
+  const { engine, store } = app.services;
+  const source = await engine.createSession("demo");
+  const p = graph();
+  await engine.submitPlan(source.id, p);
+  const planSeq = store.workflowInbox(source.id).planSeq;
+  const ref = { sessionId: source.id, planSeq, requestId: randomUUID() };
+  const create = async (data: object = ref, extra: object = {}) =>
+    app.inject({ method: "POST", url: "/v1/sessions", payload: { reuseWorkflow: data, ...extra } });
+  expect((await create(ref, { repoId: "demo" })).statusCode).toBe(400);
+  expect((await create({ ...ref, planSeq: planSeq + 1 })).statusCode).toBe(409);
+  expect((await create({ ...ref, sessionId: (await engine.createSession()).id })).statusCode).toBe(
+    409,
+  );
+  await engine.resolveApproval(source.id, true);
+  const taskId = p.tasks[1]!.id;
+  const cmd = { taskId, sessionId: source.id, planSeq };
+  expect(
+    (await send({ ...cmd, action: "gate", held: true, version: 0, attempt: 0 })).statusCode,
+  ).toBe(200);
+  expect(
+    (
+      await send({
+        ...cmd,
+        action: "add",
+        id: randomUUID(),
+        audience: "coder",
+        text: "do not transfer",
+      })
+    ).statusCode,
+  ).toBe(200);
+  await writeFile(join(source.worktreePath, "hello.txt"), "private fixture change\n");
+  const before = engine.listSessions().length;
+  const [r1, r2] = await Promise.all([create(), create()]);
+  expect([r1.statusCode, r2.statusCode]).toEqual([201, 201]);
+  const next = r1.json();
+  expect(r2.json().id).toBe(next.id);
+  expect(engine.listSessions()).toHaveLength(before + 1);
+  expect(next).toMatchObject({
+    repoId: "demo",
+    workflowMode: "PLAN",
+    status: "WAITING_APPROVAL",
+    plan: { objective: p.objective },
+  });
+  expect(next.worktreePath).not.toBe(source.worktreePath);
+  expect(await readFile(join(next.worktreePath, "hello.txt"), "utf8")).toBe("hello\n");
+  expect(next.plan.tasks[1].id).not.toBe(taskId);
+  expect(next.plan.tasks[0].dependencies).toEqual([next.plan.tasks[1].id]);
+  expect(store.workflowInbox(next.id).notes).toEqual([]);
+  expect(store.workflowInbox(next.id).gates.size).toBe(0);
+  expect(store.listTasks(next.id).every((n) => n.attempt === 0 && n.status === "PENDING")).toBe(
+    true,
+  );
+  expect((await create({ ...ref, sessionId: next.id })).statusCode).toBe(409);
+  expect(store.getSession(source.id).workflowMode).toBe("ACT");
+  await app.close();
+  app = make();
+  expect((await create()).json().id).toBe(next.id);
 });
