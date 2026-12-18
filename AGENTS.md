@@ -89,7 +89,8 @@ or release runs every protected case. Recording a source grants no new rights.
 - Set `git config core.hooksPath .githooks` once. Stage the intended changes.
   Run `npm run precommit` locally before pushing. Both `git hook run pre-commit`
   and a normal commit invoke it. Code changes run core smoke tests plus
-  affected checks. Include staged YAML ledgers and workflows in the Biome
+  affected checks. A staged Svelte component or release also runs the Web
+  Svelte type check after compilation. Include staged YAML ledgers and workflows in the Biome
   check. Fix failures and rerun the hook. Report the actual scope.
 - Reserve full CI for important changes such as migrations, trust boundaries,
   breaking contracts or broad upgrades. Dispatch it manually. No automatic

@@ -50,6 +50,7 @@ import {
   taskSchema,
   type WorkflowMode,
   type WorkflowRequest,
+  workExecutionSchema,
 } from "@scrapyard/protocol";
 import { z } from "zod";
 import { StaleSessionError, StoreError, WorkflowConflictError } from "../errors.js";
@@ -695,6 +696,16 @@ export class EventStore {
 
   // Recheck both project and conversation state under one SQLite writer lock.
   // Existing projections and subscribers see only committed tool and policy events.
+  workExecution(sessionId: string) {
+    const last = this.database
+      .prepare(
+        "SELECT payload_json FROM events WHERE session_id=? AND event_type='WORK_AGENT_COMPOSED' ORDER BY session_seq DESC LIMIT 1",
+      )
+      .get(sessionId);
+    return workExecutionSchema.parse(
+      last ? JSON.parse(String(last.payload_json)) : { profile: "inherit", strong: false },
+    );
+  }
   commitRecipe(
     sessionId: string,
     sourceClient: "WEB" | "VSCODE",
@@ -702,6 +713,7 @@ export class EventStore {
       type:
         | "AGENT_RECIPE_SAVED"
         | "AGENT_RECIPE_DELETED"
+        | "WORK_AGENT_COMPOSED"
         | "AGENT_RECIPE_APPLIED"
         | "CONTEXT_POLICY_CHANGED"
         | "INTEGRATION_ACCESS_CHANGED";

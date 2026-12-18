@@ -25,8 +25,8 @@ export const smokeTests = [
 const webRules: [RegExp, string][] = [
   [/ScrapyardOperations/, "board.retry"],
   [
-    /ScrapyardWorkBoard|WorkEnvironment|WorkGitHub|github-work|work-app|work-handoffs|work-environments|work-board|ScrapyardTaskCenter/,
-    "work.ui work.order work.device",
+    /ScrapyardWorkBoard|WorkEnvironment|WorkAgent|WorkGitHub|github-work|work-app|work-handoffs|work-environments|work-board|ScrapyardTaskCenter/,
+    "work.ui work.order work.device work.agent",
   ],
   [/WorkspaceCommands/, "desk.commands desk.jump desk.mobile"],
   [
@@ -210,13 +210,15 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     allPorts ||
     paths.some((path) =>
-      /WorkGitHub|github-work|work-app|work-handoffs|work-environments|work-board|task-center|model\/openai\.ts|http\/(rpc|projects|workspace-updates|web-access)|store\/(schema|event-store)|workflow\/engine|control\/service|workspace[s]?\/api\/|packages\/(protocol|client)\/src\/index/.test(
+      /WorkAgent|WorkGitHub|github-work|work-app|work-handoffs|work-environments|work-board|task-center|model\/openai\.ts|http\/(rpc|projects|workspace-updates|web-access)|store\/(schema|event-store)|workflow\/engine|control\/service|workspace[s]?\/api\/|packages\/(protocol|client)\/src\/index/.test(
         path,
       ),
     )
   ) {
     tests.add("packages/server/tests/task-center.test.ts");
     tests.add("packages/server/tests/work-board.test.ts");
+    if (paths.some((p) => /agents\/multi-agent|recipes\.ts|WorkAgent/.test(p)))
+      tests.add("packages/server/tests/multi-agent.test.ts");
   }
   if (
     allPorts ||

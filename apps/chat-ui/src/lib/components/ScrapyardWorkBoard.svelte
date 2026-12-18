@@ -3,6 +3,7 @@
 	import { onMount } from "svelte";
 	import type { WorkBoard, WorkRequest, WorkspaceTask, ProjectCatalog } from "@scrapyard/protocol";
 	import { workflowState } from "@scrapyard/client/presentation";
+	import WorkAgent from "./WorkAgent.svelte";
 	import WorkGitHub from "./WorkGitHub.svelte";
 	import WorkEnvironment from "./WorkEnvironment.svelte";
 	import Folder from "~icons/lucide/folder-kanban";
@@ -222,6 +223,10 @@
 									send({ action: "start", id: item.id, repoId: member.repoId, approved: true })}
 								>送出規劃</button
 							>{/if}
+						{#if member.sessionId && task?.state !== "COMPLETED"}<WorkAgent
+								{api}
+								sessionId={member.sessionId}
+							/>{/if}
 						{#if member.review}
 							{@const review = member.review}
 							<div class="delivery">

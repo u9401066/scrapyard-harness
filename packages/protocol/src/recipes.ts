@@ -2,6 +2,12 @@
 import { z } from "zod";
 import { contextPolicySchema } from "./context.js";
 
+export const executionProfileSchema = z.enum(["adaptive", "fast", "thorough", "harness2"]);
+export const workExecutionSchema = z.strictObject({
+  profile: executionProfileSchema.or(z.literal("inherit")),
+  strong: z.boolean(),
+});
+export type WorkExecution = z.infer<typeof workExecutionSchema>;
 const key = z.string().regex(/^[\w.-]{1,128}$/);
 const names = z
   .array(key)
@@ -34,6 +40,14 @@ export const recipeBookSchema = z.strictObject({
   revision,
   catalog: revision,
   current: recipeSpecSchema,
+  execution: z
+    .strictObject({
+      current: workExecutionSchema,
+      editable: z.boolean(),
+      strongAvailable: z.boolean(),
+      roles: z.array(z.strictObject({ agent: key, route: key, fallback: z.boolean() })),
+    })
+    .optional(),
   items: z.array(savedRecipeSchema).max(24),
   controls: z.array(z.strictObject({ name: key, tools: names })).max(128),
   roles: z.array(z.strictObject({ name: key, tools: names })),
@@ -43,6 +57,13 @@ export type RecipeBook = z.infer<typeof recipeBookSchema>;
 const write = { sessionId: id, revision };
 export const recipeRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("list"), sessionId: id }),
+  z.strictObject({
+    ...write,
+    action: z.literal("compose"),
+    id: id.optional(),
+    execution: workExecutionSchema,
+    approved: z.literal(true),
+  }),
   z.strictObject({ ...write, action: z.literal("save"), title, spec: recipeSpecSchema }),
   z.strictObject({ ...write, action: z.literal("apply"), id, approved: z.literal(true) }),
   z.strictObject({ ...write, action: z.literal("delete"), id, approved: z.literal(true) }),

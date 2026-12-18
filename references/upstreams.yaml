@@ -1011,6 +1011,7 @@ references:
       - packages/protocol/src/work-board.ts
       - packages/server/src/http/work-board.ts
       - packages/server/src/http/work-handoffs.ts
+      - apps/chat-ui/src/lib/components/WorkAgent.svelte
       - apps/chat-ui/src/lib/components/ScrapyardWorkBoard.svelte
       - packages/protocol/src/task-center.ts
       - packages/server/src/http/task-center.ts
@@ -1041,6 +1042,8 @@ references:
             work.local,
             work.access,
             work.handoff,
+            work.agent,
+            work.compose,
             work.order,
             work.ui,
           ]

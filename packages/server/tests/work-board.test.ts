@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApp } from "../src/http/app.js";
 import { WebAccess } from "../src/http/web-access.js";
-import { FakePlanningModel, fixtureWorkspace, helloPatch } from "./helpers.js";
+import { FakeAgentModel, FakePlanningModel, fixtureWorkspace, helloPatch } from "./helpers.js";
 
 let f: Awaited<ReturnType<typeof fixtureWorkspace>>, app: ReturnType<typeof createApp>;
 const model = new FakePlanningModel();
@@ -274,4 +274,53 @@ it("[work.github] scopes device grants, backs off and shares only the reviewed l
   expect((await post({ action: "read" })).items[0].github).toEqual([]);
   access.forget(key);
   await call(status, 401);
+});
+it("[work.compose] atomically applies a recipe to one pending plan and dispatches the chosen execution profile", async () => {
+  await app.close();
+  app = createApp({ ...f.settings, executionProfile: "thorough" }, model, new FakeAgentModel());
+  const { id, item } = await seed();
+  await post(item);
+  const data = await post({ action: "start", id, repoId: "demo", approved: true });
+  const sessionId = data.items[0].members[0].sessionId;
+  const { engine, store } = app.services;
+  await vi.waitFor(() => expect(store.getSession(sessionId).status).toBe("WAITING_APPROVAL"));
+  const request = async (payload: object, code = 200) => {
+    const r = await app.inject({
+      method: "POST",
+      url: "/v1/workspace/recipes",
+      payload: { sessionId, ...payload },
+    });
+    expect(r.statusCode).toBe(code);
+    return r.json();
+  };
+  const original = await request({ action: "list" });
+  const saved = await request({
+    action: "save",
+    title: "Compact",
+    revision: original.revision,
+    spec: { ...original.current, minimal: true },
+  });
+  expect(saved.execution.editable).toBe(true);
+  const compose = {
+    action: "compose",
+    approved: true,
+    id: saved.items[0].id,
+    execution: { strong: false, profile: "fast" },
+    revision: saved.revision,
+  };
+  await request({ ...compose, execution: { strong: true, profile: "fast" } }, 409);
+  await request({ ...compose, revision: original.revision }, 409);
+  expect(store.workExecution(sessionId).profile).toBe("inherit");
+  const result = await request(compose);
+  expect(result.current.minimal).toBe(true);
+  expect(result.execution.current.profile).toBe("fast");
+  expect(store.getSession(sessionId).workflowMode).toBe("PLAN");
+  await engine.resolveApproval(sessionId, true);
+  await request({ ...compose, revision: (await request({ action: "list" })).revision }, 409);
+  const run = await app.services.multiAgent.executeReadyTasks(sessionId);
+  expect(run.profile).toBe("fast");
+  expect(run.completedTaskIds).toHaveLength(1);
+  expect(store.listAgentRuns(sessionId).some((a) => a.role === "verifier")).toBe(true);
+  expect(store.listAgentRuns(sessionId).some((a) => a.role === "explorer")).toBe(false);
+  expect(store.listCheckpoints(sessionId).length).toBeGreaterThan(0);
 });

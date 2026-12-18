@@ -290,8 +290,15 @@ export class MultiAgentScheduler {
       throw new WorkflowConflictError("multi-agent execution requires ACT mode");
     }
     const controlState = this.controls?.getState(sessionId);
-    const profile =
-      requestOptions.profile ?? (controlState?.ultracode ? "thorough" : this.defaultProfile);
+    const choice = this.store.workExecution(sessionId);
+    const requested =
+      requestOptions.profile ??
+      (controlState?.ultracode
+        ? "thorough"
+        : choice.profile === "inherit"
+          ? undefined
+          : choice.profile);
+    const profile = requested ?? this.defaultProfile;
     const controller = new AbortController();
     this.activeControllers.set(sessionId, controller);
 
@@ -340,7 +347,7 @@ export class MultiAgentScheduler {
             session,
             task,
             orchestratorRunId,
-            requestOptions.profile,
+            requested,
             controller.signal,
             requestOptions.harness2,
           );
@@ -426,9 +433,13 @@ export class MultiAgentScheduler {
     const resolvedBestOfN = ultracode
       ? Math.max(2, manifestOverrides.coderBestOfN ?? baseCoderDefinition.bestOfN)
       : (manifestOverrides.coderBestOfN ?? baseCoderDefinition.bestOfN);
+    const strong = this.store.workExecution(session.id).strong;
+    if (strong && !this.strongCoderAvailable())
+      throw new WorkflowConflictError("選定的 coder_strong 路由已停用。");
     const coderDefinition: AgentDefinition = {
       ...baseCoderDefinition,
       bestOfN: resolvedBestOfN,
+      ...(strong ? { modelRoute: "coder_strong" } : {}),
     };
     const coderProfile =
       this.model instanceof RoutedAgentModel
@@ -898,6 +909,9 @@ export class MultiAgentScheduler {
   }
 
   // Report installed definitions without exposing a provider object or dispatching a model call.
+  strongCoderAvailable() {
+    return this.model instanceof RoutedAgentModel && this.model.hasRoute("coder_strong");
+  }
   modelRoutes() {
     return this.definitions.list().map((definition) => ({
       agent: definition.name,

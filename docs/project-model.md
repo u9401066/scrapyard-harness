@@ -38,3 +38,7 @@ Web、IDE 與 Harness 共用 session ID。看板「複製工作樹與計畫」�
 4. 貼上完整 Issue 或 PR 網址。確認分享後同工作區的人都可見網址、最近查詢時間及狀態。更新用「重新查詢」並再次確認。標題只供預覽。不自動轉送模型，不讀取內文給模型。每次檢查前 100 個安裝及該帳戶前 1,000 庫，超出範圍拒絕。建立與推送新庫沿用主機 gh 和 IDE 單次核准。
 
 參考 [GitHub 裝置流程](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) 及[安裝範圍](https://docs.github.com/en/rest/apps/installations)。
+
+## 讓工作選擇 Agent 配方與執行策略
+
+送出規劃後，在計畫待核准時展開「Agent 組裝」。可以繼承目前的工具組合，也可套用同庫已儲存的配方。核對各角色工具數與路由，再選自適應、單一工作樹、多候選或 Harness²。主機已配置 coder_strong 時才可預選該路由。選擇與配方在同一個事件交易儲存，ACT 後鎖定組裝。執行請求明確指定的策略、UltraCode、工作選擇、專案與主機預設依序生效。工具權限和檢查仍採原規則。

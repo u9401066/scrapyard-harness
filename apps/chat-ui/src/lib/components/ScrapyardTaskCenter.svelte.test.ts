@@ -68,6 +68,31 @@ function setup(pinned = false) {
 	);
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "workspace/recipes") {
+			const req = JSON.parse(String(init?.body));
+			return Response.json({
+				sessionId: req.sessionId,
+				revision: "a".repeat(64),
+				catalog: "b".repeat(64),
+				controls: [],
+				roles: [{ name: "coder", tools: ["apply_patch"] }],
+				minimalTools: [],
+				items: [],
+				current: {
+					minimal: false,
+					disabled: [],
+					strategy: "inherit",
+					profile: "balanced",
+					editor: "auto",
+				},
+				execution: {
+					editable: true,
+					strongAvailable: false,
+					roles: [{ agent: "coder", route: "coder", fallback: true }],
+					current: req.execution ?? { profile: "inherit", strong: false },
+				},
+			});
+		}
 		if (path === "workspace/projects/github") {
 			const req = JSON.parse(String(init?.body));
 			if (req.action === "status") return Response.json({ status: "idle" });
@@ -100,6 +125,8 @@ function setup(pinned = false) {
 			const body = JSON.parse(String(init?.body));
 			if (body.action === "project") board.projects.push(body);
 			if (body.action === "create") board.items.push(body);
+			if (body.action === "start")
+				Object.assign(board.items[0]!.members[0]!, { sessionId: crypto.randomUUID() });
 			if (body.action === "environment") {
 				const member = board.items[0]!.members.find((m) => m.repoId === body.repoId)!;
 				member.environments = [
@@ -281,4 +308,24 @@ it("[work.device] previews and explicitly shares a GitHub issue after pairing", 
 	await button("確認分享連結與狀態").click();
 	await expect.element(page.getByText(/GitHub · 1 筆連結/)).toBeVisible();
 	await expect.element(page.getByText(/Issue title/)).not.toBeInTheDocument();
+});
+it("[work.agent] previews a work member’s role limits before saving an execution strategy", async () => {
+	setup();
+	await button("任務中心").click();
+	await button("專案工作").click();
+	await page.getByLabelText("專案名稱").fill("服務");
+	await page.getByRole("checkbox", { name: /api/ }).click();
+	await button("建立專案").click();
+	await button("新增工作項目").click();
+	await page.getByLabelText("工作目標").fill("測試");
+	await page.getByLabelText("驗收條件").fill("check");
+	await button("儲存工作").click();
+	await button("送出規劃").click();
+	await page.getByText("Agent 組裝", { exact: true }).click();
+	await page.getByLabelText("執行與驗證").selectOptions("fast");
+	await expect.element(page.getByText(/1 → 1 工具/)).toBeVisible();
+	await expect.element(page.getByRole("checkbox", { name: /coder_strong/ })).toBeDisabled();
+	await button("確認儲存組裝").click();
+	await expect.element(page.getByText(/仍須核准計畫/)).toBeVisible();
+	await expect.element(page.getByLabelText("執行與驗證")).toHaveValue("fast");
 });

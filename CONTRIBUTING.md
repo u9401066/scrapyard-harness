@@ -9,7 +9,7 @@ This project is Apache-2.0 licensed.
 - 早期開發直接替換過時介面，同步更新呼叫端、契約、測例與說明。保留已凍結的事件、記錄、來源與版本。
 - 首次執行 `npm ci` 和 `git config core.hooksPath .githooks`。升級前對照穩定版與共用鎖檔，避免跳過解析或強制安裝不相容版本。
 - 用 `npm run smoke` 快速驗證核心流程，無須暫存。測試用本機暫存庫和 SQLite，涵蓋工具權限、Plan/Act、checkpoint 還原、重啟恢復、WebSocket、IDE 與瀏覽器配對。無須外部模型。
-- 暫存要提交的檔案後用 `git hook run pre-commit` 或直接 `git commit`。兩者都執行 `npm run precommit`。程式變更跑 smoke、增量編譯與受影響的測例。暫存的 YAML（包括來源清單與工作流程）同樣由 Biome 檢查格式。一般說明文件只檢查暫存差異與格式，含發行資訊的 README 與記憶文件另核對版號。同一檔案的暫存內容和工作目錄若有差異，先整理要提交的內容。修好失敗案例再提交，報告只涵蓋實測範圍。
+- 暫存要提交的檔案後用 `git hook run pre-commit` 或直接 `git commit`。兩者都執行 `npm run precommit`。程式變更跑 smoke、增量編譯與受影響的測例。暫存 Svelte 元件或發版時，增量編譯後執行 Web 的 Svelte 型別檢查，防止瀏覽器可跑但型別契約已失效。暫存的 YAML（包括來源清單與工作流程）同樣由 Biome 檢查格式。一般說明文件只檢查暫存差異與格式，含發行資訊的 README 與記憶文件另核對版號。同一檔案的暫存內容和工作目錄若有差異，先整理要提交的內容。修好失敗案例再提交，報告只涵蓋實測範圍。
 - 平常省略全庫檢查、效能基準與 pre-push 重測。資料遷移、權限邊界、破壞性協定改動或大規模相依升級等重要變更，才由維護者手動啟動 [完整 CI](.github/workflows/ci.yml)。一般 push、PR、tag 和發版都不會觸發。
 
 ## 讓失敗留下可重現的證據

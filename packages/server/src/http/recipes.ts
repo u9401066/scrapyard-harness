@@ -64,12 +64,37 @@ function project(services: Services, sessionId: string): RecipeBook {
   const items = records.map((r) => savedRecipeSchema.parse(JSON.parse(String(r.payload_json))));
   const seq = store.database
     .prepare(
-      "SELECT MAX(seq) n FROM events WHERE session_id=? AND event_type IN ('CONTEXT_POLICY_CHANGED','INTEGRATION_ACCESS_CHANGED','AGENT_RECIPE_APPLIED')",
+      "SELECT MAX(seq) n FROM events WHERE session_id=? AND event_type IN ('CONTEXT_POLICY_CHANGED','INTEGRATION_ACCESS_CHANGED','AGENT_RECIPE_APPLIED','WORK_AGENT_COMPOSED')",
     )
     .get(sessionId)?.n;
-  const revision = digest([sessionId, catalog, seq, current, items.map((i) => i.id)]);
+  const work = store.database
+    .prepare(
+      "SELECT 1 FROM workspace_submissions s JOIN work_members m USING(request_id) WHERE s.session_id=?",
+    )
+    .get(sessionId);
+  const execution = work
+    ? {
+        current: store.workExecution(sessionId),
+        editable: session.workflowMode === "PLAN" && session.status === "WAITING_APPROVAL",
+        strongAvailable: services.multiAgent.strongCoderAvailable(),
+        roles: services.multiAgent
+          .modelRoutes()
+          .filter((r) => publicId(r.agent) && publicId(r.route))
+          .map(({ agent, route, fallback }) => ({ agent, route, fallback })),
+      }
+    : undefined;
+  const revision = digest([
+    sessionId,
+    catalog,
+    seq,
+    current,
+    items.map((i) => i.id),
+    execution,
+    work ? session.version : null,
+  ]);
   return recipeBookSchema.parse({
     sessionId,
+    ...(execution ? { execution } : {}),
     current,
     items,
     controls,
@@ -108,6 +133,15 @@ export function recipes(
       });
       return [{ type: "AGENT_RECIPE_SAVED", payload }];
     }
+    const composition =
+      input.action === "compose"
+        ? [{ type: "WORK_AGENT_COMPOSED" as const, payload: input.execution }]
+        : [];
+    if (input.action === "compose") {
+      if (!book.execution?.editable || (input.execution.strong && !book.execution.strongAvailable))
+        throw stale();
+      if (!input.id) return composition;
+    }
     const item = book.items.find((i) => i.id === input.id);
     if (!item) throw stale();
     if (input.action === "delete")
@@ -136,8 +170,9 @@ export function recipes(
       book.current.editor !== spec.editor ||
       book.current.minimal !== spec.minimal ||
       book.current.strategy !== spec.strategy;
-    if (!events.length && !policyChanged) return [];
+    if (!events.length && !policyChanged) return composition;
     return [
+      ...composition,
       ...events,
       ...(policyChanged ? [{ type: "CONTEXT_POLICY_CHANGED" as const, payload: next }] : []),
       { type: "AGENT_RECIPE_APPLIED", payload: { id: item.id } },

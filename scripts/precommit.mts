@@ -179,6 +179,8 @@ if (!webOnly) {
     }
     check("incremental TypeScript build", tool("tsc"), ["-b", ...projects]);
   }
+  if (svelte.length || paths.some((p) => /^releases\/v\d+\.\d+\.\d+\.md$/.test(p)))
+    check("Web Svelte types", "npm", ["run", "check", "--workspace", "@scrapyard/chat-ui"]);
   for (const dir of selected.plugins.filter((dir) => existsSync(dir))) {
     check(dir, tool("tsx"), ["packages/plugins/src/validate-cli.ts", dir]);
   }

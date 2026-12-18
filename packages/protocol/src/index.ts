@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { chatAttachmentsSchema } from "./attachments.js";
+import { executionProfileSchema } from "./recipes.js";
 import type { QueuedPrompt, SessionControlState } from "./tools/controls.js";
 import type { SubGoal } from "./tools/goals.js";
 
@@ -22,7 +23,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.48.0" as const;
+export const HARNESS_VERSION = "0.49.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -33,7 +34,6 @@ export type SessionStatus = z.infer<typeof sessionStatusSchema>;
 export const executionModeSchema = z.enum(["REMOTE_REPO", "VSCODE_LOCAL", "CHAT_ONLY"]);
 export type ExecutionMode = z.infer<typeof executionModeSchema>;
 
-export const executionProfileSchema = z.enum(["adaptive", "fast", "thorough", "harness2"]);
 export type ExecutionProfile = z.infer<typeof executionProfileSchema>;
 
 export const permissionActionSchema = z.enum(["allow", "ask", "deny"]);
@@ -64,6 +64,7 @@ export const eventTypeSchema = z.enum([
   "AGENT_RECIPE_SAVED",
   "AGENT_RECIPE_DELETED",
   "AGENT_RECIPE_APPLIED",
+  "WORK_AGENT_COMPOSED",
   "REVIEW_COMMENTED",
   "SESSION_CHAT",
   "SESSION_CANCELLED",

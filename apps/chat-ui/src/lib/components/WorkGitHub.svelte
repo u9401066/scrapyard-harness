@@ -18,7 +18,7 @@
 		item: WorkItem;
 		reload: () => Promise<void>;
 	} = $props();
-	let state = $state<GitHubWorkResponse>(),
+	let connection = $state<GitHubWorkResponse>(),
 		busy = $state(false),
 		error = $state(""),
 		url = $state(""),
@@ -38,7 +38,7 @@
 		try {
 			const result = githubWorkResponse.parse(await api("workspace/projects/github", input));
 			if (stopped) return;
-			state = result;
+			connection = result;
 			if (result.status === "pending" && open)
 				timer = setTimeout(() => void call({ action: "poll" }), result.wait * 1000);
 			if (input.action === "share" || input.action === "unlink") {
@@ -47,7 +47,7 @@
 			}
 		} catch (e) {
 			error = String(e);
-			if (input.action === "poll") state = undefined;
+			if (input.action === "poll") connection = undefined;
 		} finally {
 			busy = false;
 		}
@@ -60,7 +60,7 @@
 		if (open) void call({ action: "status" });
 		else {
 			clearTimeout(timer);
-			state = undefined;
+			connection = undefined;
 			remove = "";
 		}
 	}}
@@ -71,7 +71,7 @@
 			<div>
 				<a href={link.url} target="_blank" rel="noopener noreferrer">{link.url.slice(19)}</a> · {link.state}
 				· {new Date(link.checkedAt).toLocaleString()}
-				{#if state?.status === "connected"}<button
+				{#if connection?.status === "connected"}<button
 						disabled={busy}
 						onclick={() => {
 							url = link.url;
@@ -88,24 +88,24 @@
 		{/each}
 		{#if error}<p role="alert">{error}</p>
 			<button disabled={busy} onclick={() => call({ action: "status" })}>重新檢查</button>{/if}
-		{#if state?.status === "disabled"}<p>主機尚未設定 GitHub App Client ID。</p>
-		{:else if state?.status === "idle"}<p>
+		{#if connection?.status === "disabled"}<p>主機尚未設定 GitHub App Client ID。</p>
+		{:else if connection?.status === "idle"}<p>
 				先在 GitHub 安裝 App 並選擇儲存庫。這個瀏覽器可以用裝置碼連結一小時。
 			</p>
 			<button disabled={busy} onclick={() => call({ action: "begin" })}>連結 GitHub App</button>
 			<a href="https://github.com/settings/installations" target="_blank" rel="noopener noreferrer"
 				>管理安裝</a
 			>
-		{:else if state?.status === "pending"}<p>
+		{:else if connection?.status === "pending"}<p>
 				在 <a href="https://github.com/login/device" target="_blank" rel="noopener noreferrer"
 					>GitHub 裝置授權</a
 				>
-				輸入 <strong>{state.code}</strong>，核對 App 名稱與權限。請勿分享此碼。
+				輸入 <strong>{connection.code}</strong>，核對 App 名稱與權限。請勿分享此碼。
 			</p>
 			<button disabled={busy} onclick={() => call({ action: "disconnect" })}>取消連結</button>
-		{:else if state?.status === "connected"}
+		{:else if connection?.status === "connected"}
 			<div>
-				已連結至 {new Date(state.expires).toLocaleTimeString()}
+				已連結至 {new Date(connection.expires).toLocaleTimeString()}
 				<button disabled={busy} onclick={() => call({ action: "disconnect" })}>中斷本機連結</button>
 			</div>
 			<label
@@ -120,8 +120,8 @@
 				disabled={busy || !githubWorkUrl.safeParse(url).success}
 				onclick={() => call({ action: "preview", id: item.id, url })}>預覽連結</button
 			>
-			{#if state.preview && state.preview.url === url}
-				{@const result = state.preview}
+			{#if connection.preview && connection.preview.url === url}
+				{@const result = connection.preview}
 				<p>{result.title} · {result.state}</p>
 				<p>本工作區所有成員都能看到網址、狀態與查詢時間，包含私人庫名稱。標題只在此預覽。</p>
 				<button
