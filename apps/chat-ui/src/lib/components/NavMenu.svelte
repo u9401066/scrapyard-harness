@@ -18,6 +18,7 @@
 	import Bubble from "~icons/lucide/message-circle";
 	import Forget from "~icons/lucide/log-out";
 	import ScrapyardLinks from "./ScrapyardLinks.svelte";
+	import Blocks from "~icons/lucide/blocks";
 	import Settings from "~icons/lucide/settings";
 	import Tasks from "~icons/lucide/list-checks";
 
@@ -53,6 +54,7 @@
 			organize: (conv: ConvSidebar, action: "rename" | "archive" | "restore") => void;
 			tasks?: () => void;
 			settings?: () => void;
+			assembly?: () => void;
 			newChat: () => void;
 			select: (id: string) => void;
 			id: string;
@@ -351,6 +353,11 @@
 			</button>
 		{/if}
 	{/if}
+	{#if workspace?.assembly}<button
+			class="rail-action"
+			aria-haspopup="dialog"
+			onclick={workspace.assembly}><Blocks />Agent 組裝圖</button
+		>{/if}
 	{#if workspace?.settings}<button
 			class="rail-action"
 			aria-haspopup="dialog"

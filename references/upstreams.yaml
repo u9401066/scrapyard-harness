@@ -24,6 +24,10 @@ web_client:
     roles: 已配對的網頁使用者、Web adapter、Harness 伺服器
     permissions: 裝置授權限於 Web 操作，撤銷後拒絕存取，工作區執行仍需伺服器核准
   capabilities:
+    hf.assembly:
+      upstream: 工作區導覽與設定延伸，組裝圖是本地可互動元件
+      retained: 配對後直接開圖，選擇角色與任務，區別宣告、路由和實際回傳。切換需確認，試算不改授權
+      tests: [assembly.graph, assembly.compare, assembly.trace, assembly.probe, integrations.plugins]
     hf.lab:
       upstream: 沿用工作區設定，擴充對話級實驗與決策紀錄
       retained: 比較本機移除多個外掛造成的角色損失，配對資料由離線 DSH 重播核對，版本化對話策略與釘選
@@ -548,7 +552,7 @@ references:
       plugin.assembly:
         upstream: 主機擴充描述角色、技能及工具，組裝與執行統計由 Scrapyard 提供
         retained: 只接受分類標籤，整合目錄標明角色來源，按角色統計工具回傳與失敗，復原保留舊事件
-        tests: [assembly.declaration, assembly.trace, assembly.receipt, lab.compare]
+        tests: [assembly.declaration, assembly.trace, assembly.receipt, assembly.graph, assembly.probe, lab.compare]
       plugin.inspection:
         upstream: 外掛宣告和客戶端專屬擴充各自描述可用的元件
         retained: Scrapyard 雙向盤點 DSH 註冊與角色，從 IDE 預覽工具路由，子目標拒絕缺少或角色錯誤的驗證員

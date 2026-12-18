@@ -107,6 +107,8 @@ test("pairing requires the exact browser-facing origin, including its port", asy
 
 test("pairing preserves only known settings targets, never mutations or arbitrary query data", async () => {
 	for (const [raw, safe] of [
+		["assembly", "&section=assembly"],
+		["lab", "&section=lab"],
 		["skills", "&section=skills"],
 		["agents", "&section=agents"],
 		["../plugins", ""],

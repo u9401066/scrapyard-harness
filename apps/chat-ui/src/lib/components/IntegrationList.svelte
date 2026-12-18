@@ -6,17 +6,10 @@
 	import Plug from "~icons/lucide/plug";
 	import Box from "~icons/lucide/box";
 	import Lock from "~icons/lucide/lock-keyhole";
+	import Book from "~icons/lucide/book-open";
 	import Agent from "~icons/lucide/bot";
 	import Add from "~icons/lucide/plus";
-	import Search from "~icons/lucide/search";
-	import Shield from "~icons/lucide/shield-check";
-	import Code from "~icons/lucide/code-xml";
-	import Git from "~icons/lucide/git-branch";
-	import Terminal from "~icons/lucide/terminal";
-	import Book from "~icons/lucide/book-open";
-	import Goal from "~icons/lucide/target";
-	import Workflow from "~icons/lucide/workflow";
-	import Spark from "~icons/lucide/lightbulb";
+	import { kinds } from "./pluginKinds";
 	let {
 		section,
 		data,
@@ -36,20 +29,6 @@
 	const matches = (...words: string[]) =>
 		!query || words.some((w) => w.toLowerCase().includes(query));
 	const scope = $derived(data.sessionId);
-	const kinds = new Map([
-		["scrapyard-code-hygiene", { label: "程式碼品質檢查", icon: Shield }],
-		["scrapyard-code-mutate", { label: "結構化程式碼修改", icon: Code }],
-		["scrapyard-code-search", { label: "程式碼搜尋", icon: Search }],
-		["scrapyard-core", { label: "核心工具", icon: Box }],
-		["scrapyard-git-workflow", { label: "Git 工作流程", icon: Git }],
-		["scrapyard-github", { label: "GitHub 整合", icon: Git }],
-		["scrapyard-goal-mode", { label: "目標管理", icon: Goal }],
-		["scrapyard-lsp-verify", { label: "語言服務驗證", icon: Shield }],
-		["scrapyard-reasoning-assist", { label: "推理輔助", icon: Spark }],
-		["scrapyard-smart-terminal", { label: "終端機", icon: Terminal }],
-		["scrapyard-structural-review", { label: "結構審查", icon: Workflow }],
-		["scrapyard-toon", { label: "TOON 訊息編碼", icon: Code }],
-	]);
 	const plugins = $derived(
 		data.plugins
 			.map((p) => ({

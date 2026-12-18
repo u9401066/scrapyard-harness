@@ -7,7 +7,9 @@
 	import Agents from "~icons/lucide/bot";
 	import Appearance from "~icons/lucide/monitor";
 	import Flask from "~icons/lucide/flask-conical";
+	import Blocks from "~icons/lucide/blocks";
 	const pages = [
+		{ id: "assembly", label: "組裝圖", icon: Blocks },
 		{ id: "lab", label: "實驗室", icon: Flask },
 		{ id: "plugins", label: "外掛", icon: Puzzle },
 		{ id: "mcp", label: "MCP 伺服器", icon: Server },
@@ -36,6 +38,7 @@
 	import Alert from "~icons/lucide/triangle-alert";
 	import Check from "~icons/lucide/check-circle-2";
 	import ScrapyardAppearance from "./ScrapyardAppearance.svelte";
+	import ScrapyardAssembly from "./ScrapyardAssembly.svelte";
 	import ScrapyardLab from "./ScrapyardLab.svelte";
 	import IntegrationList from "./IntegrationList.svelte";
 	let {
@@ -81,6 +84,7 @@
 	const current = $derived(pages.find((p) => p.id === section)!);
 	const endpoint = "workspace/integrations";
 	const description = $derived({
+		assembly: "依角色查看核心、檢查與外掛的連接方式。",
 		lab: "比較移除外掛前後的工具，或調整這個對話的上下文策略。",
 		plugins:
 			(data?.plugins.length ?? 0) +
@@ -93,6 +97,7 @@
 		agents: "比較各角色可使用的工具，以及本次任務會選到的工具。",
 		appearance: "調整這個瀏覽器中的工作區與訊息顯示方式。",
 	});
+	let comparison = $state<{ agent: string; name?: string }>();
 	let generation = 0;
 	async function request(action?: IntegrationAction) {
 		if (saving) return;
@@ -152,13 +157,19 @@
 			void request({ action: "preview", objective: objective.trim(), sessionId });
 	}
 	function changeScope(value: string) {
+		comparison = undefined;
 		scope = value;
 		filter = objective = "";
 		scroll.scrollTop = 0;
 		void request();
 	}
-	async function show(next: SettingsSection, search = "") {
+	async function show(
+		next: SettingsSection,
+		search = "",
+		trial?: { agent: string; name?: string }
+	) {
 		if (saving) return;
+		comparison = trial;
 		filter = search;
 		notice = error = "";
 		onsection(next);
@@ -178,7 +189,22 @@
 		const action = pending;
 		confirmDialog.close();
 		pending = undefined;
-		if (action && action.sessionId === sessionId) void request(action);
+		if (action && action.sessionId === sessionId) {
+			const route = applied,
+				id = sessionId;
+			void request(action).then(() => {
+				if (
+					section === "assembly" &&
+					id === sessionId &&
+					route &&
+					!error &&
+					data &&
+					!saving &&
+					!loading
+				)
+					void request({ action: "preview", objective: route, sessionId: id });
+			});
+		}
 	}
 	onMount(() => {
 		dialog.showModal();
@@ -194,6 +220,7 @@
 
 <dialog
 	class="settings"
+	class:wide={section === "assembly"}
 	bind:this={dialog}
 	data-sy-shell
 	aria-labelledby="settings-title"
@@ -221,8 +248,8 @@
 					aria-label={item.label}
 				>
 					<item.icon /><span>{item.label}</span>
-					{#if data && item.id !== "appearance" && item.id !== "lab"}<small aria-hidden="true"
-							>{data[item.id].length}</small
+					{#if data && item.id !== "appearance" && item.id !== "lab" && item.id !== "assembly"}<small
+							aria-hidden="true">{data[item.id].length}</small
 						>{/if}
 				</button>
 			{/each}
@@ -250,22 +277,23 @@
 				</div>
 			{/if}
 			<div class="scroll scrollbar-custom" bind:this={scroll} aria-busy={saving || loading}>
-				<div class="heading">
-					<div>
-						<h3>{current.label}</h3>
-						{#if data || section === "appearance"}<p>{description[section]}</p>{/if}
+				{#if section !== "assembly"}<div class="heading">
+						<div>
+							<h3>{current.label}</h3>
+							{#if data || section === "appearance"}<p>{description[section]}</p>{/if}
+						</div>
+						{#if data && section !== "appearance" && section !== "agents" && section !== "lab"}
+							<label class="search"
+								><Search /><input
+									aria-label={"搜尋" + current.label}
+									placeholder={"搜尋" + current.label}
+									type="search"
+									bind:value={filter}
+								/></label
+							>
+						{/if}
 					</div>
-					{#if data && section !== "appearance" && section !== "agents" && section !== "lab"}
-						<label class="search"
-							><Search /><input
-								aria-label={"搜尋" + current.label}
-								placeholder={"搜尋" + current.label}
-								type="search"
-								bind:value={filter}
-							/></label
-						>
-					{/if}
-				</div>
+				{/if}
 				{#if section === "appearance"}
 					<ScrapyardAppearance />
 				{:else}
@@ -279,7 +307,7 @@
 							{saving ? "正在套用設定…" : data ? "正在預覽…" : "正在讀取…"}
 						</p>{/if}
 					{#if data}
-						{#if section !== "agents" && section !== "lab" && section !== "hooks" && !data.canActivate}
+						{#if section !== "agents" && section !== "lab" && section !== "assembly" && section !== "hooks" && !data.canActivate}
 							<p class="info">
 								{sessionId
 									? "目前無法調整這個對話的設定。"
@@ -306,9 +334,22 @@
 							</p>
 						{/if}
 						{#key section}
-							{#if section === "lab"}
+							{#if section === "assembly"}
 								{#key data.sessionId}
-									<ScrapyardLab {data} {api} onminimal={() => request()} />
+									<ScrapyardAssembly
+										compare={(agent, name) => show("lab", "", { agent, name })}
+										{data}
+										{ask}
+										{show}
+										busy={saving || loading}
+										{applied}
+										bind:objective
+										{preview}
+									/>
+								{/key}
+							{:else if section === "lab"}
+								{#key data.sessionId}
+									<ScrapyardLab {comparison} {applied} {data} {api} onminimal={() => request()} />
 								{/key}
 							{:else}
 								<IntegrationList {section} {data} {filter} busy={saving || loading} {ask} {show} />
@@ -600,7 +641,19 @@
 	.caption {
 		margin: 10px 0 19px;
 	}
-	@media (max-width: 365px) {
+	@media (min-width: 761px) {
+		.settings.wide {
+			width: min(1410px, 97vw);
+			height: min(888px, 94dvh);
+		}
+		.wide .layout {
+			grid-template-columns: 184px minmax(0, 1fr);
+		}
+		.wide .scroll {
+			padding: 17px 21px 20px;
+		}
+	}
+	@media (max-width: 540px) {
 		.settings nav :global(svg) {
 			display: none;
 		}
@@ -623,7 +676,7 @@
 		}
 		nav {
 			display: grid;
-			grid-template-columns: repeat(3, minmax(0, 1fr));
+			grid-template-columns: repeat(4, minmax(0, 1fr));
 			flex: none;
 			padding: 8px 12px;
 			border-right: none;

@@ -1,6 +1,6 @@
 <!-- Scrapyard • Apache-2.0 -->
 <script lang="ts">
-	import { onMount } from "svelte";
+	import { onMount, untrack } from "svelte";
 	import type { ContextPolicy, ContextReport, WorkspaceIntegrations } from "@scrapyard/protocol";
 	import fixture from "./context-fixture.json";
 	import Pin from "~icons/lucide/pin";
@@ -10,13 +10,17 @@
 		data,
 		api,
 		onminimal,
+		comparison,
+		applied,
 	}: {
+		comparison?: { agent: string; name?: string };
+		applied: string;
 		data: WorkspaceIntegrations;
 		api: <T>(path: string, body?: object) => Promise<T>;
 		onminimal: () => void;
 	} = $props();
-	let selected = $state(""),
-		excluded = $state<string[]>([]);
+	let selected = $state(untrack(() => comparison?.agent ?? "")),
+		excluded = $state<string[]>(untrack(() => (comparison?.name ? [comparison.name] : [])));
 	const agent = $derived(
 		data.agents.find((a) => a.name === selected) ??
 			data.agents.find((a) => a.role === "coder") ??
@@ -121,7 +125,10 @@
 			<div class="delta" aria-live="polite">
 				<strong>少了 {lost.length} 項可用工具</strong>
 				<span>角色可用 {agent.eligible.length} → {agent.eligible.length - lost.length}</span>
-				<span>預設路由 {agent.selected.length} → {agent.selected.length - route.length}</span>
+				<span
+					>{applied ? "任務預覽" : "預設路由"}
+					{agent.selected.length} → {agent.selected.length - route.length}</span
+				>
 			</div>
 			{#if lost.length}<code>{lost.join(" · ")}</code>{/if}
 		</section>

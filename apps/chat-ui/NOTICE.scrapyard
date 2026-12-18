@@ -7,6 +7,8 @@ Apache License, Version 2.0. See LICENSE.
 Scrapyard adapted theme controls and the /btw composer command to the paired
 workspace. Session tool permissions, role previews, skill activation and the
 shared IDE side-chat history are local Harness integrations.
+Scrapyard added the Agent assembly view, scoped comparison lab and session
+strategy controls to the modified workspace navigation and settings.
 The adapted Web client lives in apps/chat-ui in the Scrapyard Harness repository.
 The source import covers the components, stores, rendering utilities, styles and
 assets used by the workspace. Scrapyard maintains its routes and tests here.

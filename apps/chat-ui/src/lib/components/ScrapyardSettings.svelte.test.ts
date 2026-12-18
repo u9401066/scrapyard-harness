@@ -12,7 +12,7 @@ afterEach(async () => {
 	vi.unstubAllGlobals();
 	await page.viewport(...desktop);
 });
-function setup(fail = false, withMessages = false) {
+function setup(fail = false, withMessages = false, external = false) {
 	const actions: Record<string, unknown>[] = [];
 	const reads: string[] = [];
 	let policy = {
@@ -99,6 +99,16 @@ function setup(fail = false, withMessages = false) {
 			canActivate: !!sessionId,
 			assembly: {
 				blocks: [
+					...(external
+						? [
+								{
+									name: "custom-notes",
+									layer: "extension",
+									maturity: "unknown",
+									interfaces: ["skill"],
+								},
+							]
+						: []),
 					{
 						name: "scrapyard-core",
 						layer: "core",
@@ -123,7 +133,8 @@ function setup(fail = false, withMessages = false) {
 				minimal: false,
 			},
 			plugins: [
-				{ name: "scrapyard-code-search", version: "1.0.0", skills: 1, mcp: 1 },
+				...(external ? [{ name: "custom-notes", version: "1.0.0", skills: 1, mcp: 0 }] : []),
+				{ name: "scrapyard-code-search", version: "0.9.0", skills: 1, mcp: 1 },
 				{ name: "scrapyard-core", version: "1.0.0", skills: 0, mcp: 0 },
 			],
 			pluginControls: [
@@ -143,9 +154,18 @@ function setup(fail = false, withMessages = false) {
 				{
 					name: "coder",
 					role: "coder",
-					eligible: ["code_search.search"],
-					selected: payload.objective ? ["code_search.search"] : [],
+					provider: "scrapyard-core",
+					eligible: plugin ? ["code_search.search"] : [],
+					selected: plugin && payload.objective ? ["code_search.search"] : [],
 					blocked: [{ name: "git.commit", reason: "role" }],
+				},
+				{
+					name: "explorer",
+					role: "explorer",
+					provider: "scrapyard-core",
+					eligible: [],
+					selected: [],
+					blocked: [],
 				},
 			],
 			issues: [],
@@ -306,4 +326,62 @@ it("[lab.compare] isolates a local removal, shows offline evidence and saves ver
 		{ version: 0, strategy: "adaptive", recall: true },
 		{ version: 1, pins: [4] },
 	]);
+});
+
+it("[assembly.graph] connects declared blocks, switches roles, previews a route and applies a confirmed session change without losing its history or draft", async () => {
+	await page.viewport(1420, 930);
+	const { actions } = setup(false, false, true);
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill("尚未送出的想法");
+	await button("Agent 組裝圖").click();
+	const node = button("檢視 scrapyard-code-search");
+	await button("檢視 custom-notes").click();
+	await expect.element(page.getByText("這個外掛沒有直接註冊模型工具。")).toBeVisible();
+	await expect
+		.element(page.getByRole("switch", { name: "停用此對話的外掛工具" }))
+		.not.toBeInTheDocument();
+	await node.click();
+	await vi.waitFor(() => expect(document.querySelectorAll(".map .wires path")).toHaveLength(3));
+	await expect.element(page.getByText("回傳 3 · 失敗 1 · 阻擋 0", { exact: true })).toBeVisible();
+	const role = page.getByRole("combobox", { name: "組裝角色" });
+	await expect.element(page.getByText("工具呼叫 6 → 3 次")).toBeVisible();
+	await role.selectOptions("explorer");
+	await expect.element(node).toHaveAttribute("data-state", "unavailable");
+	await role.selectOptions("coder");
+	await page.getByRole("textbox", { name: "組裝任務" }).fill("find symbols");
+	await button("預覽路由").click();
+	await expect.element(node).toHaveAttribute("data-state", "routed");
+	await button("停用此對話的外掛工具").click();
+	expect(actions).toHaveLength(1);
+	await button("確認停用").click();
+	await expect.element(node).toHaveAttribute("data-state", "disabled");
+	expect(actions[1]).toEqual({
+		action: "set-plugin",
+		name: "scrapyard-code-search",
+		enabled: false,
+		sessionId: id,
+		approved: true,
+	});
+	await expect.element(page.getByText("回傳 3 · 失敗 1 · 阻擋 0", { exact: true })).toBeVisible();
+	await page.viewport(380, 800);
+	await button("檢視 scrapyard-core").click();
+	const panel = document.querySelector(".settings .scroll")!;
+	expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+	await button("關閉工作區設定").click();
+	await expect.element(draft).toHaveValue("尚未送出的想法");
+});
+
+it("[assembly.compare] takes the selected role and plugin to a read-only ablation without changing permissions", async () => {
+	await page.viewport(1300, 910);
+	const { actions } = setup();
+	await button("Agent 組裝圖").click();
+	await button("檢視 scrapyard-code-search").click();
+	await page.getByRole("combobox", { name: "組裝角色" }).selectOptions("explorer");
+	await button("移除試驗").click();
+	await expect.element(page.getByRole("combobox", { name: "試驗角色" })).toHaveValue("explorer");
+	await expect
+		.element(page.getByRole("checkbox", { name: "移除 scrapyard-code-search" }))
+		.toBeChecked();
+	await expect.element(page.getByText("少了 0 項可用工具")).toBeVisible();
+	expect(actions).toHaveLength(0);
 });

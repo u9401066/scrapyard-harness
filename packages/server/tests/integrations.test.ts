@@ -6,6 +6,7 @@ import { setGoalsRequestSchema, workspaceIntegrationsSchema } from "@scrapyard/p
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApp } from "../src/http/app.js";
 import { WebAccess } from "../src/http/web-access.js";
+import { probeAssembly } from "./assembly-probe.js";
 import { createPlan, FakeAgentModel, FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
 const route = "/v1/workspace/integrations";
@@ -535,4 +536,21 @@ it("[assembly.trace] keeps failed and successful tool attempts and lease recover
   await app.close();
   app = make();
   expect((await read(id)).assembly).toEqual(trace);
+});
+
+it("[assembly.probe] replays the published search ablation on scoped DSH tools with a fallback scan", async () => {
+  const result = await probeAssembly();
+  expect(result).toEqual(
+    JSON.parse(
+      await fs.readFile(
+        new URL("../../../apps/chat-ui/src/lib/components/assembly-fixture.json", import.meta.url),
+        "utf8",
+      ),
+    ),
+  );
+  expect(result.totals).toMatchObject([
+    { enabled: false, exact: 3, calls: 6, errors: 0 },
+    { enabled: true, exact: 3, calls: 3, errors: 0 },
+  ]);
+  expect(result.regressed).toBe(0);
 });

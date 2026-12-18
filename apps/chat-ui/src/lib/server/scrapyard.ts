@@ -34,7 +34,12 @@ function targetQuery(url: URL) {
 	if (url.searchParams.get("view") === "settings") {
 		query.set("view", "settings");
 		const section = url.searchParams.get("section");
-		if (section && ["plugins", "mcp", "skills", "hooks", "agents", "appearance"].includes(section))
+		if (
+			section &&
+			["plugins", "mcp", "skills", "hooks", "agents", "appearance", "assembly", "lab"].includes(
+				section,
+			)
+		)
 			query.set("section", section);
 	}
 	return query.size ? "?" + query.toString() : "";

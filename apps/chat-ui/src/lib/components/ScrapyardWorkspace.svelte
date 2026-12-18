@@ -1057,6 +1057,7 @@
 				organize: (conv, action) => (organization = { conv, action }),
 				tasks: openCenter,
 				settings: () => openSettings(),
+				assembly: () => openSettings("assembly"),
 				select: (id) => action(() => select(id)),
 			}}
 		/>
