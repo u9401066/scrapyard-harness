@@ -22,6 +22,7 @@ import type { Services } from "../services.js";
 import { ProjectStore } from "../store/projects.js";
 import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
 import { registerTaskCenter } from "./task-center.js";
+import { registerWorkBoard } from "./work-board.js";
 
 const route = "/v1/workspace/projects";
 const oid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -363,7 +364,7 @@ export function registerProjectRoutes(
         group.base !== base ||
         !group.pins?.some((pin) => pin.repoId === repoId && pin.sha === sha)
       )
-        throw new WorkflowConflictError("環境範本已變更，請重新載入並核對版本。");
+        throw new WorkflowConflictError("版本組合已變更，請重新載入並核對版本。");
     }
   }
   const checking = new Set<string>();
@@ -384,7 +385,14 @@ export function registerProjectRoutes(
       checking.delete(repoId);
     }
   });
-  registerTaskCenter(app, services, gateway, settings.maxConcurrentSessions, validateBase);
+  const submit = registerTaskCenter(
+    app,
+    services,
+    gateway,
+    settings.maxConcurrentSessions,
+    validateBase,
+  );
+  registerWorkBoard(app, services, validateBase, submit);
   app.post(route + "/open", { schema: { body: projectOpenSchema } }, async (req) => {
     const { repoId, sha, sessionId } = req.body;
     await validateBase(req.body);

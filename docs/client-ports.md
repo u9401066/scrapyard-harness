@@ -177,3 +177,7 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 ### 核准與複製工作樹
 
 看板的「複製工作樹與計畫」保留檔案快照與計畫，重新核准才執行。成對測試為 `board.retry`、`workflow.forkreview`。訊息分支只複製對話脈絡，重用流程另從目前版本建立。
+
+### 專案工作
+
+「任務中心 → 專案工作」支援持久專案、固定成員與驗收條件，逐庫送出和接手。Web `work.ui`，伺服器 `work.identity`。見[定義與操作](project-model.md)。

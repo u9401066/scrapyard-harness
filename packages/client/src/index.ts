@@ -57,9 +57,12 @@ import {
   toolResultSchema,
   type WorkflowRequest,
   type WorkflowReuse,
+  type WorkRequest,
+  workBoardSchema,
   workflowBoardSchema,
   workflowRequestSchema,
   workflowReuseSchema,
+  workRequestSchema,
 } from "@scrapyard/protocol";
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -77,6 +80,12 @@ export type RpcSocket = {
 export type RpcSocketFactory = (url: string) => RpcSocket;
 
 export class ScrapyardClient {
+  workBoard(input: WorkRequest = { action: "read" }) {
+    return this.request("/v1/workspace/projects/work", workBoardSchema, {
+      method: "POST",
+      body: JSON.stringify(workRequestSchema.parse(input)),
+    });
+  }
   constructor(
     readonly baseUrl: string,
     private readonly fetchImplementation: FetchLike = fetch,

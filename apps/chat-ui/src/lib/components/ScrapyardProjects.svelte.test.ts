@@ -224,16 +224,16 @@ it("[environment.save] freezes a group and blocks opening a changed base until t
 	await button("專案管理").click();
 	await page.getByLabelText("選取 web").click();
 	await button("儲存群組").click();
-	await page.getByLabelText("固定環境範本").click();
+	await page.getByLabelText("固定版本組合").click();
 	await page.getByLabelText("群組名稱").fill("版本驗證");
 	await button("確認儲存").click();
-	await expect.element(page.getByText(/已固定環境範本/)).toBeVisible();
+	await expect.element(page.getByText(/已固定版本組合/)).toBeVisible();
 	expect(requests[0]?.body).toMatchObject({
 		pins: ["api", "web"].map((repoId) => ({ repoId, sha: "a".repeat(40) })),
 	});
 	await page.getByLabelText("開工版本").selectOptions("upstream");
 	await expect.element(button("開啟 2 個專案")).toBeDisabled();
-	await expect.element(page.getByText(/環境範本與目前版本不同/)).toBeVisible();
+	await expect.element(page.getByText(/版本組合與目前版本不同/)).toBeVisible();
 	await page.getByLabelText("開工版本").selectOptions("head");
 	await button("開啟 2 個專案").click();
 	await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();

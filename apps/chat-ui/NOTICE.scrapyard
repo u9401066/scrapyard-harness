@@ -59,3 +59,6 @@ Scrapyard 0.43 adds ProjectSources.svelte and modifies ScrapyardProjects,
 its browser tests, Web request routing and flow registration. Source imports
 and publication are independent implementations. No additional Orca code
 or GitHub CLI code is distributed.
+Scrapyard 0.43.1 and 0.44 modify ScrapyardOperations, ScrapyardTaskCenter,
+ScrapyardTaskForm, ScrapyardProjects, browser coverage and workspace routing.
+ScrapyardWorkBoard and the work item service are original implementations.

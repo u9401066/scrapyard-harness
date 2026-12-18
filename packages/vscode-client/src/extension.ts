@@ -954,6 +954,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const items = tasks.map((t) => ({
         label: t.title,
         description: [
+          t.projectName,
           t.repoId,
           workflowState(t.state).label,
           t.total ? t.done + "/" + t.total + " 步" : "",
@@ -961,7 +962,9 @@ export function activate(context: vscode.ExtensionContext): void {
         ]
           .filter(Boolean)
           .join(" · "),
-        detail: [t.step, t.id.slice(0, 8)].filter(Boolean).join(" · "),
+        detail: [t.workId ? "工作 " + t.workId.slice(0, 8) : "", t.step, t.id.slice(0, 8)]
+          .filter(Boolean)
+          .join(" · "),
         sessionId: t.id,
       }));
       const picked = await vscode.window.showQuickPick(items, {

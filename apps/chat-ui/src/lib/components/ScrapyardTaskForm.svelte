@@ -45,7 +45,7 @@
 				error: !p
 					? "找不到專案"
 					: pin && pin.sha !== sha
-						? "環境範本固定 " + pin.sha.slice(0, 8) + "，版本已變更。請在專案管理核對並重新儲存。"
+						? "版本組合固定 " + pin.sha.slice(0, 8) + "，版本已變更。請在專案管理核對並重新儲存。"
 						: p.error || (remote && p.lastSync?.ok === false ? "上次抓取失敗" : ""),
 			};
 		})
@@ -158,7 +158,7 @@
 					>{/if}
 			</label>
 		</div>
-		{#if group?.pins}<p>已固定環境範本 · 第 {group.version} 版</p>{/if}
+		{#if group?.pins}<p>已固定版本組合 · 第 {group.version} 版</p>{/if}
 		<ul>
 			{#each preview as p, i}
 				{@const item = attempts[i]}

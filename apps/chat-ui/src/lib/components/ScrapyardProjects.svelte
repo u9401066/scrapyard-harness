@@ -427,8 +427,8 @@
 			{#if currentGroup?.pins}
 				<p class="hint" class:warning={changed}>
 					{changed
-						? "環境範本與目前版本不同。請核對差異，再編輯群組重新固定。"
-						: "已固定環境範本 · 第 " + currentGroup.version + " 版"}
+						? "版本組合與目前版本不同。請核對差異，再編輯群組重新固定。"
+						: "已固定版本組合 · 第 " + currentGroup.version + " 版"}
 				</p>
 			{/if}
 			{#each missing as id}<button class="warning" onclick={() => toggle(id)}
@@ -689,7 +689,7 @@
 			{/if}
 		</div>
 		{#if confirm === "save"}
-			<label class="lock"><input type="checkbox" bind:checked={lockVersions} />固定環境範本</label>
+			<label class="lock"><input type="checkbox" bind:checked={lockVersions} />固定版本組合</label>
 			{#if lockVersions}
 				<small class="summary"
 					>{canPin
@@ -785,7 +785,7 @@
 			{#if tab === "repos" && choices.length}
 				<small class="footnote"
 					>{changed
-						? "環境範本已變更，請先核對版本。"
+						? "版本組合已變更，請先核對版本。"
 						: !canOpen
 							? "部分專案沒有可用版本，請重新掃描、抓取上游或改選本機版本。"
 							: attached || opened.length

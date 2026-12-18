@@ -20,6 +20,8 @@ export const taskCenterSchema = z
         .object({
           id: z.string().uuid(),
           repoId: z.string(),
+          workId: z.string().uuid().optional(),
+          projectName: z.string().optional(),
           title: z.string(),
           step: z.string().nullable(),
           state: z.enum([

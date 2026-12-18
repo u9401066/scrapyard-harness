@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.43.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.43.1) · Web v0.40.1 · [VSIX v0.18.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.43.1/scrapyard-vscode-client-0.18.1.vsix)
+[Harness Server / Client v0.44.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.44.0) · Web v0.41.0 · [VSIX v0.19.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.44.0/scrapyard-vscode-client-0.19.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.44.0 · [專案與工作項目](docs/project-model.md)**　從任務中心開啟「專案工作」，保存跨儲存庫的共同目標與驗收。工作階段保留各自的對話與核准，IDE 可見專案名和工作編號。
 
 **v0.43.1 · [複製與派工核准](docs/workspace-desk.md)**　看板複製工作樹後，副本需重新核准。任務中心依相依與暫緩顯示可執行步驟。新建的溫度練習含建置檢查。
 

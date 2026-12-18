@@ -12,6 +12,7 @@ afterEach(async () => {
 	await page.viewport(...desktop);
 });
 function setup(pinned = false) {
+	const board: { projects: object[]; items: object[] } = { projects: [], items: [] };
 	const submissions: Record<string, string>[] = [];
 	const groups = [
 		{
@@ -64,6 +65,12 @@ function setup(pinned = false) {
 	);
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "workspace/projects/work") {
+			const body = JSON.parse(String(init?.body));
+			if (body.action === "project") board.projects.push(body);
+			if (body.action === "create") board.items.push(body);
+			return Response.json(board);
+		}
 		if (path === "models") return Response.json({ data: [] });
 		if (path === "sessions?approvals=counts") return Response.json(sessions);
 		if (path.endsWith("/messages")) return Response.json({ messages: [], more: false });
@@ -172,4 +179,23 @@ it("[environment.plan] uses the saved template and only adds each project's own 
 	expect(submissions[0]?.objective).not.toContain("pnpm");
 	expect(submissions[1]?.objective).toContain("pnpm install");
 	expect(submissions[1]?.objective).not.toContain("npm ci");
+});
+
+it("[work.ui] saves a multi-repository work item without submitting a plan", async () => {
+	await page.viewport(375, 812);
+	const { submissions } = setup();
+	await button("任務中心").click();
+	await button("專案工作").click();
+	await page.getByLabelText("專案名稱").fill("測試商店");
+	await page.getByRole("checkbox", { name: /api/ }).click();
+	await page.getByRole("checkbox", { name: /web/ }).click();
+	await button("建立專案").click();
+	await button("新增工作項目").click();
+	await page.getByLabelText("工作目標").fill("處理逾時");
+	await page.getByLabelText("驗收條件").fill("雙端通過");
+	await button("儲存工作").click();
+	await expect.element(page.getByText("處理逾時")).toBeVisible();
+	await expect.element(page.getByText(/驗收.*雙端通過/)).toBeVisible();
+	await expect.element(button("送出規劃").first()).toBeEnabled();
+	expect(submissions).toEqual([]);
 });

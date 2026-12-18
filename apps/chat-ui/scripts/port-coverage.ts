@@ -47,6 +47,7 @@ export const clientFlows = [
 	"sources.add",
 	"sources.github",
 	"projects.plan",
+	"work.ui",
 	"hub.web",
 	"hub.group",
 	"connect.web",

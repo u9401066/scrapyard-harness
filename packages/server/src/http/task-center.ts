@@ -19,6 +19,8 @@ type Row = Pick<
   WorkspaceTask,
   "id" | "repoId" | "title" | "updatedAt" | "done" | "total" | "checkpoints"
 > & {
+  projectName: string | null;
+  workId: string | null;
   status: string;
   mode: string;
   outcome: string | null;
@@ -71,7 +73,7 @@ export function taskCenter(services: Services): TaskCenter {
      min(CASE WHEN status='BLOCKED' THEN substr(title,1,140) END) AS blocked
    FROM tasks GROUP BY session_id
  )
- SELECT s.id, s.repo_id AS repoId, s.status, s.workflow_mode AS mode, s.updated_at AS updatedAt,
+ SELECT wp.name AS projectName, wi.id AS workId, s.id, s.repo_id AS repoId, s.status, s.workflow_mode AS mode, s.updated_at AS updatedAt,
    coalesce(p.total,0) AS total, coalesce(p.done,0) AS done, p.active, p.blocked,
    (SELECT substr(title,1,140) FROM tasks WHERE id=(${readyTaskSql("s.id")})) AS next,
    (SELECT count(*) FROM checkpoints WHERE session_id=s.id) AS checkpoints,
@@ -83,6 +85,10 @@ export function taskCenter(services: Services): TaskCenter {
      FROM events WHERE session_id=s.id AND event_type IN ('MODEL_REQUESTED','PLAN_CREATED') ORDER BY session_seq DESC LIMIT 1),
      substr(json_extract(s.plan_json,'$.objective'),1,160),s.repo_id) AS title
  FROM sessions s LEFT JOIN progress p ON p.session_id=s.id
+ LEFT JOIN workspace_submissions sub ON sub.session_id=s.id
+ LEFT JOIN work_members wm ON wm.request_id=sub.request_id
+ LEFT JOIN work_items wi ON wi.id=wm.item_id
+ LEFT JOIN work_projects wp ON wp.id=wi.project_id
  WHERE s.execution_mode <> 'CHAT_ONLY'`)
     .all() as Row[];
   const tasks = rows.map((row): WorkspaceTask => {
@@ -92,6 +98,9 @@ export function taskCenter(services: Services): TaskCenter {
     return {
       id,
       repoId,
+      ...(row.workId && row.projectName
+        ? { workId: row.workId, projectName: row.projectName }
+        : {}),
       title,
       updatedAt,
       total,
@@ -145,9 +154,13 @@ export function registerTaskCenter(
     return { id };
   }
   app.post(path, { schema: { body: taskSubmissionSchema } }, async (req, reply) => {
-    const { requestId, repoId, base, sha, objective } = req.body;
+    reply.code(202);
+    return submit(req.body);
+  });
+  async function submit(input: TaskSubmission): Promise<{ id: string }> {
+    const { requestId, repoId, base, sha, objective } = input;
     const identity = [repoId, base, sha, objective];
-    if (req.body.template) identity.push(req.body.template.id, String(req.body.template.version));
+    if (input.template) identity.push(input.template.id, String(input.template.version));
     const digest = createHash("sha256").update(JSON.stringify(identity)).digest("hex");
     const previous = services.store.database
       .prepare("SELECT session_id AS id,digest FROM workspace_submissions WHERE request_id=?")
@@ -155,20 +168,21 @@ export function registerTaskCenter(
     const pending = reservations.get(requestId);
     if ((previous && previous.digest !== digest) || (pending && pending.digest !== digest))
       throw new WorkflowConflictError("同一個送出識別碼不可更換目標或版本。");
-    reply.code(202);
-    if (previous) return { id: previous.id };
+
+    if (previous) return { id: String(previous.id) };
     if (pending) return pending.result;
     if (reservations.size + running.size >= capacity)
       throw new WorkflowConflictError("規劃工作已滿，請稍後重試。");
-    const result = start(req.body, digest);
+    const result = start(input, digest);
     reservations.set(requestId, { digest, result });
     try {
       return await result;
     } finally {
       reservations.delete(requestId);
     }
-  });
+  }
   app.addHook("onClose", async () => {
     await Promise.allSettled(running);
   });
+  return submit;
 }

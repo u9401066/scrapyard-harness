@@ -1,6 +1,6 @@
 {
   "name": "@scrapyard/plugins",
-  "version": "0.43.1",
+  "version": "0.44.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -15,8 +15,8 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@scrapyard/kernel": "0.43.1",
-    "@scrapyard/protocol": "0.43.1",
+    "@scrapyard/kernel": "0.44.0",
+    "@scrapyard/protocol": "0.44.0",
     "yaml": "^2.8.0",
     "zod": "^4.1.12"
   }

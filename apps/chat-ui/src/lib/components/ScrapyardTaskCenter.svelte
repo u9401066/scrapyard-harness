@@ -13,6 +13,8 @@
 	import Chat from "~icons/lucide/message-square";
 	import Board from "~icons/lucide/columns-3";
 	import Diff from "~icons/lucide/git-compare-arrows";
+	import WorkBoard from "./ScrapyardWorkBoard.svelte";
+	let portfolio = $state(false);
 	import TaskForm from "./ScrapyardTaskForm.svelte";
 	let {
 		api,
@@ -74,7 +76,7 @@
 		tasks.filter(
 			(t) =>
 				(!scope || group?.repoIds.includes(t.repoId) || "r:" + t.repoId === scope) &&
-				[t.title, t.repoId, t.step, t.id, workflowState(t.state).label].some((s) =>
+				[t.title, t.projectName, t.repoId, t.step, t.id, workflowState(t.state).label].some((s) =>
 					s?.toLowerCase().includes(search.trim().toLowerCase())
 				)
 		)
@@ -131,8 +133,11 @@
 	}}
 >
 	<header>
-		<h2 id="task-center"><Tasks />{creating ? "新增任務" : chatLabels.taskCenter}</h2>
-		{#if !creating}
+		<h2 id="task-center">
+			<Tasks />{portfolio ? "專案工作" : creating ? "新增任務" : chatLabels.taskCenter}
+		</h2>
+		{#if portfolio}<button disabled={busy} onclick={() => (portfolio = false)}>返回清單</button
+			>{:else if !creating}
 			<span class="sync">{live}</span>
 			<button
 				class="primary"
@@ -146,7 +151,9 @@
 			><Close /></button
 		>
 	</header>
-	{#if creating}
+	{#if portfolio}
+		<WorkBoard {api} {visit} {tasks} bind:busy {refresh} />
+	{:else if creating}
 		<TaskForm {api} initial={scope} bind:busy onback={back} {onprojects} />
 	{:else}
 		<div class="controls">
@@ -186,8 +193,10 @@
 				<article>
 					<div class="summary">
 						<div class="meta">
-							<Repo /><b>{t.repoId}</b><span>·</span><code>{t.id.slice(0, 8)}</code
-							>{#if t.id === sid}<em>目前</em>{/if}<time>{date.format(t.updatedAt)}</time>
+							<Repo /><b>{t.projectName ? t.projectName + " / " : ""}{t.repoId}</b><span>·</span
+							><code>{t.id.slice(0, 8)}</code>{#if t.id === sid}<em>目前</em>{/if}<time
+								>{date.format(t.updatedAt)}</time
+							>
 						</div>
 						<h3><button disabled={busy} onclick={() => visit(t.id, "chat")}>{t.title}</button></h3>
 						{#if t.step}<small>{t.step}</small>{/if}
@@ -220,8 +229,9 @@
 			{/each}
 		</div>
 		<footer>
+			<button disabled={busy} onclick={() => (portfolio = true)}>專案工作</button>
 			<button onclick={onprojects}><Repo />管理專案與群組</button><span
-				>{visible.length} 個任務</span
+				>{visible.length} 個工作階段</span
 			>
 		</footer>
 	{/if}

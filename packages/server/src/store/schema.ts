@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -18,6 +18,17 @@ CREATE TABLE IF NOT EXISTS web_devices (
   expires_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS work_projects (
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, members TEXT NOT NULL CHECK(json_valid(members))
+);
+CREATE TABLE IF NOT EXISTS work_items (
+ id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES work_projects(id), objective TEXT NOT NULL,
+ acceptance TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS work_members (
+ item_id TEXT NOT NULL REFERENCES work_items(id), repo_id TEXT NOT NULL, base TEXT NOT NULL CHECK(base IN ('head','upstream')),
+ sha TEXT NOT NULL, request_id TEXT NOT NULL UNIQUE, PRIMARY KEY(item_id,repo_id)
+);
 CREATE TABLE IF NOT EXISTS project_groups (
   id TEXT PRIMARY KEY,
   version INTEGER NOT NULL,
