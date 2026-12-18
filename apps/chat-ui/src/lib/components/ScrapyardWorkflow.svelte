@@ -366,7 +366,7 @@
 			<div class="studio">
 				<section class="map" aria-label="任務相依圖">
 					<div class="row">
-						<strong>{compact ? "執行路線" : "相依圖"}</strong>
+						<strong>{compact ? "任務步驟" : "相依圖"}</strong>
 						{#if board.planSeq}<button
 								class="reuse"
 								title="以此計畫建立新對話"
@@ -431,8 +431,7 @@
 							<h3>{node.title}</h3>
 							{#if node.status === "PENDING"}
 								<div class="gate" class:held={node.gate.held}>
-									<small
-										>{node.gate.held ? "暫緩中，可先補充指引。" : "想在派工前再確認一次？"}</small
+									<small>{node.gate.held ? "暫緩中，可先補充指引。" : "暫緩後可先補充指引。"}</small
 									>
 									<button
 										disabled={stale || saving || (node.gate.held && !!draft.text.trim())}
@@ -522,7 +521,7 @@
 								<p class="hint">
 									{draft.audience === "board"
 										? "只顯示在圖上，不傳給模型。"
-										: "派工時鎖定，僅交給此節點實際啟動的指定角色。指引不會授予權限。"}
+										: "派工時鎖定，只交給指定角色，不會改變權限。"}
 								</p>
 								{#if needsRefresh}<p role="alert">原指引已更新，請取消編輯後重新核對。</p>{/if}
 								<div class="row">

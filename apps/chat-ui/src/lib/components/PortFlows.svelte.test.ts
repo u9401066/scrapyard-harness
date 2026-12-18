@@ -227,6 +227,7 @@ function note(seq: number, content: string): CheckpointNote {
 it("[review.ranges] saves a multi-line note and restores inline text across file switches", async () => {
 	const notes: CheckpointNote[] = [];
 	reviewFixture(notes);
+	if (innerWidth >= 768) await button("工作詳情").click();
 	await button("程式碼變更").click();
 	await page.getByTitle("評論 new 1").click();
 	const editor = page.getByPlaceholder("逐行評論");
@@ -252,6 +253,7 @@ it("[review.batch] sends only checked comments once per click, keeps failed sele
 		note(2, "檢查登入"),
 	];
 	const sent = reviewFixture(notes);
+	if (innerWidth >= 768) await button("工作詳情").click();
 	await button("程式碼變更").click();
 	await page.getByText(/審查評論 · 2/).click();
 	await button("全選").click();
@@ -275,6 +277,7 @@ it("[review.batch] sends only checked comments once per click, keeps failed sele
 
 it("[review.limit] refuses oversized batches without truncating or splitting the request", async () => {
 	const sent = reviewFixture(Array.from({ length: 5 }, (_, i) => note(i + 1, "x".repeat(4000))));
+	if (innerWidth >= 768) await button("工作詳情").click();
 	await button("程式碼變更").click();
 	await page.getByText(/審查評論 · 5/).click();
 	await button("全選").click();

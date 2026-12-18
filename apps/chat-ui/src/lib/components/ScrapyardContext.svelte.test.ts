@@ -141,6 +141,7 @@ it("[context.web] requests public measures on demand, handles actual compact rec
 	const compact = button("壓縮上下文");
 	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
 	await draft.fill("尚未送出的主對話");
+	await button(chatLabels.details).click();
 	await button(chatLabels.board).click();
 	await expect.element(open).toBeVisible();
 	expect(reads).toEqual([]);
@@ -199,6 +200,7 @@ it("[context.web] requests public measures on demand, handles actual compact rec
 	await vi.waitFor(() => expect(delayed).toBeTruthy());
 	await page.getByRole("link", { name: second.title }).click();
 	await vi.waitFor(() => expect(delayed?.aborted).toBe(true));
+	await button(chatLabels.details).click();
 	await button(chatLabels.board).click();
 	await expect.element(open).toBeVisible();
 	expect(reads).toHaveLength(7);

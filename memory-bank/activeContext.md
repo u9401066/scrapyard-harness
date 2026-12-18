@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.52.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.52.0) · Web v0.49.0 · [VSIX v0.27.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.52.0/scrapyard-vscode-client-0.27.0.vsix)
+[Harness Server / Client v0.53.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.53.0) · Web v0.50.0 · [VSIX v0.28.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.53.0/scrapyard-vscode-client-0.28.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.53.0 · [在工作詳情核對流程與驗證紀錄](../docs/workspace-desk.md)**　將四種工作檢視集中到一個面板，核對預期條件與已執行的基準檢查。
 
 **v0.52.0 · [在需求旁審閱計畫](../docs/workspace-desk.md)**　計畫核准回到對話內，保留真實訊息、分支操作和個別工具授權。
 

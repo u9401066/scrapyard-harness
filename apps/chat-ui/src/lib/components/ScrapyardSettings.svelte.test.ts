@@ -91,6 +91,35 @@ function setup(fail = false, withMessages = false, external = false) {
 			actions.push(JSON.parse(String(init.body)));
 			return Response.json({}, { status: 503 });
 		}
+		if (path === "workspace/projects/work") {
+			const body = JSON.parse(String(init?.body));
+			actions.push(body);
+			return Response.json({
+				items: [
+					{
+						objective: "測試帳戶",
+						acceptance: "只驗證初始版本",
+						members: [
+							{ sessionId: "different", repoId: "api", sha: "d".repeat(40), environments: [] },
+							{
+								sessionId: id,
+								repoId: "api",
+								sha: "a".repeat(40),
+								environments: [
+									{ version: 2, recipe: "test", seconds: 60, receipt: null },
+									{
+										version: 1,
+										recipe: "build-test",
+										seconds: 90,
+										receipt: { sha: "a".repeat(40), stage: "passed", ms: 1234, at: 10000 },
+									},
+								],
+							},
+						],
+					},
+				],
+			});
+		}
 		if (path === "workspace/workflow") {
 			const cmd = JSON.parse(String(init?.body));
 			if (cmd.action !== "read") {
@@ -563,7 +592,7 @@ it("[workflow.chart] visits the dependency chart, keeps node drafts, edits and w
 	const { actions, flow } = setup();
 	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
 	await draft.fill("未送出的對話");
-	await button("工作流程").click();
+	await button("工作詳情").click();
 	const note = page.getByRole("textbox", { name: "節點說明" });
 	await note.fill("準備草稿");
 	await page
@@ -590,7 +619,7 @@ it("[workflow.chart] visits the dependency chart, keeps node drafts, edits and w
 	await expect.element(page.getByText("已撤回", { exact: true })).toBeVisible();
 	await page.getByRole("button", { name: /^01 待處理 準備元件/ }).click();
 	await expect.element(note).toHaveValue("準備草稿");
-	await button("專案對話").click();
+	await button("關閉面板").click();
 	await expect.element(draft).toHaveValue("未送出的對話");
 });
 it("[workflow.lock] rejects an in-flight edit and retains the unsent note on mobile", async () => {
@@ -612,7 +641,7 @@ it("[workflow.lock] rejects an in-flight edit and retains the unsent note on mob
 it("[workflow.review] draws actual edges, holds dispatch during editing and explicitly queues a retry brief", async () => {
 	await page.viewport(1250, 900);
 	const { actions, flow } = setup();
-	await button("工作流程").click();
+	await button("工作詳情").click();
 	await button("暫緩派工").click();
 	await expect.element(button("解除暫緩")).toBeVisible();
 	await button("展開面板").click();
@@ -641,7 +670,7 @@ it("[desk.split] keeps the conversation and both drafts while inspecting a plan,
 	setup(false, true);
 	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
 	await draft.fill("未送出對話");
-	await button("工作流程").click();
+	await button("工作詳情").click();
 	await expect.element(draft).toBeVisible();
 	const note = page.getByRole("textbox", { name: "節點說明" });
 	await note.fill("未送出指引");
@@ -656,7 +685,7 @@ it("[desk.split] keeps the conversation and both drafts while inspecting a plan,
 	await expect.element(note).toHaveValue("未送出指引");
 	await button("關閉面板").click();
 	await expect.element(draft).toHaveValue("未送出對話");
-	await button("工作流程").click();
+	await button("工作詳情").click();
 	await expect.element(note).toHaveValue("未送出指引");
 });
 it("[desk.commands] filters with the keyboard, respects composition and opens a setting without submitting or discarding a draft", async () => {
@@ -714,7 +743,7 @@ it("[desk.mobile] reaches the workflow and command picker directly on a phone wi
 it("[desk.reuse] confirms a pinned plan and retries the exact request without sending chat or approvals", async () => {
 	await page.viewport(1400, 880);
 	const { actions } = setup();
-	await button("工作流程").click();
+	await button("工作詳情").click();
 	const accept = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
 	try {
 		await button("重用流程").click();
@@ -750,4 +779,22 @@ it("[desk.jump] searches a task and opens its own inspector while the message dr
 	await button("排入指引").click();
 	expect(actions[0]).toMatchObject({ action: "add", taskId: flow.nodes[1]!.id });
 	await expect.element(draft).toHaveValue("先不要送");
+});
+
+it("[desk.verify] reads only on demand and separates plan expectations from the linked baseline receipt", async () => {
+	await page.viewport(1380, 840);
+	const { actions } = setup();
+	await button("工作詳情").click();
+	await expect.element(button("驗證")).toBeVisible();
+	expect(actions).toEqual([]);
+	await button("驗證").click();
+	await expect.element(page.getByText("基準驗證通過")).toBeVisible();
+	await expect.element(page.getByText("尚無執行紀錄")).toBeVisible();
+	await expect
+		.element(page.getByLabelText("驗證證據").getByText("執行元件測試", { exact: true }))
+		.toBeVisible();
+	expect(actions).toEqual([{ action: "read" }]);
+	await button("關閉面板").click();
+	await button("工作詳情").click();
+	await expect.element(button("驗證")).toHaveAttribute("aria-pressed", "true");
 });

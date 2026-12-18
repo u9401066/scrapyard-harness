@@ -92,6 +92,7 @@ it("[mobile.shortcuts] opens the right project sections without subscribing to d
 	await expect.element(composer).toHaveValue("保留草稿");
 	await page.viewport(1024, 768);
 	await expect.element(page.getByText("更多", { exact: true })).not.toBeVisible();
+	await button(chatLabels.details).click();
 	await expect.element(button(chatLabels.board)).toBeVisible();
 });
 

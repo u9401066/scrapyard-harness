@@ -1,6 +1,9 @@
 <!-- Scrapyard workspace and checkpoint review, Apache-2.0. -->
 <script lang="ts">
 	import WorkspaceCommands, { type WorkspaceCommand } from "./WorkspaceCommands.svelte";
+	import VerifyIcon from "~icons/lucide/clipboard-check";
+	import InspectIcon from "~icons/lucide/panel-right";
+	import ScrapyardVerification from "./ScrapyardVerification.svelte";
 	import CommandIcon from "~icons/lucide/search";
 	import Expand from "~icons/lucide/maximize-2";
 	import Shrink from "~icons/lucide/minimize-2";
@@ -399,6 +402,7 @@
 			sending = false;
 		}
 	}
+	let lastView = $state<WorkspaceView>("workflow");
 	let tab = $state<WorkspaceView>("chat"),
 		wide = $state(false),
 		expanded = $state(false),
@@ -568,6 +572,7 @@
 		closeMobileNav();
 		showFiles = false;
 		tab = "chat";
+		lastView = "workflow";
 		visitedFlow = false;
 		previewed = false;
 		focusedTask = undefined;
@@ -653,7 +658,7 @@
 		if (id === sid && version === opsRequest) workbench = data;
 	}
 	async function showChanges() {
-		tab = "changes";
+		lastView = tab = "changes";
 		updateView();
 		const revision =
 			followCheckpoint && !anchor && !selectedNotes.length ? checkpoints[0]?.sha : sha;
@@ -673,6 +678,7 @@
 			void action(showChanges);
 			return;
 		}
+		if (next !== "chat") lastView = next;
 		tab = next;
 		if (next === "workflow") visitedFlow = true;
 		updateView();
@@ -924,7 +930,8 @@
 					const wantsSettings = q.get("view") === "settings";
 					await select(
 						selected?.id ??
-							((wantsSettings || ["workflow", "changes", "board"].includes(q.get("view") ?? "")) &&
+							((wantsSettings ||
+								["workflow", "changes", "board", "verification"].includes(q.get("view") ?? "")) &&
 							id
 								? ""
 								: (sessions.find((s) => !s.archived)?.id ?? ""))
@@ -933,6 +940,7 @@
 					if (q.get("view") === "changes" && route) await showChanges();
 					if (q.get("view") === "workflow" && route) switchView("workflow");
 					if (q.get("view") === "board" && route) switchView("board");
+					if (q.get("view") === "verification" && route) switchView("verification");
 					if (q.get("view") === "tasks") await openCenter();
 					if (wantsSettings) await openSettings(settingsSection(q.get("section")));
 				}
@@ -960,11 +968,12 @@
 		const echo = planEnvelope(sid, route.steps);
 		return chatMessages.findLast((m) => m.from === "assistant" && m.content === echo)?.id;
 	});
-	let toolPopup: HTMLDivElement;
+	let toolPopup = $state<HTMLDivElement>();
 	function closeTools() {
-		toolPopup.hidePopover();
+		toolPopup?.hidePopover();
 	}
 	function positionTools(e: MouseEvent) {
+		if (!toolPopup) return;
 		const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
 		toolPopup.style.left = Math.max(8, Math.min(window.innerWidth - 212, box.left)) + "px";
 		toolPopup.style.bottom = window.innerHeight - box.top + 6 + "px";
@@ -977,6 +986,7 @@
 		{ id: "workflow", label: chatLabels.workflow, icon: FlowIcon },
 		{ id: "board", label: chatLabels.board, icon: BoardIcon },
 		{ id: "changes", label: chatLabels.changes, icon: DiffIcon },
+		{ id: "verification", label: chatLabels.verification, icon: VerifyIcon },
 	] as const;
 	const commands = $derived.by(() => {
 		const items: WorkspaceCommand[] = [];
@@ -1401,24 +1411,14 @@
 				class="sync-status inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400"
 				><span class="connection-dot" data-live={live}></span>{syncLabel}</span
 			>
-			{#if route}<nav
-					aria-label="工作階段檢視"
-					class="views flex gap-1 border-gray-100 dark:border-gray-800"
-				>
-					{#each views as v}<button
-							type="button"
-							aria-pressed={tab === v.id}
-							aria-label={v.label}
-							onclick={() => switchView(v.id)}
-							><v.icon />{v.id === "chat"
-								? "對話"
-								: v.id === "board"
-									? "看板"
-									: v.id === "workflow"
-										? "流程"
-										: "變更"}</button
-						>{/each}
-				</nav>{/if}
+			{#if route}<button
+					class="inspect-trigger"
+					aria-pressed={panelVisible}
+					aria-label={chatLabels.details}
+					title={panelVisible ? "收合工作詳情" : "上次檢視或工作流程"}
+					onclick={() => switchView(panelVisible ? "chat" : lastView)}
+					><InspectIcon />{chatLabels.details}</button
+				>{/if}
 		</header>
 		<ScrapyardBranchTree
 			{sid}
@@ -1504,10 +1504,10 @@
 			{#if route && current && (panelVisible || visitedFlow)}
 				<aside class="inspector" hidden={!panelVisible} aria-label="對話工具面板">
 					<div class="panel-head">
-						{#each views as v}{#if tab === v.id}<div>
-									<v.icon />
-									<h2>{v.label}</h2>
-								</div>{/if}{/each}
+						<div>
+							<InspectIcon />
+							<h2>{chatLabels.details}</h2>
+						</div>
 						{#if wide}
 							<button
 								aria-label={expanded ? "並排顯示" : "展開面板"}
@@ -1520,6 +1520,22 @@
 							><Close /></button
 						>
 					</div>
+					<nav aria-label="工作階段檢視" class="views">
+						{#each views as v}{#if v.id !== "chat"}<button
+									type="button"
+									aria-pressed={tab === v.id}
+									aria-label={v.label}
+									onclick={() => switchView(v.id)}
+									>{v.id === "board"
+										? "看板"
+										: v.id === "workflow"
+											? "流程"
+											: v.id === "changes"
+												? "變更"
+												: "驗證"}</button
+								>{/if}{/each}
+					</nav>
+					{#each views as v}{#if v.id === tab}<h3 class="sr-only">{v.label}</h3>{/if}{/each}
 					<div bind:this={boardPanel} class="board scrollbar-custom min-h-0 flex-1 overflow-auto">
 						<div class="content mx-auto grid max-w-6xl gap-3">
 							{#if visitedFlow}
@@ -1538,7 +1554,16 @@
 										/>{/key}
 								</div>
 							{/if}
-							{#if tab === "board"}
+							{#if tab === "verification"}
+								{#key sid}<ScrapyardVerification
+										{sid}
+										repo={current.repoId}
+										{route}
+										checkpoint={checkpoints[0]?.sha}
+										{api}
+										changes={() => switchView("changes")}
+									/>{/key}
+							{:else if tab === "board"}
 								<button class="tools" onclick={() => switchView("workflow")}
 									><FlowIcon />工作流程與預排指引</button
 								>
@@ -1723,18 +1748,31 @@
 		width: 14px;
 		height: 14px;
 	}
-	.workspace-header.with-views .identity {
-		flex: 0 1 auto;
-		max-width: 44%;
-		min-width: 7rem;
-		padding-right: 22px;
-		border-right: 1px solid color-mix(in srgb, var(--sy-border) 50%, transparent);
+	.inspect-trigger {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		flex-shrink: 0;
+		padding: 8px 12px;
+		border-radius: 9px;
+		font-size: 14px;
+		font-weight: 550;
+	}
+	.inspect-trigger :global(svg) {
+		width: 17px;
+		height: 17px;
+	}
+	.inspect-trigger:hover,
+	.inspect-trigger[aria-pressed="true"] {
+		background: var(--soft);
+		color: var(--sy-accent);
 	}
 	.views {
-		order: 1;
-		align-self: stretch;
-		margin: -8px 0;
+		display: flex;
+		gap: 4px;
 		flex: none;
+		padding: 0 14px;
+		border-bottom: 1px solid var(--divider);
 	}
 	.workspace-header .sync-status {
 		margin-left: auto;
@@ -1765,9 +1803,7 @@
 		.workspace-header .sync-status {
 			font-size: 0;
 		}
-		.workspace-header .views button {
-			padding: 0 8px;
-		}
+
 		.workspace-header.with-views .identity {
 			max-width: 40%;
 			padding-right: 8px;
@@ -1796,7 +1832,7 @@
 		gap: 0.4rem;
 	}
 	.views button {
-		min-height: 2.5rem;
+		min-height: 2.7rem;
 		padding: 0 0.65rem;
 		border-bottom: 2px solid transparent;
 		color: var(--color-gray-500);
@@ -1815,7 +1851,7 @@
 	:global(.dark) :is(.views button, .suggestion, .project-chip):hover {
 		background: var(--color-gray-800);
 	}
-	.views :global(svg),
+
 	.project-chip :global(svg),
 	.suggestion :global(svg) {
 		width: 1rem;
@@ -2150,18 +2186,12 @@
 		border: 0;
 	}
 	.workspace-header.with-views {
-		padding-right: 0;
+		padding-right: 16px;
 	}
-	.workspace-header .views {
-		margin-left: 6px;
-		padding-inline: 10px;
-		align-items: stretch;
-		justify-content: space-between;
-		border-left: 1px solid var(--divider);
-	}
-	.split .views {
-		width: var(--tool-width);
-		padding-inline: 16px;
+	@media (max-width: 767px) {
+		.inspector .views {
+			display: none;
+		}
 	}
 	.views button {
 		justify-content: center;
@@ -2389,11 +2419,6 @@
 		}
 		.workspace-header .command-trigger span {
 			display: none;
-		}
-		.workspace-header .views {
-			padding-inline: 4px;
-			gap: 0;
-			margin-left: 0;
 		}
 	}
 	@media (max-width: 767px) {

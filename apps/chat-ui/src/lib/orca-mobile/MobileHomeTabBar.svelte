@@ -1,11 +1,12 @@
 <!-- Port of Orca MobileHomeTabBar and MobileHomeMoreTab. Copyright (c) 2026 Lovecast Inc. MIT, see LICENSE. -->
 <script module lang="ts">
-	export type WorkspaceView = "chat" | "board" | "changes" | "workflow";
+	export type WorkspaceView = "chat" | "board" | "changes" | "workflow" | "verification";
 	export type WorkspaceShortcut = "controls" | "runs" | "diagnostics" | "conversations";
 </script>
 
 <script lang="ts">
 	import { chatLabels } from "@scrapyard/client/presentation";
+	import Verify from "~icons/lucide/clipboard-check";
 	import Chat from "~icons/lucide/message-square";
 	import Workflow from "~icons/lucide/workflow";
 	import Board from "~icons/lucide/columns-3";
@@ -81,7 +82,13 @@
 						: "看板"}
 		</button>
 	{/each}
-	<button type="button" aria-haspopup="dialog" aria-expanded={open} onclick={() => (open = true)}>
+	<button
+		type="button"
+		aria-haspopup="dialog"
+		aria-expanded={open}
+		aria-pressed={active === "verification"}
+		onclick={() => (open = true)}
+	>
 		<span class="icon"
 			><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"
 				><path fill="currentColor" d={open ? DOTS_ACTIVE : DOTS_IDLE} /></svg
@@ -91,6 +98,14 @@
 </nav>
 {#if open}
 	<BottomDrawer title="更多" subtitle={repo} {inset} onclose={() => (open = false)}>
+		<button
+			type="button"
+			class="item"
+			onclick={() => {
+				open = false;
+				onselect("verification");
+			}}><Verify /><span>{chatLabels.verification}</span><Chevron /></button
+		>
 		{#each items as item (item.id)}
 			<button
 				type="button"
