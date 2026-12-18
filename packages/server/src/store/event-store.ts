@@ -670,6 +670,8 @@ export class EventStore {
               version,
               profile: change.profile,
               inherit: change.inherit,
+              ...(change.recall !== undefined ? { recall: change.recall } : {}),
+              ...(change.pins ? { pins: change.pins } : {}),
               ...(change.review !== undefined ? { review: change.review } : {}),
             };
       return this.appendEventLocked(

@@ -88,6 +88,7 @@ import {
 import { z } from "zod";
 import type { Settings } from "../config.js";
 import { contextBudget } from "../context/budget.js";
+import { memoryCards } from "../context/memory-map.js";
 import { contextReport } from "../context/report.js";
 import {
   CheckpointError,
@@ -1467,6 +1468,15 @@ export function createApp(
           services.store.getConversation(request.params.sessionId).executionMode === "CHAT_ONLY")
       )
         throw new WorkflowConflictError("此對話未開放背景覆核。");
+      if (request.body.action === "set" && request.body.pins?.length) {
+        const allowed = new Set(
+          memoryCards(services.store, request.params.sessionId, undefined, request.body.pins).map(
+            (c) => c.answer,
+          ),
+        );
+        if (request.body.pins.some((seq) => !allowed.has(seq)))
+          throw new WorkflowConflictError("無法釘選此來源。");
+      }
       services.store.changeContext(request.params.sessionId, request.body);
       return contextReport(services.store, request.params.sessionId, settings.contextReview);
     },

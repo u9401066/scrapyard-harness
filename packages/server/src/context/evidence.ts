@@ -115,7 +115,7 @@ const credentials =
   /(?:-----BEGIN [\w -]*PRIVATE KEY|\b(?:bearer|basic)\s+\S+|(?:api[-_]?key|password|passwd|passphrase|access[-_]?key|secret|token|authorization|cookie|credentials?)["']?\s*[:=]|\b(?:gh[pousr]_|github_pat_|sk-|glpat-|xox[baprs]-|AKIA|ASIA)[\w-]{8,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+|https?:\/\/[^\s/]+@|data:[^\s,]*;base64,)/i;
 const privateFields =
   /^(?:args?|argv|arguments|command|commandLine|cwd|env|environment|headers|input|instructions|logPath|messages|payload|prompt|query|repoPath|snapshot|systemPrompt|toolArguments|worktreePath|auth(?:orization)?|cookie|credentials?|password|passwd|passphrase|token|api[-_]?key|private[-_]?key|access[-_]?key|secret(?:[-_]?key)?|(?:access|refresh|id)[-_]?token|data)$/i;
-function unsafe(text: string) {
+export function unsafe(text: string) {
   return (
     protectedPath.test(text) ||
     credentials.test(text) ||

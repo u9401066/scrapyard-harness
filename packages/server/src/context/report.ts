@@ -2,6 +2,7 @@
 import { type ContextReport, contextReportSchema } from "@scrapyard/protocol";
 import type { EventStore } from "../store/event-store.js";
 import { inheritedMemory } from "./chat-memory.js";
+import { memoryCards } from "./memory-map.js";
 
 export function reviewUsage(store: EventStore, sessionId: string) {
   const row = store.database
@@ -56,7 +57,9 @@ export function contextReport(
     WHERE session_id=? AND (event_type='CONTEXT_COMPACT_SKIPPED' OR (event_type='CONTEXT_PROJECTED' AND json_type(payload_json,'$.measure')='object'))
     ORDER BY session_seq DESC LIMIT 1`)
     .get(sessionId);
+  const cards = policy.recall ? memoryCards(store, sessionId, undefined, policy.pins) : undefined;
   return contextReportSchema.parse({
+    ...(cards ? { memory: cards } : {}),
     sessionId,
     ...(cache?.samples ? { cache } : {}),
     ...(sample ? { meter: JSON.parse(String(sample.meter)) } : {}),

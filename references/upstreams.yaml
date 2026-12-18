@@ -164,6 +164,50 @@ runtime_dependencies:
         acceptance: 同模型同任務比較原始與壓縮資料的有效值、完成率和實測輸入 token
 
 references:
+  - name: HyperHierarchicalRAG
+    repository: https://github.com/u9401066/HyperHierarchicalRAG
+    revision: d385aa25a7c337af00e6cf24a6ee3563147fdd41
+    license: Apache-2.0
+    source_policy: reference-only
+    extraction_scope: [先檢索再作答、候選排名融合、關聯檢索與舊值淘汰]
+    current_adaptation: packages/server/src/context/memory-map.ts
+    contract:
+      input: 同一對話中可見且已完成的文字問答和當次問題
+      output: 有出處的原句、分組及依釘選和排名選取的記憶
+      roles: 對話使用者及該對話聊天模型
+      permissions: 選用，不載入工具原文、附件、失敗與跨工作階段資料
+    capabilities:
+      hhrag.fusion:
+        upstream: 對多種候選作排名融合並透過關聯補查
+        retained: 標題與回答分開排序，以稀有詞橋接一次，重啟重建，淘汰同名欄位的舊值
+        tests: [dynamic.history, dynamic.rank]
+    gaps:
+      hhrag.graph:
+        difference: 未安裝向量、超圖及幾何校準引擎，僅做有限詞彙關聯
+        acceptance: 比較中英別名、多跳和矛盾證據的命中率、誤召回及額外耗時
+  - name: Lossless Claw
+    repository: https://github.com/Martian-Engineering/lossless-claw
+    revision: c67cc08daf961535a9aa54d5bfa754377ac0e880
+    license: MIT
+    source_policy: reference-only
+    extraction_scope: [可循來源展開的歷史摘要及保留近期回合]
+    current_adaptation:
+      - packages/server/src/context/memory-map.ts
+      - packages/server/src/context/chat-memory.ts
+    contract:
+      input: 已保存的可見對話事件及使用者偏好
+      output: 每八組問答一組、父群組與子引文、原始事件序號
+      roles: 已授權的同一對話使用者
+      permissions: 保持近期問答、唯讀投影，不改事件及授權
+    capabilities:
+      lcm.history:
+        upstream: 依摘要及來源連結重建歷史
+        retained: 原始事件保留在 SQLite，按需建立分層引文，核對來源與撤銷
+        tests: [dynamic.history, context.branchcut]
+    gaps:
+      lcm.deep:
+        difference: 現為兩層分組，沒有任意深度摘要 DAG
+        acceptance: 長歷史下比較逐層展開完整性和讀取上限
   - name: CADOC
     repository: https://arxiv.org/abs/2609.37012v1
     revision: arXiv:2609.37012v1

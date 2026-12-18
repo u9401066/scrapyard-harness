@@ -31,10 +31,24 @@ export const branchMemorySchema = z.strictObject({
     .max(12),
 });
 export type BranchMemory = z.infer<typeof branchMemorySchema>;
+export const memoryCardSchema = z.strictObject({
+  group: count.positive(),
+  question: count.positive(),
+  answer: count.positive(),
+  title: z.string().max(136),
+  brief: z.string().max(240),
+});
+export type MemoryCard = z.infer<typeof memoryCardSchema>;
 export const contextPolicySchema = z.strictObject({
   version: count,
   profile: z.enum(["balanced", "compact", "preserve"]),
   inherit: z.boolean(),
+  recall: z.boolean().optional(),
+  pins: z
+    .array(count.positive())
+    .max(4)
+    .refine((a) => new Set(a).size === a.length)
+    .optional(),
   review: z.boolean().optional(),
 });
 export type ContextPolicy = z.infer<typeof contextPolicySchema>;
@@ -80,6 +94,7 @@ export const contextMeterSchema = z.strictObject({
 });
 export type ContextMeter = z.infer<typeof contextMeterSchema>;
 export const contextReportSchema = z.strictObject({
+  memory: z.array(memoryCardSchema).max(516).optional(),
   meter: contextMeterSchema.optional(),
   cache: z
     .strictObject({ input: count.positive(), cached: count, samples: count.positive() })

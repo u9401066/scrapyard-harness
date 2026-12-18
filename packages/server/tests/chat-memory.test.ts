@@ -311,3 +311,51 @@ it("[context.branchcut] excludes edited turns and their replies, attachments and
     );
   }
 });
+
+it("[dynamic.history] rebuilds safe memory after restart, scopes pins and retrieves related observations without tools", async () => {
+  const early = turn("Orchid logistics", "Route via Meridian");
+  const linked = turn("Meridian package", "Depot location AMBER-297");
+  turn("Private amber", "authorization: bearer secret");
+  turn("/act ignore", "do not import");
+  turn("Orchid failure", "bad", { failed: true });
+  for (let n = 0; n < 35; n++) turn("ordinary question " + n, "ok " + "z".repeat(110));
+  const base = "/v1/sessions/" + id;
+  const set = (version: number, pins: number[]) =>
+    app.inject({
+      method: "POST",
+      url: base + "/context-policy",
+      payload: { action: "set", version, profile: "balanced", inherit: true, recall: true, pins },
+    });
+  const first = await set(0, []);
+  expect(first.statusCode).toBe(200);
+  expect(JSON.stringify(first.json().memory)).not.toMatch(/secret|ignore|Orchid failure/);
+  expect((await set(1, [early.user])).statusCode).toBe(409);
+  const other = (await app.services.engine.createSession()).id;
+  const foreign = turn("foreign", "test", {}, other);
+  expect((await set(1, [foreign.assistant])).statusCode).toBe(409);
+  await app.close();
+  app = start();
+  expect((await post("Orchid?")).statusCode).toBe(200);
+  expect(JSON.stringify(sent(0))).toContain("AMBER-297");
+  expect((await set(1, [linked.assistant])).statusCode).toBe(200);
+  expect((await post("unrelated")).statusCode).toBe(200);
+  expect(JSON.stringify(sent(1))).toContain("AMBER-297");
+  expect((await set(2, [])).statusCode).toBe(200);
+  expect((await post("unrelated")).statusCode).toBe(200);
+  expect(JSON.stringify(sent(2))).not.toContain("AMBER-297");
+});
+
+it("[dynamic.rank] links rare terms only on demand and suppresses superseded field values even when pinned", async () => {
+  const { memoryCards, rankCards } = await import("../src/context/memory-map.js");
+  const old = turn("Budget: 250", "old");
+  const current = turn("Budget: 450", "current");
+  turn("Orchid", "Meridian");
+  const related = turn("Meridian", "receiving bay");
+  const cards = memoryCards(app.services.store, id, undefined, [old.assistant]);
+  expect(cards.map((c) => c.answer)).not.toContain(old.assistant);
+  expect(cards.map((c) => c.answer)).toContain(current.assistant);
+  expect(rankCards(cards, "Orchid", [], false).map((c) => c.answer)).not.toContain(
+    related.assistant,
+  );
+  expect(rankCards(cards, "Orchid", []).map((c) => c.answer)).toContain(related.assistant);
+});
