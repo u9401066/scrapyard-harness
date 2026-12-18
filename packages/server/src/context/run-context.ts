@@ -7,11 +7,10 @@ import { buildStableMessages } from "../model/openai-agent.js";
 import type { AgentToolDescriptor } from "../model/types.js";
 import type { AgentMessageCodec } from "../plugins/agent-messages.js";
 import type { EventStore } from "../store/event-store.js";
-import { type ContextBudget, estimateTokens, triggerTokens } from "./budget.js";
+import { type ContextBudget, estimateTokens, policyBudget, triggerTokens } from "./budget.js";
 import { retainEvidence } from "./evidence.js";
 import { cleanObservation, ObservationMemory, reasoningNotes } from "./memory.js";
 import type { WorkingStateProjection } from "./projection.js";
-import { pendingCompact } from "./report.js";
 
 type Batch = { start: number; end: number };
 function batches(observations: ToolObservation[], start: number) {
@@ -46,6 +45,7 @@ export class RunContext {
   private cutoff = 0;
   private lastEstimate = 0;
   private lastUsage = 0;
+  private policyVersion = 0;
   constructor(
     private readonly store: EventStore,
     scope: ToolScope,
@@ -88,8 +88,25 @@ export class RunContext {
     turn: KernelTurn,
     tools: AgentToolDescriptor[],
     emergency = false,
+    rechecking = false,
   ): Promise<KernelTurn> {
-    const { budget, pruneAfter, triggerChars, softLimit } = this.options;
+    const { triggerChars, softLimit } = this.options;
+    const policy = this.store.contextPolicy(turn.sessionId);
+    if (policy.version !== this.policyVersion) {
+      this.policyVersion = policy.version;
+      this.checkpoint = {};
+      this.cutoff = 0;
+      this.lastEstimate = 0;
+      this.lastUsage = 0;
+    }
+    const budget = policyBudget(this.options.budget, policy.profile);
+    const hook = this.codec.config.workingMemory;
+    const retain = Math.max(
+      hook?.beforeCompact?.keepBatches ?? 0,
+      policy.profile === "preserve" ? 2 : 0,
+    );
+    const pruneAfter = Math.max(retain, policy.profile === "compact" ? 1 : this.options.pruneAfter);
+    const savings = hook?.afterCompact?.minimumSavingsPercent ?? 0;
     const { sessionId, agentRunId, observations: raw } = turn;
     const groups = batches(raw, this.cutoff);
     const canRead = tools.some((tool) => tool.name === "filesystem.read_file");
@@ -129,7 +146,7 @@ export class RunContext {
     const chars = normal
       .slice(this.cutoff)
       .reduce((sum, obs) => sum + this.codec.observation(obs).length, 0);
-    const request = pendingCompact(this.store, sessionId);
+    const request = this.store.pendingCompact(sessionId);
     let manual = request !== undefined && groups.length > 0;
     const auto = used >= Math.min(triggerTokens(budget), softLimit) || chars >= triggerChars;
     const hard = budget.contextWindow - budget.reserveTokens;
@@ -139,7 +156,7 @@ export class RunContext {
     }
 
     let mode: ContextMeasure["mode"] = emergency ? "overflow" : manual ? "manual" : "auto";
-    const reject = (reason: "no-gain" | "no-history" | "no-new-observations") => {
+    const reject = (reason: "no-gain" | "no-history" | "no-new-observations" | "policy") => {
       this.store.appendEvent(sessionId, agentRunId, "CONTEXT_COMPACT_SKIPPED", {
         mode,
         reason,
@@ -175,6 +192,11 @@ export class RunContext {
       target = group.start;
     }
 
+    const applyRules = !emergency && base <= hard;
+    if (applyRules && retain > 0) {
+      if (groups.length <= retain) return reject("policy");
+      target = Math.min(target, groups.at(-retain)!.start);
+    }
     // Never fold a just-retrieved page back into a pointer before the
     // model has seen the answer to its lookup.
     const latest = groups.at(-1);
@@ -192,7 +214,14 @@ export class RunContext {
       target = Math.min(target, latest.start);
     }
     const project = await this.options.project();
-    if (manual && pendingCompact(this.store, sessionId) !== request) {
+    // A concurrent user setting must invalidate an in-flight candidate.
+    if (this.store.contextPolicy(sessionId).version !== policy.version) {
+      if (!rechecking) return this.prepare(turn, tools, emergency, true);
+      throw new ModelError(
+        "Context policy changed repeatedly while preparing the request. Retry the step.",
+      );
+    }
+    if (manual && this.store.pendingCompact(sessionId) !== request) {
       manual = false;
       mode = emergency ? "overflow" : "auto";
       if (!emergency && !auto) {
@@ -233,10 +262,11 @@ export class RunContext {
     let chosen = proposal(target, emergency);
     const ceiling = emergency ? Math.min(hard, base - 1) : Math.min(hard, before - 1);
     if (chosen.after > ceiling || (!emergency && chosen.after >= base && target < raw.length)) {
-      const lean = proposal(lookup ? target : raw.length, true);
+      const lean = proposal(lookup || (applyRules && retain > 0) ? target : raw.length, true);
       if (lean.after < chosen.after) chosen = lean;
     }
     if (chosen.after > ceiling || chosen.after >= base) return reject("no-gain");
+    if (applyRules && (base - chosen.after) * 100 < base * savings) return reject("policy");
     // A concurrent request can arrive while Git is being inspected. Never
     // acknowledge a newer request that this projection did not process.
     this.checkpoint = chosen.checkpoint;
@@ -261,6 +291,8 @@ export class RunContext {
       mode: mode === "auto" ? "mid-loop" : mode,
       measure,
       compactedObservations: chosen.cut,
+      policyVersion: policy.version,
+      profile: policy.profile,
       uncompactedChars: chars,
       omittedSources: chosen.index.omitted,
       ...(manual ? { requestSeq: request } : {}),

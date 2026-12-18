@@ -17,6 +17,7 @@ import {
   branchSessionRequestSchema,
   chatCompletionRequestSchema,
   checkpointSchema,
+  contextChangeSchema,
   contextReportSchema,
   createSessionRequestSchema,
   enqueuePromptRequestSchema,
@@ -1445,6 +1446,23 @@ export function createApp(
       },
     },
     async (request) => services.controls.clearQueue(request.params.sessionId),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/context-policy",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: contextChangeSchema,
+        querystring: z.strictObject({}),
+        response: { 200: contextReportSchema },
+      },
+    },
+    (request, reply) => {
+      reply.header("cache-control", "private, no-store");
+      services.store.changeContext(request.params.sessionId, request.body);
+      return contextReport(services.store, request.params.sessionId);
+    },
   );
 
   app.get(

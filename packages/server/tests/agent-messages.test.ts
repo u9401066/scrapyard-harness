@@ -157,7 +157,12 @@ it("[toon.handoff] routes real Explorer, Coder and Verifier handoffs through the
     expect(messageCodec.config).toEqual({
       kind: "toon",
       maxObservationChars: 8000,
-      workingMemory: { pruneAfterTurns: 3, maxIndexChars: 16000 },
+      workingMemory: {
+        pruneAfterTurns: 3,
+        maxIndexChars: 16000,
+        beforeCompact: { keepBatches: 0 },
+        afterCompact: { minimumSavingsPercent: 3 },
+      },
     });
     expect(pluginBus.list().some((t) => t.name.includes("toon"))).toBe(false);
     const session = await engine.createSession("demo");

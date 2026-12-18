@@ -299,3 +299,32 @@ it("[context.cost] compares full request sizes for identical seven-read tasks wi
   expect(reduced).toBeLessThan(full * 0.6);
   console.info("Synthetic model request characters", { full, reduced });
 });
+
+it("[context.hooks] protects complete recent batches and invalidates a live run's previous projection when settings change", async () => {
+  const { work, store, id, history, execute, app, base } = await setup(4000);
+  await writeFile(path.join(work, "big.txt"), "must remember EUR\n" + "y".repeat(5700));
+  const statuses: number[] = [];
+  const result = await execute(async (step) => {
+    if (step === 1) return reads({ path: "big.txt" });
+    if (step === 2) {
+      const reply = await app.inject({
+        method: "POST",
+        url: base + "/context-policy",
+        payload: { action: "set", version: 0, profile: "preserve", inherit: true },
+      });
+      statuses.push(reply.statusCode);
+      return reads({ path: "hello.txt" }, { path: "hello.txt" });
+    }
+    return finish({ patch: helloPatch() });
+  });
+  expect(statuses).toEqual([200]);
+  expect(result.completedTaskIds).toHaveLength(1);
+  expect(JSON.stringify(history[1])).not.toContain("y".repeat(450));
+  expect(JSON.stringify(history[2])).toContain("y".repeat(450));
+  expect(history[2]?.filter((m) => m.role === "tool")).toHaveLength(3);
+  expect(contextReport(store, id)).toMatchObject({
+    skipped: "policy",
+    policy: { profile: "preserve" },
+    totals: { auto: 1 },
+  });
+});

@@ -139,6 +139,10 @@ export const agentMessageCodecSchema = z
       .strictObject({
         pruneAfterTurns: z.number().int().min(1).max(64),
         maxIndexChars: z.number().int().min(512).max(16000),
+        beforeCompact: z.strictObject({ keepBatches: z.number().int().min(0).max(8) }).optional(),
+        afterCompact: z
+          .strictObject({ minimumSavingsPercent: z.number().int().min(0).max(65) })
+          .optional(),
       })
       .optional(),
   })

@@ -1,6 +1,6 @@
 <!-- On-demand, session-scoped context statistics. Apache-2.0. -->
 <script lang="ts">
-	import { contextReportSchema, type ContextReport } from "@scrapyard/protocol";
+	import { contextReportSchema, type ContextChange, type ContextReport } from "@scrapyard/protocol";
 	import { base } from "#lib/base";
 	import { onMount, untrack } from "svelte";
 	import Refresh from "~icons/lucide/refresh-cw";
@@ -11,10 +11,12 @@
 	const root = base + "/workspaces/api/sessions/" + encodeURIComponent(owner) + "/";
 	const lifetime = new AbortController();
 	const labels = { auto: "自動壓縮", manual: "手動壓縮", overflow: "溢位壓縮", repair: "修復" };
+	const profiles = ["compact", "balanced", "preserve"] as const;
 	const modes = ["auto", "manual", "overflow", "repair"] as const;
 	const number = new Intl.NumberFormat("zh-TW");
 	let report = $state<ContextReport>();
-	let busy = $state<"context" | "compact">();
+	let busy = $state<"context" | "compact" | "context-policy">();
+	let notice = $state("");
 	let error = $state("");
 	let denied = $state(false);
 	let queued = $state<boolean>();
@@ -22,9 +24,19 @@
 	const cannotCompact = $derived(!!busy || disabled || !report || pending || !!error);
 	const current = () => sid === owner && !lifetime.signal.aborted;
 
-	async function request(operation: "context" | "compact") {
+	async function request(
+		operation: "context" | "compact" | "context-policy",
+		change?: ContextChange
+	) {
 		const write = operation === "compact";
-		if (!current() || busy || (write && cannotCompact)) return;
+		if (
+			!current() ||
+			busy ||
+			(write && cannotCompact) ||
+			(change && (disabled || !report || !!error))
+		)
+			return;
+		notice = "";
 		busy = operation;
 		error = "";
 		denied = false;
@@ -33,8 +45,12 @@
 			const response = await fetch(root + operation, {
 				signal: lifetime.signal,
 				cache: "no-store",
-				...(write
-					? { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }
+				...(write || change
+					? {
+							method: "POST",
+							headers: { "content-type": "application/json" },
+							body: JSON.stringify(change ?? {}),
+						}
 					: {}),
 			});
 			if (!current()) return;
@@ -48,15 +64,22 @@
 			if (write) {
 				if (typeof data.queued !== "boolean") throw Error("Invalid receipt");
 				queued = data.queued;
-			} else report = contextReportSchema.parse(data);
+				if (queued && report && Number.isSafeInteger(data.requestSeq) && data.requestSeq > 0)
+					report = { ...report, pending: true, pendingRequest: data.requestSeq };
+			} else {
+				report = contextReportSchema.parse(data);
+				if (change && change.action !== "cancel") notice = "已儲存此對話的設定，下次模型請求生效。";
+			}
 		} catch {
 			if (!current()) return;
-			if (!write) report = undefined;
+			if (!write && !change) report = undefined;
 			error = denied
 				? "沒有讀取或操作此對話的權限。請重新連線後再試。"
-				: write
-					? "無法確認壓縮是否排入，請先重新整理。"
-					: "無法讀取上下文，請重新整理後再試。";
+				: change
+					? "設定或要求可能已變更，請重新整理後再試。"
+					: write
+						? "無法確認壓縮是否排入，請先重新整理。"
+						: "無法讀取上下文，請重新整理後再試。";
 		} finally {
 			busy = undefined;
 		}
@@ -90,13 +113,34 @@
 					>{/if}
 			</p>
 		{:else if busy}
-			<p role="status">{busy === "context" ? "正在讀取用量…" : "正在要求壓縮…"}</p>
+			<p role="status">
+				{busy === "context"
+					? "正在讀取用量…"
+					: busy === "context-policy"
+						? "正在更新設定…"
+						: "正在要求壓縮…"}
+			</p>
 		{:else if pending}
 			<p role="status">
 				已排入壓縮，將在下一個模型步驟套用。若目前沒有執行中的任務，則在下次執行時套用。
 			</p>
+			{#if report?.pendingRequest}
+				{@const requestSeq = report.pendingRequest}
+				<button
+					type="button"
+					{disabled}
+					onclick={() => request("context-policy", { action: "cancel", requestSeq })}
+					>取消排隊</button
+				>
+			{/if}
 		{:else if queued === false}
 			<p role="status">已建立目前的上下文快照，未排入壓縮。</p>
+		{:else if notice}
+			<p role="status">{notice}</p>
+		{:else if report?.skipped === "policy"}
+			<p role="status">已依設定保留近期工具結果，這次跳過壓縮。</p>
+		{:else if report?.skipped === "cancelled"}
+			<p role="status">已取消排隊的壓縮要求。</p>
 		{:else if report?.skipped}
 			<p role="status">
 				{report.skipped === "no-gain"
@@ -105,6 +149,38 @@
 			</p>
 		{/if}
 		{#if report}
+			{#if report.policy}
+				{@const policy = report.policy}
+				<fieldset disabled={!!busy || disabled || !!error}>
+					<legend>此對話的壓縮偏好</legend>
+					<div class="actions">
+						{#each profiles as profile}
+							<button
+								type="button"
+								aria-pressed={policy.profile === profile}
+								onclick={() => {
+									if (policy.profile !== profile)
+										void request("context-policy", { ...policy, action: "set", profile });
+								}}
+								>{{ compact: "節省用量", balanced: "平衡", preserve: "保留細節" }[profile]}</button
+							>
+						{/each}
+						<button
+							type="button"
+							onclick={() =>
+								request("context-policy", { action: "reset", version: policy.version })}
+							>還原預設</button
+						>
+					</div>
+					<p>
+						{policy.profile === "compact"
+							? "提早整理舊結果，近期回合預算減半。"
+							: policy.profile === "preserve"
+								? "近期回合預算加倍，空間足夠時至少保留兩批工具結果。"
+								: "使用模型預算與專案設定。"}
+					</p>
+				</fieldset>
+			{/if}
 			{#if report.latest}
 				{@const item = report.latest}
 				{@const ratio = item.afterTokens / item.windowTokens}
@@ -202,6 +278,24 @@
 	}
 	button[aria-disabled="false"]:hover {
 		background: var(--wash);
+	}
+	fieldset {
+		display: grid;
+		gap: 8px;
+		min-width: 0;
+	}
+	legend {
+		margin-bottom: 7px;
+		font-weight: 600;
+	}
+	button[aria-pressed="true"] {
+		color: var(--sy-accent);
+		border-color: currentColor;
+		background: var(--wash);
+	}
+	button:disabled {
+		opacity: 0.55;
+		cursor: default;
 	}
 	.sample {
 		display: grid;

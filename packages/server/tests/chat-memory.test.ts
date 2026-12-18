@@ -253,6 +253,20 @@ it("[context.lineage] keeps early visible requirements and provenance across dee
   const modelView = JSON.stringify(sent(0));
   expect(modelView).toContain("請保留繁體中文");
   expect(modelView).toContain("Unit: TWD");
+  app.services.store.changeContext(id, {
+    action: "set",
+    version: 0,
+    inherit: false,
+    profile: "compact",
+  });
+  expect((await post("again?")).statusCode).toBe(200);
+  expect(JSON.stringify(sent(1))).not.toContain("請保留繁體中文");
+  expect(
+    (await app.inject({ url: "/v1/sessions/" + id + "/context" })).json().branch,
+  ).toBeUndefined();
+  app.services.store.changeContext(id, { action: "reset", version: 1 });
+  expect((await post("restore?")).statusCode).toBe(200);
+  expect(JSON.stringify(sent(2))).toContain("請保留繁體中文");
   expect(modelView).not.toMatch(
     /private|sibling-only|parent-only|Unit: EUR|1800|inherited commands/,
   );

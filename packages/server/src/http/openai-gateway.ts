@@ -120,10 +120,10 @@ export class OpenAiCompatibilityGateway {
             : { role: "user", content: prepared?.modelContent ?? content };
         const context = chatContext(this.store, sessionId, user.seq, current, this.budget);
         if (!current) {
-          const { contextWindow, reserveTokens, keepRecentTokens } = this.budget;
+          const { contextWindow, reserveTokens, keepRecentTokens } = context.budget;
           result = {
             content: [
-              `一般對話設定（估計 token）｜視窗 ${contextWindow}、觸發 ${triggerTokens(this.budget)}、回覆預留 ${reserveTokens}、近期回合預算 ${keepRecentTokens}。`,
+              `一般對話設定（估計 token）｜視窗 ${contextWindow}、觸發 ${triggerTokens(context.budget)}、回覆預留 ${reserveTokens}、近期回合預算 ${keepRecentTokens}。`,
               context.removed
                 ? `截至 #${context.throughSeq} 的 ${context.removed} 個舊回合不再逐句帶入。本次選出 ${context.notes} 則引文，下次依訊息長度調整。`
                 : "目前沒有需要壓縮的舊回合。",

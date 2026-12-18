@@ -11,7 +11,10 @@ import {
   branchFromSchema,
   branchSessionRequestSchema,
   type CheckpointRecord,
+  type ContextChange,
+  type ContextPolicy,
   checkpointSchema,
+  contextPolicySchema,
   type DiagnosticEvent,
   type EventRecord,
   type EventType,
@@ -612,6 +615,66 @@ export class EventStore {
     return this.transaction(() =>
       this.appendEventLocked(sessionId, agentRunId, eventType, payload, options),
     );
+  }
+
+  contextPolicy(sessionId: string): ContextPolicy {
+    const row = this.database
+      .prepare(
+        "SELECT payload_json FROM events WHERE session_id=? AND event_type='CONTEXT_POLICY_CHANGED' ORDER BY session_seq DESC LIMIT 1",
+      )
+      .get(sessionId);
+    return row
+      ? contextPolicySchema.parse(JSON.parse(String(row.payload_json)))
+      : { version: 0, profile: "balanced", inherit: true };
+  }
+
+  pendingCompact(sessionId: string) {
+    const requested = this.database
+      .prepare(
+        "SELECT seq FROM events WHERE session_id=? AND event_type='CONTEXT_COMPACT_REQUESTED' ORDER BY session_seq DESC LIMIT 1",
+      )
+      .get(sessionId);
+    if (!requested) return;
+    const seq = Number(requested.seq);
+    const ack = this.database
+      .prepare(
+        "SELECT 1 FROM events WHERE session_id=? AND seq>? AND event_type IN ('CONTEXT_PROJECTED','CONTEXT_COMPACT_SKIPPED') AND json_extract(payload_json,'$.requestSeq')=? LIMIT 1",
+      )
+      .get(sessionId, seq, seq);
+    return ack ? undefined : seq;
+  }
+
+  changeContext(sessionId: string, change: ContextChange) {
+    return this.transaction(() => {
+      this.getConversation(sessionId);
+      const run = this.getOrchestratorRunId(sessionId);
+      if (change.action === "cancel") {
+        if (this.pendingCompact(sessionId) !== change.requestSeq)
+          throw new WorkflowConflictError("壓縮要求已變更，請重新整理。");
+        return this.appendEventLocked(
+          sessionId,
+          run,
+          "CONTEXT_COMPACT_SKIPPED",
+          { mode: "manual", reason: "cancelled", requestSeq: change.requestSeq },
+          { sourceClient: "WEB" },
+        );
+      }
+      const policy = this.contextPolicy(sessionId);
+      if (policy.version !== change.version)
+        throw new WorkflowConflictError("設定已由其他用戶端更新，請重新整理。");
+      const version = policy.version + 1;
+      const next =
+        change.action === "reset"
+          ? { version, profile: "balanced", inherit: true }
+          : { version, profile: change.profile, inherit: change.inherit };
+      return this.appendEventLocked(
+        sessionId,
+        run,
+        "CONTEXT_POLICY_CHANGED",
+        contextPolicySchema.parse(next),
+        { sourceClient: "WEB" },
+      );
+    });
   }
 
   recordPlan(sessionId: string, agentRunId: string, plan: PlanSpec): EventRecord {
@@ -1240,7 +1303,13 @@ export class EventStore {
     if (!session) throw new StoreError(`session ${JSON.stringify(sessionId)} was not found`);
     if (
       session.execution_mode === "CHAT_ONLY" &&
-      !["SESSION_CHAT", "SESSION_CREATED", "SESSION_ORGANIZED", "NODE_ACTIVITY"].includes(eventType)
+      ![
+        "SESSION_CHAT",
+        "SESSION_CREATED",
+        "SESSION_ORGANIZED",
+        "NODE_ACTIVITY",
+        "CONTEXT_POLICY_CHANGED",
+      ].includes(eventType)
     )
       throw new StoreError("Choose a repository before using coding tools");
     if (options.expectedVersion !== undefined && options.expectedVersion !== session.version) {

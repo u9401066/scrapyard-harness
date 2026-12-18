@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import type { ContextPolicy } from "@scrapyard/protocol";
 import { z } from "zod";
 
 export const contextBudgetSchema = z
@@ -60,4 +61,22 @@ export function estimateTokens(value: unknown): number {
     else other += char.length;
   }
   return Math.ceil(ascii / 3.5 + other * 1.25);
+}
+
+// Per-conversation preferences can lower the trigger but cannot raise the
+// configured window or recover reserved response space.
+export function policyBudget(
+  input: ContextBudget,
+  profile: ContextPolicy["profile"],
+): ContextBudget {
+  if (profile === "balanced") return input;
+  const compact = profile === "compact";
+  return {
+    ...input,
+    triggerRatio: compact ? Math.min(0.55, input.triggerRatio) : input.triggerRatio,
+    keepRecentTokens: Math.min(
+      input.contextWindow - input.reserveTokens,
+      Math.floor(input.keepRecentTokens * (compact ? 0.5 : 2)),
+    ),
+  };
 }

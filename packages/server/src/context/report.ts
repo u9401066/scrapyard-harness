@@ -3,25 +3,12 @@ import { type ContextReport, contextReportSchema } from "@scrapyard/protocol";
 import type { EventStore } from "../store/event-store.js";
 import { inheritedMemory } from "./chat-memory.js";
 
-// An append-only manual request is acknowledged only by the model boundary.
-// A later request can supersede one that is still waiting for an observation.
-export function pendingCompact(store: EventStore, id: string): number | undefined {
-  const requested = store.database
-    .prepare(
-      "SELECT seq FROM events WHERE session_id=? AND event_type='CONTEXT_COMPACT_REQUESTED' ORDER BY session_seq DESC LIMIT 1",
-    )
-    .get(id);
-  if (!requested) return;
-  const acknowledged = store.database
-    .prepare(
-      "SELECT 1 FROM events WHERE session_id=? AND seq>? AND event_type IN ('CONTEXT_PROJECTED','CONTEXT_COMPACT_SKIPPED') AND json_extract(payload_json,'$.requestSeq')=? LIMIT 1",
-    )
-    .get(id, Number(requested.seq), Number(requested.seq));
-  return acknowledged ? undefined : Number(requested.seq);
-}
 export function contextReport(store: EventStore, sessionId: string): ContextReport {
   const conversation = store.getConversation(sessionId);
-  const branch = conversation.branchFrom ? inheritedMemory(store, sessionId) : undefined;
+  const policy = store.contextPolicy(sessionId);
+  const pendingRequest = store.pendingCompact(sessionId);
+  const branch =
+    policy.inherit && conversation.branchFrom ? inheritedMemory(store, sessionId) : undefined;
   const totals = store.database
     .prepare(`WITH projections AS (
     SELECT json_extract(payload_json,'$.mode') kind, json_type(payload_json,'$.round') round,
@@ -47,7 +34,9 @@ export function contextReport(store: EventStore, sessionId: string): ContextRepo
     ...(branch ? { branch } : {}),
     totals,
     ...(outcome?.event_type === "CONTEXT_COMPACT_SKIPPED" ? { skipped: outcome.reason } : {}),
-    pending: pendingCompact(store, sessionId) !== undefined,
+    pending: pendingRequest !== undefined,
+    policy,
+    ...(pendingRequest !== undefined ? { pendingRequest } : {}),
     ...(latest ? { latest: JSON.parse(String(latest.value)) } : {}),
   });
 }

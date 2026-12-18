@@ -240,6 +240,7 @@ export class MultiAgentScheduler {
     changedFiles: string[];
     rendered: string;
     queued: boolean;
+    requestSeq: number;
   }> {
     const session = this.store.getSession(sessionId);
     const runId = this.store.getOrchestratorRunId(sessionId);
@@ -253,7 +254,7 @@ export class MultiAgentScheduler {
         steering: this.store.listSteering(sessionId, true).map((item) => item.content),
       },
     );
-    this.store.appendEvent(sessionId, runId, "CONTEXT_COMPACT_REQUESTED", {
+    const request = this.store.appendEvent(sessionId, runId, "CONTEXT_COMPACT_REQUESTED", {
       mode: "manual",
       changedFiles: projection.changedFiles,
       renderedChars: projection.rendered.length,
@@ -263,6 +264,7 @@ export class MultiAgentScheduler {
       changedFiles: projection.changedFiles,
       rendered: projection.rendered,
       queued: true,
+      requestSeq: request.seq,
     };
   }
 

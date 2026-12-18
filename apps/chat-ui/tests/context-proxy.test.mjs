@@ -39,6 +39,17 @@ test("[context.proxy] exposes only validated statistics and scoped compact recei
 		assert.deepEqual(await receipt.json(), { sessionId, queued });
 		assert.match(receipt.headers.get("cache-control"), /private, no-store/);
 	}
+	backend = Response.json({ sessionId, queued: true, requestSeq: 17, rendered: "private" });
+	assert.deepEqual(await (await POST(request("compact", "POST"))).json(), {
+		sessionId,
+		queued: true,
+		requestSeq: 17,
+	});
+	backend = Response.json({ ...report, policy: { version: 1, profile: "compact", inherit: true } });
+	assert.equal((await POST(request("context-policy", "POST"))).status, 200);
+	await assert.rejects(POST(request("context-policy", "POST", "https://other.test")), {
+		status: 403,
+	});
 	for (const invalid of [
 		{ ...report, privateText: "PRIVATE" },
 		{ ...report, sessionId: crypto.randomUUID() },

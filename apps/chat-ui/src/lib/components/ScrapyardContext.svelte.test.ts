@@ -24,6 +24,7 @@ it("[context.web] requests public measures on demand, handles actual compact rec
 	const report: ContextReport = {
 		sessionId: first.id,
 		pending: false,
+		policy: { profile: "balanced", inherit: true, version: 0 },
 		totals: { auto: 7, manual: 2, overflow: 1, repair: 3 },
 		latest: {
 			mode: "auto",
@@ -70,6 +71,17 @@ it("[context.web] requests public measures on demand, handles actual compact rec
 				agentRuns: [],
 			});
 		if (path.endsWith("/checkpoints")) return Response.json([]);
+		if (path === `sessions/${first.id}/context-policy` && init?.method === "POST") {
+			const body = JSON.parse(String(init.body));
+			if (body.action === "cancel" && body.requestSeq === 890)
+				return Response.json({ ...report, skipped: "cancelled", pending: false });
+			if (body.action === "set" && body.version === 0 && body.profile === "preserve")
+				return Response.json({
+					...report,
+					policy: { profile: "preserve", inherit: true, version: 1 },
+				});
+			return Response.json({}, { status: 409 });
+		}
 		if (path === `sessions/${first.id}/compact` && init?.method === "POST") {
 			writes.push(JSON.parse(String(init.body)));
 			const queued = writes.length === 1 ? false : writes.length === 2 ? undefined : true;
@@ -89,7 +101,8 @@ it("[context.web] requests public measures on demand, handles actual compact rec
 			if (reads.length === 2) return Response.json({ ...report, sessionId: second.id });
 			if (reads.length === 3) return Response.json({ ...report, rawEvidence: "PRIVATE_EVIDENCE" });
 			if (reads.length === 5) return Response.json({ ...report, skipped: "no-gain" });
-			if (reads.length === 6) return Response.json({ ...report, pending: true });
+			if (reads.length === 6)
+				return Response.json({ ...report, pending: true, pendingRequest: 890 });
 			if (reads.length === 7) {
 				delayed = init?.signal;
 				return late.promise;
@@ -149,6 +162,13 @@ it("[context.web] requests public measures on demand, handles actual compact rec
 	await refresh.click();
 	await expect.element(compact).toHaveAttribute("aria-disabled", "true");
 	expect(writes).toEqual([{}, {}, {}]);
+	await button("取消排隊").click();
+	await expect.element(region).toHaveTextContent("已取消排隊");
+	await button("保留細節").click();
+	await expect.element(button("保留細節")).toHaveAttribute("aria-pressed", "true");
+	await expect.element(region).toHaveTextContent("近期回合預算加倍");
+	await button("還原預設").click();
+	await expect.element(region).toHaveTextContent("設定或要求可能已變更");
 	await refresh.click();
 	await vi.waitFor(() => expect(delayed).toBeTruthy());
 	await page.getByRole("link", { name: second.title }).click();

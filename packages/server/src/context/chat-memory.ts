@@ -3,7 +3,7 @@ import { type BranchMemory, branchMemorySchema, type EventRecord } from "@scrapy
 import { WorkflowConflictError } from "../errors.js";
 import type { ChatModelMessage } from "../http/attachments.js";
 import type { EventStore } from "../store/event-store.js";
-import { type ContextBudget, estimateTokens, triggerTokens } from "./budget.js";
+import { type ContextBudget, estimateTokens, policyBudget, triggerTokens } from "./budget.js";
 
 type Note = {
   sourceSessionId?: string;
@@ -109,7 +109,7 @@ export function prepareBranchMemory(
   firstCopied: number,
   endExclusive: number,
 ) {
-  const previous = inheritedMemory(store, id);
+  const previous = store.contextPolicy(id).inherit ? inheritedMemory(store, id) : undefined;
   const notes = initialNotes(previous);
   const pending = new Map<string, EventRecord>();
   let inherited = previous?.inherited ?? 0;
@@ -166,9 +166,11 @@ export function chatContext(
   sessionId: string,
   before: number,
   current: ChatModelMessage | undefined,
-  budget: ContextBudget,
+  inputBudget: ContextBudget,
   retryAfterTokens?: number,
 ) {
+  const policy = store.contextPolicy(sessionId);
+  const budget = policyBudget(inputBudget, policy.profile);
   const system: ChatModelMessage = {
     role: "system",
     content: retryAfterTokens
@@ -183,7 +185,7 @@ export function chatContext(
     ? Math.max(0, Math.floor(retryAfterTokens * 0.6) - base)
     : limit - base;
   const keep = Math.min(budget.keepRecentTokens, room - Math.min(384, Math.floor(room / 4)));
-  const notes = initialNotes(inheritedMemory(store, sessionId));
+  const notes = initialNotes(policy.inherit ? inheritedMemory(store, sessionId) : undefined);
   const pending = new Map<string, EventRecord>();
   const recent: Turn[] = [];
   let used = 0;
@@ -268,6 +270,7 @@ export function chatContext(
   if (current) messages.push(current);
   return {
     messages,
+    budget,
     tokens: base + used + (archive.length ? estimateTokens(archive) + 1 : 0),
     throughSeq,
     removed,

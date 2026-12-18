@@ -14,7 +14,7 @@ const read = new RegExp(
 const write = new RegExp(
 	"^sessions/" +
 		uuid +
-		`/(?:approval|act|pause|continue|stop|chat|organize|branch|draft|side-chats|repository|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|ultracode|queue|fork|git/land|node/sync|goals/revise|goals/verify|approvals/${uuid}|evolution/(?:propose|${uuid}/(?:replay|apply)))$`,
+		`/(?:approval|act|pause|continue|stop|chat|organize|branch|draft|side-chats|repository|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|context-policy|ultracode|queue|fork|git/land|node/sync|goals/revise|goals/verify|approvals/${uuid}|evolution/(?:propose|${uuid}/(?:replay|apply)))$`,
 );
 const route: RequestHandler = async ({ request, params, url, locals }) => {
 	const path = params.resource;
@@ -46,7 +46,7 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 			: {}),
 		body: request.method === "POST" ? await request.text() : undefined,
 	});
-	if (path.endsWith("/compact") || path.endsWith("/context")) {
+	if (path.endsWith("/compact") || path.endsWith("/context") || path.endsWith("/context-policy")) {
 		// Keep worktree paths, rendered projections and backend error payloads off the wire.
 		const headers = { "cache-control": "private, no-store, no-transform" };
 		const failure = (status: number) =>
@@ -56,7 +56,16 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 		if (data?.sessionId !== path.split("/")[1]) return failure(502);
 		if (path.endsWith("/compact")) {
 			return typeof data.queued === "boolean"
-				? Response.json({ sessionId: data.sessionId, queued: data.queued }, { headers })
+				? Response.json(
+						{
+							sessionId: data.sessionId,
+							queued: data.queued,
+							...(data.queued && Number.isSafeInteger(data.requestSeq) && data.requestSeq > 0
+								? { requestSeq: data.requestSeq }
+								: {}),
+						},
+						{ headers },
+					)
 				: failure(502);
 		}
 		const report = contextReportSchema.safeParse(data);

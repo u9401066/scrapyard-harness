@@ -31,12 +31,28 @@ export const branchMemorySchema = z.strictObject({
     .max(12),
 });
 export type BranchMemory = z.infer<typeof branchMemorySchema>;
+export const contextPolicySchema = z.strictObject({
+  version: count,
+  profile: z.enum(["balanced", "compact", "preserve"]),
+  inherit: z.boolean(),
+});
+export type ContextPolicy = z.infer<typeof contextPolicySchema>;
+export const contextChangeSchema = z.discriminatedUnion("action", [
+  contextPolicySchema.extend({ action: z.literal("set") }),
+  z.strictObject({ action: z.literal("reset"), version: count }),
+  z.strictObject({ action: z.literal("cancel"), requestSeq: count.positive() }),
+]);
+export type ContextChange = z.infer<typeof contextChangeSchema>;
 export const contextReportSchema = z.strictObject({
   branch: branchMemorySchema.optional(),
+  policy: contextPolicySchema.optional(),
+  pendingRequest: count.positive().optional(),
   sessionId: z.string().uuid(),
   totals: z.strictObject({ auto: count, manual: count, overflow: count, repair: count }),
   latest: contextMeasureSchema.optional(),
-  skipped: z.enum(["no-gain", "no-history", "no-new-observations"]).optional(),
+  skipped: z
+    .enum(["no-gain", "no-history", "no-new-observations", "policy", "cancelled"])
+    .optional(),
   pending: z.boolean(),
 });
 export type ContextReport = z.infer<typeof contextReportSchema>;

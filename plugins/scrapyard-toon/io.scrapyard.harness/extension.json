@@ -4,6 +4,11 @@
   "messageCodec": {
     "kind": "toon",
     "maxObservationChars": 8000,
-    "workingMemory": { "pruneAfterTurns": 3, "maxIndexChars": 16000 }
+    "workingMemory": {
+      "pruneAfterTurns": 3,
+      "maxIndexChars": 16000,
+      "beforeCompact": { "keepBatches": 0 },
+      "afterCompact": { "minimumSavingsPercent": 3 }
+    }
   }
 }

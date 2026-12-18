@@ -182,6 +182,10 @@ references:
       roles: 排程器、同一次執行中的 Agent、已配對使用者
       permissions: 不變更原始事件、核准、工具清單或可寫範圍
     capabilities:
+      pi.hooks:
+        upstream: 壓縮前後讓擴充套件影響保留界線與採用條件
+        retained: TOON 外掛限定近期完整批次與最低節省比例，對話可覆寫偏好、復原預設和取消排隊，模型硬上限仍生效
+        tests: [context.hooks, context.policy, context.cancel]
       pi.branchmemory:
         upstream: 工作階段分支摘要與歷史出處
         retained: 分支複製上限以外的完整舊問答留下有來源的原句，跨代保留，編輯與重答嚴守各自界線
