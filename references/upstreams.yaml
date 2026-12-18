@@ -35,7 +35,8 @@ web_client:
     hf.assembly:
       upstream: 工作區導覽與設定延伸，組裝圖是本地可互動元件
       retained: 配對後直接開圖，選擇角色與任務，區別宣告、路由和實際回傳。切換需確認，試算不改授權
-      tests: [assembly.graph, assembly.compare, assembly.trace, assembly.probe, integrations.plugins]
+      tests:
+        [assembly.graph, assembly.compare, assembly.trace, assembly.probe, integrations.plugins]
     hf.lab:
       upstream: 沿用工作區設定，擴充對話級實驗與決策紀錄
       retained: 比較本機移除多個外掛造成的角色損失，配對資料由離線 DSH 重播核對，版本化對話策略與釘選
@@ -51,7 +52,14 @@ web_client:
     hf.files:
       upstream: HF 對話輸入區的選檔、貼上、拖放與預覽，另建 Harness 的有限附件傳輸
       retained: 傳送前可移除，切換對話及重試會保留附件。文字可進入規劃或聊天，已啟用圖片的聊天模型接收內嵌圖片。歷史只提供附件摘要
-      tests: [attachments.pick, attachments.paste, attachments.delivery, attachments.server, attachments.images]
+      tests:
+        [
+          attachments.pick,
+          attachments.paste,
+          attachments.delivery,
+          attachments.server,
+          attachments.images,
+        ]
     hf.shared:
       upstream: 以對話為單位保存草稿，Scrapyard 另實作可選的跨瀏覽器文字分享
       retained: 使用者選擇儲存、取代、附加或清除文字。伺服器比對版本，拒絕過期寫入與已撤銷裝置
@@ -67,7 +75,24 @@ web_client:
     hf.projects:
       upstream: 聊天輸入區提供工具操作入口，專案管理及 Git 流程由 Scrapyard 自行實作
       retained: 在同一對話加入專案，檢查伺服器與依賴、保存多庫群組與固定版本、核對變更、確認抓取並以指定版本建立隔離工作樹，可以在斷網容器安裝、建置及測試 npm 專案並保留結果
-      tests: [projects.manage, projects.setup, projects.plan, projects.catalog, projects.groups, projects.sync, projects.access, environment.pins, environment.save, environment.plan, environment.runtime, environment.snapshot, environment.cache, environment.isolation, environment.verify]
+      tests:
+        [
+          projects.manage,
+          projects.setup,
+          projects.plan,
+          projects.catalog,
+          projects.groups,
+          projects.sync,
+          projects.access,
+          environment.pins,
+          environment.save,
+          environment.plan,
+          environment.runtime,
+          environment.snapshot,
+          environment.cache,
+          environment.isolation,
+          environment.verify,
+        ]
     hf.organization:
       upstream: 對話項目選單與自訂標題，Scrapyard 加入可逆封存
       retained: 在 Web 與 VS Code 跨端更名、還原自動標題、封存與還原。隱藏的對話仍能找到核准要求，工作與歷史繼續保留
@@ -83,7 +108,19 @@ web_client:
     hf.management:
       upstream: 設定與 MCP 服務入口，Harness 自行實作外掛、角色與專案權限
       retained: 配對後可依對話切換選用工具與 MCP、確認後檢查服務和加入技能、查看 Hooks 或預覽角色路由。模型工具在一般工作和子目標驗證均檢查限制
-      tests: [settings.plugins, settings.integrations, settings.roles, integrations.catalog, integrations.access, integrations.skills, integrations.mcp, integrations.plugins, integrations.models, integrations.goals]
+      tests:
+        [
+          settings.plugins,
+          settings.integrations,
+          settings.roles,
+          integrations.catalog,
+          integrations.access,
+          integrations.skills,
+          integrations.mcp,
+          integrations.plugins,
+          integrations.models,
+          integrations.goals,
+        ]
     hf.sidechat:
       upstream: 以 /btw 從對話開啟側問
       retained: 使用 Harness 既有獨立側問紀錄，與 IDE 共用來源、追問及重送檢查。可選擇將單一答案插入草稿
@@ -241,7 +278,8 @@ references:
     revision: 94571bfb6d5570bdbaf48e1ae8a802cde7fad9a5
     license: MIT
     source_policy: reference-only
-    extraction_scope: [rust/crates/runtime/src/task_registry.rs, rust/crates/runtime/src/recovery_recipes.rs]
+    extraction_scope:
+      [rust/crates/runtime/src/task_registry.rs, rust/crates/runtime/src/recovery_recipes.rs]
     current_adaptation:
       - packages/server/src/store/planned-guidance.ts
       - packages/server/src/persistence/continuous-runner.ts
@@ -333,7 +371,8 @@ references:
       goose.presets:
         upstream: 將擴展選擇保存成可重用設定
         retained: Web 建立及另存，兩端共用角色差異和確認，拒絕過期目錄，寫入失敗全部回復
-        tests: [recipes.atomic, recipes.catalog, recipes.scope, recipes.ide, recipes.web, recipes.stale]
+        tests:
+          [recipes.atomic, recipes.catalog, recipes.scope, recipes.ide, recipes.web, recipes.stale]
     gaps:
       goose.exchange:
         difference: 尚未提供跨專案的可攜配方匯入。刻意排除可執行指令及自動啟動
@@ -741,7 +780,15 @@ references:
       plugin.assembly:
         upstream: 主機擴充描述角色、技能及工具，組裝與執行統計由 Scrapyard 提供
         retained: 只接受分類標籤，整合目錄標明角色來源，按角色統計工具回傳與失敗，復原保留舊事件
-        tests: [assembly.declaration, assembly.trace, assembly.receipt, assembly.graph, assembly.probe, lab.compare]
+        tests:
+          [
+            assembly.declaration,
+            assembly.trace,
+            assembly.receipt,
+            assembly.graph,
+            assembly.probe,
+            lab.compare,
+          ]
       plugin.inspection:
         upstream: 外掛宣告和客戶端專屬擴充各自描述可用的元件
         retained: Scrapyard 雙向盤點 DSH 註冊與角色，從 IDE 預覽工具路由，子目標拒絕缺少或角色錯誤的驗證員
@@ -895,7 +942,14 @@ references:
       harness2.probes:
         upstream: 固定任務與環境，比較基準、通用策略及領域策略，再執行合成版本
         retained: 平行模式以相同快照執行四組比較，所有合成都可查看完整探測池，僅寫回通過驗證的結果
-        tests: [harness2.isolation, harness2.denied, harness2.diagnostics, harness2.stale, harness2.recovery]
+        tests:
+          [
+            harness2.isolation,
+            harness2.denied,
+            harness2.diagnostics,
+            harness2.stale,
+            harness2.recovery,
+          ]
       harness2.recursion:
         upstream: 沿用前一輪策略與執行證據，跨任務保留採用版本及反思
         retained: 循序模式逐輪傳遞執行紀錄，按專案、領域、模型與參數隔離經驗庫，服務重啟後保留有證據的策略

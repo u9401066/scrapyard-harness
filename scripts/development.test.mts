@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { clientFlows } from "../apps/chat-ui/scripts/port-coverage.ts";
 import { verifyInstalled, verifyPackage } from "./release-verify.mts";
-import { selectChecks, smokeTests } from "./staged.mts";
+import { selectBiomeFiles, selectChecks, smokeTests } from "./staged.mts";
 import {
   checkReleaseStaging,
   nextVersion,
@@ -12,6 +12,11 @@ import {
   syncReleaseDoc,
   versions,
 } from "./version.mts";
+
+test("precommit sends YAML ledgers and workflows to Biome alongside code", () => {
+  const inputs = ["references/upstreams.yaml", ".github/workflows/ci.yml", "scripts/precommit.mts"];
+  assert.deepEqual(selectBiomeFiles([...inputs, "package-lock.json", "App.svelte"]), inputs);
+});
 
 test("documentation does not start a suite and a reviewer change selects its own flows", () => {
   const docs = selectChecks(["README.md", "apps/chat-ui/src/lib/orca-mobile/README.md"]);

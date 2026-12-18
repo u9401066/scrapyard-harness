@@ -3,6 +3,12 @@
 import { clientFlows } from "../apps/chat-ui/scripts/port-coverage.ts";
 import { releaseDocs } from "./version.mts";
 
+export function selectBiomeFiles(files: readonly string[]) {
+  return files.filter(
+    (path) => /\.(?:[mc]?[jt]s|json|md|css|ya?ml)$/.test(path) && path !== "package-lock.json",
+  );
+}
+
 // These suites use disposable SQLite databases, Git worktrees and loopback
 // sockets. No model endpoint, external service or production state is needed.
 export const smokeTests = [

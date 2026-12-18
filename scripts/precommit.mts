@@ -4,7 +4,7 @@ import { existsSync, lstatSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { type CheckAttempt, saveCheckFailure } from "./failure-evidence.mts";
 import { checkPorts, selectPortTests } from "./ports.mts";
-import { ideBrowserTest, selectChecks } from "./staged.mts";
+import { ideBrowserTest, selectBiomeFiles, selectChecks } from "./staged.mts";
 import { checkReleaseStaging, versions } from "./version.mts";
 
 function git(...args: string[]) {
@@ -136,9 +136,7 @@ if (webOnly || selected.flows.length || env.SCRAPYARD_IDE_FLOWS) {
 if (!webOnly) {
   attempt.stage = "staged diff";
   if (staged) git("diff", "--cached", "--check");
-  const code = files.filter(
-    (path) => /\.(?:[mc]?[jt]s|json|md|css)$/.test(path) && path !== "package-lock.json",
-  );
+  const code = selectBiomeFiles(files);
   if (code.length)
     check("format and lint on " + code.length + " staged files", tool("biome"), [
       "check",
