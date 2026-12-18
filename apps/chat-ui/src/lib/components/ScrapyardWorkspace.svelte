@@ -146,9 +146,12 @@
 		await tick();
 		changeSettings(next);
 	}
-	let taskCenter = $state(false),
+	let showProjects = $state(false),
+		catalogRevision = $state(0),
+		taskCenter = $state(false),
 		taskRevision = $state(0);
-	async function openCenter() {
+	async function openCenter(projects = false) {
+		showProjects = projects;
 		closeMobileNav();
 		await tick();
 		taskCenter = true;
@@ -182,6 +185,7 @@
 		if (sid !== id) return;
 		if (instructions) draft = [draft, instructions].filter(Boolean).join("\n\n");
 		manageProjects = false;
+		taskCenter = false;
 	}
 	let chatMessages = $derived<Message[]>(
 		messages.map((entry) => ({
@@ -807,7 +811,7 @@
 				reuseWorkflow: { sessionId: id, planSeq, requestId },
 			});
 			if (copy.id === id || copy.repoId !== project || !copy.plan)
-				throw Error("無法確認新計畫的來源，請檢查任務中心。");
+				throw Error("無法確認新計畫的來源，請檢查收件匣。");
 			sessions = [copy, ...sessions.filter((s) => s.id !== copy.id)];
 			if (id !== sid) return;
 			await select(copy.id);
@@ -1003,9 +1007,18 @@
 				run: () => openSide(),
 			});
 		items.push({
+			id: "portfolio",
+			group: "工作區",
+			label: chatLabels.projects,
+			keywords: "專案工作 工作項目 交付 驗收",
+			icon: FolderIcon,
+			run: () => void openCenter(true),
+		});
+		items.push({
 			id: "tasks",
 			group: "工作區",
 			label: chatLabels.taskCenter,
+			keywords: "任務中心 快速規劃 待核准",
 			icon: PlanIcon,
 			run: () => void openCenter(),
 		});
@@ -1013,8 +1026,8 @@
 			items.push({
 				id: "projects",
 				group: "工作區",
-				label: "專案管理",
-				keywords: "環境 建置 同步 repo",
+				label: "儲存庫管理",
+				keywords: "專案管理 環境 建置 同步 repo",
 				icon: FolderIcon,
 				run: () => (manageProjects = true),
 			});
@@ -1086,7 +1099,7 @@
 		{:else if ready && repos.length}
 			<FolderIcon class="hidden size-4 shrink-0 sm:block" />
 			<select
-				aria-label="專案"
+				aria-label="選擇儲存庫"
 				bind:value={repo}
 				class="max-w-[45%] min-w-0 truncate rounded bg-transparent py-1 dark:bg-gray-800"
 				>{#each repos as r}<option>{r}</option>{/each}</select
@@ -1094,28 +1107,28 @@
 			<button
 				type="button"
 				class="project-chip shrink-0"
-				aria-label="加入專案"
-				title="加入專案"
+				aria-label="連結儲存庫"
+				title="連結儲存庫"
 				disabled={working ||
 					sending ||
 					!repo ||
 					attachmentBusy ||
 					attachments.some((f) => f.type !== "text/plain")}
 				onclick={() => action(bindProject)}
-				><AddProject class="sm:hidden" /><span class="hidden sm:inline">加入專案</span></button
+				><AddProject class="sm:hidden" /><span class="hidden sm:inline">連結儲存庫</span></button
 			>
 		{:else if !ready}<ChatIcon class="size-4" />一般對話{/if}
 		{#if ready}
 			<button
 				type="button"
 				class="project-chip utility shrink-0"
-				aria-label="專案管理"
-				title="專案管理、環境建置與多庫同步"
+				aria-label="儲存庫管理"
+				title="儲存庫管理、環境建置與多庫同步"
 				disabled={working || sending}
 				onclick={() => (manageProjects = true)}
 			>
 				<SettingsIcon /><span class={current?.repoId || repos.length ? "hidden sm:inline" : ""}
-					>專案管理</span
+					>儲存庫管理</span
 				>
 			</button>
 			<button
@@ -1178,7 +1191,7 @@
 		{#if current?.repoId}
 			已連結 {current.repoId}，描述想做的變更，先看計畫再執行。
 		{:else}
-			直接提問或加入附件。需要修改程式碼時，再從輸入區加入專案。
+			直接提問或加入附件。需要修改程式碼時，再從輸入區連結儲存庫。
 		{/if}
 	</p>
 	<div class="flex flex-wrap justify-center gap-2">
@@ -1239,12 +1252,13 @@
 	<ScrapyardTaskCenter
 		{api}
 		revision={taskRevision}
+		initialProjects={showProjects}
+		{catalogRevision}
 		{sid}
 		live={syncLabel}
 		onvisit={visitTask}
 		onclose={() => (taskCenter = false)}
 		onprojects={() => {
-			taskCenter = false;
 			manageProjects = true;
 		}}
 	/>
@@ -1257,7 +1271,10 @@
 		initial={current?.repoId || repo}
 		onscan={scanned}
 		onvisit={visitProject}
-		onclose={() => (manageProjects = false)}
+		onclose={() => {
+			manageProjects = false;
+			catalogRevision++;
+		}}
 	/>
 {/if}
 <ChatLayout {title} {keyboardInset} navigationLabel="對話清單" onnewchat={() => action(create)}>
@@ -1273,7 +1290,7 @@
 			class="flex size-10 shrink-0 items-center justify-center"
 			aria-label={chatLabels.taskCenter}
 			aria-haspopup="dialog"
-			onclick={openCenter}><PlanIcon class="size-5" /></button
+			onclick={() => openCenter()}><PlanIcon class="size-5" /></button
 		>
 		<span class="connection-dot shrink-0" data-live={live} role="status" title={syncLabel}
 			><span class="sr-only">{syncLabel}</span></span
@@ -1287,7 +1304,8 @@
 				id: sid,
 				newChat: () => action(create),
 				organize: (conv, action) => (organization = { conv, action }),
-				tasks: openCenter,
+				tasks: () => openCenter(),
+				projects: () => openCenter(true),
 				settings: () => openSettings(),
 				assembly: () => openSettings("assembly"),
 				select: (id) => action(() => select(id)),

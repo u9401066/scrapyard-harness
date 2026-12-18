@@ -1,6 +1,6 @@
 <!-- Scrapyard longitudinal work across independent repositories. Apache-2.0. -->
 <script lang="ts">
-	import { onMount, untrack } from "svelte";
+	import { onMount, untrack, tick } from "svelte";
 	import type { WorkBoard, WorkRequest, WorkspaceTask, ProjectCatalog } from "@scrapyard/protocol";
 	import { workflowState } from "@scrapyard/client/presentation";
 	import WorkAgent from "./WorkAgent.svelte";
@@ -11,6 +11,7 @@
 	import Branch from "~icons/lucide/git-branch";
 	import Refresh from "~icons/lucide/refresh-cw";
 	let {
+		catalogRevision = 0,
 		workId,
 		revision,
 		api,
@@ -19,6 +20,7 @@
 		busy = $bindable(false),
 		refresh,
 	}: {
+		catalogRevision?: number;
 		workId: string;
 		revision: number;
 		api: <T>(path: string, body?: object) => Promise<T>;
@@ -58,6 +60,14 @@
 				)
 		)
 	);
+	let panel: HTMLElement;
+	let lastCatalog = untrack(() => catalogRevision);
+	$effect(() => {
+		if (lastCatalog !== catalogRevision) {
+			lastCatalog = catalogRevision;
+			untrack(() => void send({ action: "read" }));
+		}
+	});
 	let pending = false;
 	function clearFilter() {
 		query = focus = "";
@@ -86,7 +96,11 @@
 			data = await api<WorkBoard>("workspace/projects/work", request);
 			if (request.action === "project") projectId = request.id;
 			if (!data.projects.some((p) => p.id === projectId)) projectId = data.projects[0]?.id ?? "";
-			if (request.action === "project" || request.action === "create") reset();
+			if (request.action === "project" || request.action === "create") {
+				reset();
+				await tick();
+				panel.scrollTop = 0;
+			}
 			if (!projectId) editing = true;
 			if (request.action === "start" || request.action === "read") await refresh();
 		} catch (e) {
@@ -138,7 +152,7 @@
 		</span>
 	</div>
 {/snippet}
-<section class="portfolio">
+<section bind:this={panel} class="portfolio">
 	<div class="toolbar">
 		<Folder />
 		<select
@@ -202,7 +216,7 @@
 							value={repo}
 						/> 僅供比對，不執行</label
 					>{/if}
-			{:else}<small>請先在專案管理加入儲存庫。</small>{/each}
+			{:else}<small>請先在儲存庫管理加入儲存庫。</small>{/each}
 			{#if adding && writable.length > 1}<label
 					>交付順序<select aria-label="交付順序" bind:value={lead}
 						><option value="">各庫獨立規劃</option>{#each writable as repo}<option value={repo}
@@ -450,6 +464,14 @@
 
 	.delivery {
 		flex-basis: 100%;
+	}
+	fieldset .row {
+		position: sticky;
+		bottom: 0;
+		background: var(--sy-canvas);
+		padding: 8px;
+		border-radius: 12px;
+		z-index: 1;
 	}
 	.portfolio {
 		overflow: auto;

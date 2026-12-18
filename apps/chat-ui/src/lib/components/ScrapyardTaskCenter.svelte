@@ -23,6 +23,8 @@
 	}
 	import TaskForm from "./ScrapyardTaskForm.svelte";
 	let {
+		initialProjects = false,
+		catalogRevision = 0,
 		api,
 		revision,
 		sid,
@@ -31,6 +33,8 @@
 		onvisit,
 		onprojects,
 	}: {
+		initialProjects?: boolean;
+		catalogRevision?: number;
 		api: <T>(path: string, body?: object) => Promise<T>;
 		revision: number;
 		sid: string;
@@ -69,6 +73,7 @@
 		loading = false;
 	}
 	onMount(() => {
+		portfolio = initialProjects;
 		dialog.showModal();
 	});
 	$effect(() => {
@@ -144,9 +149,11 @@
 >
 	<header>
 		<h2 id="task-center">
-			<Tasks />{portfolio ? "專案工作" : creating ? "新增任務" : chatLabels.taskCenter}
+			<Tasks />{portfolio ? "專案工作" : creating ? "快速規劃" : chatLabels.taskCenter}
 		</h2>
-		{#if portfolio}<button disabled={busy} onclick={() => (portfolio = false)}>返回清單</button
+		{#if portfolio}<button class="sources" disabled={busy} onclick={onprojects}
+				><Repo />{chatLabels.repositories}</button
+			><button disabled={busy} onclick={() => (portfolio = false)}>收件匣</button
 			>{:else if !creating}
 			<span class="sync">{live}</span><button
 				class="worktab"
@@ -158,15 +165,15 @@
 				onclick={() => {
 					creating = true;
 					notice = "";
-				}}><Plus />新增任務</button
+				}}><Plus />快速規劃</button
 			>
 		{/if}
-		<button class="icon" aria-label="關閉任務中心" disabled={busy} onclick={() => dialog.close()}
+		<button class="icon" aria-label="關閉收件匣" disabled={busy} onclick={() => dialog.close()}
 			><Close /></button
 		>
 	</header>
 	{#if portfolio}
-		<WorkBoard {workId} {revision} {api} {visit} {tasks} bind:busy {refresh} />
+		<WorkBoard {catalogRevision} {workId} {revision} {api} {visit} {tasks} bind:busy {refresh} />
 	{:else if creating}
 		<TaskForm {api} initial={scope} bind:busy onback={back} {onprojects} />
 	{:else}
@@ -179,9 +186,9 @@
 					bind:value={search}
 				/></label
 			>
-			<select aria-label="篩選專案或群組" bind:value={scope}>
-				<option value="">所有專案</option>
-				{#if data?.groups.length}<optgroup label="專案群組"
+			<select aria-label="篩選儲存庫或群組" bind:value={scope}>
+				<option value="">所有儲存庫</option>
+				{#if data?.groups.length}<optgroup label="儲存庫群組"
 						>{#each data.groups as g}<option value={"g:" + g.id}>{g.name}</option>{/each}</optgroup
 					>{/if}
 				<optgroup label="儲存庫"
@@ -240,7 +247,7 @@
 				<div class="empty">
 					{#if !data}{error
 							? "無法取得任務清單"
-							: "正在讀取任務…"}{:else if tasks.length}沒有符合條件的任務{:else}還沒有專案任務。選擇「新增任務」開始規劃。{/if}
+							: "正在讀取任務…"}{:else if tasks.length}沒有符合條件的任務{:else}還沒有專案任務。選擇「快速規劃」開始規劃。{/if}
 				</div>
 			{/each}
 		</div>
@@ -250,7 +257,7 @@
 					onclick={() => (includeArchive = !includeArchive)}
 					>{includeArchive ? "隱藏已封存" : "包含已封存"}</button
 				>{/if}
-			<button onclick={onprojects}><Repo />管理專案與群組</button><span
+			<button onclick={onprojects}><Repo />儲存庫管理</button><span
 				>{visible.length} 個工作階段</span
 			>
 		</footer>
@@ -258,6 +265,17 @@
 </dialog>
 
 <style>
+	@media (max-width: 560px) {
+		header .sources :global(svg) {
+			display: none;
+		}
+		header .sources {
+			font-size: 12px;
+		}
+		header {
+			flex-wrap: wrap;
+		}
+	}
 	dialog {
 		margin: auto;
 		width: min(950px, 94vw);

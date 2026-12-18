@@ -1,6 +1,6 @@
 # 從一個資料夾到 GitHub
 
-從 Web 輸入框旁的「專案管理 → 新增專案」開始。每次新增都建立獨立目錄，遇到同名就停止。匯入的專案會出現在這台 Harness 的共用清單。只有想讓其他已授權成員存取的內容才適合匯入。
+從 Web 輸入框旁的「儲存庫管理 → 新增儲存庫」開始。每次新增都建立獨立目錄，遇到同名就停止。匯入的專案會出現在這台 Harness 的共用清單。只有想讓其他已授權成員存取的內容才適合匯入。
 
 ![三種新增方式與溫度換算練習](images/project-source-sample.png)
 
@@ -51,6 +51,6 @@ git clone --no-local --single-branch -- "$PWD" "${SCRAPYARD_REPOSITORY_ROOT:?請
 3. 在 VS Code 核對新的單次發布要求。回 Web 輸入完整的 `owner/repository`，再按「確認私人發布」或「確認公開發布」。核准碼限 5 分鐘。若來源 HEAD、帳號或可見度變更，需重新預覽。
 4. 只建立該帳號下的新儲存庫，以單一初始提交推送並核對遠端 SHA。未提交修改、原始歷史、其他分支、授權、對話和工具紀錄都不會上傳。來源的 origin 保持不變。若 GitHub 已建庫但推送或核對失敗，請先查看遠端，不會自動刪庫、覆寫或重試。
 
-[手機畫面](images/project-source-mobile.png) · [環境建置與多專案同步](project-workspaces.md) · [測試範圍](client-ports.md#專案管理)
+[手機畫面](images/project-source-mobile.png) · [環境建置與多專案同步](project-workspaces.md) · [測試範圍](client-ports.md#儲存庫管理)
 
 參考 [Orca 專案與資料夾入口](https://orca.dev/docs/cli/reference) 和 [GitHub 儲存庫 API](https://docs.github.com/en/rest/repos/repos#create-a-repository-for-the-authenticated-user)。Web、核准與隔離實作由 Scrapyard 自行開發。

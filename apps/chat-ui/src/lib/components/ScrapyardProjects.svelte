@@ -357,16 +357,16 @@
 	}}
 >
 	<header>
-		<h2 id="manager-title"><Folder /> 專案管理</h2>
+		<h2 id="manager-title"><Folder /> 儲存庫管理</h2>
 		<button
 			type="button"
-			aria-label="關閉專案管理"
+			aria-label="關閉儲存庫管理"
 			class="icon"
 			disabled={!!busy}
 			onclick={() => dialog.close()}><Close /></button
 		>
 	</header>
-	<nav aria-label="專案管理分頁" inert={!!busy}>
+	<nav aria-label="儲存庫管理分頁" inert={!!busy}>
 		<button aria-pressed={tab === "repos"} onclick={() => show("repos")}
 			><Branch />儲存庫 <span>{projects.length}</span></button
 		>
@@ -375,7 +375,7 @@
 		>
 		{#if exporting}<button aria-pressed="true" disabled><Upload />匯出專案</button>{:else}<button
 				aria-pressed={tab === "add"}
-				onclick={() => show("add")}><Plus />新增專案</button
+				onclick={() => show("add")}><Plus />新增儲存庫</button
 			>{/if}
 	</nav>
 	<div class="body scrollbar-custom" inert={!!busy || !!confirm}>
@@ -384,7 +384,7 @@
 		{:else if tab === "repos"}
 			<div class="tools">
 				<select
-					aria-label="專案群組"
+					aria-label="儲存庫群組"
 					value={group}
 					onchange={(e) => chooseGroup(e.currentTarget.value)}
 				>
@@ -772,7 +772,7 @@
 						}}><Down />同步上游{trackable.length ? " · " + trackable.length : ""}</button
 					>
 					<button class="primary" disabled={!!busy || !canOpen} onclick={() => open(choices)}
-						>開啟{selected.length ? " " + selected.length + " 個" : ""}專案<Arrow /></button
+						>開啟{selected.length ? " " + selected.length + " 個" : ""}儲存庫<Arrow /></button
 					>
 				{:else if project}
 					<button
@@ -789,7 +789,7 @@
 						: !canOpen
 							? "部分專案沒有可用版本，請重新掃描、抓取上游或改選本機版本。"
 							: attached || opened.length
-								? "每個專案將開啟獨立的新對話。"
+								? "每個儲存庫將開啟獨立的新對話。"
 								: "「" + choices[0].repoId + "」沿用目前對話，其餘各開新對話。"}</small
 				>
 			{/if}

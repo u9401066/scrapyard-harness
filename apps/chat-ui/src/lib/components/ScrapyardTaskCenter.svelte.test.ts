@@ -179,8 +179,8 @@ it("[hub.web] filters by group and attention, refreshes a different session and 
 	const { update } = setup();
 	const draft = page.getByPlaceholder("輸入訊息…");
 	await draft.fill("原始草稿");
-	await button("任務中心").click();
-	await page.getByLabelText("篩選專案或群組").selectOptions("g:one");
+	await button("收件匣").click();
+	await page.getByLabelText("篩選儲存庫或群組").selectOptions("g:one");
 	await expect.element(button("搜尋")).not.toBeInTheDocument();
 	await button(/^待處理/).click();
 	await expect.element(button("訂單流程")).not.toBeInTheDocument();
@@ -199,9 +199,9 @@ it("[hub.group] previews pinned group versions on mobile and retries only unackn
 	await page.viewport(360, 740);
 	const { submissions } = setup();
 	await page.getByPlaceholder("輸入訊息…").fill("保留這一行");
-	await button("任務中心").click();
-	await button("新增任務").click();
-	await page.getByRole("combobox", { name: "專案或群組", exact: true }).selectOptions("g:one");
+	await button("收件匣").click();
+	await button("快速規劃").click();
+	await page.getByRole("combobox", { name: "儲存庫或群組", exact: true }).selectOptions("g:one");
 	await page.getByPlaceholder(/例如，找出登入/).fill("整合結帳");
 	const dialog = page.getByRole("dialog").element();
 	expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
@@ -218,15 +218,15 @@ it("[hub.group] previews pinned group versions on mobile and retries only unackn
 		objective: "整合結帳",
 	});
 	expect(submissions[0]!.requestId).not.toBe(submissions[1]!.requestId);
-	await button("關閉任務中心").click();
+	await button("關閉收件匣").click();
 	await expect.element(page.getByPlaceholder("輸入訊息…")).toHaveValue("保留這一行");
 });
 
 it("[environment.plan] uses the saved template and only adds each project's own build steps on request", async () => {
 	const { submissions } = setup(true);
-	await button("任務中心").click();
-	await button("新增任務").click();
-	const group = page.getByRole("combobox", { name: "專案或群組", exact: true });
+	await button("收件匣").click();
+	await button("快速規劃").click();
+	const group = page.getByRole("combobox", { name: "儲存庫或群組", exact: true });
 	await group.selectOptions("g:one");
 	const steps = page.getByLabelText("將各庫建置與驗證步驟加入規劃");
 	await steps.click();
@@ -250,7 +250,7 @@ it("[environment.plan] uses the saved template and only adds each project's own 
 it("[work.ui] saves a multi-repository work item without submitting a plan", async () => {
 	await page.viewport(375, 812);
 	const { submissions } = setup();
-	await button("任務中心").click();
+	await button("收件匣").click();
 	await button("專案工作").click();
 	await page.getByLabelText("專案名稱").fill("測試商店");
 	await page.getByRole("checkbox", { name: /api/ }).click();
@@ -276,7 +276,7 @@ it("[work.ui] saves a multi-repository work item without submitting a plan", asy
 });
 it("[work.order] waits for the lead before the other repository can be planned", async () => {
 	setup();
-	await button("任務中心").click();
+	await button("收件匣").click();
 	await button("專案工作").click();
 	await page.getByLabelText("專案名稱").fill("交付");
 	for (const name of [/api/, /web/]) await page.getByRole("checkbox", { name }).click();
@@ -299,7 +299,7 @@ it("[work.order] waits for the lead before the other repository can be planned",
 });
 it("[work.device] previews and explicitly shares a GitHub issue after pairing", async () => {
 	setup();
-	await button("任務中心").click();
+	await button("收件匣").click();
 	await button("專案工作").click();
 	await page.getByLabelText("專案名稱").fill("服務");
 	await page.getByRole("checkbox", { name: /api/ }).click();
@@ -320,7 +320,7 @@ it("[work.device] previews and explicitly shares a GitHub issue after pairing", 
 });
 it("[work.agent] previews a work member’s role limits before saving an execution strategy", async () => {
 	setup();
-	await button("任務中心").click();
+	await button("收件匣").click();
 	await button("專案工作").click();
 	await page.getByLabelText("專案名稱").fill("服務");
 	await page.getByRole("checkbox", { name: /api/ }).click();
@@ -341,7 +341,7 @@ it("[work.agent] previews a work member’s role limits before saving an executi
 it("[hub.archived] keeps outstanding decisions visible when archived work is hidden", async () => {
 	await page.viewport(360, 780);
 	setup(false, true);
-	await button("任務中心").click();
+	await button("收件匣").click();
 	await expect.element(button("金流相容")).toBeVisible();
 	await expect.element(button("搜尋")).not.toBeInTheDocument();
 	await button("包含已封存").click();
@@ -349,6 +349,23 @@ it("[hub.archived] keeps outstanding decisions visible when archived work is hid
 	await button("隱藏已封存").click();
 	await expect.element(button("搜尋")).not.toBeInTheDocument();
 	await expect.element(button("專案工作")).toBeVisible();
-	const dialog = page.getByRole("dialog", { name: "任務中心" }).element();
+	const dialog = page.getByRole("dialog", { name: "收件匣" }).element();
 	expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth + 1);
+});
+
+it("[desk.nav] returns from the repository manager to an unsaved project without starting work", async () => {
+	await page.viewport(1280, 800);
+	const { submissions } = setup();
+	await button("專案").click();
+	const name = page.getByLabelText("專案名稱");
+	await name.fill("暫存商店");
+	await page.getByRole("checkbox", { name: /api/ }).click();
+	await page
+		.getByRole("dialog", { name: "專案工作" })
+		.getByRole("button", { name: "儲存庫管理" })
+		.click();
+	await button("關閉儲存庫管理").click();
+	await expect.element(name).toHaveValue("暫存商店");
+	await expect.element(page.getByRole("checkbox", { name: /api/ })).toBeChecked();
+	expect(submissions).toEqual([]);
 });

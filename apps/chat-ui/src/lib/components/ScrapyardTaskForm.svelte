@@ -43,9 +43,9 @@
 				setup: setup ?? [],
 				branch: remote ? p?.upstream : p?.branch,
 				error: !p
-					? "找不到專案"
+					? "找不到儲存庫"
 					: pin && pin.sha !== sha
-						? "版本組合固定 " + pin.sha.slice(0, 8) + "，版本已變更。請在專案管理核對並重新儲存。"
+						? "版本組合固定 " + pin.sha.slice(0, 8) + "，版本已變更。請在儲存庫管理核對並重新儲存。"
 						: p.error || (remote && p.lastSync?.ok === false ? "上次抓取失敗" : ""),
 			};
 		})
@@ -63,7 +63,7 @@
 						? "r:" + catalog.projects[0].repoId
 						: "";
 		} catch (e) {
-			problem = "專案讀取失敗。" + String(e);
+			problem = "儲存庫讀取失敗。" + String(e);
 		} finally {
 			loading = false;
 		}
@@ -120,24 +120,24 @@
 </script>
 
 <div class="form scrollbar-custom">
-	{#if loading}<p>正在讀取專案與基準版本…</p>
+	{#if loading}<p>正在讀取儲存庫與基準版本…</p>
 	{:else if problem}<p role="alert">{problem}</p>
 		<button onclick={scan}>重新掃描</button>
-	{:else if !catalog?.projects.length}<p>目前沒有可用的儲存庫。請先在專案管理加入專案。</p>
-		<button onclick={onprojects}>管理專案與群組</button>
+	{:else if !catalog?.projects.length}<p>目前沒有可用的儲存庫。請先在儲存庫管理加入儲存庫。</p>
+		<button onclick={onprojects}>儲存庫管理</button>
 	{:else}
 		<div class="options">
 			<label
-				>專案或群組
+				>儲存庫或群組
 				<select
-					aria-label="專案或群組"
+					aria-label="儲存庫或群組"
 					bind:value={target}
 					onchange={() => (includeSetup = false)}
 					disabled={!!attempts.length}
 				>
-					{#if catalog.groups.length}<optgroup label="專案群組"
+					{#if catalog.groups.length}<optgroup label="儲存庫群組"
 							>{#each catalog.groups as g}<option value={"g:" + g.id}
-									>{g.name} · {g.repoIds.length} 個專案{g.pins ? " · 已固定" : ""}</option
+									>{g.name} · {g.repoIds.length} 個儲存庫{g.pins ? " · 已固定" : ""}</option
 								>{/each}</optgroup
 						>{/if}
 					<optgroup label="儲存庫"
@@ -170,7 +170,7 @@
 					</div>
 					{#if p.setup.length}<p class="commands">{p.setup.join(" → ")}</p>{/if}
 					{#if p.error || !p.sha}<p role="alert">
-							{p.error || "沒有可用的版本，請先在專案管理同步。"}
+							{p.error || "沒有可用的版本，請先在儲存庫管理同步。"}
 						</p>
 					{:else if item?.error}<p role="alert">{item.error}</p>
 					{:else if item?.id}<p>已受理 · {item.id.slice(0, 8)}</p>
@@ -199,11 +199,11 @@
 			></textarea>
 		</label>
 		<p>
-			每個專案會從所列 commit
-			建立獨立工作樹，不含未提交的變更。目標與各自的專案摘要會送到已設定的模型。你可以離開頁面，等規劃完成後逐一核准。
+			每個儲存庫會從所列 commit
+			建立獨立工作樹，不含未提交的變更。目標與各自的儲存庫摘要會送到已設定的模型。你可以離開頁面，等規劃完成後逐一核准。
 		</p>
 		{#if attempts.some((a) => a.error)}<p>
-				已受理 {accepted}/{attempts.length}。重試會沿用原版本和送出識別碼。若版本已變更，請返回清單，只為未受理的專案另建任務。
+				已受理 {accepted}/{attempts.length}。重試會沿用原版本和送出識別碼。若版本已變更，請返回清單，只為未受理的儲存庫另建任務。
 			</p>{/if}
 	{/if}
 </div>

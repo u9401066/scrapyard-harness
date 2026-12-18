@@ -190,3 +190,5 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 | 0.48 | 在 GitHub 安裝 App，瀏覽器連結後預覽 Issue 或 PR       | `work.device`、`work.github`                | 只分享已確認的網址與狀態。遠端寫入另行核准 |
 | 0.49 | 待核准時選擇 Agent 配方、工具與執行策略                | `work.agent`、`work.compose`                | 主機控制模型路由。另需核准計畫             |
 | 0.50 | 依驗收搜尋工作，從對話返回所屬工作，區分步驟完成及封存 | `work.order`、`hub.archived`、`hub.archive` | 已封存的待決事項仍可見                     |
+
+- v0.51.0 側欄直達跨庫專案與收件匣，來源管理另有入口。 [操作與限制](workspace-desk.md)。

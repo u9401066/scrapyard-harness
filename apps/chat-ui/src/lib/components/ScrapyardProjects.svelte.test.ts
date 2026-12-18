@@ -140,7 +140,7 @@ it("[projects.manage] confirms a group fetch, retries only failed repos and open
 	const requests = workspace();
 	const draft = page.getByPlaceholder("輸入訊息…");
 	await draft.fill("保留工作");
-	await button("專案管理").click();
+	await button("儲存庫管理").click();
 	await page.getByLabelText("選取 web").click();
 	await page.getByLabelText("開工版本").selectOptions("upstream");
 	await button("儲存群組").click();
@@ -154,7 +154,7 @@ it("[projects.manage] confirms a group fetch, retries only failed repos and open
 	await button(/同步上游/).click();
 	await button("確認抓取").click();
 	await expect.element(page.getByRole("alert")).toHaveTextContent("抓取失敗");
-	await expect.element(button("開啟 2 個專案")).toBeDisabled();
+	await expect.element(button("開啟 2 個儲存庫")).toBeDisabled();
 	await page.viewport(360, 710);
 	const retry = button("重試失敗項目");
 	await expect.element(retry).toBeVisible();
@@ -164,12 +164,12 @@ it("[projects.manage] confirms a group fetch, retries only failed repos and open
 	).toBe(retry.element());
 	await retry.click();
 	await button("確認抓取").click();
-	await expect.element(button("開啟 2 個專案")).toBeEnabled();
+	await expect.element(button("開啟 2 個儲存庫")).toBeEnabled();
 	expect(requests[2]?.body).toEqual({
 		approved: true,
 		projects: [{ repoId: "web", branch: "main", upstream: "origin/main" }],
 	});
-	await button("開啟 2 個專案").click();
+	await button("開啟 2 個儲存庫").click();
 	await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 	await expect.element(page.getByPlaceholder("輸入開發需求或接續指令…")).toHaveValue("保留工作");
 	expect(requests.slice(-2).map((r) => r.body)).toEqual([
@@ -180,7 +180,7 @@ it("[projects.manage] confirms a group fetch, retries only failed repos and open
 it("[projects.setup] shows safe bootstrap instructions even before the first repository exists", async () => {
 	await page.viewport(360, 740);
 	const requests = workspace(true);
-	await button("專案管理").click();
+	await button("儲存庫管理").click();
 	await button("GitHub").click();
 	const name = page.getByPlaceholder("owner/repository");
 	await name.fill("test/../bad");
@@ -201,7 +201,7 @@ it("[projects.setup] shows safe bootstrap instructions even before the first rep
 it("[projects.plan] appends detected setup to an editable draft without executing code", async () => {
 	const requests = workspace();
 	await page.getByPlaceholder("輸入訊息…").fill("先讀 README");
-	await button("專案管理").click();
+	await button("儲存庫管理").click();
 	await button("api 建置設定").click();
 	await page.getByText("專案設定 · scrapyard.manifest.yaml").click();
 	await page.getByLabelText("一般執行模式").selectOptions("fast");
@@ -221,7 +221,7 @@ it("[projects.plan] appends detected setup to an editable draft without executin
 
 it("[environment.save] freezes a group and blocks opening a changed base until the user reviews it", async () => {
 	const requests = workspace();
-	await button("專案管理").click();
+	await button("儲存庫管理").click();
 	await page.getByLabelText("選取 web").click();
 	await button("儲存群組").click();
 	await page.getByLabelText("固定版本組合").click();
@@ -232,10 +232,10 @@ it("[environment.save] freezes a group and blocks opening a changed base until t
 		pins: ["api", "web"].map((repoId) => ({ repoId, sha: "a".repeat(40) })),
 	});
 	await page.getByLabelText("開工版本").selectOptions("upstream");
-	await expect.element(button("開啟 2 個專案")).toBeDisabled();
+	await expect.element(button("開啟 2 個儲存庫")).toBeDisabled();
 	await expect.element(page.getByText(/版本組合與目前版本不同/)).toBeVisible();
 	await page.getByLabelText("開工版本").selectOptions("head");
-	await button("開啟 2 個專案").click();
+	await button("開啟 2 個儲存庫").click();
 	await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 	expect(requests.slice(1).map((r) => r.body.template)).toEqual(
 		Array(2).fill({ id: "group1", version: 1 }),
@@ -245,7 +245,7 @@ it("[environment.save] freezes a group and blocks opening a changed base until t
 it("[environment.verify] confirms the exact version and requires separate consent for missing packages", async () => {
 	await page.viewport(360, 710);
 	const requests = workspace();
-	await button("專案管理").click();
+	await button("儲存庫管理").click();
 	await button("api 建置設定").click();
 	await button("驗證此版本").click();
 	await button("取消").click();
@@ -277,12 +277,12 @@ it("[environment.verify] confirms the exact version and requires separate consen
 it("[sources.add] creates a demo, then filters local files before any upload", async () => {
 	await page.viewport(360, 740);
 	const requests = workspace();
-	await button("專案管理").click();
-	await button("新增專案").click();
+	await button("儲存庫管理").click();
+	await button("新增儲存庫").click();
 	await button("建立測試專案").click();
 	await expect.element(page.getByRole("checkbox", { name: "選取 temperature-lab" })).toBeChecked();
 	expect(requests[0]?.body).toEqual({ action: "demo", name: "temperature-lab", approved: true });
-	await button("新增專案").click();
+	await button("新增儲存庫").click();
 	await button("本機資料夾").click();
 	const picker = page.getByLabelText("選擇本機資料夾").element() as HTMLInputElement;
 	const transfer = new DataTransfer();
@@ -313,8 +313,8 @@ it("[sources.add] creates a demo, then filters local files before any upload", a
 });
 it("[sources.github] imports a selected private repository and reviews a public snapshot separately", async () => {
 	const requests = workspace();
-	await button("專案管理").click();
-	await button("新增專案").click();
+	await button("儲存庫管理").click();
+	await button("新增儲存庫").click();
 	await button("GitHub").click();
 	await button("連線 GitHub").click();
 	await expect

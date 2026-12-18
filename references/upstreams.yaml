@@ -1048,6 +1048,7 @@ references:
             work.compose,
             work.order,
             work.ui,
+            desk.nav,
           ]
       hub.planning:
         upstream: 將工作分派到不同工作樹並追蹤狀態

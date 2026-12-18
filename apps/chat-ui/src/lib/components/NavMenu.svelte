@@ -20,7 +20,8 @@
 	import ScrapyardLinks from "./ScrapyardLinks.svelte";
 	import Blocks from "~icons/lucide/blocks";
 	import Settings from "~icons/lucide/settings";
-	import Tasks from "~icons/lucide/list-checks";
+	import Tasks from "~icons/lucide/inbox";
+	import Projects from "~icons/lucide/folder";
 
 	import { chatLabels } from "@scrapyard/client/presentation";
 	import IconSun from "#lib/components/icons/IconSun.svelte";
@@ -53,6 +54,7 @@
 		workspace?: {
 			organize: (conv: ConvSidebar, action: "rename" | "archive" | "restore") => void;
 			tasks?: () => void;
+			projects?: () => void;
 			settings?: () => void;
 			assembly?: () => void;
 			newChat: () => void;
@@ -199,8 +201,18 @@
 		{#if workspace.tasks}<button
 				class="rail-action"
 				aria-haspopup="dialog"
-				onclick={workspace.tasks}><Tasks />{chatLabels.taskCenter}</button
+				onclick={workspace.tasks}
+				><Tasks />{chatLabels.taskCenter}{#if waiting.length}<span
+						class="inbox-count"
+						aria-hidden="true">{waiting.length}</span
+					>{/if}</button
 			>{/if}
+		{#if workspace.projects}<button
+				class="rail-action"
+				aria-haspopup="dialog"
+				onclick={workspace.projects}><Projects />{chatLabels.projects}</button
+			>{/if}
+		<div class="rail-line"></div>
 		<label class="search"
 			><CarbonSearch /><input
 				type="search"
@@ -429,7 +441,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
-		max-height: 46dvh;
+		max-height: 52dvh;
 		overflow: auto;
 	}
 	.brand,
@@ -448,7 +460,29 @@
 		letter-spacing: -0.4px;
 		padding: 1px 7px 15px;
 	}
+	.rail-line {
+		margin: 6px 0 3px;
+		border-bottom: 1px solid #86959050;
+	}
+	.inbox-count {
+		font-size: 12px;
+		line-height: 20px;
+		min-width: 20px;
+		margin-left: auto;
+		background: #f6ca70;
+		color: #382200;
+		border-radius: 16px;
+		text-align: center;
+	}
+	:global(.dark) .compose {
+		background: var(--sy-accent, #95dcc1);
+		color: #102921;
+	}
+	:global(.dark) .compose:hover {
+		filter: brightness(1.06);
+	}
 	.brand :global(svg) {
+		color: var(--sy-accent);
 		width: 24px;
 		height: 24px;
 		stroke-width: 2.1;

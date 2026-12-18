@@ -563,7 +563,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (client !== rpc || !vscode.workspace.isTrusted) throw new Error("連線已切換，請重新核對。");
     await client.call("project.github.decide", { code, approved: answer === approve });
     void vscode.window.showInformationMessage(
-      answer === approve ? "已核准，請回到專案管理繼續。" : "已拒絕 GitHub 操作。",
+      answer === approve ? "已核准，請回到儲存庫管理繼續。" : "已拒絕 GitHub 操作。",
     );
   }
 
@@ -907,7 +907,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("scrapyard.reviewGithubProject", async () => {
       const code = await vscode.window.showInputBox({
-        prompt: "輸入專案管理顯示的 12 位 GitHub 操作代碼",
+        prompt: "輸入儲存庫管理顯示的 12 位 GitHub 操作代碼",
       });
       if (code) await reviewGithub(code.trim().toUpperCase());
     }),
