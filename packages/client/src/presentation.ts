@@ -45,13 +45,8 @@ export function planEnvelope(
     "Session ID: `" + id + "`",
     ...steps.map((step) => "- " + step.title + "\n  Verify: " + step.verification),
   ];
-  return (
-    "<details><summary>PlanSpec waiting for approval (Session " +
-    id.slice(0, 8) +
-    ")</summary>\n\n" +
-    lines.join("\n") +
-    "\n\n</details>"
-  );
+  // The event store's chatReplyText removes the gateway details wrapper before delivery.
+  return "PlanSpec waiting for approval (Session " + id.slice(0, 8) + ")\n\n" + lines.join("\n");
 }
 
 export function pendingDecisions(session: {

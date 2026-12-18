@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { randomUUID } from "node:crypto";
 import { ScrapyardClient } from "@scrapyard/client";
+import { planEnvelope } from "@scrapyard/client/presentation";
 import { execa } from "execa";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApp } from "../src/http/app.js";
@@ -105,6 +106,11 @@ it("[hub.dispatch] accepts a pinned PLAN before model completion, folds concurre
       "user",
       "assistant",
     ]);
+    const transcript = app.services.store.sessionMessages(id).messages;
+    expect(transcript[0]?.payload.content).toBe("/plan /approve");
+    expect(transcript[1]?.payload.content).toBe(
+      planEnvelope(id, app.services.engine.taskRoute(id).steps),
+    );
     await app.close();
     app = createApp(f.settings, model);
     expect((await submit(input)).json()).toEqual({ id });

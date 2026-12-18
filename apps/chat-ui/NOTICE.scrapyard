@@ -72,3 +72,4 @@ Scrapyard 0.51 updates the workspace interface and browser regressions. Modified
 Scrapyard 0.52 updates the workspace interface and browser regressions. Modified HF ChatWindow and the ScrapyardWorkspace adapter and browser tests. Preserve original gateway output and upstream message actions.
 Scrapyard 0.53 updates the workspace interface and browser regressions. Modified ScrapyardWorkspace, ScrapyardWorkflow, Orca MobileHomeTabBar (Lovecast, MIT), pairing navigation and related tests. Added ScrapyardVerification.
 Scrapyard 0.54 updates the workspace interface and browser regressions. Modified NavMenu, ScrapyardSettings, IntegrationList and browser coverage for scoped capability search and workspace utilities.
+Scrapyard 0.55 updates the workspace interface and browser regressions. Modified ChatWindow, ScrapyardWorkspace, ScrapyardWorkflow, ScrapyardSettings, ScrapyardTaskCenter and browser checks. The Orca navigation retains the Lovecast MIT notices.

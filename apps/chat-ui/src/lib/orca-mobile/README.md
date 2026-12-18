@@ -36,3 +36,5 @@ page matches the upstream file byte for byte.
 Harness still owns pairing, authorization, worktrees and project execution.
 The port only selects views, navigates to existing controls and selects
 checkpoint files. Opening More leaves the diagnostics subscription closed.
+
+The local More sheet also opens the session's read-only verification view. Harness supplies the work items and receipts. Browser coverage includes `desk.phone` and `mobile.shortcuts`. Switching views keeps the current draft and queued guidance editor mounted.

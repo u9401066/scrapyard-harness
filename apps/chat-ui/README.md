@@ -2,9 +2,18 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.54.0) · Web v0.51.0 · [VSIX v0.29.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.54.0/scrapyard-vscode-client-0.29.0.vsix)
+[Harness Server / Client v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.55.0) · Web v0.52.0 · [VSIX v0.30.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.55.0/scrapyard-vscode-client-0.30.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.55.0 · [手機審閱計畫與跨裝置交接](../../docs/workspace-desk.md)**　手機同屏審閱需求與核准，流程與驗證之間可保留草稿。Web 和 VS Code 使用同一套對話標題。
+
+[![Review a plan beside the workflow in the same conversation](../../docs/images/desk-55-desk.png)](../../docs/workspace-desk.md)
+
+Open **收件匣** for pending work and **專案** to coordinate repositories. The composer menu holds repository management, draft sharing and side chat. Open **工作詳情** for workflow, board, checkpoint review and verification. On phones choose **更多 → 驗證**. Find the VSIX, GitHub, theme and pairing help in the sidebar footer menu.
+
+<details>
+<summary>v0.51 至 v0.54 工作區變更</summary>
 
 **v0.54.0 · [搜尋工具所屬的外掛與角色](../../docs/workspace-desk.md)**　同一份已授權目錄支援五類能力搜尋，設定依組裝、權限與偏好分組。
 
@@ -13,6 +22,8 @@
 **v0.52.0 · [在需求旁審閱計畫](../../docs/workspace-desk.md)**　計畫核准回到對話內，保留真實訊息、分支操作和個別工具授權。
 
 **v0.51.0 · [分開收件匣、專案與儲存庫](../../docs/workspace-desk.md)**　側欄直達跨庫專案與收件匣，來源管理另有入口。
+
+</details>
 
 **v0.50.0 · [專案工作總覽與交付追蹤](../../docs/project-model.md)**　從任務中心搜尋跨庫工作、查看交付進度，直接前往對話、流程與變更。GitHub App 連結、Agent 配方和環境驗證集中在同一項工作。
 
@@ -46,7 +57,7 @@ process from Harness. One checkout contains both.
 
 ## Project sources
 
-In **專案管理 → 新增專案**, create a test repository, select a folder snapshot or clone from GitHub. Folder upload is explicit and does not apply gitignore rules. Review the files before sending them to the shared workspace. For account access and one-time publication, see [project setup](../../docs/project-sources.md).
+In **⋯ → 儲存庫管理 → 新增儲存庫**, create a test repository, select a folder snapshot or clone from GitHub. Folder upload is explicit and does not apply gitignore rules. Review the files before sending them to the shared workspace. For account access and one-time publication, see [project setup](../../docs/project-sources.md).
 
 ## Run
 
@@ -74,7 +85,7 @@ enable the editor launch links. Keep credentials out of this address. See
 
 ## Project manager
 
-Use **專案管理** in the composer to check the Harness host, generate setup
+Use **⋯ → 儲存庫管理** in the composer to check the Harness host, generate setup
 instructions, select a saved repository group or fetch tracked upstream branches.
 This screen requires Harness 0.14.0 or later. The server owns group revisions and
 sync receipts. See [setup, permissions and recovery](../../docs/project-workspaces.md).

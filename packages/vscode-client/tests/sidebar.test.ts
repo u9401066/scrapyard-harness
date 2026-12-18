@@ -83,6 +83,12 @@ it("[sidebar.sessions] native conversation rows open the existing server ID", as
     id: item.id,
     command: { command: "scrapyard.attachSession", arguments: [item.id] },
   });
+  const planning = { ...item, title: "/plan 修正登入\n驗收條件" };
+  expect(list.getTreeItem(planning)).toMatchObject({
+    label: "修正登入",
+    id: item.id,
+    tooltip: expect.stringContaining(planning.title),
+  });
   expect(list.getChildren(item)).toEqual([]);
   list.dispose();
 });

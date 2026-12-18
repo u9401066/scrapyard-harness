@@ -163,7 +163,7 @@ it("[desk.approval] shows the actual request and a single in-flow decision, with
 	try {
 		const decisions: unknown[] = [];
 		const raw =
-			"<details><summary>PlanSpec waiting for approval (Session test)</summary>\n\nSession ID: `test`\n- 更新規則\n  Verify: npm test\n\n</details>";
+			"PlanSpec waiting for approval (Session test)\n\nSession ID: `test`\n- 更新規則\n  Verify: npm test";
 		vi.stubGlobal(
 			"EventSource",
 			class {
@@ -210,6 +210,18 @@ it("[desk.approval] shows the actual request and a single in-flow decision, with
 		const original = log.getByText("原始規劃訊息");
 		await expect.element(original).toBeVisible();
 		expect(original.element().closest("details")?.open).toBe(false);
+		const decision = log.getByRole("button", { name: "核准計畫" });
+		await vi.waitFor(() => {
+			expect(
+				log.getByText("/plan 修正逾時").element().getBoundingClientRect().top,
+			).toBeGreaterThanOrEqual(log.element().getBoundingClientRect().top);
+			expect(decision.element().getBoundingClientRect().bottom).toBeLessThan(
+				page.getByPlaceholder("輸入開發需求或接續指令…").element().getBoundingClientRect().top,
+			);
+		});
+		await original.click();
+		await expect.element(log.getByText(/PlanSpec waiting/)).toBeVisible();
+		await original.click();
 		const composer = page.getByPlaceholder("輸入開發需求或接續指令…");
 		await composer.fill("保留意見");
 		await expect.element(log.getByRole("button", { name: "核准計畫" })).toBeVisible();

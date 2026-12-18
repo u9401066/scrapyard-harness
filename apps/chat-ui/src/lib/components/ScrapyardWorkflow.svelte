@@ -418,7 +418,12 @@
 					</div>
 					{#if !compact}<button class="link" onclick={openBoard}>查看執行紀錄與核准 →</button>{/if}
 				</section>
-				<section class="inspect" bind:this={inspector} aria-label="節點指引">
+				<section
+					class:single={compact && board.nodes.length === 1}
+					class="inspect"
+					bind:this={inspector}
+					aria-label="節點指引"
+				>
 					{#if node && draft}
 						<div class="row">
 							<span class="num">節點 {ordinal(node.id)}</span><span
@@ -428,7 +433,7 @@
 							>
 						</div>
 						<div class="task-heading">
-							<h3>{node.title}</h3>
+							<h3 class:sr-only={compact && board.nodes.length === 1}>{node.title}</h3>
 							{#if node.status === "PENDING"}
 								<div class="gate" class:held={node.gate.held}>
 									<small>{node.gate.held ? "暫緩中，可先補充指引。" : "暫緩後可先補充指引。"}</small
@@ -494,7 +499,7 @@
 										</div>{/if}
 								{/if}
 							</div>
-						{:else}<p class="subtle">此節點還沒有指引。</p>{/each}
+						{:else}{#if !compact}<p class="subtle">此節點還沒有指引。</p>{/if}{/each}
 						{#if pending}
 							<div class="compose">
 								<label
@@ -1216,5 +1221,49 @@
 	}
 	.compact .top {
 		top: 2px;
+	}
+	.compact .single > .row:first-child {
+		display: none;
+	}
+	.compact .single .task-heading {
+		justify-content: flex-end;
+	}
+	.compact .single .task-heading:has(.sr-only:only-child) {
+		display: none;
+	}
+	.compact .single .verify:not(p) {
+		background: transparent;
+		padding: 0;
+	}
+	.compact .single .verify strong {
+		font-size: 12px;
+		color: var(--sy-muted);
+	}
+	.compact .single .task-heading .gate small {
+		display: block;
+	}
+	@media (max-width: 767px) {
+		.compact .map > .row {
+			gap: 6px;
+		}
+		.compact .map > .row strong {
+			font-size: 12px;
+		}
+		.compact .map > .row small {
+			font-size: 11px;
+		}
+		.compact .map .reuse {
+			font-size: 12px;
+			padding-inline: 6px;
+		}
+		.compact .node {
+			min-height: 44px;
+		}
+		.compact .gate button {
+			min-height: 36px;
+		}
+		.compact .single .task-heading .gate small {
+			display: none;
+		}
 	}
 </style>

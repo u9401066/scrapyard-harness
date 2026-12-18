@@ -820,3 +820,22 @@ it("[desk.catalog] finds the owning plugin, skill, MCP and agent tools with one 
 	expect(actions).toEqual([]);
 	expect(reads).toHaveLength(1);
 });
+
+it("[desk.phone] opens verification from More, returns to the same workflow and preserves both drafts", async () => {
+	await page.viewport(390, 844);
+	const { actions } = setup();
+	const chat = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await chat.fill("手機對話");
+	await button("工作流程").click();
+	const instructions = page.getByRole("textbox", { name: "節點說明" });
+	await instructions.fill("先檢查資料");
+	await button("更多").click();
+	await button("驗證").click();
+	await expect.element(page.getByText("基準驗證通過")).toBeVisible();
+	await button("工作流程").click();
+	await expect.element(instructions).toHaveValue("先檢查資料");
+	await button("專案對話").click();
+	await expect.element(chat).toHaveValue("手機對話");
+	expect(actions).toEqual([{ action: "read" }]);
+	expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth);
+});

@@ -168,8 +168,11 @@
 				}}><Plus />快速規劃</button
 			>
 		{/if}
-		<button class="icon" aria-label="關閉收件匣" disabled={busy} onclick={() => dialog.close()}
-			><Close /></button
+		<button
+			class="icon"
+			aria-label={portfolio ? "關閉專案工作" : creating ? "關閉快速規劃" : "關閉收件匣"}
+			disabled={busy}
+			onclick={() => dialog.close()}><Close /></button
 		>
 	</header>
 	{#if portfolio}

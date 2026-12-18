@@ -1,4 +1,9 @@
-import { chatLabels, pendingDecisions, workflowState } from "@scrapyard/client/presentation";
+import {
+  chatLabels,
+  conversationHeading,
+  pendingDecisions,
+  workflowState,
+} from "@scrapyard/client/presentation";
 import type { ConversationListItem, SideChatSummary } from "@scrapyard/protocol";
 import * as vscode from "vscode";
 
@@ -44,7 +49,7 @@ export class SessionList implements vscode.TreeDataProvider<Entry> {
       return child;
     }
     const current = session.id === this.selected();
-    const item = new vscode.TreeItem(session.title);
+    const item = new vscode.TreeItem(conversationHeading(session.title));
     item.id = session.id;
     item.contextValue = session.archived ? "scrapyardArchivedSession" : "scrapyardSession";
     if (this.children(session.id).length)

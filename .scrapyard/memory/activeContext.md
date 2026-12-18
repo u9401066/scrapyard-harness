@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.54.0) · Web v0.51.0 · [VSIX v0.29.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.54.0/scrapyard-vscode-client-0.29.0.vsix)
+[Harness Server / Client v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.55.0) · Web v0.52.0 · [VSIX v0.30.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.55.0/scrapyard-vscode-client-0.30.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.55.0 · [手機審閱計畫與跨裝置交接](../../docs/workspace-desk.md)**　手機同屏審閱需求與核准，流程與驗證之間可保留草稿。Web 和 VS Code 使用同一套對話標題。
 
 **v0.54.0 · [搜尋工具所屬的外掛與角色](../../docs/workspace-desk.md)**　同一份已授權目錄支援五類能力搜尋，設定依組裝、權限與偏好分組。
 

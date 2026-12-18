@@ -411,6 +411,7 @@
 		focusedTask = $state<{ id: string }>(),
 		previewed = $state(false),
 		workflowRevision = $state(0);
+	let phone = $state(false);
 	let keyboardInset = $state(0);
 	let showFiles = $state(false);
 	let boardPanel: HTMLDivElement | undefined = $state();
@@ -894,7 +895,10 @@
 			// Browser zoom and device pixel rounding can leave a fractional gap.
 			keyboardInset = mobile.matches && height > 1 ? height : 0;
 		};
-		const measure = () => adjust(currentSoftKeyboardHeight());
+		const measure = () => {
+			phone = mobile.matches;
+			adjust(currentSoftKeyboardHeight());
+		};
 		measure();
 		mobile.addEventListener("change", measure);
 		const unsubscribe = subscribeSoftKeyboard(adjust, () => adjust(0));
@@ -1196,18 +1200,22 @@
 	</div>
 {/snippet}
 {#snippet footer()}
-	{#if sending}正在送出…{:else if route}<span
+	{#if sending}正在送出…{:else if route && !pendingPlan}<span
 			class="sy-state"
 			data-tone={workflowState(workbench?.controls.paused ? "PAUSED" : route.status).tone}
 			>{workflowState(route.workflowMode).label} · {workflowState(
 				workbench?.controls.paused ? "PAUSED" : route.status
 			).label}</span
-		>{:else}一般對話{/if}
+		>{:else if !route}一般對話{/if}
 	<span class="ml-auto hidden sm:inline">Shift + Enter 換行</span>
 {/snippet}
 {#snippet approval()}
 	{#if route && pendingPlan}
-		<section class="plan-card" aria-label={chatLabels.planApproval}>
+		<section
+			class="plan-card"
+			class:standalone={!chatMessages.length}
+			aria-label={chatLabels.planApproval}
+		>
 			<h2><span></span>{chatLabels.planApproval}</h2>
 			{#if !chatMessages.length}<p>{route.objective || title}</p>{/if}
 			{#snippet stepList()}
@@ -1506,7 +1514,7 @@
 					<div class="panel-head">
 						<div>
 							<InspectIcon />
-							<h2>{chatLabels.details}</h2>
+							<h2>{phone ? views.find((v) => v.id === tab)?.label : chatLabels.details}</h2>
 						</div>
 						{#if wide}
 							<button
@@ -1535,7 +1543,9 @@
 												: "驗證"}</button
 								>{/if}{/each}
 					</nav>
-					{#each views as v}{#if v.id === tab}<h3 class="sr-only">{v.label}</h3>{/if}{/each}
+					{#each views as v}{#if !phone && v.id === tab}<h3 class="sr-only">
+								{v.label}
+							</h3>{/if}{/each}
 					<div bind:this={boardPanel} class="board scrollbar-custom min-h-0 flex-1 overflow-auto">
 						<div class="content mx-auto grid max-w-6xl gap-3">
 							{#if visitedFlow}
@@ -1544,7 +1554,7 @@
 											{sid}
 											{api}
 											active={tab === "workflow"}
-											compact={split}
+											compact={split || phone}
 											target={focusedTask}
 											reuse={reusePlan}
 											busy={working || sending}
@@ -2255,10 +2265,11 @@
 	}
 	.plan-card {
 		border-radius: 16px;
-		border: 1px solid var(--sy-border);
-		background: color-mix(in srgb, var(--sy-border) 11%, var(--sy-canvas));
-		padding: clamp(14px, 2vw, 22px);
-		margin: 0 auto;
+		border: 1px solid color-mix(in srgb, var(--sy-border) 70%, transparent);
+		background: color-mix(in srgb, var(--sy-border) 7%, var(--sy-canvas));
+		padding: 18px 20px;
+		max-width: 33rem;
+		margin: 0;
 		width: 100%;
 		overflow-wrap: anywhere;
 	}
@@ -2270,8 +2281,9 @@
 		gap: 8px;
 	}
 	.plan-card h2 {
-		font-size: 16px;
-		font-weight: 650;
+		font-size: 14px;
+		color: var(--sy-attention);
+		font-weight: 600;
 	}
 	.plan-card h2 span {
 		width: 9px;
@@ -2287,7 +2299,7 @@
 	.plan-card li button {
 		font-weight: 550;
 		text-align: left;
-		font-size: 15px;
+		font-size: 16px;
 		align-items: baseline;
 	}
 	.plan-card li span {
@@ -2323,11 +2335,13 @@
 		opacity: 0.5;
 	}
 	.decide .approve {
+		font-weight: 650;
 		background: var(--sy-accent);
 		color: var(--sy-canvas);
 		border-color: transparent;
 	}
 	.decide .guide {
+		font-size: 13px;
 		color: var(--sy-muted);
 		border: 0;
 		margin-left: auto;
@@ -2438,15 +2452,34 @@
 			font-size: 19px;
 		}
 	}
-	@media (max-width: 540px) {
-		.decide .guide {
-			margin: 0;
+	.plan-card.standalone {
+		margin-inline: auto;
+	}
+	@media (max-width: 767px) {
+		.plan-card {
+			padding: 14px 15px;
+		}
+		.plan-card li {
+			margin-top: 10px;
 		}
 		.decide button {
-			padding: 8px 10px;
+			justify-content: center;
+			flex: 1;
+			white-space: nowrap;
+			padding: 10px 6px;
 		}
-		.plan-card {
-			margin-top: 4px;
+		.decide {
+			margin-top: 12px;
+			gap: 8px;
+		}
+		.decide .guide {
+			margin: 0;
+			flex-basis: 100%;
+			padding: 4px 0;
+		}
+		.panel-head {
+			border-bottom: 1px solid var(--divider);
+			margin-bottom: 8px;
 		}
 	}
 </style>

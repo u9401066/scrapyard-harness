@@ -1256,7 +1256,9 @@
 						{/if}
 						{#each turns as turn, turnIdx (workspace ? turn.key : turnIdx)}
 							<div
-								class="flex flex-col gap-8"
+								class="flex flex-col {workspace?.approval && turnIdx === turns.length - 1
+									? 'gap-3 sm:gap-4'
+									: 'gap-8'}"
 								style:min-height={turnIdx === chatScroll.anchoredTurnIndex
 									? `${chatScroll.anchorMinHeightPx}px`
 									: null}

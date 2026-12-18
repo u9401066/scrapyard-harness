@@ -27,6 +27,7 @@
 </script>
 
 <script lang="ts">
+	import { conversationHeading } from "@scrapyard/client/presentation";
 	import { onMount, tick, untrack } from "svelte";
 	import type {
 		WorkspaceSession,
@@ -66,7 +67,7 @@
 		return (
 			(s.repoId ?? "一般對話") +
 			" · " +
-			(s.title || s.plan?.objective || "未命名對話").slice(0, 48) +
+			conversationHeading(s.title || s.plan?.objective || "未命名對話").slice(0, 48) +
 			" · " +
 			s.id.slice(0, 8)
 		);

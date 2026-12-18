@@ -26,8 +26,9 @@ web_client:
   capabilities:
     hf.inspector:
       upstream: 對話、草稿與側面板並存
-      retained: 工作流、看板、差異與基準驗證共用可展開的工具面板，保留對話及未送出的節點內容
-      tests: [desk.split, desk.catalog, desk.verify, desk.approval, desk.jump]
+      retained: 工作流、看板、差異與基準驗證共用可展開的工具面板。保留對話及未送出的節點內容，只有與伺服器逐項相符的規劃回覆才會折疊
+      tests:
+        [desk.split, desk.phone, desk.catalog, desk.verify, desk.approval, desk.jump, hub.dispatch]
     hf.recipes:
       upstream: 導覽與工作區設定，Scrapyard 自建配方介面
       retained: 編輯、另存、比較、確認後套用，窄螢幕可刪除且保留對話設定，過期時拒絕寫入
@@ -172,7 +173,7 @@ mobile_ui:
     mobile.navigation:
       upstream: 手機底部分頁和更多操作
       retained: 底列可直達流程、看板、變更，更多選單可查看驗證，快速搜尋可開啟設定和執行控制，回復快取頁時保留草稿
-      tests: [mobile.shortcuts, mobile.restore, desk.mobile]
+      tests: [mobile.shortcuts, mobile.restore, desk.mobile, desk.phone]
     mobile.motion:
       upstream: 手勢抽屜與鍵盤遮擋計算
       retained: 支援短拖曳和快速滑動，縮放不誤判鍵盤

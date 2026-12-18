@@ -7,6 +7,7 @@ import {
   audiences,
   chatLabels,
   compareRecipe,
+  conversationHeading,
   workflowState,
 } from "@scrapyard/client/presentation";
 import {
@@ -187,7 +188,7 @@ export function activate(context: vscode.ExtensionContext): void {
       throw new Error("請先在主對話中選擇一則訊息。");
     if (excerpt.length > 4000) throw new Error("請選取 4,000 字以內的回覆。");
     panels.open(
-      conversationTitle || project || "主對話",
+      conversationHeading(conversationTitle || project || "主對話"),
       { sessionId, sideId: randomUUID(), sourceSeq, excerpt, turns: [] },
       question,
     );
@@ -202,7 +203,7 @@ export function activate(context: vscode.ExtensionContext): void {
     () => ({
       id: sessionId,
       project,
-      title: conversationTitle,
+      title: conversationTitle ? conversationHeading(conversationTitle) : "",
       progress,
       planPending,
       tone,
@@ -833,7 +834,7 @@ export function activate(context: vscode.ExtensionContext): void {
           thread.sideId === key.sideId &&
           thread.sessionId === key.sessionId
         )
-          panels.open(conversationTitle || project || "主對話", thread);
+          panels.open(conversationHeading(conversationTitle || project || "主對話"), thread);
       },
     ),
     vscode.window.registerTreeDataProvider("scrapyard.sessions", sessions),

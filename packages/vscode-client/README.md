@@ -2,9 +2,16 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.54.0) · Web v0.51.0 · [VSIX v0.29.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.54.0/scrapyard-vscode-client-0.29.0.vsix)
+[Harness Server / Client v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.55.0) · Web v0.52.0 · [VSIX v0.30.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.55.0/scrapyard-vscode-client-0.30.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.55.0 · [手機審閱計畫與跨裝置交接](https://github.com/u9401066/scrapyard-harness/blob/v0.55.0/docs/workspace-desk.md)**　手機同屏審閱需求與核准，流程與驗證之間可保留草稿。Web 和 VS Code 使用同一套對話標題。
+
+Web and VS Code now share short conversation headings. The tree tooltip keeps the full title. Open the same session from the IDE to review changes against your local file. The [verification panel](https://github.com/u9401066/scrapyard-harness/blob/main/docs/workspace-desk.md) is in Web. A baseline receipt only describes the tested commit.
+
+<details>
+<summary>v0.51 至 v0.54 工作區變更</summary>
 
 **v0.54.0 · [搜尋工具所屬的外掛與角色](https://github.com/u9401066/scrapyard-harness/blob/v0.54.0/docs/workspace-desk.md)**　同一份已授權目錄支援五類能力搜尋，設定依組裝、權限與偏好分組。
 
@@ -13,6 +20,8 @@
 **v0.52.0 · [在需求旁審閱計畫](https://github.com/u9401066/scrapyard-harness/blob/v0.52.0/docs/workspace-desk.md)**　計畫核准回到對話內，保留真實訊息、分支操作和個別工具授權。
 
 **v0.51.0 · [分開收件匣、專案與儲存庫](https://github.com/u9401066/scrapyard-harness/blob/v0.51.0/docs/workspace-desk.md)**　側欄直達跨庫專案與收件匣，來源管理另有入口。
+
+</details>
 
 **v0.50.0 · [專案工作總覽與交付追蹤](https://github.com/u9401066/scrapyard-harness/blob/v0.50.0/docs/project-model.md)**　從任務中心搜尋跨庫工作、查看交付進度，直接前往對話、流程與變更。GitHub App 連結、Agent 配方和環境驗證集中在同一項工作。
 

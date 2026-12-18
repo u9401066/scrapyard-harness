@@ -8,9 +8,26 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.54.0) · Web v0.51.0 · [VSIX v0.29.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.54.0/scrapyard-vscode-client-0.29.0.vsix)
+[Harness Server / Client v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.55.0) · Web v0.52.0 · [VSIX v0.30.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.55.0/scrapyard-vscode-client-0.30.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.55.0 · [手機審閱計畫與跨裝置交接](docs/workspace-desk.md)**　手機同屏審閱需求與核准，流程與驗證之間可保留草稿。Web 和 VS Code 使用同一套對話標題。
+
+[![Scrapyard 的桌面工作區，左側是收件匣與專案，中間審閱計畫，右側預排節點指引](docs/images/desk-55-desk.png)](docs/workspace-desk.md)
+
+| 想做的事                         | 從哪裡開始                                                            |
+| -------------------------------- | --------------------------------------------------------------------- |
+| 先處理等待核准和受阻工作         | 側欄「收件匣」，選「快速規劃」可對一組儲存庫送出規劃                  |
+| 把多個儲存庫組成一個產品         | [專案](docs/project-model.md) → 新增工作項目，訂定交付順序和驗收條件  |
+| 加入本機資料夾或 GitHub 儲存庫   | 輸入框「⋯」→ [儲存庫管理](docs/project-sources.md) → 新增儲存庫       |
+| 審閱計畫、給下一步指引、核對測試 | [工作詳情](docs/workspace-desk.md) → 流程、看板、變更或驗證           |
+| 追查工具屬於哪個外掛，誰可以用   | [工作區設定](docs/images/desk-55-settings.png) → 搜尋能力、工具或角色 |
+
+[手機核准](docs/images/desk-55-mobile.png) · [手機預排指引](docs/images/desk-55-flow-mobile.png) · [淺色模式](docs/images/desk-55-light.png) · [VS Code 安裝與配對](docs/connect.md)
+
+<details>
+<summary>v0.51 至 v0.54 工作區變更</summary>
 
 **v0.54.0 · [搜尋工具所屬的外掛與角色](docs/workspace-desk.md)**　同一份已授權目錄支援五類能力搜尋，設定依組裝、權限與偏好分組。
 
@@ -19,6 +36,8 @@
 **v0.52.0 · [在需求旁審閱計畫](docs/workspace-desk.md)**　計畫核准回到對話內，保留真實訊息、分支操作和個別工具授權。
 
 **v0.51.0 · [分開收件匣、專案與儲存庫](docs/workspace-desk.md)**　側欄直達跨庫專案與收件匣，來源管理另有入口。
+
+</details>
 
 **v0.50.0 · [專案工作總覽與交付追蹤](docs/project-model.md)**　從任務中心搜尋跨庫工作、查看交付進度，直接前往對話、流程與變更。GitHub App 連結、Agent 配方和環境驗證集中在同一項工作。
 
@@ -51,7 +70,7 @@
 
 ## [v0.43.0](releases/v0.43.0.md) · 從資料夾到 GitHub
 
-在「專案管理 → 新增專案」建立溫度換算測試庫、選擇本機資料夾，或直接複製 GitHub 專案。完成後從該列按「匯出」，選 HEAD 或 ACT 對話的 checkpoint，核對檔案，再發布到新的私人或公開儲存庫。
+在「⋯ → 儲存庫管理 → 新增儲存庫」建立溫度換算測試庫、選擇本機資料夾，或直接複製 GitHub 專案。完成後從該列按「匯出」，選 HEAD 或 ACT 對話的 checkpoint，核對檔案，再發布到新的私人或公開儲存庫。
 
 [![測試、本機和 GitHub 三種來源並列](docs/images/project-source-repos.png)](docs/project-sources.md)
 
@@ -186,9 +205,9 @@ npm start
 
 ![任務中心依序顯示待核准、受阻、進行中與已完成的工作，並可開啟對話、看板和變更](docs/images/hub.png)
 
-在 Web 選 **任務中心 → 新增任務**，指定單一 repo 或已儲存的群組，核對各自的 commit 後送出。每一列代表獨立的工作階段，按「檢視核准」才會回到原對話檢查計畫。VS Code 用 **Scrapyard: Task Center (任務中心)** 選取同一筆工作。
+在 Web 選 **收件匣 → 快速規劃**，指定單一 repo 或已儲存的群組，核對各自的 commit 後送出。每一列代表獨立的工作階段，按「檢視核准」才會回到原對話檢查計畫。VS Code 用 **Scrapyard: Task Center (任務中心)** 選取同一筆工作。
 
-[Web、Client、Server 的分工與手機操作](docs/platform.md) · [開啟本機任務中心](http://127.0.0.1:3080/workspaces?view=tasks)
+[Web、Client、Server 的分工與手機操作](docs/platform.md) · [開啟本機收件匣](http://127.0.0.1:3080/workspaces?view=tasks)
 
 ## 一起管理多個 repo
 
