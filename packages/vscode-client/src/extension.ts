@@ -577,7 +577,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   async function openWorkspace(
     id: string,
-    builder: "recipes" | "workflow" | undefined = undefined,
+    builder: "recipes" | "workflow" | "promote" | undefined = undefined,
   ) {
     const config = vscode.workspace.getConfiguration("scrapyard");
     const target = new URL(
@@ -586,7 +586,7 @@ export function activate(context: vscode.ExtensionContext): void {
     );
     if (!["https:", "http:"].includes(target.protocol)) throw new Error("Expected a web URL");
     target.searchParams.set("session", id);
-    if (builder === "workflow") target.searchParams.set("view", "workflow");
+    if (builder === "workflow" || builder === "promote") target.searchParams.set("view", builder);
     if (builder === "recipes") {
       target.searchParams.set("view", "settings");
       target.searchParams.set("section", "recipes");
@@ -1022,6 +1022,13 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!isRecord(created) || typeof created.id !== "string")
         throw new Error("Missing conversation ID");
       await attachToSession(created.id);
+    }),
+    vscode.commands.registerCommand("scrapyard.promoteChat", async () => {
+      if (!sessionId || project) {
+        void vscode.window.showInformationMessage("請先開啟尚未連結儲存庫的一般對話。");
+        return;
+      }
+      await openWorkspace(sessionId, "promote");
     }),
     vscode.commands.registerCommand("scrapyard.chooseProject", async () => {
       if (!sessionId) throw new Error("請先開啟對話");

@@ -46,6 +46,7 @@
 	import SideIcon from "~icons/lucide/messages-square";
 	import { isWebSideQuestion, webSideQuestion } from "#lib/utils/sideQuestion";
 	import ScrapyardProjects from "./ScrapyardProjects.svelte";
+	import ScrapyardPromote from "./ScrapyardPromote.svelte";
 	import ScrapyardTaskCenter from "./ScrapyardTaskCenter.svelte";
 	import SettingsIcon from "~icons/lucide/settings-2";
 	import ScrapyardOperations from "./ScrapyardOperations.svelte";
@@ -449,6 +450,54 @@
 		message = $state(""),
 		working = $state(false);
 	let current = $derived(sessions.find((s) => s.id === sid));
+	let promotion = $state<{
+		id: string;
+		throughSeq: number;
+		quotes: { seq: number; by: string; content: string }[];
+		suggested: string;
+	}>();
+	let joined = $state<{ id: string; name: string; objective: string }>();
+	const promotable = $derived(
+		!!current &&
+			!current.repoId &&
+			!current.archived &&
+			messages.some((m) => m.payload.role === "user") &&
+			messages.at(-1)?.payload.role === "assistant"
+	);
+	const promotionBusy = $derived(
+		!ready ||
+			sending ||
+			working ||
+			attachmentBusy ||
+			attachments.some((f) => f.type !== "text/plain")
+	);
+	function reviewChat() {
+		const last = messages.at(-1);
+		if (!last || !promotable || promotionBusy) return;
+		const quotes = messages
+			.filter((m) => !m.payload.failed && m.payload.content?.trim())
+			.map((m) => ({
+				seq: m.seq,
+				by: m.payload.role === "user" ? "我" : "助手",
+				content: m.payload.content!.trim(),
+			}))
+			.reverse();
+		const latest = quotes.find((q) => q.by === "我" && !q.content.startsWith("/"))?.content ?? "";
+		promotion = {
+			id: sid,
+			throughSeq: last.seq,
+			quotes,
+			suggested: latest.length <= 2000 ? latest : "",
+		};
+	}
+	async function joinedProject(id: string, name: string, objective: string) {
+		if (sid !== id) throw Error("請回到原對話確認工作。");
+		await visitProject(id);
+		if (sid !== id || !current?.repoId) throw Error("請重試以更新對話狀態。");
+		joined = { id, name, objective };
+		promotion = undefined;
+		catalogRevision++;
+	}
 	const split = $derived(!!route && tab !== "chat" && wide && !expanded);
 	const panelVisible = $derived(!!route && !!current && tab !== "chat");
 	type Entry = {
@@ -566,6 +615,8 @@
 		return "sessions/" + sid + "/" + suffix;
 	}
 	async function select(id: string, keepDraft = false) {
+		promotion = undefined;
+		joined = undefined;
 		side = undefined;
 		branch = undefined;
 		rememberReviewDraft();
@@ -935,7 +986,9 @@
 					await select(
 						selected?.id ??
 							((wantsSettings ||
-								["workflow", "changes", "board", "verification"].includes(q.get("view") ?? "")) &&
+								["workflow", "changes", "board", "verification", "promote"].includes(
+									q.get("view") ?? ""
+								)) &&
 							id
 								? ""
 								: (sessions.find((s) => !s.archived)?.id ?? ""))
@@ -946,6 +999,10 @@
 					if (q.get("view") === "board" && route) switchView("board");
 					if (q.get("view") === "verification" && route) switchView("verification");
 					if (q.get("view") === "tasks") await openCenter();
+					if (q.get("view") === "promote") {
+						if (selected && sid === id && promotable) reviewChat();
+						else message = "請先開啟尚未連結儲存庫的一般對話，並完成一輪聊天。";
+					}
 					if (wantsSettings) await openSettings(settingsSection(q.get("section")));
 				}
 			} catch (e) {
@@ -994,6 +1051,15 @@
 	] as const;
 	const commands = $derived.by(() => {
 		const items: WorkspaceCommand[] = [];
+		if (promotable && !promotionBusy)
+			items.push({
+				id: "promote",
+				group: "目前對話",
+				label: "轉為專案",
+				icon: AddProject,
+				keywords: "建立 儲存庫 repo 專案 工作",
+				run: reviewChat,
+			});
 		if (route) {
 			for (const v of views)
 				items.push({
@@ -1141,6 +1207,16 @@
 				onclick={() => switchView("board")}
 				title="開啟專案看板"><FolderIcon /> <span class="truncate">{current.repoId}</span></button
 			>
+		{:else if promotable}
+			<button
+				type="button"
+				class="project-chip shrink-0"
+				disabled={promotionBusy}
+				onclick={reviewChat}
+				title={attachments.some((f) => f.type !== "text/plain")
+					? "請先移除草稿中的圖片"
+					: "加入既有專案或新建儲存庫"}><AddProject />轉為專案</button
+			>
 		{:else if ready && repos.length}
 			<FolderIcon class="hidden size-4 shrink-0 sm:block" />
 			<select
@@ -1280,7 +1356,7 @@
 		{#if current?.repoId}
 			已連結 {current.repoId}，描述想做的變更，先看計畫再執行。
 		{:else}
-			直接提問或加入附件。需要修改程式碼時，再從輸入區連結儲存庫。
+			直接提問或加入附件。聊出方向後，可以把這段對話轉為專案。
 		{/if}
 	</p>
 	<div class="flex flex-wrap justify-center gap-2">
@@ -1349,6 +1425,26 @@
 		onclose={() => (taskCenter = false)}
 		onprojects={() => {
 			manageProjects = true;
+		}}
+	/>
+{/if}
+{#if promotion}
+	<ScrapyardPromote
+		{api}
+		source={promotion}
+		onclose={() => (promotion = undefined)}
+		onjoined={joinedProject}
+		onbind={async (id, target, sha) => {
+			if (sid !== id) throw Error("對話已切換。");
+			const bound = await api("workspace/projects/open", {
+				sessionId: id,
+				repoId: target,
+				sha,
+				base: "head",
+			});
+			if (bound.id !== id || sid !== id) throw Error("對話已切換。");
+			await visitProject(id);
+			promotion = undefined;
 		}}
 	/>
 {/if}
@@ -1447,6 +1543,21 @@
 					}}>還原至最近</button
 				>
 			</div>{/if}
+		{#if joined?.id === sid && joined && route && !route.steps.length}
+			<div class="joined" role="status">
+				<span>已加入「{joined.name}」 · 送出需求後開始規劃</span>
+				<button
+					type="button"
+					onclick={() => {
+						if (joined) draft = [draft, joined.objective].filter(Boolean).join("\n\n");
+						joined = undefined;
+					}}>將目標加入草稿</button
+				>
+				<button type="button" aria-label="關閉專案提示" onclick={() => (joined = undefined)}
+					>×</button
+				>
+			</div>
+		{/if}
 		{#if message || chatError}<p
 				class="mx-5 my-1 text-sm text-red-700 dark:text-red-300"
 				role="alert"
@@ -1482,7 +1593,12 @@
 						>{/if}
 				</div>
 			{/if}
-			<div class="chat-pane isolate min-h-0 flex-1" hidden={panelVisible && !split}>
+			<div
+				class="chat-pane isolate min-h-0 flex-1"
+				aria-busy={!ready}
+				inert={!ready}
+				hidden={panelVisible && !split}
+			>
 				<ChatWindow
 					currentModel={harness}
 					models={[harness]}
@@ -1499,7 +1615,11 @@
 						},
 						attachmentsBar,
 						sendLabel: chatLabels.send,
-						placeholder: current?.repoId ? "輸入開發需求或接續指令…" : "輸入訊息…",
+						placeholder: !ready
+							? "正在載入對話…"
+							: current?.repoId
+								? "輸入開發需求或接續指令…"
+								: "輸入訊息…",
 						loadEarlier: older ? () => action(loadOlder) : undefined,
 						turnActions,
 						tools: composerTools,
@@ -2069,6 +2189,42 @@
 	}
 	.chat-pane :global(form button[aria-label="送出"]:enabled:hover) {
 		background: #0e594a !important;
+	}
+	.joined {
+		display: grid;
+		grid-template-columns: minmax(0, auto) auto auto;
+		gap: 6px;
+		align-items: center;
+		justify-content: center;
+		padding: 8px 14px;
+		font-size: 13px;
+		background: color-mix(in srgb, var(--sy-accent) 9%, var(--sy-canvas));
+		color: var(--sy-text);
+		overflow-wrap: anywhere;
+	}
+	@media (max-width: 520px) {
+		.joined {
+			grid-template-columns: 1fr auto;
+			gap: 0;
+			padding: 6px 14px;
+		}
+		.joined button:first-of-type {
+			grid-column: 1;
+			justify-self: start;
+			padding-left: 0;
+		}
+		.joined button:last-of-type {
+			grid-row: 1/3;
+			grid-column: 2;
+			font-size: 20px;
+			min-width: 36px;
+			min-height: 36px;
+		}
+	}
+	.joined button {
+		font-weight: 600;
+		color: var(--sy-accent);
+		padding: 3px 6px;
 	}
 	.chat-pane .project-chip {
 		border-color: transparent;

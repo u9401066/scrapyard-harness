@@ -80,14 +80,14 @@ export function taskCenter(services: Services): TaskCenter {
    coalesce(p.total,0) AS total, coalesce(p.done,0) AS done, p.active, p.blocked,
    (SELECT substr(title,1,140) FROM tasks WHERE id=(${readyTaskSql("s.id")})) AS next,
    (SELECT count(*) FROM checkpoints WHERE session_id=s.id) AS checkpoints,
-   EXISTS(SELECT 1 FROM workspace_submissions WHERE session_id=s.id) AS submitted,
+   (sub.request_id IS NOT NULL AND sub.digest NOT LIKE 'promote:%') AS submitted,
    (SELECT event_type FROM events WHERE session_id=s.id AND event_type IN
      ('PLAN_CREATED','PLAN_APPROVED','PLAN_REJECTED','MODEL_REQUESTED','TASK_RETRIED','TASK_CLAIMED',
       'SESSION_CANCELLED','FAILED','ESCALATED','COMPLETED') ORDER BY session_seq DESC LIMIT 1) AS outcome,
    coalesce((SELECT json_extract(payload_json,'$.title') FROM events WHERE session_id=s.id AND event_type='SESSION_ORGANIZED' ORDER BY session_seq DESC LIMIT 1),
    (SELECT substr(json_extract(payload_json,'$.objective'),1,160)
      FROM events WHERE session_id=s.id AND event_type IN ('MODEL_REQUESTED','PLAN_CREATED') ORDER BY session_seq DESC LIMIT 1),
-     substr(json_extract(s.plan_json,'$.objective'),1,160),s.repo_id) AS title
+     substr(json_extract(s.plan_json,'$.objective'),1,160),substr(wi.objective,1,160),s.repo_id) AS title
  FROM sessions s LEFT JOIN progress p ON p.session_id=s.id
  LEFT JOIN workspace_submissions sub ON sub.session_id=s.id
  LEFT JOIN work_members wm ON wm.request_id=sub.request_id

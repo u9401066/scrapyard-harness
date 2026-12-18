@@ -19,6 +19,7 @@ export const clientFlows = [
 	"desk.catalog",
 	"desk.verify",
 	"desk.approval",
+	"desk.promote",
 	"desk.mobile",
 	"desk.commands",
 	"desk.jump",

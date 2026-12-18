@@ -74,3 +74,6 @@ Scrapyard 0.53 updates the workspace interface and browser regressions. Modified
 Scrapyard 0.54 updates the workspace interface and browser regressions. Modified NavMenu, ScrapyardSettings, IntegrationList and browser coverage for scoped capability search and workspace utilities.
 Scrapyard 0.55 updates the workspace interface and browser regressions. Modified ChatWindow, ScrapyardWorkspace, ScrapyardWorkflow, ScrapyardSettings, ScrapyardTaskCenter and browser checks. The Orca navigation retains the Lovecast MIT notices.
 Scrapyard 0.55.1 modifies HF ChatWindow and src/lib/utils/scroll/{chatScroll.svelte.ts,geometry.ts} to measure the approval composer. ScrapyardWorkspace and its browser tests cover compact review layouts.
+Scrapyard added chat-to-project review and selected conversation excerpts to
+ScrapyardWorkspace.svelte, ScrapyardPromote.svelte and the paired workspace
+deep links in src/lib/server/scrapyard.ts. These are local Apache-2.0 changes.

@@ -9,6 +9,7 @@ import {
   type ProjectSourceRequest,
   portableProjectPath,
   projectLimits,
+  projectNameSchema,
 } from "@scrapyard/protocol";
 import { execa } from "execa";
 import { z } from "zod";
@@ -304,6 +305,11 @@ export class ProjectSources {
       throw e;
     }
     return conflict("已有同名專案或資料夾，請換一個名稱。");
+  }
+  async scaffold(name: string) {
+    return this.create(projectNameSchema.parse(name), (dir) =>
+      initialize(dir, new Map([["README.md", Buffer.from("# " + name + "\n")]])),
+    );
   }
   private async create(name: string, write: (dir: string) => Promise<void>) {
     const root = await fs.realpath(this.registry.root);

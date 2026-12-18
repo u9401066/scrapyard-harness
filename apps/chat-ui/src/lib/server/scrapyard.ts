@@ -31,7 +31,7 @@ function targetQuery(url: URL) {
 	const query = new URLSearchParams();
 	if (id && sessionPattern.test(id)) query.set("session", id);
 	const view = url.searchParams.get("view");
-	if (view && ["workflow", "tasks", "changes", "board", "verification"].includes(view))
+	if (view && ["workflow", "tasks", "changes", "board", "verification", "promote"].includes(view))
 		query.set("view", view);
 	if (url.searchParams.get("view") === "settings") {
 		query.set("view", "settings");

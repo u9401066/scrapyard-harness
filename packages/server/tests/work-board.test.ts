@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApp } from "../src/http/app.js";
 import { WebAccess } from "../src/http/web-access.js";
@@ -323,4 +325,117 @@ it("[work.compose] atomically applies a recipe to one pending plan and dispatche
   expect(store.listAgentRuns(sessionId).some((a) => a.role === "verifier")).toBe(true);
   expect(store.listAgentRuns(sessionId).some((a) => a.role === "explorer")).toBe(false);
   expect(store.listCheckpoints(sessionId).length).toBeGreaterThan(0);
+});
+
+async function conversation() {
+  const { store, engine } = app.services;
+  const { id: sessionId } = await engine.createSession();
+  const run = store.getOrchestratorRunId(sessionId);
+  store.appendEvent(sessionId, run, "SESSION_CHAT", {
+    role: "user",
+    content: "Unselected private idea",
+  });
+  const { seq: throughSeq } = store.appendEvent(sessionId, run, "SESSION_CHAT", {
+    role: "assistant",
+    content: "Alternative design",
+  });
+  return {
+    action: "promote",
+    id: randomUUID(),
+    sessionId,
+    throughSeq,
+    approved: true,
+    objective: "Reviewed timer",
+    acceptance: "Ticks once per second",
+    target: { kind: "fresh", name: "計時器", repoId: "timer" },
+  };
+}
+
+it("[work.promote] preserves one conversation and starts only an explicitly requested plan from reviewed context", async () => {
+  const req = await conversation();
+  const { sessionId } = req;
+  const generation = vi.spyOn(model, "generatePlan");
+  const [board, again] = await Promise.all([post(req), post(req)]);
+  expect(again).toEqual(board);
+  expect(board.projects).toHaveLength(1);
+  expect(board.items).toMatchObject([
+    { id: req.id, projectId: board.projects[0].id, members: [{ sessionId, repoId: "timer" }] },
+  ]);
+  const session = app.services.store.getSession(sessionId);
+  expect(session.workflowMode).toBe("PLAN");
+  expect(await readFile(path.join(session.worktreePath, "README.md"), "utf8")).toBe("# timer\n");
+  expect(await app.services.backend.headSha(session.worktreePath)).toBe(
+    board.items[0].members[0].sha,
+  );
+  expect(app.services.store.sessionMessages(sessionId).messages).toHaveLength(2);
+  const hub = (await app.inject({ url: "/v1/workspace/tasks" })).json();
+  expect(hub.tasks).toMatchObject([
+    { id: sessionId, workId: req.id, projectName: "計時器", state: "IDLE" },
+  ]);
+  await post({ ...req, objective: "Changed" }, 409);
+  await post({ ...req, id: randomUUID() }, 409);
+  await app.close();
+  app = make();
+  expect(await post(req)).toEqual(board);
+  expect(generation).not.toHaveBeenCalled();
+  await app.services.engine.generatePlan(sessionId, "Plan it");
+  const summary = generation.mock.calls[0]?.[1];
+  expect(summary).toContain(req.objective);
+  expect(summary).toContain(req.acceptance);
+  expect(summary).not.toContain("Unselected private idea");
+  expect(summary).not.toContain("Alternative design");
+});
+
+it("[work.promote.guard] requires a reviewed chat, authorized target and pinned project member before binding", async () => {
+  const { project, item } = await seed();
+  const req = await conversation();
+  const { sessionId } = req;
+  const target = {
+    kind: "project",
+    projectId: project.id,
+    repoId: "demo",
+    sha: item.members[0]!.sha,
+  };
+  await post({ ...req, approved: false }, 400);
+  await post({ ...req, throughSeq: req.throughSeq - 1 }, 409);
+  await post({ ...req, target: { ...req.target, repoId: "../other" } }, 400);
+  await post({ ...req, target: { ...req.target, repoId: "demo" } }, 409);
+  await post({ ...req, target: { ...target, sha: "0".repeat(40) } }, 409);
+  await post({ ...req, target: { ...target, projectId: randomUUID() } }, 409);
+  expect(app.services.store.getConversation(sessionId).executionMode).toBe("CHAT_ONLY");
+  expect((await post({ ...req, target })).items).toMatchObject([
+    { projectId: project.id, members: [{ sessionId }] },
+  ]);
+  const other = await conversation();
+  const board = await post({
+    ...other,
+    target: { kind: "repository", name: "Second", repoId: "demo", sha: target.sha },
+  });
+  expect(board.projects).toHaveLength(2);
+  expect(board.items[0].members[0].sessionId).toBe(other.sessionId);
+});
+
+it("[work.promote.race] rolls back a stale bind during worktree creation and allows recovery with the retained repository", async () => {
+  const req = await conversation();
+  const { store, backend, registry } = app.services;
+  const create = backend.createSessionWorktree.bind(backend);
+  vi.spyOn(backend, "createSessionWorktree").mockImplementationOnce(async (...args) => {
+    const tree = await create(...args);
+    store.appendEvent(req.sessionId, store.getOrchestratorRunId(req.sessionId), "SESSION_CHAT", {
+      role: "assistant",
+      content: "New choice",
+    });
+    return tree;
+  });
+  await post(req, 409);
+  expect((await post({ action: "read" })).projects).toEqual([]);
+  expect(store.getConversation(req.sessionId).executionMode).toBe("CHAT_ONLY");
+  const sha = await backend.headSha(await registry.resolve("timer"));
+  const throughSeq = store.sessionMessages(req.sessionId).messages.at(-1)!.seq;
+  const board = await post({
+    ...req,
+    throughSeq,
+    target: { ...req.target, kind: "repository", sha },
+  });
+  expect(board.items[0].members[0].sessionId).toBe(req.sessionId);
 });

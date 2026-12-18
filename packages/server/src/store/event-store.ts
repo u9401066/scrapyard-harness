@@ -31,6 +31,7 @@ import {
   organizeSessionRequestSchema,
   type PlannerGuidance,
   type PlanSpec,
+  type PromoteChat,
   plannerGuidanceSchema,
   planSpecSchema,
   type QueuedPrompt,
@@ -479,8 +480,62 @@ export class EventStore {
     });
   }
 
-  attachRepository(id: string, repoId: string, repoPath: string, worktreePath: string): Session {
+  checkPromotion(input: PromoteChat, digest: string): Session | undefined {
+    const { id, sessionId, throughSeq } = input;
+    const session = this.getConversation(sessionId);
+    const prior = this.database
+      .prepare("SELECT session_id,digest FROM workspace_submissions WHERE request_id=?")
+      .get(id);
+    if (prior?.session_id === sessionId && prior.digest === digest) return session;
+    if (prior || this.database.prepare("SELECT 1 FROM work_items WHERE id=?").get(id))
+      throw new WorkflowConflictError("工作識別碼已使用。");
+    if (session.executionMode !== "CHAT_ONLY" || session.archived)
+      throw new WorkflowConflictError("請使用尚未連結儲存庫、未封存的一般對話。");
+    const last = this.sessionMessages(sessionId).messages.at(-1);
+    if (
+      last?.seq !== throughSeq ||
+      last.payload.role !== "assistant" ||
+      !this.database
+        .prepare(
+          "SELECT 1 FROM events WHERE session_id=? AND event_type='SESSION_CHAT' AND json_extract(payload_json,'$.role')='user'",
+        )
+        .get(sessionId)
+    )
+      throw new WorkflowConflictError("對話已更新或仍在回覆，請重新開啟並確認內容。");
+    return undefined;
+  }
+
+  attachRepository(
+    id: string,
+    repoId: string,
+    repoPath: string,
+    worktreePath: string,
+    promotion?: { input: PromoteChat; digest: string; sha: string },
+  ): Session {
     return this.transaction(() => {
+      if (promotion) {
+        const { input, digest, sha } = promotion;
+        if (this.checkPromotion(input, digest)) throw new WorkflowConflictError("對話已連結。");
+        const { target, objective, acceptance } = input;
+        const projectId = target.kind === "project" ? target.projectId : randomUUID();
+        if (target.kind !== "project")
+          this.database
+            .prepare("INSERT INTO work_projects(id,name,members) VALUES(?,?,?)")
+            .run(projectId, target.name, JSON.stringify([repoId]));
+        this.database
+          .prepare(
+            "INSERT INTO work_items(id,project_id,objective,acceptance,created_at) VALUES(?,?,?,?,?)",
+          )
+          .run(input.id, projectId, objective, acceptance, Date.now());
+        this.database
+          .prepare(
+            "INSERT INTO work_members(item_id,repo_id,base,sha,request_id) VALUES(?,?,'head',?,?)",
+          )
+          .run(input.id, repoId, sha, input.id);
+        this.database
+          .prepare("INSERT INTO workspace_submissions(request_id,digest,session_id) VALUES(?,?,?)")
+          .run(input.id, digest, id);
+      }
       const updated = this.database
         .prepare(
           "UPDATE sessions SET repo_id=?,repo_path=?,worktree_path=?,execution_mode='REMOTE_REPO' WHERE id=? AND execution_mode='CHAT_ONLY'",
@@ -491,7 +546,13 @@ export class EventStore {
       this.database
         .prepare("UPDATE agent_runs SET worktree_path=? WHERE id=?")
         .run(worktreePath, run);
-      this.appendEventLocked(id, run, "SESSION_REPOSITORY_ATTACHED", { repoId, worktreePath });
+      this.appendEventLocked(id, run, "SESSION_REPOSITORY_ATTACHED", {
+        repoId,
+        worktreePath,
+        ...(promotion
+          ? { workId: promotion.input.id, throughSeq: promotion.input.throughSeq }
+          : {}),
+      });
       return this.getSession(id);
     });
   }
@@ -834,6 +895,13 @@ export class EventStore {
   }
 
   conversationBeforeBinding(id: string): string {
+    const reviewed = this.database
+      .prepare(
+        "SELECT i.objective,i.acceptance FROM workspace_submissions s JOIN work_members m USING(request_id) JOIN work_items i ON i.id=m.item_id WHERE s.session_id=? AND s.digest LIKE 'promote:%'",
+      )
+      .get(id);
+    if (reviewed)
+      return String(reviewed.objective) + "\n\n驗收條件\n" + String(reviewed.acceptance);
     const rows = this.database
       .prepare(
         `SELECT json_extract(payload_json,'$.role') as role, json_extract(payload_json,'$.content') as content FROM events WHERE session_id=? AND event_type='SESSION_CHAT' AND seq < (SELECT MIN(seq) FROM events WHERE session_id=? AND event_type='SESSION_REPOSITORY_ATTACHED') AND json_extract(payload_json,'$.failed') IS NULL ORDER BY seq DESC LIMIT 40`,

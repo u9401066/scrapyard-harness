@@ -1014,6 +1014,8 @@ references:
       - packages/server/src/http/work-handoffs.ts
       - apps/chat-ui/src/lib/components/WorkAgent.svelte
       - apps/chat-ui/src/lib/components/ScrapyardWorkBoard.svelte
+      - apps/chat-ui/src/lib/components/ScrapyardPromote.svelte
+      - docs/chat-to-project.md
       - packages/protocol/src/task-center.ts
       - packages/server/src/http/task-center.ts
       - packages/server/src/model/openai.ts
@@ -1023,10 +1025,10 @@ references:
       - packages/vscode-client/src/extension.ts
       - docs/platform.md
     contract:
-      input: 已授權的工作區、群組、儲存庫、基準 commit、目標與每筆請求 UUID
+      input: 已授權的工作區、群組、儲存庫、基準 commit、目標與每筆請求 UUID。轉換須核對原對話序號與驗收條件
       output: 每庫獨立的對話 ID、規劃結果、步驟進度、待核准數與 checkpoint 數
       roles: 使用者選定工作，Web 逐庫提交，Harness 管理工作樹和模型，IDE 接手相同對話
-      permissions: 限已登記且版本相符的專案，收到目標只可進入 PLAN，工具和 ACT 另行核准
+      permissions: 已登記且版本相符的儲存庫或人工確認建立的本機新庫，僅進入 PLAN，工具、ACT 和匯出另行核准
     capabilities:
       hub.triage:
         upstream: 彙整不同專案的工作階段，依狀態指出哪些需要人工處理
@@ -1053,9 +1055,23 @@ references:
           ]
       hub.planning:
         upstream: 將工作分派到不同工作樹並追蹤狀態
-        retained: 每庫建立固定版本的獨立 PLAN，重送沿用對話，重複的模型步驟 ID 不會相撞，中斷與失敗可見
-        tests: [hub.dispatch, hub.guard, hub.group, hub.recovery, hub.isolation]
+        retained: 每庫建立固定版本的獨立 PLAN，重送沿用對話，重複的模型步驟 ID 不會相撞，中斷與失敗可見。Scrapyard 另支援先聊天再以核對過的摘要就地建工作
+        tests:
+          [
+            hub.dispatch,
+            hub.guard,
+            hub.group,
+            hub.recovery,
+            hub.isolation,
+            work.promote,
+            work.promote.guard,
+            work.promote.race,
+            desk.promote,
+          ]
     gaps:
+      hub.promotion:
+        difference: 一段對話只綁定一個執行庫，可在多庫專案中選一個成員
+        acceptance: 跨庫延伸應建立可追溯的同級工作樹，逐庫核准並保留來源對話
       hub.delivery:
         difference: 沒有跨庫的 PR、CI 和合併自動化，群組逐筆受理
         acceptance: 跨庫相依變更能分別檢閱、核准及取消，單庫失敗不合併其他未核准變更

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import { githubWorkLink } from "./github-work.js";
-import { environmentCheckSchema, projectGroupSchema, projectOpenSchema } from "./projects.js";
+import {
+  environmentCheckSchema,
+  projectGroupSchema,
+  projectNameSchema,
+  projectOpenSchema,
+} from "./projects.js";
 
 const id = z.string().uuid();
 export const workProjectSchema = z.strictObject({
@@ -53,8 +58,34 @@ export const workBoardSchema = z.strictObject({
   projects: z.array(workProjectSchema),
   items: z.array(workItemSchema),
 });
+const pinned = source.pick({ repoId: true, sha: true }).shape;
+export const promoteChatSchema = z.strictObject({
+  action: z.literal("promote"),
+  id,
+  sessionId: id,
+  throughSeq: z.int().positive(),
+  approved: z.literal(true),
+  objective,
+  acceptance,
+  target: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("project"), projectId: id, ...pinned }),
+    z.strictObject({
+      kind: z.literal("repository"),
+      name: workProjectSchema.shape.name,
+      ...pinned,
+    }),
+    z.strictObject({
+      kind: z.literal("fresh"),
+      name: workProjectSchema.shape.name,
+      repoId: projectNameSchema,
+    }),
+  ]),
+});
+export type PromoteChat = z.infer<typeof promoteChatSchema>;
+
 export const workRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("read") }),
+  promoteChatSchema,
   z.strictObject({
     action: z.literal("deliver"),
     id,

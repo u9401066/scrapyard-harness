@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.55.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.55.1) · Web v0.52.1 · [VSIX v0.30.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.55.1/scrapyard-vscode-client-0.30.1.vsix)
+[Harness Server / Client v0.56.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.56.0) · Web v0.53.0 · [VSIX v0.31.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.56.0/scrapyard-vscode-client-0.31.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.56.0 · [先聊天，再把原對話轉為專案](https://github.com/u9401066/scrapyard-harness/blob/v0.56.0/docs/chat-to-project.md)**　一般對話完成一輪問答後，按「轉為專案」加入現有專案、用既有儲存庫成立專案，或在 Harness 主機建立新 Git 儲存庫。可從對話挑選內容，核對工作目標與驗收條件。原對話 ID、歷史和草稿保留。VS Code 的「轉為專案」命令會開啟同一段對話的 Web 確認畫面。
 
 **v0.55.1 · [修復小螢幕核准時需求被捲走](https://github.com/u9401066/scrapyard-harness/blob/v0.55.1/docs/workspace-desk.md)**　手機審閱使用實測輸入區高度。320 × 680 的單步範例可同時看到完整需求與核准操作。
 

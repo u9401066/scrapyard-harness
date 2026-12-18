@@ -26,7 +26,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardOperations/, "board.retry"],
   [
     /ScrapyardWorkBoard|WorkEnvironment|WorkAgent|WorkGitHub|github-work|work-app|work-handoffs|work-environments|work-board|ScrapyardTaskCenter/,
-    "desk.nav work.ui work.order work.device work.agent hub.archived hub.web hub.group",
+    "desk.promote desk.nav work.ui work.order work.device work.agent hub.archived hub.web hub.group",
   ],
   [/ScrapyardVerification/, "desk.verify desk.phone"],
   [/WorkspaceCommands/, "desk.commands desk.jump desk.mobile desk.nav"],
@@ -82,8 +82,8 @@ const webRules: [RegExp, string][] = [
   ],
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
-    /ScrapyardWorkspace|ChatLayout/,
-    "desk.nav desk.split desk.phone desk.catalog desk.verify desk.approval desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale assembly.graph assembly.compare lab.compare context.web context.tree context.inherit attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore sources.add sources.github projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
+    /ScrapyardWorkspace|ScrapyardPromote|ChatLayout/,
+    "desk.promote desk.nav desk.split desk.phone desk.catalog desk.verify desk.approval desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale assembly.graph assembly.compare lab.compare context.web context.tree context.inherit attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore sources.add sources.github projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
   ],
   [
     /Nav(Menu|ConversationItem)|MobileNav|OrganizeConversation|ConvSidebar/,

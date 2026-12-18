@@ -3,6 +3,7 @@ import type {
   EventRecord,
   HookRunResult,
   PlanSpec,
+  PromoteChat,
   Session,
   SteeringMessage,
   TaskRoute,
@@ -116,16 +117,44 @@ export class WorkflowEngine {
         if (!baseSha && session.repoId === repoId) return session;
         throw new WorkflowConflictError("This conversation already has a project worktree");
       }
-      const repoPath = await this.registry.resolve(repoId);
-      const worktree = await this.backend.createSessionWorktree(repoPath, id, baseSha);
+      return this.bindRepository(id, repoId, baseSha);
+    });
+  }
+
+  async promoteChat(input: PromoteChat, prepare: () => Promise<string>): Promise<Session> {
+    const { sessionId, target } = input;
+    return this.withSessionLock(sessionId, async () => {
+      const digest = "promote:" + createHash("sha256").update(JSON.stringify(input)).digest("hex");
+      const prior = this.store.checkPromotion(input, digest);
+      if (prior) return prior;
+      const sha = await prepare();
       try {
-        return this.store.attachRepository(id, repoId, repoPath, worktree);
+        return await this.bindRepository(sessionId, target.repoId, sha, { input, sha, digest });
       } catch (error) {
-        await this.backend.removeWorktree(repoPath, worktree);
-        await this.backend.removeBranch(repoPath, `scrapyard/session/${id}`);
+        if (target.kind === "fresh")
+          throw new WorkflowConflictError(
+            "本機儲存庫已建立，對話尚未連結。請重新開啟並用「已有儲存庫」重試。",
+          );
         throw error;
       }
     });
+  }
+
+  private async bindRepository(
+    id: string,
+    repoId: string,
+    baseSha?: string,
+    promotion?: { input: PromoteChat; sha: string; digest: string },
+  ): Promise<Session> {
+    const repoPath = await this.registry.resolve(repoId);
+    const worktree = await this.backend.createSessionWorktree(repoPath, id, baseSha);
+    try {
+      return this.store.attachRepository(id, repoId, repoPath, worktree, promotion);
+    } catch (error) {
+      await this.backend.removeWorktree(repoPath, worktree);
+      await this.backend.removeBranch(repoPath, `scrapyard/session/${id}`);
+      throw error;
+    }
   }
 
   /**

@@ -90,6 +90,22 @@ export function registerWorkBoard(
   }
   async function change(input: WorkRequest) {
     if (input.action === "read") return;
+    if (input.action === "promote") {
+      const { target } = input;
+      return services.engine.promoteChat(input, async () => {
+        if (target.kind === "fresh")
+          return (await services.projectSources.scaffold(target.repoId)).sha;
+        if (
+          target.kind === "project" &&
+          !readProjects().some(
+            (p) => p.id === target.projectId && p.repoIds.includes(target.repoId),
+          )
+        )
+          conflict("儲存庫不屬於選定的專案。");
+        await validate({ base: "head", repoId: target.repoId, sha: target.sha });
+        return target.sha;
+      });
+    }
     if ("repoId" in input && referenceOnly(input.id, input.repoId))
       conflict("這個儲存庫僅供比對，不能在此工作執行。");
     if (input.action === "deliver" || input.action === "accept")

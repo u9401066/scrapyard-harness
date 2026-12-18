@@ -246,3 +246,96 @@ it("[desk.approval] shows the actual request and a single in-flow decision, with
 		await page.viewport(...size);
 	}
 });
+
+it("[desk.promote] reviews selected text, cancels without writing and preserves a draft in the same conversation with no pre-existing repo", async () => {
+	const session = { id: crypto.randomUUID(), repoId: "", title: "一個點子", updatedAt: Date.now() };
+	const posts: Record<string, unknown>[] = [];
+	const loaded = Promise.withResolvers<void>();
+	vi.stubGlobal(
+		"EventSource",
+		class {
+			close() {}
+		},
+	);
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, opts?: RequestInit) => {
+		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "models") return Response.json({ data: [] });
+		if (path === "sessions?approvals=counts") {
+			await loaded.promise;
+			return Response.json([session]);
+		}
+		if (path === "sessions/" + session.id + "/messages")
+			return Response.json({
+				messages: [
+					{ seq: 1, payload: { role: "user", content: "不要帶走這段" } },
+					{ seq: 2, payload: { role: "assistant", content: "先討論" } },
+					{ seq: 3, payload: { role: "user", content: "做一個計時器" } },
+					{ seq: 4, payload: { role: "assistant", content: "每秒變更數字" } },
+				],
+				more: false,
+			});
+		if (path === "workspace/projects") return Response.json({ projects: [] });
+		if (path === "workspace/projects/work") {
+			const body = JSON.parse(String(opts?.body));
+			if (body.action === "read") return Response.json({ projects: [], items: [] });
+			posts.push(body);
+			session.repoId = "timer";
+			return Response.json({
+				projects: [{ id: "p", name: "讀書" }],
+				items: [
+					{
+						id: body.id,
+						projectId: "p",
+						objective: body.objective,
+						members: [{ repoId: "timer", sessionId: session.id }],
+					},
+				],
+			});
+		}
+		if (path === "sessions/" + session.id + "/messages?afterSeq=4")
+			return Response.json({ messages: [], more: false });
+		if (path === "sessions/" + session.id + "/task-route")
+			return Response.json({ status: "RUNNING", workflowMode: "PLAN", steps: [], agentRuns: [] });
+		if (path === "sessions/" + session.id + "/checkpoints") return Response.json([]);
+		if (path === "sessions/" + session.id + "/workbench")
+			return Response.json({ controls: { paused: false }, approvals: [] });
+		throw Error("Unexpected request " + path);
+	});
+	render(WorkspaceHost);
+	await expect.element(page.getByPlaceholder("正在載入對話…")).toBeVisible();
+	expect(page.getByPlaceholder("正在載入對話…").element().closest("[inert]")).not.toBeNull();
+	loaded.resolve();
+	const button = (name: string) => page.getByRole("button", { name, exact: true });
+	const draft = page.getByPlaceholder("輸入訊息…");
+	await draft.fill("保留草稿");
+	await button("轉為專案").click();
+	await button("取消").click();
+	await expect.element(draft).toHaveValue("保留草稿");
+	expect(posts).toHaveLength(0);
+	await button("轉為專案").click();
+	await page.getByLabelText("新專案名稱").fill("讀書");
+	await page.getByLabelText("儲存庫名稱").fill("../bad");
+	await expect.element(page.getByLabelText("工作目標")).toHaveValue("做一個計時器");
+	await page.getByText("從對話挑選內容").click();
+	await button("加入驗收條件").click();
+	await expect.element(button("確認轉為專案")).toBeDisabled();
+	await page.getByLabelText("儲存庫名稱").fill("timer");
+	await button("確認轉為專案").click();
+	const projectDraft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await expect.element(projectDraft).toHaveValue("保留草稿");
+	expect(posts).toEqual([
+		{
+			id: expect.any(String),
+			action: "promote",
+			sessionId: session.id,
+			approved: true,
+			throughSeq: 4,
+			target: { kind: "fresh", name: "讀書", repoId: "timer" },
+			objective: "做一個計時器",
+			acceptance: "每秒變更數字",
+		},
+	]);
+	await expect.element(page.getByText("不要帶走這段", { exact: true })).toBeVisible();
+	await button("將目標加入草稿").click();
+	await expect.element(projectDraft).toHaveValue("保留草稿\n\n做一個計時器");
+});
