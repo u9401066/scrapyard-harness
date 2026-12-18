@@ -1,5 +1,13 @@
 # Scrapyard Harness
 
+<!-- scrapyard:release -->
+
+[Harness Server / Client v0.42.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.42.1) · Web v0.39.1 · [VSIX v0.17.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.42.1/scrapyard-vscode-client-0.17.1.vsix)
+
+<!-- /scrapyard:release -->
+
+Install the VSIX in the extension host running Scrapyard. In a Remote SSH window, check the remote installation separately. Reload the window if prompted. Compare the installed version with **安裝與連線** on the Web pairing page. The packaged manifest records the target Harness and shared Client under `scrapyardBuild`.
+
 Open **Scrapyard** in the Activity Bar. The native conversation list shows the
 same sessions as the Web client. Click a title to resume, or use **+** to
 start a chat. A bell and count identify sessions waiting for plan or tool approval.

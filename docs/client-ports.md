@@ -93,7 +93,7 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 
 ## 首次連線
 
-[配對前的安裝流程](connect.md) 由 `connect.web` 驗證下載位置、來源、一般版與 Insiders 的連結和複製網址。`connect.link` 拒絕夾帶權杖或其他參數的連結，使用者取消確認時保留原設定。`connect.tls` 以臨時憑證和實際 WSS 檢查指紋確認、授權與重新連線。`connect.ide` 確認共用入口開啟正確的 Web 網址。
+[配對前的安裝流程](connect.md) 由 `connect.web` 驗證配對頁的下載位置、VSIX 檔名、Web／Harness／Client／VSIX 版本組合、一般版與 Insiders 的連結和複製網址。`npm run release:verify` 另核對封裝內容，可指定部署目錄、執行中的 Server、資產雜湊及編輯器查驗。編輯器啟用狀態仍需由實際視窗確認。`connect.link` 拒絕夾帶權杖或其他參數的連結，使用者取消確認時保留原設定。`connect.tls` 以臨時憑證和實際 WSS 檢查指紋確認、授權與重新連線。`connect.ide` 確認共用入口開啟正確的 Web 網址。
 
 ## 專案管理
 

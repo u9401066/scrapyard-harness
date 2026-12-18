@@ -4,6 +4,18 @@
 
 **Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。**
 
+## 目前版本與安裝
+
+<!-- scrapyard:release -->
+
+[Harness Server / Client v0.42.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.42.1) · Web v0.39.1 · [VSIX v0.17.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.42.1/scrapyard-vscode-client-0.17.1.vsix)
+
+<!-- /scrapyard:release -->
+
+在 Web 配對頁點「下載 VS Code 擴充套件」，到使用 Scrapyard 的 VS Code 視窗執行 **Extensions: Install from VSIX…**。用 Remote SSH 時，請確認安裝在實際執行擴充套件的主機。展開「安裝與連線」比對版本，依提示重新載入編輯器並核准自己的配對碼。
+
+[第一次連線與 HTTPS](docs/connect.md) · [發版與部署核對](CONTRIBUTING.md#開發告一段落就發版) · [開發進度與交接](memory-bank/activeContext.md)
+
 ## [v0.42.0](releases/v0.42.0.md) · 在對話旁處理工作
 
 在桌面打開流程、看板或變更時，對話和輸入框可以留在畫面上。按 **Ctrl / ⌘ + K**，輸入節點名稱、MCP、技能或執行紀錄，就能直達該處。手機底列可直接開「流程」。需要同樣的步驟時，按「重用流程」，新工作區會等你重新核准。

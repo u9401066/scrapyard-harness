@@ -68,6 +68,10 @@
 		</div>
 	{/if}
 	{#snippet help()}
+		<p class="versions">
+			此版搭配 · Web {import.meta.env.VITE_SCRAPYARD_WEB} · Harness {import.meta.env
+				.VITE_SCRAPYARD_RELEASE} · Client {import.meta.env.VITE_SCRAPYARD_CLIENT} · VSIX {version}
+		</p>
 		{#if compact}<p>
 				在 VS Code 執行 <b>Extensions: Install from VSIX…</b>，選擇下載的安裝包。
 			</p>{/if}
@@ -113,6 +117,11 @@
 </div>
 
 <style>
+	.versions {
+		font-size: 0.8rem;
+		line-height: 1.6;
+		overflow-wrap: anywhere;
+	}
 	.install.compact {
 		display: flex;
 		align-items: center;

@@ -7,7 +7,14 @@ import manifest from "./package.json" with { type: "json" };
 // VS Code uses an unscoped extension ID. The workspace and its dependencies
 // keep their npm names, and esbuild includes the runtime dependencies in main.
 const { scripts, dependencies, devDependencies, ...metadata } = manifest;
-const extension = { ...metadata, name: "scrapyard-vscode-client" };
+const extension = {
+  ...metadata,
+  name: "scrapyard-vscode-client",
+  scrapyardBuild: {
+    harness: dependencies["@scrapyard/protocol"],
+    client: dependencies["@scrapyard/client"],
+  },
+};
 const workspace = import.meta.dirname;
 const staging = await mkdtemp(path.join(tmpdir(), "scrapyard-vsix-"));
 const output = path.join(workspace, "dist", `${extension.name}-${extension.version}.vsix`);

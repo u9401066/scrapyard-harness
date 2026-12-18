@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+
 import { clientFlows } from "../apps/chat-ui/scripts/port-coverage.ts";
+import { releaseDocs } from "./version.mts";
 
 // These suites use disposable SQLite databases, Git worktrees and loopback
 // sockets. No model endpoint, external service or production state is needed.
@@ -357,6 +359,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     )
       tooling = true;
     if (
+      releaseDocs.includes(path) ||
       /package(-lock)?\.json$|scrapyard\.manifest\.yaml|^releases\/|^scripts\/version|^packages\/protocol\/src\/index\.ts/.test(
         path,
       )

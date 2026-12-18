@@ -18,4 +18,6 @@ Stage intended changes. Run `git hook run pre-commit` or `npm run precommit` loc
 
 Close each usable feature milestone or completed fix batch with the local release procedure in CONTRIBUTING.md. Update versions, check release notes, push main and an annotated tag, then publish the matching GitHub Release. Use minor for features and patch for fixes. Leave intermediate commits and documentation changes untagged. No timers or CI dependency.
 
+Use `npm run release:prepare` once for all versioned bundles. Review the three READMEs, `.scrapyard/memory/` and `memory-bank/` with the release notes. Build the VSIX, run `npm run release:verify`, and attach that exact asset. On managed targets, back up durable state before switching services. Verify the running Server, bundled Client, Web pairing page, download digest and actual extension installation per CONTRIBUTING.md. Report any pending reload or unverified host. Never publish local connection details or raw run data.
+
 Maintain the Apache-2.0 Hugging Face Chat UI derivative in `apps/chat-ui` per AGENTS.md. Keep selected Orca mobile UI and helper imports under MIT in `src/lib/orca-mobile` with provenance and license. Other public agent projects remain reference-only. Add a focused regression test for every plugin loader, scope, MCP transport, or UI contract change.

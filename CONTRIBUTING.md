@@ -9,7 +9,7 @@ This project is Apache-2.0 licensed.
 - 早期開發直接替換過時介面，同步更新呼叫端、契約、測例與說明。保留已凍結的事件、記錄、來源與版本。
 - 首次執行 `npm ci` 和 `git config core.hooksPath .githooks`。升級前對照穩定版與共用鎖檔，避免跳過解析或強制安裝不相容版本。
 - 用 `npm run smoke` 快速驗證核心流程，無須暫存。測試用本機暫存庫和 SQLite，涵蓋工具權限、Plan/Act、checkpoint 還原、重啟恢復、WebSocket、IDE 與瀏覽器配對。無須外部模型。
-- 暫存要提交的檔案後用 `git hook run pre-commit` 或直接 `git commit`。兩者都執行 `npm run precommit`。程式變更跑 smoke、增量編譯與受影響的測例。一般說明文件只檢查暫存差異與格式。同一檔案的暫存內容和工作目錄若有差異，先整理要提交的內容。修好失敗案例再提交，報告只涵蓋實測範圍。
+- 暫存要提交的檔案後用 `git hook run pre-commit` 或直接 `git commit`。兩者都執行 `npm run precommit`。程式變更跑 smoke、增量編譯與受影響的測例。一般說明文件只檢查暫存差異與格式，含發行資訊的 README 與記憶文件另核對版號。同一檔案的暫存內容和工作目錄若有差異，先整理要提交的內容。修好失敗案例再提交，報告只涵蓋實測範圍。
 - 平常省略全庫檢查、效能基準與 pre-push 重測。資料遷移、權限邊界、破壞性協定改動或大規模相依升級等重要變更，才由維護者手動啟動 [完整 CI](.github/workflows/ci.yml)。一般 push、PR、tag 和發版都不會觸發。
 
 ## 讓失敗留下可重現的證據
@@ -32,8 +32,8 @@ This project is Apache-2.0 licensed.
 
 一組可用功能完成時升次版，修正完成時升修訂版。同批功能與修正合併發一次。開發中間的提交與單純文件修改沿用原版號。由負責該階段的開發者或 agent 在本機收尾，不設排程，也不等待 CI。
 
-1. 確認 `main` 已包含預計發出的變更。功能版使用 `npm run release:prepare -- minor "功能摘要"`，修正版使用 `npm run release:prepare -- patch "修正摘要"`。命令在本機更新核心套件、內部相依、鎖檔、兩份 manifest、協定版本與版本說明。Web、VSIX 與外掛各自維護版號。
-2. 補齊 `releases/vX.Y.Z.md` 的使用者可見變更、驗證範圍與已知限制。核對差異並暫存。發版說明會讓 pre-commit 加跑跨端工作區、外掛與全部登記的移植回歸測試，包含 Web 和 IDE 的 Chromium 流程。提交成功後確認工作目錄沒有其他已追蹤變更。
+1. 確認 `main` 已包含預計發出的變更。功能版使用 `npm run release:prepare -- minor "功能摘要"`，修正版使用 `npm run release:prepare -- patch "修正摘要"`。命令同步核心套件、內部相依、鎖檔、兩份 manifest 與協定版本。Web 和 VSIX 各自在自己的版號上套用同一種增量，避免重用包含舊 Client 的檔名。外掛獨立版號維持不變。
+2. 補齊 `releases/vX.Y.Z.md` 的使用者可見變更、驗證範圍與已知限制。檢查工具寫入根目錄、Web、擴充套件 README 及兩份 activeContext 的版本區塊。人工補上 `.scrapyard/memory/` 的現況與 `memory-bank/` 的進度、決策與限制。交付方式若有改動，同步 AGENTS.md、本文與開發技能。核對差異並一併暫存。新增發版說明時，漏暫存版本文件會被拒絕。發版說明會讓 pre-commit 加跑跨端工作區、外掛與全部登記的移植回歸測試，包含 Web 和 IDE 的 Chromium 流程。提交成功後確認工作目錄沒有其他已追蹤變更。
 3. 核對本機和遠端版本，確認 tag 與 Release 尚未使用。以已通過 hook 的 commit 建立附註 tag，將 main 與 tag 一起推送，再由本機 [GitHub CLI](https://cli.github.com/manual/gh_release_create) 發布。
 
 ```sh
@@ -44,14 +44,32 @@ git diff --cached --quiet
 tag="v$(node -p 'require("./package.json").version')"
 sha="$(git rev-parse HEAD)"
 git show "$sha:releases/$tag.md"
+npm run package:vsix
+npm run release:verify
+vsix_version="$(node -p 'require("./packages/vscode-client/package.json").version')"
+asset="packages/vscode-client/dist/scrapyard-vscode-client-$vsix_version.vsix"
 git tag -a "$tag" "$sha" -m "Scrapyard Harness $tag"
 git push --atomic origin "$sha:refs/heads/main" "refs/tags/$tag"
 remote="$(git ls-remote origin "refs/tags/$tag^{}")"
 test "${remote%%[[:space:]]*}" = "$sha"
-gh release create "$tag" --verify-tag --title "Scrapyard Harness $tag" --notes-file "releases/$tag.md"
+gh release create "$tag" --verify-tag --title "Scrapyard Harness $tag" --notes-file "releases/$tag.md" "$asset"
 ```
 
 若推送或發布中斷，先核對遠端 main、tag 解參照後的 SHA 和 Release 狀態。只有 tag 指向預期 SHA 且尚未發布時才補發。遇到衝突停止查明原因，保留既有 tag 與發版紀錄。
+
+### 核對已部署的服務與編輯器
+
+1. 在新的發行目錄從相同 tag 和鎖檔建置 Server、Client 和 Web。將上述同一份 VSIX 放入該目錄的 `apps/chat-ui/static/downloads/` 後再建置 Web。保留前一版、配對資料和設定。確認無執行中工作，先用 SQLite 線上備份並完成完整性檢查，再切換 Server 及所有 Web 程序。
+2. 以 GitHub Release 的資產 SHA-256 核對本機檔案，在管理範圍內使用實際執行擴充套件的 CLI 安裝該檔。若需重新載入，讓使用者儲存工作後再載入。不要強制關閉使用中的視窗。
+3. 在原始 checkout 執行下列核對。`RUNTIME` 指向部署根目錄，`DIGEST` 是發行檔的 64 字元 SHA-256，`IDE` 是 `code` 或 `code-insiders`。工具使用 `unzip` 讀取 VSIX，指定的檢查失敗會回傳非零狀態。未指定的項目不算通過。
+
+```sh
+npm run release:verify -- --sha256="$DIGEST"
+"$IDE" --install-extension "$asset"
+npm run release:verify -- --runtime="$RUNTIME" --health-port=8080 --ide="$IDE" --sha256="$DIGEST"
+```
+
+4. 用每個正式 HTTPS 入口實測配對 POST、安裝資訊與下載檔 SHA-256。檢查憑證時間、主機名稱與信任鏈。保留來源檢查。切換失敗時還原上一版程序，先釐清資料差異再決定是否需還原備份。只在本機留下去識別的證據。回報時分別說明已發布、已部署、已安裝與已啟用的範圍。
 
 ## Source-origin rule
 

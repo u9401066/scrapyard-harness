@@ -99,6 +99,17 @@ or release runs every protected case. Recording a source grants no new rights.
   per CONTRIBUTING.md. Bump minor for features and patch for fixes. Group related
   commits. Skip unfinished work and documentation-only edits. No timer, polling
   or CI dependency. Never overwrite a published tag.
+- A release includes the Server, shared Client, Protocol, Web build and VSIX
+  from one revision. Use `release:prepare` once, then `package:vsix` and
+  `release:verify`. Attach the verified VSIX to the Release. Compare its
+  digest with the Web download and check the running server and the actual
+  installed extension on every managed target. Distinguish installed from
+  activated. Keep device grants and existing approvals intact.
+- Update the root, Web and extension READMEs, `.scrapyard/memory/` and
+  `memory-bank/` at handoff. Keep release blocks generated. Record decisions,
+  limitations and follow-ups separately from completed work. Update these
+  instructions and CONTRIBUTING.md whenever the delivery process changes.
+  Keep host-specific details, private memory, credentials and logs out of Git.
 - Check stable dependency versions and the workspace lockfile when upgrading.
   Do not skip dependency resolution or force incompatible versions.
 - Track client ports and remaining gaps in `docs/client-ports.md`. Preserve

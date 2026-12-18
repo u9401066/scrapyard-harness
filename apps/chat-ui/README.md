@@ -1,5 +1,13 @@
 # Scrapyard Web
 
+<!-- scrapyard:release -->
+
+[Harness Server / Client v0.42.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.42.1) · Web v0.39.1 · [VSIX v0.17.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.42.1/scrapyard-vscode-client-0.17.1.vsix)
+
+<!-- /scrapyard:release -->
+
+Open **安裝與連線** to compare this build's Web, Harness, Client and VSIX versions. The download uses the matching file in `static/downloads` when present at build time, otherwise it links to the pinned GitHub Release. Check [deployment and pairing](../../docs/connect.md) before switching a listener.
+
 This workspace adapts [Hugging Face Chat UI](https://github.com/huggingface/chat-ui)
 for Harness. It shares the root lockfile, `@scrapyard/protocol` contracts and
 `@scrapyard/client` presentation exports. The Web app runs as a separate

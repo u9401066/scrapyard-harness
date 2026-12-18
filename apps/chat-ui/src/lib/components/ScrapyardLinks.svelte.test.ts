@@ -38,6 +38,25 @@ it("[connect.web] exposes a versioned VSIX and the repository before pairing, an
 			);
 	}
 	await page.getByText("安裝與連線").click();
+	const build = {
+		VITE_SCRAPYARD_WEB: import.meta.env.VITE_SCRAPYARD_WEB,
+		VITE_SCRAPYARD_RELEASE: import.meta.env.VITE_SCRAPYARD_RELEASE,
+		VITE_SCRAPYARD_CLIENT: import.meta.env.VITE_SCRAPYARD_CLIENT,
+		VITE_SCRAPYARD_EXTENSION: import.meta.env.VITE_SCRAPYARD_EXTENSION,
+	};
+	const label = [
+		"此版搭配",
+		"Web " + build.VITE_SCRAPYARD_WEB,
+		"Harness " + build.VITE_SCRAPYARD_RELEASE,
+		"Client " + build.VITE_SCRAPYARD_CLIENT,
+		"VSIX " + build.VITE_SCRAPYARD_EXTENSION,
+	].join(" · ");
+	expect(label).not.toMatch(/undefined/);
+	expect(build.VITE_SCRAPYARD_CLIENT).toBe(build.VITE_SCRAPYARD_RELEASE);
+	await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+	expect(download.element().getAttribute("download")).toBe(
+		"scrapyard-vscode-client-" + build.VITE_SCRAPYARD_EXTENSION + ".vsix",
+	);
 	await page.getByRole("button", { name: "複製連線網址" }).click();
 	expect(copy).toHaveBeenCalledWith(url);
 	await expect.element(page.getByText("已複製網址")).toBeVisible();

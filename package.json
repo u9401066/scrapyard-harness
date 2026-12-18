@@ -1,6 +1,6 @@
 {
   "name": "scrapyard-harness",
-  "version": "0.42.0",
+  "version": "0.42.1",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -46,6 +46,7 @@
     "ports:check": "node --experimental-strip-types scripts/ports.mts",
     "precommit": "node --experimental-strip-types scripts/precommit.mts",
     "smoke": "node --experimental-strip-types scripts/precommit.mts --smoke",
+    "release:verify": "node --experimental-strip-types scripts/release-verify.mts",
     "release:prepare": "node --experimental-strip-types scripts/version.mts --prepare",
     "test": "npm run build && vitest run --config packages/server/vitest.config.ts && npm run test:web",
     "dev": "npm run dev --workspace @scrapyard/server"

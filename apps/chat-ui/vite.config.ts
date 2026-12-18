@@ -10,6 +10,8 @@ import { defineConfig } from "vitest/config";
 
 const require = createRequire(import.meta.url);
 const harness = require("../../package.json").version;
+const web = require("./package.json").version;
+const client = require("../../packages/client/package.json").version;
 const extension = require("../../packages/vscode-client/package.json").version;
 const vsixName = "scrapyard-vscode-client-" + extension + ".vsix";
 const bundled = existsSync(new URL("./static/downloads/" + vsixName, import.meta.url));
@@ -33,6 +35,8 @@ export default defineConfig({
 	define: {
 		"import.meta.env.VITE_SCRAPYARD_WORKSPACE": "true",
 		"import.meta.env.VITE_SCRAPYARD_RELEASE": JSON.stringify(harness),
+		"import.meta.env.VITE_SCRAPYARD_WEB": JSON.stringify(web),
+		"import.meta.env.VITE_SCRAPYARD_CLIENT": JSON.stringify(client),
 		"import.meta.env.VITE_SCRAPYARD_EXTENSION": JSON.stringify(extension),
 		"import.meta.env.VITE_SCRAPYARD_BUNDLED": JSON.stringify(bundled ? "yes" : "no"),
 		"import.meta.env.VITE_SCRAPYARD_PUBLIC_CERT": JSON.stringify(publicCert ? "yes" : "no"),

@@ -21,11 +21,89 @@ export function nextVersion(current: string, bump: string) {
   throw new Error("Specify minor or patch and a release summary");
 }
 
-// Only release metadata changes here. Plugin, Web and VSIX package versions
-// have independent lifecycles and dependencies are never re-resolved.
+export type Release = { harness: string; web: string; vsix: string };
+
+export const releaseDocs = [
+  "README.md",
+  "apps/chat-ui/README.md",
+  "packages/vscode-client/README.md",
+  ".scrapyard/memory/activeContext.md",
+  "memory-bank/activeContext.md",
+];
+
+export function checkReleaseStaging(files: ReadonlySet<string>, version: string) {
+  for (const path of [
+    ...releaseDocs,
+    ...workspaces.map((dir) => (dir ? dir + "/package.json" : "package.json")),
+    "package-lock.json",
+    "packages/protocol/src/index.ts",
+    "scrapyard.manifest.yaml",
+    "manifests/scrapyard.manifest.yaml",
+    "releases/v" + version + ".md",
+  ]) {
+    if (!files.has(path)) throw new Error("Missing staged release file: " + path);
+  }
+}
+
+export function releaseLine({ harness, web, vsix }: Release) {
+  const url = "https://github.com/u9401066/scrapyard-harness/releases";
+  return (
+    "[Harness Server / Client v" +
+    harness +
+    "](" +
+    url +
+    "/tag/v" +
+    harness +
+    ") · Web v" +
+    web +
+    " · [VSIX v" +
+    vsix +
+    "](" +
+    url +
+    "/download/v" +
+    harness +
+    "/scrapyard-vscode-client-" +
+    vsix +
+    ".vsix)"
+  );
+}
+
+export function syncReleaseDoc(text: string, release: Release) {
+  const start = "<!-- scrapyard:release -->";
+  const end = "<!-- /scrapyard:release -->";
+  const first = text.indexOf(start);
+  const last = text.indexOf(end);
+  if (
+    first < 0 ||
+    last < first ||
+    first !== text.lastIndexOf(start) ||
+    last !== text.lastIndexOf(end)
+  )
+    throw new Error("Expected one release block");
+  return (
+    text.slice(0, first + start.length) + "\n\n" + releaseLine(release) + "\n\n" + text.slice(last)
+  );
+}
+
+// Both UI bundles embed the shared client. A new release needs fresh artifact
+// versions even when only their bundled dependencies changed.
 export function versions(target?: string) {
   const version: string = JSON.parse(read("package.json")).version;
   const next = target ?? version;
+  const bump =
+    next === version ? undefined : next === nextVersion(version, "patch") ? "patch" : "minor";
+  if (bump && next !== nextVersion(version, bump))
+    throw new Error("Expected the next stable release");
+  const component = (dir: string) => {
+    const current: string = JSON.parse(read(dir + "/package.json")).version;
+    const updated = nextVersion(current, bump ?? "patch");
+    return bump ? updated : current;
+  };
+  const release = {
+    harness: next,
+    web: component("apps/chat-ui"),
+    vsix: component("packages/vscode-client"),
+  };
   const changed = new Map<string, string>();
   const update = (path: string, value: string) => {
     if (read(path) !== value) changed.set(path, value);
@@ -37,7 +115,8 @@ export function versions(target?: string) {
     const data: Manifest = JSON.parse(read(path));
     const entry = lock.packages[dir];
     if (!entry || entry.name !== data.name) throw new Error("Invalid lockfile entry for " + path);
-    if (!dir || core.includes(dir)) data.version = entry.version = next;
+    data.version = entry.version =
+      dir === "apps/chat-ui" ? release.web : dir === "packages/vscode-client" ? release.vsix : next;
     for (const name of Object.keys(data.dependencies ?? {})) {
       if (
         !name.startsWith("@scrapyard/") ||
@@ -62,7 +141,8 @@ export function versions(target?: string) {
     if (!/^version: "[\d.]+"/.test(read(path))) throw new Error("Missing version in " + path);
     update(path, read(path).replace(/^version: "[\d.]+"/, `version: "${next}"`));
   }
-  return { version, changed };
+  for (const path of releaseDocs) update(path, syncReleaseDoc(read(path), release));
+  return { version, release, changed };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -76,7 +156,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const patch = versions(next);
     mkdirSync("releases", { recursive: true });
     if (!lstatSync("releases").isDirectory()) throw new Error("Expected a releases directory");
-    writeFileSync(notes, "# Scrapyard Harness v" + next + "\n\n" + summary + "\n", { flag: "wx" });
+    writeFileSync(
+      notes,
+      "# Scrapyard Harness v" +
+        next +
+        "\n\n" +
+        releaseLine(patch.release) +
+        "\n\n" +
+        summary +
+        "\n",
+      { flag: "wx" },
+    );
     for (const [path, text] of patch.changed) writeFileSync(path, text);
     console.log("Prepared", next, "for review. Stage the version files and", notes);
   } else console.log("Harness version", version, "is consistent");

@@ -62,7 +62,7 @@ web_client:
       tests: [chat.live, chat.code]
     hf.session:
       upstream: 登入後開啟聊天工作區
-      retained: 配對前可下載 VSIX、查看來源和啟動編輯器，Harness 記住可撤銷的裝置，診斷僅在展開時訂閱
+      retained: 配對前可核對 Web、Harness、Client 和 VSIX 版本組合、下載 VSIX、查看來源和啟動編輯器，Harness 記住可撤銷的裝置，診斷僅在展開時訂閱
       tests: [web.pairing, chat.diagnostics, connect.web]
     hf.projects:
       upstream: 聊天輸入區提供工具操作入口，專案管理及 Git 流程由 Scrapyard 自行實作

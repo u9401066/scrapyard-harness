@@ -2,8 +2,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { clientFlows } from "../apps/chat-ui/scripts/port-coverage.ts";
+import { verifyInstalled, verifyPackage } from "./release-verify.mts";
 import { selectChecks, smokeTests } from "./staged.mts";
-import { nextVersion, versions } from "./version.mts";
+import {
+  checkReleaseStaging,
+  nextVersion,
+  releaseDocs,
+  releaseLine,
+  syncReleaseDoc,
+  versions,
+} from "./version.mts";
 
 test("documentation does not start a suite and a reviewer change selects its own flows", () => {
   const docs = selectChecks(["README.md", "apps/chat-ui/src/lib/orca-mobile/README.md"]);
@@ -135,10 +143,14 @@ test("message codec changes exercise handoffs, cache prefixes and context projec
   }
 });
 
-test("version propagation leaves independent clients on their own release tracks", () => {
+test("a release advances every bundled client, lockfile and handoff without bumping plugins", () => {
   const { version } = versions();
   const next = nextVersion(version, "patch");
-  const updated = versions(next).changed;
+  const { changed: updated, release } = versions(next);
+  for (const path of releaseDocs) {
+    assert.ok(selectChecks([path]).version, path);
+    assert.ok(updated.get(path)?.includes(releaseLine(release)), path);
+  }
   assert.ok(updated.has("scrapyard.manifest.yaml"));
   assert.ok(updated.has("manifests/scrapyard.manifest.yaml"));
   const metadata = (path: string) => {
@@ -146,14 +158,60 @@ test("version propagation leaves independent clients on their own release tracks
     assert.ok(body, path);
     return JSON.parse(body);
   };
+  const staged = new Set([...updated.keys(), "releases/v" + next + ".md"]);
+  checkReleaseStaging(staged, next);
+  for (const missing of [
+    "packages/client/package.json",
+    "packages/vscode-client/package.json",
+    "memory-bank/activeContext.md",
+  ]) {
+    const partial = new Set(staged);
+    partial.delete(missing);
+    assert.throws(() => checkReleaseStaging(partial, next), /Missing staged release file/);
+  }
   const lock = metadata("package-lock.json");
   assert.equal(lock.packages[""].version, next);
   for (const name of ["apps/chat-ui", "packages/vscode-client"]) {
     const entry = metadata(name + "/package.json");
+    const current = JSON.parse(readFileSync(name + "/package.json", "utf8")).version;
+    assert.equal(entry.version, nextVersion(current, "patch"));
     assert.equal(entry.version, lock.packages[name].version);
+    assert.equal(entry.dependencies["@scrapyard/client"], next);
     assert.equal(entry.dependencies["@scrapyard/protocol"], next);
   }
   assert.equal(updated.has("plugins/scrapyard-core/plugin.json"), false);
+});
+
+test("release summaries stay bounded and installation checks reject mismatched artifacts", () => {
+  const { release } = versions();
+  const doc = readFileSync("README.md", "utf8");
+  assert.equal(syncReleaseDoc(doc, release), doc);
+  assert.throws(() => syncReleaseDoc(doc + doc, release), /one release block/);
+  assert.throws(() => syncReleaseDoc("missing", release), /one release block/);
+  assert.equal(
+    versions(nextVersion(release.harness, "minor")).release.web,
+    nextVersion(release.web, "minor"),
+  );
+  const id = "scrapyard.scrapyard-vscode-client@";
+  const line = id + release.vsix;
+  verifyInstalled("other.tool@1.0.0\r\n" + line + "\r\n", release.vsix);
+  for (const list of ["", id + "0.13.0", "wrong." + line, line + "\n" + line, line + "0"])
+    assert.throws(() => verifyInstalled(list, release.vsix), /exactly one/);
+  const info = {
+    name: "scrapyard-vscode-client",
+    publisher: "scrapyard",
+    version: release.vsix,
+    scrapyardBuild: { harness: release.harness, client: release.harness },
+  };
+  verifyPackage(info, release);
+  for (const change of [
+    { publisher: "wrong" },
+    { version: "0.13.0" },
+    { scrapyardBuild: {} },
+    { scrapyardBuild: { harness: release.harness, client: "0.0.0" } },
+    { scrapyardBuild: { harness: "0.0.0", client: release.harness } },
+  ])
+    assert.throws(() => verifyPackage({ ...info, ...change }, release), /mismatch/);
 });
 
 test("normal staged checks only validate versions and never start a release", () => {

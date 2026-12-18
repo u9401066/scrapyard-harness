@@ -5,6 +5,7 @@ import { basename, resolve } from "node:path";
 import { type CheckAttempt, saveCheckFailure } from "./failure-evidence.mts";
 import { checkPorts, selectPortTests } from "./ports.mts";
 import { ideBrowserTest, selectChecks } from "./staged.mts";
+import { checkReleaseStaging, versions } from "./version.mts";
 
 function git(...args: string[]) {
   return execFileSync("git", args, { encoding: "utf8" }).split("\0").filter(Boolean);
@@ -88,6 +89,21 @@ const dirty = new Set(staged ? git("diff", "--name-only", "-z") : []);
 for (const path of files) {
   if (dirty.has(path)) throw new Error("Staged and working copies differ for " + path);
   if (lstatSync(path).isSymbolicLink()) throw new Error("Cannot verify a symlink: " + path);
+}
+if (staged && paths.some((path) => /^releases\/v\d+\.\d+\.\d+\.md$/.test(path))) {
+  const additions = git(
+    "diff",
+    "--cached",
+    "--name-only",
+    "--diff-filter=A",
+    "-z",
+    "--",
+    "releases/",
+  );
+  if (additions.some((path) => /^releases\/v\d+\.\d+\.\d+\.md$/.test(path))) {
+    attempt.stage = "release metadata";
+    checkReleaseStaging(new Set(files), versions().version);
+  }
 }
 delete env.SCRAPYARD_PORT_CASES;
 if (staged && (selected.smoke || paths.includes("apps/chat-ui/src/lib/orca-mobile/README.md"))) {
