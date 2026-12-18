@@ -11,6 +11,17 @@ default, including a Remote SSH host. To select a different server, run
 **Scrapyard: Connect to Harness** once. It requests a token if the server
 requires one and saves it in VS Code SecretStorage for that endpoint.
 
+## Agent recipes
+
+With Harness 0.35.0 or newer, select an active project conversation. Run
+**Scrapyard: Agent Recipes** from the Command Palette or the chat title bar.
+Select **在 Web 管理配方** to save a combination of optional plugins, reading
+strategy and edit preferences in that project. Return to VS Code to compare
+tool counts by role and confirm in a trusted window. Only the selected
+conversation changes. Switching sessions or cancelling discards the pending
+action. An outdated plugin catalog requires creating a fresh recipe in Web.
+Normal tool approvals remain in effect.
+
 ## Inspect agent plugins
 
 Run **Scrapyard: Inspect Agent Plugins** with Harness 0.17.0 or later. Enter a

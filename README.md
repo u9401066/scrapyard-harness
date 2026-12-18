@@ -4,6 +4,12 @@
 
 **Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。**
 
+## [v0.35.0](releases/v0.35.0.md) · Agent 配方
+
+在 Web 的「工作區設定 → Agent 配方」把常用的外掛、閱讀與編輯偏好存成專案配方。換一個對話，在 Web 選取配方，或在 VS Code 執行 **Scrapyard: Agent Recipes** 比較角色工具，確認後只改目前的對話。[操作步驟、手機畫面與後續規劃](docs/agent-builder.md)
+
+[![同一專案重用配方，套用前列出 coder 將少掉的五項工具](docs/images/agent-builder.png)](docs/agent-builder.md)
+
 ## [v0.34.0](releases/v0.34.0.md) · Agent 組裝圖
 
 **一個 Agent 是角色、核心管線與外掛的組合。** 在 Web 側欄點「Agent 組裝圖」，選角色、輸入任務，查看哪個外掛提供工具、路由預選了哪些、實際執行中又留下了什麼。從任一可切換外掛進「移除試驗」，先算出少了哪些工具，再決定是否調整這個對話。

@@ -64,8 +64,15 @@ test("standalone smoke runs without staged files and code changes cannot drop th
 });
 
 test("workspace settings select the browser, permission and dispatch regressions", () => {
+  const shared = selectChecks(["packages/client/src/presentation.ts"]);
+  for (const id of ["recipes.web", "recipes.stale", "chat.code", "chat.live"])
+    assert.ok(shared.flows.includes(id));
+  assert.ok(shared.tests.includes("packages/server/tests/integrations.test.ts"));
+  assert.ok(shared.tests.includes("packages/vscode-client/tests/conversation.test.ts"));
   const web = selectChecks(["apps/chat-ui/src/lib/components/ScrapyardSettings.svelte"]);
   for (const id of [
+    "recipes.web",
+    "recipes.stale",
     "assembly.graph",
     "assembly.compare",
     "lab.compare",

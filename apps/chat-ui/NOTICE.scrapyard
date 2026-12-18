@@ -42,3 +42,6 @@ implements versioned text draft sharing separately from the local file cache.
 Scrapyard implemented the task board's on-demand context statistics, compact request and scoped response filtering in this repository.
 Scrapyard added per-conversation compaction preferences and versioned cancellation to the context panel.
 Scrapyard implemented the optional background review switch and aggregate model usage counters.
+Scrapyard added ScrapyardRecipes.svelte and modified ScrapyardSettings,
+ScrapyardAssembly, the device return route and workspace proxy to compare
+and apply project recipes. Goose supplied design references only.

@@ -554,3 +554,168 @@ it("[assembly.probe] replays the published search ablation on scoped DSH tools w
   ]);
   expect(result.regressed).toBe(0);
 });
+
+const recipe = (payload: object) =>
+  app.inject({ url: "/v1/workspace/recipes", method: "POST", headers, payload });
+it("[recipes.atomic] compares project presets, preserves private memory and rolls back the entire application when recording fails", async () => {
+  const { engine, store } = app.services;
+  const a = await engine.createSession("demo"),
+    b = await engine.createSession("demo");
+  const first = await recipe({ action: "list", sessionId: a.id });
+  expect(first.statusCode).toBe(200);
+  const book = first.json();
+  const spec = {
+    ...book.current,
+    disabled: ["scrapyard-code-search", "scrapyard-smart-terminal"],
+    strategy: "adaptive",
+    minimal: true,
+    editor: "whole-file",
+  };
+  const saved = await recipe({
+    action: "save",
+    sessionId: a.id,
+    revision: book.revision,
+    title: "精簡實驗",
+    spec,
+  });
+  expect(saved.statusCode).toBe(200);
+  expect(saved.json().current).toEqual(book.current);
+  expect(
+    (
+      await recipe({
+        action: "save",
+        sessionId: a.id,
+        revision: book.revision,
+        title: "舊資料",
+        spec,
+      })
+    ).statusCode,
+  ).toBe(409);
+  const list = async () => (await recipe({ action: "list", sessionId: b.id })).json();
+  const other = await list();
+  expect(other.items[0].title).toBe("精簡實驗");
+  const apply = {
+    action: "apply",
+    sessionId: b.id,
+    revision: other.revision,
+    id: other.items[0].id,
+    approved: true,
+  };
+  store.changeContext(b.id, {
+    action: "set",
+    version: 0,
+    profile: "compact",
+    inherit: false,
+    recall: true,
+  });
+  expect((await recipe(apply)).statusCode).toBe(409);
+  apply.revision = (await list()).revision;
+  store.database.exec(
+    "CREATE TEMP TRIGGER fixture_abort BEFORE INSERT ON events WHEN NEW.event_type='CONTEXT_POLICY_CHANGED' BEGIN SELECT RAISE(ABORT,'fixture'); END",
+  );
+  expect((await recipe(apply)).statusCode).toBeGreaterThanOrEqual(400);
+  expect((await list()).current.disabled).toEqual([]);
+  store.database.exec("DROP TRIGGER fixture_abort");
+  const result = await recipe(apply);
+  expect(result.statusCode).toBe(200);
+  expect(result.json().current).toEqual(spec);
+  expect(store.contextPolicy(b.id)).toMatchObject({
+    inherit: false,
+    recall: true,
+    version: 2,
+    strategy: "adaptive",
+  });
+  expect((await read(b.id)).agents.find((a) => a.name === "coder")?.eligible).not.toContain(
+    "code_search.search",
+  );
+  expect((await read(a.id)).agents.find((a) => a.name === "coder")?.eligible).toContain(
+    "code_search.search",
+  );
+  await app.close();
+  app = make();
+  const after = await list();
+  expect(after.current).toEqual(spec);
+  expect(after.items).toHaveLength(1);
+  expect(
+    (await recipe({ ...apply, revision: after.revision, action: "delete" })).json().items,
+  ).toEqual([]);
+  expect((await list()).current).toEqual(spec);
+  expect((await recipe({ ...apply, revision: (await list()).revision })).statusCode).toBe(409);
+});
+it("[recipes.scope] fails closed for other projects, unknown controls, unapproved actions and chat-only conversations", async () => {
+  const { engine } = app.services;
+  const { id: sessionId } = await engine.createSession("demo");
+  const list = { action: "list", sessionId };
+  expect(
+    (await app.inject({ url: "/v1/workspace/recipes", method: "POST", payload: list })).statusCode,
+  ).toBe(401);
+  const book = (await recipe(list)).json();
+  expect(book.current).toBeDefined();
+  const save = {
+    ...list,
+    action: "save",
+    title: "實驗1",
+    revision: book.revision,
+    spec: book.current,
+  };
+  for (const disabled of [["scrapyard-core"], ["scrapyard-code-mutate"], ["unregistered"]])
+    expect((await recipe({ ...save, spec: { ...save.spec, disabled } })).statusCode).toBe(409);
+  expect((await recipe({ ...save, spec: { ...save.spec, pins: [1] } })).statusCode).toBe(400);
+  const record = (await recipe(save)).json().items[0];
+  expect(
+    (await recipe({ ...list, action: "apply", revision: book.revision, id: record.id })).statusCode,
+  ).toBe(400);
+  const chat = await engine.createSession();
+  expect((await recipe({ ...list, sessionId: chat.id })).statusCode).toBe(409);
+  const { execa } = await import("execa");
+  await execa("git", [
+    "clone",
+    "--local",
+    f.repoPath,
+    path.join(f.settings.repositoryRoot, "another"),
+  ]);
+  const other = await engine.createSession("another");
+  const remote = (await recipe({ ...list, sessionId: other.id })).json();
+  expect(remote.items).toEqual([]);
+  expect(
+    (
+      await recipe({
+        action: "apply",
+        approved: true,
+        id: record.id,
+        sessionId: other.id,
+        revision: remote.revision,
+      })
+    ).statusCode,
+  ).toBe(409);
+});
+
+it("[recipes.catalog] refuses an earlier plugin catalog even after refresh and rejects duplicate or private labels", async () => {
+  const { id: sessionId } = await app.services.engine.createSession("demo");
+  const list = async () => (await recipe({ action: "list", sessionId })).json();
+  const book = await list();
+  const save = {
+    action: "save",
+    sessionId,
+    revision: book.revision,
+    title: "small",
+    spec: { ...book.current, minimal: true },
+  };
+  expect((await recipe({ ...save, title: "token_123" })).statusCode).toBe(409);
+  const saved = (await recipe(save)).json();
+  expect((await recipe({ ...save, title: "Small", revision: saved.revision })).statusCode).toBe(
+    409,
+  );
+  const spy = vi.spyOn(app.services, "inspectPlugins");
+  const previous = app.services.inspectPlugins();
+  spy.mockReturnValue({
+    ...previous,
+    plugins: previous.plugins.map((p) => ({ ...p, version: "9.9.9" })),
+  });
+  const next = await list();
+  expect(next.catalog).not.toEqual(saved.catalog);
+  const item = { sessionId, revision: next.revision, id: saved.items[0].id, approved: true };
+  expect((await recipe({ ...item, action: "apply" })).statusCode).toBe(409);
+  expect((await list()).current.minimal).toBe(false);
+  expect((await recipe({ ...item, action: "delete" })).statusCode).toBe(200);
+});

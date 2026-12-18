@@ -644,6 +644,29 @@ export class EventStore {
     return ack ? undefined : seq;
   }
 
+  // Recheck both project and conversation state under one SQLite writer lock.
+  // Existing projections and subscribers see only committed tool and policy events.
+  commitRecipe(
+    sessionId: string,
+    sourceClient: "WEB" | "VSCODE",
+    prepare: () => {
+      type:
+        | "AGENT_RECIPE_SAVED"
+        | "AGENT_RECIPE_DELETED"
+        | "AGENT_RECIPE_APPLIED"
+        | "CONTEXT_POLICY_CHANGED"
+        | "INTEGRATION_ACCESS_CHANGED";
+      payload: Record<string, unknown>;
+    }[],
+  ) {
+    this.transaction(() => {
+      const changes = prepare();
+      const run = this.getOrchestratorRunId(sessionId);
+      for (const change of changes)
+        this.appendEventLocked(sessionId, run, change.type, change.payload, { sourceClient });
+    });
+  }
+
   changeContext(sessionId: string, change: ContextChange) {
     return this.transaction(() => {
       this.getConversation(sessionId);

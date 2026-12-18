@@ -7,6 +7,7 @@ export * from "./attachments.js";
 export * from "./context.js";
 export * from "./draft.js";
 export * from "./projects.js";
+export * from "./recipes.js";
 export * from "./task-center.js";
 export * from "./tools/code-search.js";
 export * from "./tools/controls.js";
@@ -18,7 +19,7 @@ export * from "./tools/mutate.js";
 export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.34.0" as const;
+export const HARNESS_VERSION = "0.35.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -57,6 +58,9 @@ export const eventTypeSchema = z.enum([
   "SESSION_FORKED",
   "SESSION_ORGANIZED",
   "INTEGRATION_ACCESS_CHANGED",
+  "AGENT_RECIPE_SAVED",
+  "AGENT_RECIPE_DELETED",
+  "AGENT_RECIPE_APPLIED",
   "REVIEW_COMMENTED",
   "SESSION_CHAT",
   "SESSION_CANCELLED",
@@ -811,6 +815,7 @@ export const rpcMethodSchema = z.enum([
   "session.organize",
   "workspace.tasks",
   "plugins.inspect",
+  "plugins.recipes",
   "session.sideChat.get",
   "session.sideChat.ask",
   "web.pair.approve",

@@ -109,6 +109,7 @@ test("pairing preserves only known settings targets, never mutations or arbitrar
 	for (const [raw, safe] of [
 		["assembly", "&section=assembly"],
 		["lab", "&section=lab"],
+		["recipes", "&section=recipes"],
 		["skills", "&section=skills"],
 		["agents", "&section=agents"],
 		["../plugins", ""],

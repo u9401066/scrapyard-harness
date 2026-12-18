@@ -1,6 +1,6 @@
 // Scrapyard integration, Apache-2.0.
 
-import { contextReportSchema } from "@scrapyard/protocol";
+import { contextReportSchema, recipeBookSchema, recipeRequestSchema } from "@scrapyard/protocol";
 import { error } from "@sveltejs/kit";
 import { harness } from "#lib/server/scrapyard.ts";
 import type { RequestHandler } from "./$types";
@@ -33,22 +33,45 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 				: path !== "sessions" &&
 					path !== "workspace/tasks" &&
 					path !== "workspace/integrations" &&
+					path !== "workspace/recipes" &&
 					!/^workspace\/projects\/(groups|sync|open|verify)$/.test(path) &&
 					!write.test(path)
 	)
 		error(404, "Unknown workspace operation");
 	if (request.method !== "GET" && request.headers.get("origin") !== url.origin)
 		error(403, "Invalid origin");
+	const headers = { "cache-control": "private, no-store, no-transform" };
+	const body = request.method === "POST" ? await request.text() : undefined;
+	const recipeFailure = (status: number) =>
+		Response.json({ error: "無法確認配方狀態" }, { status, headers });
+	let expectedSession: string | undefined;
+	if (path === "workspace/recipes") {
+		let value: unknown;
+		try {
+			value = JSON.parse(body ?? "");
+		} catch {
+			return recipeFailure(400);
+		}
+		const parsed = recipeRequestSchema.safeParse(value);
+		if (!parsed.success) return recipeFailure(400);
+		expectedSession = parsed.data.sessionId;
+	}
 	const response = await harness(locals, path + url.search, {
 		method: request.method,
 		...(path === "workspace/updates" || path.endsWith("/diagnostics")
 			? { signal: request.signal }
 			: {}),
-		body: request.method === "POST" ? await request.text() : undefined,
+		body,
 	});
+	if (expectedSession) {
+		if (!response.ok) return recipeFailure(response.status >= 400 ? response.status : 502);
+		const result = recipeBookSchema.safeParse(await response.json().catch(() => null));
+		return result.success && result.data.sessionId === expectedSession
+			? Response.json(result.data, { headers })
+			: recipeFailure(502);
+	}
 	if (path.endsWith("/compact") || path.endsWith("/context") || path.endsWith("/context-policy")) {
 		// Keep worktree paths, rendered projections and backend error payloads off the wire.
-		const headers = { "cache-control": "private, no-store, no-transform" };
 		const failure = (status: number) =>
 			Response.json({ error: "無法取得上下文狀態" }, { status, headers });
 		if (!response.ok) return failure(response.status >= 400 ? response.status : 502);

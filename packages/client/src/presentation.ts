@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared by the Chat UI workspace and the VS Code extension.
+import type { RecipeBook, RecipeSpec } from "@scrapyard/protocol";
 export const chatLabels = {
   pending: "待核准",
   rename: "重新命名",
@@ -51,4 +52,69 @@ export function workflowState(value: string): { label: string; tone: Tone } {
 export function codeCaption(language: string, text: string): string {
   const count = text.replace(/\r?\n$/, "").split(/\r?\n/).length;
   return (language || "程式碼") + " · " + count + " 行";
+}
+
+// The preview is the change to the role ceiling, before task routing.
+export const recipeLabels = {
+  strategy: {
+    inherit: "繼承專案",
+    sliding: "逐輪縮減",
+    brief: "摘要優先",
+    batch: "批次縮減",
+    adaptive: "自適應",
+  },
+  editor: {
+    auto: "自動",
+    unified: "統一差異",
+    "search-replace": "搜尋取代",
+    "whole-file": "小檔整檔提案",
+  },
+  profile: { balanced: "平衡", compact: "優先縮減", preserve: "保留細節" },
+} as const;
+export function compareRecipe(book: RecipeBook, target: RecipeSpec) {
+  const from = book.current;
+  const changes: string[] = [];
+  const excluded = (spec: RecipeSpec) =>
+    new Set(book.controls.filter((c) => spec.disabled.includes(c.name)).flatMap((c) => c.tools));
+  const a = excluded(from),
+    b = excluded(target);
+  for (const c of book.controls)
+    if (from.disabled.includes(c.name) !== target.disabled.includes(c.name))
+      changes.push((target.disabled.includes(c.name) ? "停用 " : "啟用 ") + c.name);
+  if (from.minimal !== target.minimal)
+    changes.push(target.minimal ? "啟用精簡工具" : "關閉精簡工具");
+  if (from.strategy !== target.strategy)
+    changes.push(
+      "閱讀策略 " +
+        recipeLabels.strategy[from.strategy] +
+        " → " +
+        recipeLabels.strategy[target.strategy],
+    );
+  if (from.profile !== target.profile)
+    changes.push(
+      "保留偏好 " +
+        recipeLabels.profile[from.profile] +
+        " → " +
+        recipeLabels.profile[target.profile],
+    );
+  if (from.editor !== target.editor)
+    changes.push(
+      "編輯格式 " + recipeLabels.editor[from.editor] + " → " + recipeLabels.editor[target.editor],
+    );
+  const roles = book.roles.map(({ name, tools }) => {
+    const before = tools.filter(
+      (t) => !a.has(t) && (!from.minimal || book.minimalTools.includes(t)),
+    );
+    const after = tools.filter(
+      (t) => !b.has(t) && (!target.minimal || book.minimalTools.includes(t)),
+    );
+    return {
+      name,
+      before: before.length,
+      after: after.length,
+      added: after.filter((t) => !before.includes(t)),
+      removed: before.filter((t) => !after.includes(t)),
+    };
+  });
+  return { changes, roles };
 }

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { access, realpath } from "node:fs/promises";
 import path from "node:path";
 import { type RpcSocket, ScrapyardRpcClient } from "@scrapyard/client";
-import { chatLabels, workflowState } from "@scrapyard/client/presentation";
+import { chatLabels, compareRecipe, workflowState } from "@scrapyard/client/presentation";
 import {
   type ConversationListItem,
   checkpointDocumentsSchema,
@@ -531,6 +531,91 @@ export function activate(context: vscode.ExtensionContext): void {
     void vscode.window.showInformationMessage("瀏覽器已核准，對話將自動開啟。");
   }
 
+  async function openWorkspace(id: string, builder = false) {
+    const config = vscode.workspace.getConfiguration("scrapyard");
+    const target = new URL(
+      "/workspaces",
+      workspaceOrigin(connection.endpoint(), advertisedWebUrl, config.get<string>("webUrl")),
+    );
+    if (!["https:", "http:"].includes(target.protocol)) throw new Error("Expected a web URL");
+    target.searchParams.set("session", id);
+    if (builder) {
+      target.searchParams.set("view", "settings");
+      target.searchParams.set("section", "recipes");
+    }
+    await vscode.env.openExternal(vscode.Uri.parse(target.toString()));
+  }
+  async function chooseRecipe() {
+    const id = sessionId;
+    if (!id || !project) {
+      void vscode.window.showInformationMessage("請先選擇已加入專案的對話。");
+      return;
+    }
+    const version = selection;
+    const client = await ensureConnected();
+    const attached = () => version === selection && client === rpc && id === sessionId;
+    if (!attached()) return;
+    const book = await client.recipes({ action: "list", sessionId: id });
+    if (!attached()) return;
+    const options = book.items
+      .filter((r) => r.catalog === book.catalog)
+      .map((item) => {
+        const delta = compareRecipe(book, item.spec);
+        return {
+          label: item.title,
+          description: delta.changes.length ? delta.changes.length + " 項變更" : "與目前相同",
+          detail: delta.changes.join(" · "),
+          id: item.id,
+        };
+      });
+    options.push({
+      label: "在 Web 管理配方",
+      description: "Agent Builder",
+      detail: "儲存新組合、檢視過期配方，或比較角色權限",
+      id: "",
+    });
+    const picked = await vscode.window.showQuickPick(options, {
+      title: "Agent 配方 · " + project,
+      placeHolder: "選擇要比較的配方，確認後才會套用",
+    });
+    if (!picked || !attached()) return;
+    if (!picked.id) return openWorkspace(id, true);
+    const item = book.items.find((r) => r.id === picked.id);
+    if (!item) return;
+    const { changes, roles } = compareRecipe(book, item.spec);
+    if (!changes.length) {
+      void vscode.window.showInformationMessage("配方與目前對話相同。");
+      return;
+    }
+    if (!vscode.workspace.isTrusted) throw new Error("請從可信任的 VS Code 視窗套用配方。");
+    const counts = roles.map((r) => r.name + " " + r.before + " → " + r.after).join(" · ");
+    const ok = await vscode.window.showWarningMessage(
+      "將「" + item.title + "」套用至 " + project + " · " + id.slice(0, 8) + "？",
+      {
+        modal: true,
+        detail: [
+          ...changes,
+          "角色可用工具",
+          counts,
+          "變更只影響這個對話。重新啟用工具仍需原有核准。",
+        ].join("\n"),
+      },
+      "套用配方",
+    );
+    if (ok !== "套用配方" || !attached() || !vscode.workspace.isTrusted) return;
+    const saved = await client.recipes({
+      action: "apply",
+      sessionId: id,
+      id: item.id,
+      revision: book.revision,
+      approved: true,
+    });
+    if (!attached()) return;
+    if (compareRecipe(saved, item.spec).changes.length)
+      throw new Error("配方狀態已變更，請重新檢視。");
+    void vscode.window.showInformationMessage("已套用「" + item.title + "」。");
+  }
+
   context.subscriptions.push(
     sessions,
     panels,
@@ -704,15 +789,9 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showInformationMessage("Attach to a Scrapyard session first.");
         return;
       }
-      const config = vscode.workspace.getConfiguration("scrapyard");
-      const target = new URL(
-        "/workspaces",
-        workspaceOrigin(connection.endpoint(), advertisedWebUrl, config.get<string>("webUrl")),
-      );
-      if (!["https:", "http:"].includes(target.protocol)) throw new Error("Expected a web URL");
-      target.searchParams.set("session", sessionId);
-      await vscode.env.openExternal(vscode.Uri.parse(target.toString()));
+      await openWorkspace(sessionId);
     }),
+    vscode.commands.registerCommand("scrapyard.agentRecipes", chooseRecipe),
     vscode.commands.registerCommand("scrapyard.taskCenter", async () => {
       const client = await ensureConnected();
       const { tasks } = await client.taskCenter();

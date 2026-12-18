@@ -16,6 +16,7 @@ import {
   jsonRpcResponseSchema,
   organizeSessionRequestSchema,
   pluginInspectionRequestSchema,
+  recipeRequestSchema,
   reviseGoalsRequestSchema,
   type SideChatRequest,
   sessionMessageRequestSchema,
@@ -30,6 +31,7 @@ import type { ExternalCapabilityProvider } from "../plugins/core-plugins.js";
 import type { Services } from "../services.js";
 import { chatReplyText, isTranscriptEvent } from "../store/event-store.js";
 import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
+import { recipes } from "./recipes.js";
 import { SideChats } from "./side-chat.js";
 import { taskCenter } from "./task-center.js";
 import { projectUiNotification } from "./ui-projection.js";
@@ -272,6 +274,8 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       return { approved: true };
     }
     if (method === "workspace.tasks") return taskCenter(this.services);
+    if (method === "plugins.recipes")
+      return recipes(this.services, recipeRequestSchema.parse(params), "VSCODE");
     if (method === "plugins.inspect")
       return this.services.inspectPlugins(pluginInspectionRequestSchema.parse(params).objective);
     if (method === "session.catalog") {

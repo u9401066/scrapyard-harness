@@ -160,3 +160,13 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 ## Agent 組裝圖
 
 [桌面、深色與行動版圖解](agent-assembly.md)。`assembly.graph` 覆蓋未知元件、動態連線、角色與核准後更新，`assembly.compare` 覆蓋無寫入試算，`assembly.probe` 核對圖中離線搜尋資料。窄螢幕用雙欄清單和可返回的詳情。仍待補每個外掛的配對任務與逐個驗證員的獨立統計。
+
+## v0.35.0 專案配方
+
+[桌面與手機步驟](agent-builder.md)涵蓋從組裝圖選設定、分享至另一個對話、比較角色工具與確認。編輯和刪除在 Web 進行，VS Code 可直接開啟同對話的管理頁。尚無跨專案匯入。
+
+| 流程    | 回歸 ID 和驗收                                                                                                                              |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web     | `recipes.web` 核對取消、確認、刪除、窄螢幕和草稿。 `recipes.stale` 拒絕過期寫入。 `recipes.proxy` 檢查同源、對話與欄位。                    |
+| VS Code | `recipes.ide` 用模擬的 VS Code API 和真實 Harness WebSocket 載入從 HTTP 儲存的配方，取消不寫入，核准後同步。                                |
+| 伺服器  | `recipes.atomic` 注入寫入失敗、重啟並核對私有記憶設定。 `recipes.scope` 隔離專案，拒絕額外權限。 `recipes.catalog` 核對目錄更動與名稱限制。 |

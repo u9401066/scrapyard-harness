@@ -31,6 +31,9 @@ import {
   promptCatalogEntrySchema,
   type QueuedPrompt,
   queuedPromptSchema,
+  type RecipeRequest,
+  recipeBookSchema,
+  recipeRequestSchema,
   type Session,
   type SessionControlState,
   type SkillCatalogEntry,
@@ -421,6 +424,14 @@ export class ScrapyardRpcClient {
 
   registerMethod(method: string, handler: RpcMethodHandler): void {
     this.methods.set(method, handler);
+  }
+
+  async recipes(input: RecipeRequest) {
+    const book = recipeBookSchema.parse(
+      await this.call("plugins.recipes", recipeRequestSchema.parse(input)),
+    );
+    if (book.sessionId !== input.sessionId) throw new Error("配方與對話不符");
+    return book;
   }
 
   async inspectPlugins(objective: string) {

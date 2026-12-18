@@ -15,6 +15,25 @@ afterEach(async () => {
 function setup(fail = false, withMessages = false, external = false) {
 	const actions: Record<string, unknown>[] = [];
 	const reads: string[] = [];
+	const current = {
+		disabled: [] as string[],
+		profile: "balanced",
+		strategy: "inherit",
+		minimal: false,
+		editor: "auto",
+	};
+	const shelf = {
+		sessionId: id,
+		revision: "a".repeat(64),
+		catalog: "b".repeat(64),
+		current,
+		items: [] as { id: string; title: string; catalog: string; spec: typeof current }[],
+		controls: [{ name: "scrapyard-code-search", tools: ["code_search.search"] }],
+		roles: [
+			{ name: "coder", tools: ["code_search.search", "filesystem.read_file", "terminal.exec"] },
+		],
+		minimalTools: ["filesystem.read_file", "code_search.search"],
+	};
 	let policy = {
 		version: 0,
 		profile: "balanced",
@@ -34,6 +53,29 @@ function setup(fail = false, withMessages = false, external = false) {
 	);
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "workspace/recipes") {
+			const input = JSON.parse(String(init?.body));
+			if (input.action !== "list") {
+				actions.push(input);
+				if (input.revision !== shelf.revision) return Response.json({}, { status: 409 });
+				if (input.action === "save")
+					shelf.items = [
+						{
+							id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+							catalog: shelf.catalog,
+							title: input.title,
+							spec: input.spec,
+						},
+					];
+				if (input.action === "apply") {
+					shelf.current = shelf.items[0]!.spec;
+					plugin = !shelf.current.disabled.length;
+				}
+				if (input.action === "delete") shelf.items = [];
+				shelf.revision = (actions.length + 1).toString().repeat(64);
+			}
+			return Response.json(shelf);
+		}
 		if (path === "models") return Response.json({ data: [] });
 		if (path === "sessions?approvals=counts")
 			return Response.json([{ id, title: "修正登入", repoId: "api", updatedAt: Date.now() }]);
@@ -192,7 +234,7 @@ function setup(fail = false, withMessages = false, external = false) {
 		});
 	});
 	render(WorkspaceHost);
-	return { actions, reads };
+	return { actions, reads, shelf };
 }
 it("[settings.plugins] scopes tool access to one session, requires confirmation and preserves the draft", async () => {
 	await page.viewport(1120, 820);
@@ -384,4 +426,52 @@ it("[assembly.compare] takes the selected role and plugin to a read-only ablatio
 		.toBeChecked();
 	await expect.element(page.getByText("少了 0 項可用工具")).toBeVisible();
 	expect(actions).toHaveLength(0);
+});
+
+it("[recipes.web] saves a draft as a project recipe, confirms application, and removes the preset without changing the session", async () => {
+	await page.viewport(1300, 920);
+	const { actions, shelf } = setup();
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill("保留這段草稿");
+	await button("Agent 組裝圖").click();
+	await button("管理配方").click();
+	const toggle = page.getByRole("switch", { name: "程式碼搜尋", exact: true });
+	await toggle.click();
+	await page.getByRole("combobox", { name: "配方閱讀策略" }).selectOptions("adaptive");
+	await expect.element(page.getByText("3 → 2", { exact: true })).toBeVisible();
+	await page.getByRole("textbox", { name: "新配方名稱" }).fill("小型任務");
+	await button("儲存配方").click();
+	await button("套用至對話").click();
+	await button("取消").click();
+	expect(actions).toHaveLength(1);
+	expect(shelf.current.disabled).toEqual([]);
+	await button("套用至對話").click();
+	await button("確認套用").click();
+	await expect.element(page.getByText("已套用至目前對話。")).toBeVisible();
+	expect(shelf.current).toMatchObject({
+		strategy: "adaptive",
+		disabled: ["scrapyard-code-search"],
+	});
+	await page.viewport(390, 855);
+	await button("刪除配方").click();
+	await button("確認刪除").click();
+	await expect.element(page.getByText("已刪除配方，對話設定維持不變。")).toBeVisible();
+	expect(shelf.current.disabled).toHaveLength(1);
+	const panel = document.querySelector(".settings .scroll")!;
+	expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+	await button("關閉工作區設定").click();
+	await expect.element(draft).toHaveValue("保留這段草稿");
+});
+it("[recipes.stale] keeps an obsolete recipe draft from overwriting another client", async () => {
+	await page.viewport(1150, 900);
+	const { shelf } = setup();
+	await button("工作區設定").click();
+	await button("Agent 配方").click();
+	await page.getByRole("textbox", { name: "新配方名稱" }).fill("測試");
+	shelf.revision = "d".repeat(64);
+	await button("儲存配方").click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("重新讀取");
+	expect(shelf.items).toHaveLength(0);
+	await button("重新讀取配方").click();
+	await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
 });

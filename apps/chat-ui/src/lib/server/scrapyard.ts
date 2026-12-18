@@ -36,9 +36,17 @@ function targetQuery(url: URL) {
 		const section = url.searchParams.get("section");
 		if (
 			section &&
-			["plugins", "mcp", "skills", "hooks", "agents", "appearance", "assembly", "lab"].includes(
-				section,
-			)
+			[
+				"plugins",
+				"mcp",
+				"skills",
+				"hooks",
+				"agents",
+				"appearance",
+				"assembly",
+				"lab",
+				"recipes",
+			].includes(section)
 		)
 			query.set("section", section);
 	}

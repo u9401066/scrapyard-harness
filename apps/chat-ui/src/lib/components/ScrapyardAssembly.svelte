@@ -11,6 +11,7 @@
 	import Lock from "~icons/lucide/lock-keyhole";
 	import Arrow from "~icons/lucide/arrow-up-right";
 	import Search from "~icons/lucide/search";
+	import Adjust from "~icons/lucide/sliders-horizontal";
 	import Flask from "~icons/lucide/flask-conical";
 	import Back from "~icons/lucide/arrow-up";
 	let {
@@ -280,12 +281,15 @@
 				{data.agents.length} 個角色定義
 			</p>
 		</div>
-		<button
-			class="lab"
-			onclick={() =>
-				compare(agent?.name ?? "", selected?.control?.enabled ? selected.name : undefined)}
-			><Flask />移除試驗<Arrow /></button
-		>
+		<div class="actions">
+			<button class="lab" onclick={() => show("recipes")}><Adjust />管理配方</button>
+			<button
+				class="lab"
+				onclick={() =>
+					compare(agent?.name ?? "", selected?.control?.enabled ? selected.name : undefined)}
+				><Flask />移除試驗<Arrow /></button
+			>
+		</div>
 	</div>
 	{#if !data.assembly}<p role="alert">伺服器沒有提供組裝資料。</p>
 	{:else if !agent}<p>尚無可檢視的角色。</p>
@@ -468,6 +472,11 @@
 </div>
 
 <style>
+	.actions {
+		display: flex;
+		gap: 6px;
+		flex-wrap: wrap;
+	}
 	.builder {
 		container-type: inline-size;
 		color: var(--sy-text);

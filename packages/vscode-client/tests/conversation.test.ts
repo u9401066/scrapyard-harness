@@ -21,6 +21,7 @@ const host = vi.hoisted(() => ({
   registerTree: vi.fn(),
   quickPick: vi.fn(),
   info: vi.fn(),
+  warning: vi.fn(),
   input: vi.fn(),
   report: vi.fn(),
 }));
@@ -44,6 +45,7 @@ vi.mock("vscode", () => {
       createWebviewPanel: host.createPanel,
       showQuickPick: host.quickPick,
       showInformationMessage: host.info,
+      showWarningMessage: host.warning,
       registerUriHandler: disposable,
       showInputBox: host.input,
       createOutputChannel: () => ({
@@ -452,6 +454,53 @@ it("[plugins.ide] previews routed tools over WebSocket without creating a sessio
     expect(explorer).toContain("mcp.search_tools");
     expect(explorer).not.toContain("mcp.call");
     expect(app.services.engine.listSessions()).toHaveLength(0);
+  } finally {
+    for (const s of subscriptions) s?.dispose();
+    deactivate();
+    await app.close();
+    await f.cleanup();
+  }
+});
+
+it("[recipes.ide] reads a Web preset over the real socket and applies only after native confirmation to the attached session", async () => {
+  const f = await fixtureWorkspace(),
+    app = createApp(f.settings, new FakePlanningModel());
+  const subscriptions: { dispose(): void }[] = [];
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { id: sessionId } = await app.services.engine.createSession("demo");
+    const post = async (payload: object) =>
+      (
+        await app.inject({
+          method: "POST",
+          url: "/v1/workspace/recipes",
+          payload: { sessionId, ...payload },
+        })
+      ).json();
+    const book = await post({ action: "list" });
+    const spec = { ...book.current, disabled: ["scrapyard-code-search"], strategy: "brief" };
+    await post({ action: "save", title: "審查版", revision: book.revision, spec });
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update: vi.fn() },
+    } as unknown as ExtensionContext);
+    await host.commands.get("scrapyard.attachSession")?.(sessionId);
+    const pick = host.commands.get("scrapyard.agentRecipes")!;
+    const select = () =>
+      host.quickPick.mockImplementationOnce(async (items) =>
+        items.find((i: { label: string }) => i.label === "審查版"),
+      );
+    select();
+    host.warning.mockResolvedValueOnce(undefined);
+    await pick();
+    expect((await post({ action: "list" })).current).toEqual(book.current);
+    expect(host.warning.mock.calls.at(-1)?.[1].detail).toContain("停用 scrapyard-code-search");
+    select();
+    host.warning.mockResolvedValueOnce("套用配方");
+    await pick();
+    expect((await post({ action: "list" })).current).toEqual(spec);
   } finally {
     for (const s of subscriptions) s?.dispose();
     deactivate();

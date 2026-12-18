@@ -2,7 +2,7 @@
   "name": "@scrapyard/vscode-client",
   "displayName": "Scrapyard Harness",
   "description": "Native VS Code node for scrapyard-harness sessions",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "license": "Apache-2.0",
   "publisher": "scrapyard",
@@ -16,6 +16,7 @@
     "onCommand:scrapyard.attachSession",
     "onCommand:scrapyard.taskCenter",
     "onCommand:scrapyard.inspectPlugins",
+    "onCommand:scrapyard.agentRecipes",
     "onCommand:scrapyard.openSideChat",
     "onCommand:scrapyard.createSession",
     "onCommand:scrapyard.planSession",
@@ -52,6 +53,11 @@
       {
         "command": "scrapyard.askSideChat",
         "title": "在側邊對話中提問 (Ask in Side Chat)"
+      },
+      {
+        "command": "scrapyard.agentRecipes",
+        "title": "Scrapyard: Agent Recipes (比較與套用 Agent 配方)",
+        "icon": "$(layers)"
       },
       {
         "command": "scrapyard.inspectPlugins",
@@ -340,6 +346,11 @@
           "group": "navigation@1"
         },
         {
+          "command": "scrapyard.agentRecipes",
+          "when": "view == scrapyard.chat && scrapyard.hasConversation",
+          "group": "navigation@3"
+        },
+        {
           "command": "scrapyard.openWebWorkspace",
           "when": "view == scrapyard.chat && scrapyard.hasConversation",
           "group": "navigation@2"
@@ -371,8 +382,8 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@scrapyard/client": "0.34.0",
-    "@scrapyard/protocol": "0.34.0",
+    "@scrapyard/client": "0.35.0",
+    "@scrapyard/protocol": "0.35.0",
     "ws": "^8.18.3"
   },
   "devDependencies": {

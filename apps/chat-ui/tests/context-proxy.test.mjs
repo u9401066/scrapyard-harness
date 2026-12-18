@@ -73,3 +73,53 @@ test("[context.proxy] exposes only validated statistics and scoped compact recei
 	await assert.rejects(POST(request("compact", "POST", "https://other.test")), { status: 403 });
 	assert.equal(mock.mock.callCount(), calls);
 });
+
+test("[recipes.proxy] requires the same origin and returns only the requested recipe book", async (t) => {
+	const book = {
+		sessionId,
+		revision: "a".repeat(64),
+		catalog: "b".repeat(64),
+		items: [],
+		controls: [],
+		roles: [],
+		minimalTools: [],
+		current: {
+			disabled: [],
+			strategy: "inherit",
+			profile: "balanced",
+			editor: "auto",
+			minimal: false,
+		},
+	};
+	let backend = Response.json(book);
+	const proxy = (origin = "https://ui.test") => {
+		const req = request("", "POST", origin);
+		req.params.resource = "workspace/recipes";
+		req.url = new URL("/workspaces/api/workspace/recipes", req.url);
+		req.request = new Request(req.url, {
+			method: "POST",
+			headers: { origin },
+			body: JSON.stringify({ sessionId, action: "list" }),
+		});
+		return POST(req);
+	};
+	const mock = t.mock.method(globalThis, "fetch", async () => backend);
+	await assert.rejects(proxy("https://other.test"), { status: 403 });
+	assert.equal(mock.mock.callCount(), 0);
+	const response = await proxy();
+	assert.match(response.headers.get("cache-control"), /private, no-store/);
+	assert.deepEqual(await response.json(), book);
+	for (const invalid of [
+		{ ...book, privateText: "PRIVATE" },
+		{ ...book, sessionId: crypto.randomUUID() },
+	]) {
+		backend = Response.json(invalid);
+		const denied = await proxy();
+		assert.equal(denied.status, 502);
+		assert.doesNotMatch(await denied.text(), /PRIVATE/);
+	}
+	backend = Response.json({ error: "PRIVATE" }, { status: 409 });
+	const conflict = await proxy();
+	assert.equal(conflict.status, 409);
+	assert.doesNotMatch(await conflict.text(), /PRIVATE/);
+});

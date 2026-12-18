@@ -24,6 +24,10 @@ web_client:
     roles: 已配對的網頁使用者、Web adapter、Harness 伺服器
     permissions: 裝置授權限於 Web 操作，撤銷後拒絕存取，工作區執行仍需伺服器核准
   capabilities:
+    hf.recipes:
+      upstream: 導覽與工作區設定，Scrapyard 自建配方介面
+      retained: 編輯、另存、比較、確認後套用，窄螢幕可刪除且保留對話設定，過期時拒絕寫入
+      tests: [recipes.web, recipes.stale, recipes.atomic, recipes.scope]
     hf.assembly:
       upstream: 工作區導覽與設定延伸，組裝圖是本地可互動元件
       retained: 配對後直接開圖，選擇角色與任務，區別宣告、路由和實際回傳。切換需確認，試算不改授權
@@ -172,6 +176,32 @@ runtime_dependencies:
         acceptance: 同模型同任務比較原始與壓縮資料的有效值、完成率和實測輸入 token
 
 references:
+  - name: goose recipes
+    repository: https://github.com/aaif-goose/goose
+    revision: a01ae3bfea981d41203661bf0b06c0e9440e2ad5
+    documentation: https://goose-docs.ai/docs/guides/recipes/session-recipes/
+    license: Apache-2.0
+    source_policy: reference-only
+    extraction_scope: [用具名配方重複選取擴展與設定，獨立實作]
+    current_adaptation:
+      - packages/server/src/http/recipes.ts
+      - packages/protocol/src/recipes.ts
+      - apps/chat-ui/src/lib/components/ScrapyardRecipes.svelte
+      - packages/vscode-client/src/extension.ts
+    contract:
+      input: 已授權的專案對話、版本、可調外掛、閱讀與編輯偏好、核准動作
+      output: 同一專案的具名快照與角色差異，套用後留下不可變事件
+      roles: 配對網頁、VS Code 客戶端與 Harness 伺服器
+      permissions: 只允許原有可調工具，不接受提示、金鑰、MCP 指令、額外權限或異專案快照
+    capabilities:
+      goose.presets:
+        upstream: 將擴展選擇保存成可重用設定
+        retained: Web 建立及另存，兩端共用角色差異和確認，拒絕過期目錄，寫入失敗全部回復
+        tests: [recipes.atomic, recipes.catalog, recipes.scope, recipes.ide, recipes.web, recipes.stale]
+    gaps:
+      goose.exchange:
+        difference: 尚未提供跨專案的可攜配方匯入。刻意排除可執行指令及自動啟動
+        acceptance: 受限資料格式能預覽差異、拒絕越權欄位並要求重新確認，跨專案不帶入私有內容
   - name: Aider
     repository: https://github.com/Aider-AI/aider
     revision: 5dc9490bb35f9729ef2c95d00a19ccd30c26339c

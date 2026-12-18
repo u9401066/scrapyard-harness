@@ -8,7 +8,9 @@
 	import Appearance from "~icons/lucide/monitor";
 	import Flask from "~icons/lucide/flask-conical";
 	import Blocks from "~icons/lucide/blocks";
+	import Recipes from "~icons/lucide/sliders-horizontal";
 	const pages = [
+		{ id: "recipes", label: "Agent 配方", icon: Recipes },
 		{ id: "assembly", label: "組裝圖", icon: Blocks },
 		{ id: "lab", label: "實驗室", icon: Flask },
 		{ id: "plugins", label: "外掛", icon: Puzzle },
@@ -38,6 +40,7 @@
 	import Alert from "~icons/lucide/triangle-alert";
 	import Check from "~icons/lucide/check-circle-2";
 	import ScrapyardAppearance from "./ScrapyardAppearance.svelte";
+	import ScrapyardRecipes from "./ScrapyardRecipes.svelte";
 	import ScrapyardAssembly from "./ScrapyardAssembly.svelte";
 	import ScrapyardLab from "./ScrapyardLab.svelte";
 	import IntegrationList from "./IntegrationList.svelte";
@@ -84,6 +87,7 @@
 	const current = $derived(pages.find((p) => p.id === section)!);
 	const endpoint = "workspace/integrations";
 	const description = $derived({
+		recipes: "保存專案共用的外掛與上下文設定。",
 		assembly: "依角色查看核心、檢查與外掛的連接方式。",
 		lab: "比較移除外掛前後的工具，或調整這個對話的上下文策略。",
 		plugins:
@@ -98,7 +102,8 @@
 		appearance: "調整這個瀏覽器中的工作區與訊息顯示方式。",
 	});
 	let comparison = $state<{ agent: string; name?: string }>();
-	let generation = 0;
+	let generation = 0,
+		recipeReload = $state(0);
 	async function request(action?: IntegrationAction) {
 		if (saving) return;
 		const n = ++generation;
@@ -161,7 +166,8 @@
 		scope = value;
 		filter = objective = "";
 		scroll.scrollTop = 0;
-		void request();
+		data = undefined;
+		if (section !== "recipes") void request();
 	}
 	async function show(
 		next: SettingsSection,
@@ -175,7 +181,13 @@
 		onsection(next);
 		await tick();
 		scroll.scrollTop = 0;
-		if (next !== "appearance" && !data && !loading) void request();
+		if (next === "recipes") {
+			generation++;
+			data = undefined;
+			loading = false;
+			applied = "";
+		}
+		if (next !== "recipes" && next !== "appearance" && !data && !loading) void request();
 		dialog
 			.querySelector("nav [aria-current=page]")
 			?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -208,7 +220,7 @@
 	}
 	onMount(() => {
 		dialog.showModal();
-		if (section !== "appearance") void request();
+		if (section !== "appearance" && section !== "recipes") void request();
 		dialog
 			.querySelector("nav [aria-current=page]")
 			?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -220,7 +232,7 @@
 
 <dialog
 	class="settings"
-	class:wide={section === "assembly"}
+	class:wide={section === "assembly" || section === "recipes"}
 	bind:this={dialog}
 	data-sy-shell
 	aria-labelledby="settings-title"
@@ -248,7 +260,7 @@
 					aria-label={item.label}
 				>
 					<item.icon /><span>{item.label}</span>
-					{#if data && item.id !== "appearance" && item.id !== "lab" && item.id !== "assembly"}<small
+					{#if data && item.id !== "appearance" && item.id !== "lab" && item.id !== "assembly" && item.id !== "recipes"}<small
 							aria-hidden="true">{data[item.id].length}</small
 						>{/if}
 				</button>
@@ -272,12 +284,12 @@
 						title="重新整理"
 						aria-label="重新整理設定"
 						disabled={loading || saving}
-						onclick={() => request()}><Refresh /></button
+						onclick={() => (section === "recipes" ? recipeReload++ : request())}><Refresh /></button
 					>
 				</div>
 			{/if}
 			<div class="scroll scrollbar-custom" bind:this={scroll} aria-busy={saving || loading}>
-				{#if section !== "assembly"}<div class="heading">
+				{#if section !== "assembly" && section !== "recipes"}<div class="heading">
 						<div>
 							<h3>{current.label}</h3>
 							{#if data || section === "appearance"}<p>{description[section]}</p>{/if}
@@ -294,7 +306,20 @@
 						{/if}
 					</div>
 				{/if}
-				{#if section === "appearance"}
+				{#if section === "recipes"}
+					{#key scope + ":" + recipeReload}
+						{#if sessionId && scopeName?.repoId}
+							<ScrapyardRecipes
+								{api}
+								{sessionId}
+								project={scopeName.repoId}
+								lock={(value) => (saving = value)}
+								openMap={() => show("assembly")}
+							/>
+						{:else}<h3>Agent 配方</h3>
+							<p>請在上方選擇已加入專案的對話。配方由同一專案共用，套用時只變更所選對話。</p>{/if}
+					{/key}
+				{:else if section === "appearance"}
 					<ScrapyardAppearance />
 				{:else}
 					{#if notice}<p class="ok" role="status"><Check />{notice}</p>{/if}
@@ -676,7 +701,7 @@
 		}
 		nav {
 			display: grid;
-			grid-template-columns: repeat(4, minmax(0, 1fr));
+			grid-template-columns: repeat(3, minmax(0, 1fr));
 			flex: none;
 			padding: 8px 12px;
 			border-right: none;
@@ -689,8 +714,8 @@
 			font-size: 13px;
 			width: auto;
 			flex: none;
-			min-height: 38px;
-			gap: 6px;
+			min-height: 34px;
+			gap: 5px;
 		}
 		nav button:last-child {
 			margin: 0;
