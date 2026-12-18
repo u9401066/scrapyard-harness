@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.45.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.45.0) · Web v0.42.0 · [VSIX v0.20.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.45.0/scrapyard-vscode-client-0.20.0.vsix)
+[Harness Server / Client v0.46.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.46.0) · Web v0.43.0 · [VSIX v0.21.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.46.0/scrapyard-vscode-client-0.21.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.46.0 · [多庫工作範圍與本機比對](https://github.com/u9401066/scrapyard-harness/blob/v0.46.0/docs/project-model.md)**　每庫可選擇僅供比對，並在 VS Code 直接對照本機檔案和 checkpoint。
 
 **v0.45.0 · [可重建的驗證環境](https://github.com/u9401066/scrapyard-harness/blob/v0.45.0/docs/project-model.md)**　工作項目可按儲存庫保存多版驗證設定與結果。已用內建範例在兩個全新斷網容器實測兩種流程。
 

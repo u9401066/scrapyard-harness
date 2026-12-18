@@ -976,6 +976,7 @@ references:
     source_policy: public-reference-only-no-copy
     extraction_scope: [跨專案工作狀態與人工處理順序, 隔離工作樹分派]
     current_adaptation:
+      - packages/vscode-client/src/local-bridge.ts
       - packages/protocol/src/work-board.ts
       - packages/server/src/http/work-board.ts
       - apps/chat-ui/src/lib/components/ScrapyardWorkBoard.svelte
@@ -1005,6 +1006,8 @@ references:
             hub.ide,
             work.identity,
             work.environment,
+            work.local,
+            work.access,
             work.ui,
           ]
       hub.planning:

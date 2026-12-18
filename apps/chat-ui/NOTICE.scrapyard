@@ -63,3 +63,4 @@ Scrapyard 0.43.1 and 0.44 modify ScrapyardOperations, ScrapyardTaskCenter,
 ScrapyardTaskForm, ScrapyardProjects, browser coverage and workspace routing.
 ScrapyardWorkBoard and the work item service are original implementations.
 Scrapyard 0.45 modifies ScrapyardWorkBoard and its tests. WorkEnvironment is a new local component.
+Scrapyard 0.46 modifies ScrapyardWorkBoard and its tests.

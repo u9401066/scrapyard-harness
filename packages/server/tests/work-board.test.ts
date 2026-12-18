@@ -121,3 +121,16 @@ it("[work.environment] keeps immutable recipes and receipts tied to exact member
   ]);
   expect(data.items[0].members[1].environments).toEqual([]);
 });
+it("[work.access] enforces reference membership for planning and execution", async () => {
+  const { id, item } = await seed();
+  const members = item.members.map((m, i) => ({ ...m, referenceOnly: i === 1 }));
+  await post({ ...item, members: members.slice(1) }, 409);
+  const a = await post({ ...item, members });
+  expect(a.items[0].members[1].referenceOnly).toBe(true);
+  await post(item, 409);
+  const member = { id, repoId: "web" };
+  await post({ ...member, action: "start", approved: true }, 409);
+  await post({ ...member, action: "environment", version: 0, recipe: "test", seconds: 60 }, 409);
+  await post({ ...member, action: "verify", version: 1, approved: true, downloads: false }, 409);
+  expect(app.services.store.listSessions()).toHaveLength(0);
+});

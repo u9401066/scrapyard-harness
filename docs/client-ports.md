@@ -183,3 +183,5 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 「任務中心 → 專案工作」支援持久專案、固定成員與驗收條件，逐庫送出和接手。Web `work.ui`，伺服器 `work.identity`。見[定義與操作](project-model.md)。
 
 - v0.45.0 工作項目可按儲存庫保存多版驗證設定與結果。已用內建範例在兩個全新斷網容器實測兩種流程。 [操作與限制](project-model.md)。
+
+- v0.46.0 每庫可選擇僅供比對，並在 VS Code 直接對照本機檔案和 checkpoint。 [操作與限制](project-model.md)。

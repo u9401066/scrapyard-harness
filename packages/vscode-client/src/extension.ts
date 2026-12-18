@@ -37,8 +37,8 @@ import {
 import * as vscode from "vscode";
 import { WebSocket } from "ws";
 import { type ChatLine, ChatView } from "./chat-view.js";
-
 import { connectionSuggestion, HarnessConnection, workspaceOrigin } from "./connection.js";
+import { localSnapshot } from "./local-bridge.js";
 import { SessionList } from "./session-list.js";
 import { SideChatPanels } from "./side-chat.js";
 
@@ -1211,53 +1211,8 @@ export function activate(context: vscode.ExtensionContext): void {
         approved: true,
       });
     }),
-    vscode.commands.registerCommand("scrapyard.reviewCheckpoint", async () => {
-      const client = requireSession(),
-        id = sessionId;
-      const items = await client.call("session.checkpoints", { sessionId: id });
-      if (!Array.isArray(items) || !items.length) {
-        vscode.window.setStatusBarMessage("目前沒有 checkpoint", 3500);
-        return;
-      }
-      const cp = await vscode.window.showQuickPick(
-        items.toReversed().map((c) => ({
-          label: String(c.label),
-          description: String(c.sha).slice(0, 8),
-          sha: String(c.sha),
-        })),
-        { title: "選擇 checkpoint" },
-      );
-      if (!cp || sessionId !== id) return;
-      const list = await client.call("session.review", { sessionId: id, sha: cp.sha });
-      if (!isRecord(list) || !Array.isArray(list.files)) throw new Error("無法讀取檔案清單");
-      if (!list.files.length) {
-        vscode.window.setStatusBarMessage("這個 checkpoint 沒有檔案變更", 3500);
-        return;
-      }
-      const file = await vscode.window.showQuickPick(list.files.map(String), {
-        title: "選擇要比較的檔案",
-      });
-      if (!file || sessionId !== id) return;
-      const docs = checkpointDocumentsSchema.parse(
-        await client.call("session.review", { sessionId: id, sha: cp.sha, file }),
-      );
-      if (sessionId !== id) return;
-      const uri = (side: string) =>
-        vscode.Uri.from({
-          scheme: "scrapyard-base",
-          path: "/checkpoint/" + id + "/" + cp.sha + "/" + side + "/" + file,
-        });
-      const before = uri("before"),
-        after = uri("after");
-      baseDocuments.set(before.path, docs.before);
-      baseDocuments.set(after.path, docs.after);
-      await vscode.commands.executeCommand(
-        "vscode.diff",
-        before,
-        after,
-        file + " · " + cp.description,
-      );
-    }),
+    vscode.commands.registerCommand("scrapyard.reviewCheckpoint", () => reviewCheckpoint(false)),
+    vscode.commands.registerCommand("scrapyard.compareLocal", () => reviewCheckpoint(true)),
     vscode.commands.registerCommand("scrapyard.restoreCheckpoint", async () => {
       const checkpointSha = await vscode.window.showInputBox({
         title: "Restore Scrapyard checkpoint",
@@ -1274,6 +1229,71 @@ export function activate(context: vscode.ExtensionContext): void {
       provideTextDocumentContent: (uri) => baseDocuments.get(uri.path) ?? "",
     }),
   );
+  async function reviewCheckpoint(local: boolean) {
+    if (local && !vscode.workspace.isTrusted) throw new Error("請先信任這個工作區。");
+
+    const client = requireSession(),
+      id = sessionId;
+    const items = await client.call("session.checkpoints", { sessionId: id });
+    if (!Array.isArray(items) || !items.length) {
+      vscode.window.setStatusBarMessage("目前沒有 checkpoint", 3500);
+      return;
+    }
+    const cp = await vscode.window.showQuickPick(
+      items.toReversed().map((c) => ({
+        label: String(c.label),
+        description: String(c.sha).slice(0, 8),
+        sha: String(c.sha),
+      })),
+      { title: "選擇 checkpoint" },
+    );
+    if (!cp || sessionId !== id) return;
+    const list = await client.call("session.review", { sessionId: id, sha: cp.sha });
+    if (!isRecord(list) || !Array.isArray(list.files)) throw new Error("無法讀取檔案清單");
+    if (!list.files.length) {
+      vscode.window.setStatusBarMessage("這個 checkpoint 沒有檔案變更", 3500);
+      return;
+    }
+    const file = await vscode.window.showQuickPick(list.files.map(String), {
+      title: "選擇要比較的檔案",
+    });
+    if (!file || sessionId !== id) return;
+    const docs = checkpointDocumentsSchema.parse(
+      await client.call("session.review", { sessionId: id, sha: cp.sha, file }),
+    );
+    if (sessionId !== id) return;
+    const uri = (side: string) =>
+      vscode.Uri.from({
+        scheme: "scrapyard-base",
+        path: "/checkpoint/" + id + "/" + cp.sha + "/" + side + "/" + file,
+      });
+
+    let left = docs.before;
+    if (local) {
+      const folder = await vscode.window.showWorkspaceFolderPick({
+        placeHolder: "選擇本機資料夾以比對已儲存的 " + file,
+      });
+      if (!folder || sessionId !== id) return;
+      if (!vscode.workspace.isTrusted || folder.uri.scheme !== "file")
+        throw new Error("僅支援已信任的檔案工作區。");
+      try {
+        left = await localSnapshot(folder.uri.fsPath, file);
+      } catch {
+        throw new Error("無法比對本機檔案，請選擇同一路徑且不超過 512 KiB 的一般文字檔。");
+      }
+    }
+    if (sessionId !== id) return;
+    const before = uri(local ? "local-" + randomUUID() : "before"),
+      after = uri("after");
+    baseDocuments.set(before.path, left);
+    baseDocuments.set(after.path, docs.after);
+    await vscode.commands.executeCommand(
+      "vscode.diff",
+      before,
+      after,
+      file + (local ? " · 本機磁碟 ↔ " : " · ") + cp.description,
+    );
+  }
   async function restoreConversation() {
     if (!vscode.workspace.isTrusted) return;
     const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;

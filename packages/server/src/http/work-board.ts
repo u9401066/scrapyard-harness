@@ -27,6 +27,8 @@ export function registerWorkBoard(
 ) {
   const db = services.store.database;
   const environments = new WorkEnvironments(db, services, dataDir, checking);
+  const referenceOnly = (item: string, repo: string) =>
+    !!db.prepare("SELECT 1 FROM work_references WHERE item_id=? AND repo_id=?").get(item, repo);
   const readProjects = () =>
     db
       .prepare("SELECT id,name,members FROM work_projects ORDER BY rowid DESC")
@@ -49,7 +51,11 @@ export function registerWorkBoard(
     for (const { item_id, ...row } of links) {
       const key = String(item_id);
       const values = grouped.get(key) ?? [];
-      values.push({ ...row, environments: environments.list(key, String(row.repoId)) });
+      values.push({
+        ...row,
+        referenceOnly: referenceOnly(key, String(row.repoId)),
+        environments: environments.list(key, String(row.repoId)),
+      });
       grouped.set(key, values);
     }
     return workBoardSchema.parse({
@@ -59,6 +65,8 @@ export function registerWorkBoard(
   }
   async function change(input: WorkRequest) {
     if (input.action === "read") return;
+    if ("repoId" in input && referenceOnly(input.id, input.repoId))
+      conflict("這個儲存庫僅供比對，不能在此工作執行。");
     if (input.action === "environment" || input.action === "verify") return environments.run(input);
     if (input.action === "project") {
       const existing = readProjects().find((p) => p.id === input.id);
@@ -90,6 +98,7 @@ export function registerWorkBoard(
             (m, i) =>
               m.repoId !== current.members[i]?.repoId ||
               m.base !== current.members[i]?.base ||
+              !!m.referenceOnly !== current.members[i]?.referenceOnly ||
               m.sha !== current.members[i]?.sha,
           )
         )
@@ -99,7 +108,8 @@ export function registerWorkBoard(
       const project = readProjects().find((p) => p.id === projectId);
       if (!project || members.some((m) => !project.repoIds.includes(m.repoId)))
         conflict("只能加入專案內的儲存庫。");
-      for (const m of members) await validate(m);
+      if (members.every((m) => m.referenceOnly)) conflict("至少需要一個可規劃的儲存庫。");
+      for (const { sha, base, repoId } of members) await validate({ sha, base, repoId });
       db.exec("BEGIN IMMEDIATE");
       try {
         db.prepare(
@@ -108,7 +118,11 @@ export function registerWorkBoard(
         const insert = db.prepare(
           "INSERT INTO work_members(item_id,repo_id,base,sha,request_id) VALUES(?,?,?,?,?)",
         );
-        for (const m of members) insert.run(id, m.repoId, m.base, m.sha, randomUUID());
+        for (const m of members) {
+          insert.run(id, m.repoId, m.base, m.sha, randomUUID());
+          if (m.referenceOnly)
+            db.prepare("INSERT INTO work_references VALUES(?,?)").run(id, m.repoId);
+        }
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");

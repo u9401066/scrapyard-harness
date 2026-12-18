@@ -202,7 +202,9 @@ it("[work.ui] saves a multi-repository work item without submitting a plan", asy
 	await button("新增工作項目").click();
 	await page.getByLabelText("工作目標").fill("處理逾時");
 	await page.getByLabelText("驗收條件").fill("雙端通過");
+	await page.getByLabelText("web 僅供比對").click();
 	await button("儲存工作").click();
+	await expect.element(page.getByText("僅供比對", { exact: true })).toBeVisible();
 	await expect.element(page.getByText("處理逾時")).toBeVisible();
 	await expect.element(page.getByText(/驗收.*雙端通過/)).toBeVisible();
 	await expect.element(button("送出規劃").first()).toBeEnabled();

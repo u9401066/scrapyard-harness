@@ -19,6 +19,7 @@ export const smokeTests = [
   "packages/server/tests/workflow.test.ts",
   "packages/server/tests/rpc.test.ts",
   "packages/vscode-client/tests/sidebar.test.ts",
+  "packages/vscode-client/tests/local-bridge.test.ts",
 ];
 
 const webRules: [RegExp, string][] = [

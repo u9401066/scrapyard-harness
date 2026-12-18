@@ -10,7 +10,7 @@ export const workProjectSchema = z.strictObject({
 });
 const source = projectOpenSchema.pick({ repoId: true, base: true, sha: true });
 const sources = z
-  .array(source)
+  .array(source.extend({ referenceOnly: z.boolean().optional() }))
   .min(1)
   .max(20)
   .refine((a) => new Set(a.map((x) => x.repoId)).size === a.length);
@@ -27,6 +27,7 @@ export const workEnvironmentSchema = z.strictObject({
 });
 export type WorkEnvironment = z.infer<typeof workEnvironmentSchema>;
 const member = source.extend({
+  referenceOnly: z.boolean(),
   sessionId: id.nullable(),
   environments: z.array(workEnvironmentSchema),
 });

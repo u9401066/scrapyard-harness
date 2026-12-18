@@ -29,6 +29,7 @@
 		acceptance = $state(""),
 		editing = $state(false),
 		adding = $state(false),
+		refs = $state<string[]>([]),
 		selected = $state<string[]>([]);
 	let draftId = crypto.randomUUID();
 	let project = $derived(data?.projects.find((p) => p.id === projectId));
@@ -38,6 +39,7 @@
 		adding = false;
 		objective = acceptance = name = "";
 		selected = [];
+		refs = [];
 		draftId = crypto.randomUUID();
 	}
 	function head(repoId: string) {
@@ -120,6 +122,14 @@
 						disabled={!head(repo) || (selected.length >= 20 && !selected.includes(repo))}
 					/><span>{repo}</span><code>{head(repo)?.slice(0, 8) ?? "無版本"}</code></label
 				>
+				{#if !editing && selected.includes(repo)}<label class="role"
+						><input
+							type="checkbox"
+							aria-label={repo + " 僅供比對"}
+							bind:group={refs}
+							value={repo}
+						/> 僅供比對，不執行</label
+					>{/if}
 			{:else}<small>請先在專案管理加入儲存庫。</small>{/each}
 			<small>儲存時不呼叫模型。每個儲存庫都需分別送出規劃和核准。</small>
 			<div class="row">
@@ -127,7 +137,9 @@
 					class="primary"
 					disabled={!selected.length ||
 						selected.some((id) => !head(id)) ||
-						(editing ? !name.trim() : !objective.trim() || !acceptance.trim())}
+						(editing
+							? !name.trim()
+							: !objective.trim() || !acceptance.trim() || selected.every((s) => refs.includes(s)))}
 					onclick={() =>
 						send(
 							editing
@@ -140,6 +152,7 @@
 										acceptance,
 										members: selected.map((repoId) => ({
 											repoId,
+											referenceOnly: refs.includes(repoId),
 											base: "head",
 											sha: head(repoId)!,
 										})),
@@ -168,20 +181,26 @@
 					{@const task = tasks.find((t) => t.id === member.sessionId)}
 					<div class="member">
 						<Branch /><span>{member.repoId}</span><code>{member.sha.slice(0, 8)}</code>
-						{#if member.sessionId}
+						{#if head(member.repoId) !== member.sha}<small>來源已變動或無法讀取</small>{/if}
+						{#if member.referenceOnly}<small>僅供比對</small>{:else if member.sessionId}
 							{#if task}<small
 									>{workflowState(task.state).label} · {task.done}/{task.total} 步</small
 								>{/if}
 							<button disabled={busy} onclick={() => visit(member.sessionId!, "chat")}
 								>開啟對話</button
 							>
+							<button disabled={busy} onclick={() => visit(member.sessionId!, "board")}>流程</button
+							>
+							<button disabled={busy} onclick={() => visit(member.sessionId!, "changes")}
+								>差異</button
+							>
 						{:else}<button
-								disabled={busy}
+								disabled={busy || head(member.repoId) !== member.sha}
 								onclick={() =>
 									send({ action: "start", id: item.id, repoId: member.repoId, approved: true })}
 								>送出規劃</button
 							>{/if}
-						<WorkEnvironment id={item.id} {member} {busy} {send} />
+						{#if !member.referenceOnly}<WorkEnvironment id={item.id} {member} {busy} {send} />{/if}
 					</div>
 				{/each}
 			</article>
@@ -226,6 +245,12 @@
 	select {
 		flex: 1;
 		max-width: 380px;
+	}
+	.role {
+		display: flex;
+		align-items: center;
+		font-size: 13px;
+		margin-left: 24px;
 	}
 	label {
 		display: grid;
