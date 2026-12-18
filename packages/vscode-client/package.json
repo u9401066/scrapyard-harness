@@ -2,7 +2,7 @@
   "name": "@scrapyard/vscode-client",
   "displayName": "Scrapyard Harness",
   "description": "Native VS Code node for scrapyard-harness sessions",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "private": true,
   "license": "Apache-2.0",
   "publisher": "scrapyard",

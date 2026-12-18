@@ -2,6 +2,23 @@
 import { error, type RequestEvent, redirect } from "@sveltejs/kit";
 
 const origin = process.env.SCRAPYARD_URL || "http://127.0.0.1:8080";
+
+// Only this explicitly published address may cross the pairing boundary.
+export function publicIdeUrl(value: string | undefined): string | null {
+	if (!value || !URL.canParse(value)) return null;
+	const url = new URL(value);
+	const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+	if (
+		(url.protocol !== "wss:" && !(loopback && url.protocol === "ws:")) ||
+		url.pathname !== "/v1/ws" ||
+		url.username ||
+		url.password ||
+		url.search ||
+		url.hash
+	)
+		return null;
+	return url.origin + "/v1/ws";
+}
 const cookie = "scrapyard_access";
 const pairCookie = "scrapyard_pair";
 const devicePattern = /^sydw_[A-Za-z0-9_-]{43}$/;

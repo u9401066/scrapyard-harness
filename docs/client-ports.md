@@ -16,7 +16,13 @@
 | [Orca 行內審查](https://orca.dev/docs/review/annotate-ai-diff)                                                                                                    | 同一份差異可選連續多行，切換檔案後回到草稿。可勾選同一 checkpoint 中不同檔案的評論，一次傳給目前對話的 agent | `review.ranges`、`review.batch`                      |
 | Harness 指示長度與失敗處理                                                                                                                                        | 顯示超過上限的字元數，阻擋送出。失敗時保留選取。其他人新加的評論須另行勾選                                   | `review.limit`、`review.batch`                       |
 
+## 首次連線
+
+[配對前的安裝流程](connect.md) 由 `connect.web` 驗證下載位置、來源、一般版與 Insiders 的連結和複製網址。`connect.link` 拒絕夾帶權杖或其他參數的連結，使用者取消確認時保留原設定。`connect.tls` 以臨時憑證和實際 WSS 檢查指紋確認、授權與重新連線。`connect.ide` 確認共用入口開啟正確的 Web 網址。
+
 ## 專案管理
+
+`environment.save` 與 `environment.plan` 驗證固定版本、切換基準、選擇性帶入各庫建置步驟。`environment.pins` 在伺服器重啟與版本變動後驗證儲存內容和過期請求。
 
 在 HF 對話輸入區旁開啟 [Scrapyard 專案管理](project-workspaces.md)。原有加入專案按鈕保留。新增的能力由 Harness 伺服器與 Web adapter 提供。
 

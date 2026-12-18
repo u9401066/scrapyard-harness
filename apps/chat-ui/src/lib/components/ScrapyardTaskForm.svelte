@@ -21,6 +21,7 @@
 		target = $state(""),
 		objective = $state(""),
 		base = $state<"head" | "upstream">("head");
+	let includeSetup = $state(false);
 	let loading = $state(false),
 		problem = $state("");
 	type Attempt = { input: TaskSubmission; id?: string; error?: string };
@@ -33,13 +34,19 @@
 		repos.map((repoId) => {
 			const p = catalog?.projects.find((p) => p.repoId === repoId);
 			const remote = selectedBase === "upstream";
+			const sha = remote ? p?.remoteHead : p?.head;
+			const pin = group?.pins?.find((item) => item.repoId === repoId);
+			const setup = remote ? p?.remoteSetup : p?.setup;
 			return {
 				repoId,
-				sha: remote ? p?.remoteHead : p?.head,
+				sha,
+				setup: setup ?? [],
 				branch: remote ? p?.upstream : p?.branch,
 				error: !p
 					? "找不到專案"
-					: p.error || (remote && p.lastSync?.ok === false ? "上次抓取失敗" : ""),
+					: pin && pin.sha !== sha
+						? "環境範本固定 " + pin.sha.slice(0, 8) + "，版本已變更。請在專案管理核對並重新儲存。"
+						: p.error || (remote && p.lastSync?.ok === false ? "上次抓取失敗" : ""),
 			};
 		})
 	);
@@ -62,8 +69,23 @@
 		}
 	}
 	onMount(() => void scan());
+	function objectiveFor(steps: string[]) {
+		const text = objective.trim();
+		return includeSetup && steps.length
+			? [
+					text,
+					"請將以下偵測到的建置與驗證步驟納入計畫，先核對依賴與權限，等待核准再執行。",
+					...steps,
+				].join("\n")
+			: text;
+	}
+	let tooLong = $derived(preview.some((p) => objectiveFor(p.setup).length > 4000));
 	const valid = $derived(
-		!loading && !!objective.trim() && preview.length > 0 && preview.every((p) => p.sha && !p.error)
+		!loading &&
+			!tooLong &&
+			!!objective.trim() &&
+			preview.length > 0 &&
+			preview.every((p) => p.sha && !p.error)
 	);
 	async function submit() {
 		if (!valid || busy) return;
@@ -74,7 +96,8 @@
 					repoId: p.repoId,
 					sha: p.sha!,
 					base: selectedBase,
-					objective: objective.trim(),
+					objective: objectiveFor(p.setup),
+					...(group?.pins ? { template: { id: group.id, version: group.version } } : {}),
 				},
 			}));
 		busy = true;
@@ -106,10 +129,15 @@
 		<div class="options">
 			<label
 				>專案或群組
-				<select aria-label="專案或群組" bind:value={target} disabled={!!attempts.length}>
+				<select
+					aria-label="專案或群組"
+					bind:value={target}
+					onchange={() => (includeSetup = false)}
+					disabled={!!attempts.length}
+				>
 					{#if catalog.groups.length}<optgroup label="專案群組"
 							>{#each catalog.groups as g}<option value={"g:" + g.id}
-									>{g.name} · {g.repoIds.length} 個專案</option
+									>{g.name} · {g.repoIds.length} 個專案{g.pins ? " · 已固定" : ""}</option
 								>{/each}</optgroup
 						>{/if}
 					<optgroup label="儲存庫"
@@ -121,12 +149,16 @@
 			<label
 				>基準版本
 				{#if group}<span>{group.base === "head" ? "本機 HEAD" : "已抓取的上游"} · 群組設定</span>
-				{:else}<select bind:value={base} disabled={!!attempts.length}
+				{:else}<select
+						bind:value={base}
+						onchange={() => (includeSetup = false)}
+						disabled={!!attempts.length}
 						><option value="head">本機 HEAD</option><option value="upstream">已抓取的上游</option
 						></select
 					>{/if}
 			</label>
 		</div>
+		{#if group?.pins}<p>已固定環境範本 · 第 {group.version} 版</p>{/if}
 		<ul>
 			{#each preview as p, i}
 				{@const item = attempts[i]}
@@ -136,6 +168,7 @@
 							>{p.sha?.slice(0, 8)}</code
 						>
 					</div>
+					{#if p.setup.length}<p class="commands">{p.setup.join(" → ")}</p>{/if}
 					{#if p.error || !p.sha}<p role="alert">
 							{p.error || "沒有可用的版本，請先在專案管理同步。"}
 						</p>
@@ -145,6 +178,16 @@
 				</li>
 			{/each}
 		</ul>
+		{#if preview.some((p) => p.setup.length)}
+			<label class="include"
+				><input
+					type="checkbox"
+					bind:checked={includeSetup}
+					disabled={!!attempts.length}
+				/>將各庫建置與驗證步驟加入規劃</label
+			>
+		{/if}
+		{#if tooLong}<p role="alert">加入步驟後超過 4,000 字，請縮短任務目標。</p>{/if}
 		<label
 			>任務目標
 			<textarea
@@ -192,6 +235,17 @@
 		gap: 8px;
 		font-weight: 600;
 		min-width: 0;
+	}
+	.include {
+		flex-direction: row;
+		align-items: center;
+		margin-block: 12px;
+		min-height: 36px;
+		font-weight: 400;
+	}
+	.commands {
+		font-family: monospace;
+		font-size: 13px;
 	}
 	label span,
 	select,

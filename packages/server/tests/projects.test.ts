@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { execa } from "execa";
@@ -216,4 +217,40 @@ it("retains failed sync evidence and blocks stale upstream worktrees until a suc
       .all("frontend")
       .map((row) => row.ok),
   ).toEqual([0, 1]);
+});
+
+it("[environment.pins] validates the whole group, persists locked revisions and rejects outdated templates before creating worktrees", async () => {
+  const repoId = "demo",
+    sha = await git(f.repoPath, "rev-parse", "HEAD");
+  const body = { name: "Pinned", base: "head", repoIds: [repoId], pins: [{ repoId, sha }] };
+  expect((await post("groups", { ...body, pins: [] })).statusCode).toBe(400);
+  expect((await post("groups", { ...body, pins: [{ repoId: "other", sha }] })).statusCode).toBe(
+    400,
+  );
+  expect(
+    (await post("groups", { ...body, pins: [{ repoId, sha: "0".repeat(40) }] })).statusCode,
+  ).toBe(409);
+  const saved = (await post("groups", body)).json();
+  expect(saved).toMatchObject(body);
+  await app.close();
+  app = createApp(f.settings, new FakePlanningModel());
+  expect((await catalog()).groups).toEqual([saved]);
+  const target = { repoId, sha, base: "head", template: { id: saved.id, version: saved.version } };
+  expect((await post("open", target)).statusCode).toBe(200);
+  const update = (await post("groups", { ...saved, name: "Revised" })).json();
+  expect((await post("open", target)).statusCode).toBe(409);
+  const dispatch = async (template: object) =>
+    app.inject({
+      url: "/v1/workspace/tasks",
+      method: "POST",
+      payload: { ...target, template, requestId: randomUUID(), objective: "Plan verification" },
+    });
+  expect((await dispatch(target.template)).statusCode).toBe(409);
+  const latest = { id: update.id, version: update.version };
+  expect((await dispatch(latest)).statusCode).toBe(202);
+  await git(f.repoPath, "commit", "--allow-empty", "-m", "advance");
+  const next = await git(f.repoPath, "rev-parse", "HEAD");
+  expect((await post("open", { ...target, template: latest, sha: next })).statusCode).toBe(409);
+  expect((await dispatch(latest)).statusCode).toBe(409);
+  expect(app.services.engine.listSessions()).toHaveLength(2);
 });

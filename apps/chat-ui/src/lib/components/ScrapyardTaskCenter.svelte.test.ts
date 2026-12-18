@@ -11,13 +11,25 @@ afterEach(async () => {
 	vi.unstubAllGlobals();
 	await page.viewport(...desktop);
 });
-function setup() {
+function setup(pinned = false) {
 	const submissions: Record<string, string>[] = [];
-	const groups = [{ id: "one", name: "商店", base: "upstream", repoIds: ["api", "web"] }];
+	const groups = [
+		{
+			id: "one",
+			name: "商店",
+			base: "upstream",
+			repoIds: ["api", "web"],
+			version: 2,
+			...(pinned
+				? { pins: ["api", "web"].map((repoId) => ({ repoId, sha: "b".repeat(40) })) }
+				: {}),
+		},
+	];
 	const projects = ["api", "web"].map((repoId) => ({
 		repoId,
 		head: "a".repeat(40),
 		remoteHead: "b".repeat(40),
+		remoteSetup: [repoId === "api" ? "npm ci" : "pnpm install --frozen-lockfile"],
 		branch: "main",
 		upstream: "origin/main",
 	}));
@@ -135,4 +147,29 @@ it("[hub.group] previews pinned group versions on mobile and retries only unackn
 	expect(submissions[0]!.requestId).not.toBe(submissions[1]!.requestId);
 	await button("關閉任務中心").click();
 	await expect.element(page.getByPlaceholder("輸入訊息…")).toHaveValue("保留這一行");
+});
+
+it("[environment.plan] uses the saved template and only adds each project's own build steps on request", async () => {
+	const { submissions } = setup(true);
+	await button("任務中心").click();
+	await button("新增任務").click();
+	const group = page.getByRole("combobox", { name: "專案或群組", exact: true });
+	await group.selectOptions("g:one");
+	const steps = page.getByLabelText("將各庫建置與驗證步驟加入規劃");
+	await steps.click();
+	await group.selectOptions("r:api");
+	await group.selectOptions("g:one");
+	await expect.element(steps).not.toBeChecked();
+	await steps.click();
+	await page.getByPlaceholder(/例如，找出登入/).fill("驗證建置");
+	await button("送出 2 筆規劃").click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("規劃工作已滿");
+	expect(submissions).toHaveLength(2);
+	expect(submissions[0]).toMatchObject({
+		template: { id: "one", version: 2 },
+		objective: expect.stringContaining("npm ci"),
+	});
+	expect(submissions[0]?.objective).not.toContain("pnpm");
+	expect(submissions[1]?.objective).toContain("pnpm install");
+	expect(submissions[1]?.objective).not.toContain("npm ci");
 });

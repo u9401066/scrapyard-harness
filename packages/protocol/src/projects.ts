@@ -24,12 +24,29 @@ const selection = {
     .max(20)
     .refine((ids) => new Set(ids).size === ids.length),
   base,
+  pins: z
+    .array(z.object({ repoId, sha: revision }).strict())
+    .min(1)
+    .max(20)
+    .optional(),
 };
-export const projectGroupSchema = z.object({ ...version, ...selection }).strict();
+function coversSelection({
+  repoIds,
+  pins,
+}: {
+  repoIds: string[];
+  pins?: { repoId: string }[] | undefined;
+}) {
+  return !pins || (pins.length === repoIds.length && pins.every((p, i) => p.repoId === repoIds[i]));
+}
+export const projectGroupSchema = z
+  .object({ ...version, ...selection })
+  .strict()
+  .refine(coversSelection);
 export type ProjectGroup = z.infer<typeof projectGroupSchema>;
 export const groupRequestSchema = z.union([
   projectGroupSchema,
-  z.object(selection).strict(),
+  z.object(selection).strict().refine(coversSelection),
   z.object({ ...version, remove: z.literal(true) }).strict(),
 ]);
 export const projectSyncSchema = z
@@ -43,7 +60,13 @@ export const projectSyncSchema = z
   })
   .strict();
 export const projectOpenSchema = z
-  .object({ repoId, base, sha: revision, sessionId: z.string().uuid().optional() })
+  .object({
+    repoId,
+    base,
+    sha: revision,
+    sessionId: z.string().uuid().optional(),
+    template: z.object(version).strict().optional(),
+  })
   .strict();
 export type ProjectOpen = z.infer<typeof projectOpenSchema>;
 export type ProjectSyncResult = { repoId: string; ok: boolean; message: string };

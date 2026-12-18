@@ -24,6 +24,11 @@ For a LAN listener, set both `SCRAPYARD_TLS_CERT` and `SCRAPYARD_TLS_KEY`
 to certificate and key file paths. Set `ORIGIN` to the browser-facing URL
 and advertise it with `SCRAPYARD_WEB_URL` on Harness.
 
+The pairing page and navigation link to the matching VSIX and repository.
+Set `SCRAPYARD_IDE_URL` to the public WSS endpoint ending in `/v1/ws` to
+enable the editor launch links. Keep credentials out of this address. See
+[installation, two-origin forwarding and HTTP 403 recovery](../../docs/connect.md).
+
 ## Project manager
 
 Use **專案管理** in the composer to check the Harness host, generate setup

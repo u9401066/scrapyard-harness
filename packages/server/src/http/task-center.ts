@@ -143,9 +143,9 @@ export function registerTaskCenter(
   }
   app.post(path, { schema: { body: taskSubmissionSchema } }, async (req, reply) => {
     const { requestId, repoId, base, sha, objective } = req.body;
-    const digest = createHash("sha256")
-      .update(JSON.stringify([repoId, base, sha, objective]))
-      .digest("hex");
+    const identity = [repoId, base, sha, objective];
+    if (req.body.template) identity.push(req.body.template.id, String(req.body.template.version));
+    const digest = createHash("sha256").update(JSON.stringify(identity)).digest("hex");
     const previous = services.store.database
       .prepare("SELECT session_id AS id,digest FROM workspace_submissions WHERE request_id=?")
       .get(requestId);

@@ -14,10 +14,14 @@ export const smokeTests = [
 ];
 
 const webRules: [RegExp, string][] = [
-  [/ScrapyardTask(Center|Form)|task-center/, "hub.web hub.group"],
+  [
+    /ScrapyardLinks|routes\/workspaces\/pair|routes\/\+layout.server|lib\/server\/scrapyard/,
+    "connect.web",
+  ],
+  [/ScrapyardTask(Center|Form)|task-center/, "hub.web hub.group environment.plan"],
   [
     /ScrapyardProjects|server\/src\/http\/projects|protocol\/src\/projects/,
-    "projects.manage projects.setup projects.plan",
+    "projects.manage projects.setup projects.plan environment.save environment.plan",
   ],
   [
     /PortFlows\.svelte\.test/,
@@ -26,9 +30,12 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "chat.live chat.drafts chat.retry catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group",
+    "chat.live chat.drafts chat.retry catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan",
   ],
-  [/Nav(Menu|ConversationItem)|MobileNav/, "catalog.pending chat.drafts mobile.shortcuts hub.web"],
+  [
+    /Nav(Menu|ConversationItem)|MobileNav/,
+    "catalog.pending chat.drafts mobile.shortcuts hub.web connect.web",
+  ],
   [/composerDrafts|ChatInput|ChatWindow/, "chat.drafts chat.delivery chat.retry chat.live"],
   [/workspace-updates/, "catalog.pending chat.drafts mobile.shortcuts board.retry hub.web"],
   [/Operations/, "board.retry chat.diagnostics mobile.shortcuts"],

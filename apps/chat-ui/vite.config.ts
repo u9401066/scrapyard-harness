@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import adapter from "@sveltejs/adapter-node";
@@ -8,6 +9,11 @@ import Icons from "unplugin-icons/vite";
 import { defineConfig } from "vitest/config";
 
 const require = createRequire(import.meta.url);
+const harness = require("../../package.json").version;
+const extension = require("../../packages/vscode-client/package.json").version;
+const vsixName = "scrapyard-vscode-client-" + extension + ".vsix";
+const bundled = existsSync(new URL("./static/downloads/" + vsixName, import.meta.url));
+const publicCert = existsSync(new URL("./static/downloads/scrapyard-https.crt", import.meta.url));
 
 export default defineConfig({
 	plugins: [
@@ -26,6 +32,10 @@ export default defineConfig({
 	],
 	define: {
 		"import.meta.env.VITE_SCRAPYARD_WORKSPACE": "true",
+		"import.meta.env.VITE_SCRAPYARD_RELEASE": JSON.stringify(harness),
+		"import.meta.env.VITE_SCRAPYARD_EXTENSION": JSON.stringify(extension),
+		"import.meta.env.VITE_SCRAPYARD_BUNDLED": JSON.stringify(bundled ? "yes" : "no"),
+		"import.meta.env.VITE_SCRAPYARD_PUBLIC_CERT": JSON.stringify(publicCert ? "yes" : "no"),
 		__ML_ASSISTANT_MODE__: "false",
 	},
 	// The sandboxed preview needs the UMD asset, even when npm hoists the package.

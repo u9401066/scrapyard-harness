@@ -20,6 +20,8 @@ The checkpoint review and pending-decision filters are Scrapyard implementations
 Scrapyard adds project groups, setup guidance, scoped Git fetch and isolated session launch to the workspace adapter.
 Scrapyard adds a task center to the navigation, including cross-project triage and isolated planning. These workflows were independently implemented.
 
+Scrapyard adds pre-pairing VSIX downloads, editor connections, pinned group revisions and per-repository planning steps.
+
 Selected mobile components and utilities are adapted from Orca.
 Upstream: https://github.com/stablyai/orca
 Base revision: 2ba765bc0ebedd4da8f090b03a5af4794e42ebc1

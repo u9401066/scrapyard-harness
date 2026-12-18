@@ -45,6 +45,7 @@
 	let tab = $state<"repos" | "environment" | "add">("repos");
 	let group = $state("");
 	let groupName = $state("");
+	let lockVersions = $state(false);
 	let base = $state<ProjectGroup["base"]>("head");
 	let busy = $state("");
 	let error = $state("");
@@ -90,9 +91,18 @@
 	let project = $derived(projects.find((p) => p.repoId === focus) ?? choices[0] ?? projects[0]);
 	let all = $derived(rows.filter((p) => p.head).map((p) => p.repoId));
 	let allChecked = $derived(all.length > 0 && all.every((id) => selected.includes(id)));
-	let canOpen = $derived(
+	let canPin = $derived(
 		selected.length > 0 && !missing.length && choices.every((p) => revision(p))
 	);
+	function drift(p: ProjectStatus) {
+		const saved = currentGroup;
+		if (!saved?.pins) return false;
+		return (
+			saved.base !== base || saved.pins.find((pin) => pin.repoId === p.repoId)?.sha !== revision(p)
+		);
+	}
+	let changed = $derived(choices.some(drift));
+	let canOpen = $derived(canPin && !changed);
 	let validSource = $derived(
 		/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/.test(source)
 	);
@@ -198,7 +208,15 @@
 				root + "/groups",
 				remove
 					? { ...key, remove: true }
-					: { ...key, name: groupName.trim(), repoIds: selected, base }
+					: {
+							...key,
+							name: groupName.trim(),
+							repoIds: selected,
+							base,
+							...(lockVersions
+								? { pins: choices.map((p) => ({ repoId: p.repoId, sha: revision(p) })) }
+								: {}),
+						}
 			);
 			group = "";
 			await scan();
@@ -249,6 +267,9 @@
 						repoId: p.repoId,
 						base,
 						sha: revision(p),
+						...(currentGroup?.pins
+							? { template: { id: currentGroup.id, version: currentGroup.version } }
+							: {}),
 						...(i === 0 && sid && !attached && !opened.length ? { sessionId: sid } : {}),
 					});
 					created.push({ repoId: p.repoId, id: response.id });
@@ -342,7 +363,7 @@
 				>
 					<option value="">自訂選取</option>
 					{#each catalog.groups as g (g.id)}<option value={g.id}
-							>{g.name} · {g.repoIds.length}</option
+							>{g.name} · {g.repoIds.length}{g.pins ? " · 已固定" : ""}</option
 						>{/each}
 				</select>
 				<input type="search" aria-label="搜尋儲存庫" placeholder="搜尋儲存庫" bind:value={query} />
@@ -366,6 +387,7 @@
 					disabled={!selected.length || !!missing.length}
 					onclick={() => {
 						groupName = currentGroup?.name ?? "";
+						lockVersions = !!currentGroup?.pins;
 						confirm = "save";
 					}}><Save />{currentGroup ? "編輯群組" : "儲存群組"}</button
 				>
@@ -375,6 +397,13 @@
 						onclick={() => (confirm = "remove")}><Trash /></button
 					>{/if}
 			</div>
+			{#if currentGroup?.pins}
+				<p class="hint" class:warning={changed}>
+					{changed
+						? "環境範本與目前版本不同。請核對差異，再編輯群組重新固定。"
+						: "已固定環境範本 · 第 " + currentGroup.version + " 版"}
+				</p>
+			{/if}
 			{#each missing as id}<button class="warning" onclick={() => toggle(id)}
 					>找不到 {id}，從選取移除 <Close /></button
 				>{/each}
@@ -408,6 +437,10 @@
 								class:good={!failed(p) && !!p.remoteHead && p.remoteHead === p.head}
 								class:warning={!!failed(p) || !!p.error || p.behind > 0}>{projectState(p)}</span
 							>
+							{#if selected.includes(p.repoId) && drift(p)}<small class="warning"
+									>{currentGroup?.pins?.find((pin) => pin.repoId === p.repoId)?.sha.slice(0, 8) ??
+										"未固定"} → {revision(p)?.slice(0, 8) ?? "無版本"}</small
+								>{/if}
 							{#if p.dirty}<small class="warning">有未提交修改</small>{:else if p.head}<small
 									>{revision(p)?.slice(0, 8) ?? "無上游版本"}</small
 								>{/if}
@@ -601,6 +634,15 @@
 			{/if}
 		</div>
 		{#if confirm === "save"}
+			<label class="lock"><input type="checkbox" bind:checked={lockVersions} />固定環境範本</label>
+			{#if lockVersions}
+				<small class="summary"
+					>{canPin
+						? choices.map((p) => p.repoId + " · " + revision(p)?.slice(0, 8)).join("、")
+						: "所有儲存庫都需要可用版本。"}</small
+				>
+				<p>使用時會核對各庫的 commit，並列出對應的建置與驗證步驟。</p>
+			{/if}
 			<div class="actions">
 				<input
 					aria-label="群組名稱"
@@ -609,7 +651,10 @@
 					bind:value={groupName}
 				/><button onclick={() => (confirm = "")}>取消</button><button
 					class="primary"
-					disabled={!groupName.trim() || !selected.length || !!missing.length}
+					disabled={!groupName.trim() ||
+						!selected.length ||
+						!!missing.length ||
+						(lockVersions && !canPin)}
 					onclick={() => save()}>確認儲存</button
 				>
 			</div>
@@ -660,18 +705,20 @@
 				{:else if project}
 					<button
 						class="primary"
-						disabled={!!busy || !revision(project)}
+						disabled={!!busy || !revision(project) || drift(project)}
 						onclick={() => open([project], true)}>帶入建置計畫<Arrow /></button
 					>
 				{/if}
 			</div>
 			{#if tab === "repos" && choices.length}
 				<small class="footnote"
-					>{!canOpen
-						? "部分專案沒有可用版本，請重新掃描、抓取上游或改選本機版本。"
-						: attached || opened.length
-							? "每個專案將開啟獨立的新對話。"
-							: "「" + choices[0].repoId + "」沿用目前對話，其餘各開新對話。"}</small
+					>{changed
+						? "環境範本已變更，請先核對版本。"
+						: !canOpen
+							? "部分專案沒有可用版本，請重新掃描、抓取上游或改選本機版本。"
+							: attached || opened.length
+								? "每個專案將開啟獨立的新對話。"
+								: "「" + choices[0].repoId + "」沿用目前對話，其餘各開新對話。"}</small
 				>
 			{/if}
 		{/if}
@@ -971,6 +1018,12 @@
 	}
 	.empty button {
 		margin: auto;
+	}
+	.lock {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 38px;
 	}
 	footer {
 		padding: 15px 24px 18px;

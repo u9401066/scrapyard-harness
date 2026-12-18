@@ -73,3 +73,34 @@ test("pairing retains only the task center and a validated session target", asyn
 		});
 	}
 });
+
+test("only advertises a configured IDE endpoint without secrets or an alternate path", async () => {
+	const { publicIdeUrl } = await import("../src/lib/server/scrapyard.ts");
+	assert.equal(publicIdeUrl("wss://example.org:3080/v1/ws"), "wss://example.org:3080/v1/ws");
+	assert.equal(publicIdeUrl("ws://127.0.0.1:8080/v1/ws"), "ws://127.0.0.1:8080/v1/ws");
+	for (const url of [
+		"wss://user:pass@example.org/v1/ws",
+		"wss://example.org/v1/ws?token=bad",
+		"https://example.org/v1/ws",
+		"wss://example.org/v1/elsewhere",
+		"wss://example.org/v1/ws#payload",
+		"bad-url",
+		undefined,
+	])
+		assert.equal(publicIdeUrl(url), null);
+});
+
+test("pairing requires the exact browser-facing origin, including its port", async () => {
+	const { requireOrigin } = await import("../src/lib/server/scrapyard.ts");
+	const url = new URL("https://edge.example:3080/workspaces/pair");
+	const check = (origin) =>
+		requireOrigin({ url, request: new Request(url, { method: "POST", headers: { origin } }) });
+	assert.doesNotThrow(() => check(url.origin));
+	for (const origin of [
+		"https://lan.example:3080",
+		"https://edge.example",
+		"http://edge.example:3080",
+		"null",
+	])
+		assert.throws(() => check(origin), { status: 403 });
+});

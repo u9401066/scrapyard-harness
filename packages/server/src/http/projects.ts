@@ -254,7 +254,10 @@ export function registerProjectRoutes(
   });
   app.post(route + "/groups", { schema: { body: groupRequestSchema } }, async (req) => {
     const body = req.body;
-    if (!("remove" in body)) checkKnown(await services.registry.list(), body.repoIds);
+    if (!("remove" in body)) {
+      checkKnown(await services.registry.list(), body.repoIds);
+      for (const pin of body.pins ?? []) await validateBase({ ...pin, base: body.base });
+    }
     return store.save(body);
   });
   app.post(route + "/sync", { schema: { body: projectSyncSchema } }, async (req) => {
@@ -331,13 +334,23 @@ export function registerProjectRoutes(
       results.push(...(await Promise.all(projects.slice(i, i + 3).map(fetchOne))));
     return results;
   });
-  async function validateBase({ repoId, base, sha }: ProjectOpen) {
+  async function validateBase({ repoId, base, sha, template }: ProjectOpen) {
     checkKnown(await services.registry.list(), [repoId]);
     const state = await inspect(services, store, repoId);
     if (base === "upstream" && (busy.has(repoId) || state.lastSync?.ok === false))
       throw new WorkflowConflictError("上游同步尚未成功，請完成抓取後再開啟。");
     if ((base === "head" ? state.head : state.remoteHead) !== sha)
       throw new WorkflowConflictError("基準版本已變更，請重新掃描後再開啟。");
+    if (template) {
+      const group = store.list().find((g) => g.id === template.id);
+      if (
+        !group ||
+        group.version !== template.version ||
+        group.base !== base ||
+        !group.pins?.some((pin) => pin.repoId === repoId && pin.sha === sha)
+      )
+        throw new WorkflowConflictError("環境範本已變更，請重新載入並核對版本。");
+    }
   }
   registerTaskCenter(app, services, gateway, settings.maxConcurrentSessions, validateBase);
   app.post(route + "/open", { schema: { body: projectOpenSchema } }, async (req) => {

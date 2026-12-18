@@ -36,8 +36,8 @@ export class ProjectStore {
         throw conflict;
       return { removed: true };
     }
-    const { name, repoIds, base } = body;
-    const selection = JSON.stringify({ name, repoIds, base });
+    const { name, repoIds, base, pins } = body;
+    const selection = JSON.stringify({ name, repoIds, base, pins });
     if ("id" in body) {
       if (
         !db

@@ -14,6 +14,7 @@
 	import Logo from "#lib/components/icons/Logo.svelte";
 	import CarbonSearch from "~icons/carbon/search";
 	import Bell from "~icons/lucide/bell";
+	import ScrapyardLinks from "./ScrapyardLinks.svelte";
 	import Tasks from "~icons/lucide/list-checks";
 	import Arrow from "~icons/lucide/chevron-right";
 	import { chatLabels } from "@scrapyard/client/presentation";
@@ -326,6 +327,7 @@
 			</button>
 		{/if}
 	{/if}
+	{#if workspace}<ScrapyardLinks compact />{/if}
 	<span class="flex gap-px">
 		{#if workspace}
 			<form class="grow" action={base + "/workspaces/logout"} method="post">

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Logo from "#lib/components/icons/Logo.svelte";
+	import ScrapyardLinks from "#lib/components/ScrapyardLinks.svelte";
 	import { enhance } from "$app/forms";
 	import { onMount } from "svelte";
 	import type { SubmitFunction } from "$app/forms";
@@ -53,13 +54,17 @@
 			<Logo classNames="size-7 dark:invert" />Scrapyard
 		</div>
 		<h1 class="text-2xl font-semibold">連線至工作區</h1>
+		<ScrapyardLinks />
 		{#if form?.state === "expired"}
 			<p role="status">配對碼已過期。</p>
 			<form method="post">
 				<button name="restart" value="1" class="rounded-lg border px-4 py-2">取得新代碼</button>
 			</form>
 		{:else}
-			<p>首次使用這個瀏覽器，請在已連線的編輯器核對並核准配對碼。</p>
+			<div class="grid gap-1 border-t border-gray-200 pt-4 dark:border-gray-700">
+				<h2 class="font-semibold">核准這個瀏覽器</h2>
+				<p class="text-sm">請在已連線的編輯器核對下方代碼，或請管理員協助配對。</p>
+			</div>
 			<strong
 				class="rounded-xl bg-gray-100 px-4 py-3 text-center font-mono text-2xl tracking-widest select-all dark:bg-gray-900"
 				>{data.code}</strong

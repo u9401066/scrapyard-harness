@@ -1,3 +1,4 @@
+import { X509Certificate } from "node:crypto";
 import { type RpcSocket, ScrapyardRpcClient } from "@scrapyard/client";
 import * as vscode from "vscode";
 import { WebSocket } from "ws";
@@ -9,6 +10,21 @@ export function defaultWebUrl(serverUrl: string) {
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
   const scheme = local && ["http:", "ws:"].includes(protocol) ? "http" : "https";
   return `${scheme}://${hostname}:3080`;
+}
+
+// A WSS gateway can publish the IDE and Web on one origin while the server
+// advertises an address reachable only from the internal network.
+export function workspaceOrigin(endpoint: string, advertised: string, configured?: string) {
+  if (configured) return configured;
+  const server = new URL(endpoint);
+  if (
+    server.protocol === "wss:" &&
+    (!server.port || server.port === "3080") &&
+    (!advertised || new URL(advertised).hostname !== server.hostname)
+  ) {
+    return "https://" + server.host;
+  }
+  return advertised || defaultWebUrl(endpoint);
 }
 
 function websocketUrl(value: string) {
@@ -28,14 +44,76 @@ function websocketUrl(value: string) {
   return url.toString();
 }
 
-async function authorized(endpoint: string, token: string): Promise<boolean> {
+// Links may suggest only an endpoint. Approval and credentials stay in the editor.
+export function connectionSuggestion(query: string): string {
+  const params = new URLSearchParams(query);
+  const raw = params.get("server");
+  if (params.size === 1 && raw && URL.canParse(raw)) {
+    const url = new URL(raw);
+    if (
+      raw === url.origin + "/v1/ws" &&
+      (url.protocol === "wss:" ||
+        (url.protocol === "ws:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+    )
+      return raw;
+  }
+  throw new Error("連線連結無效。請手動執行 Scrapyard: Connect to Harness。");
+}
+
+class UntrustedCertificate extends Error {}
+async function selectCertificate(endpoint: string) {
+  const selected = await vscode.window.showOpenDialog({
+    title: "選擇管理員提供的 PEM 公開憑證",
+    canSelectMany: false,
+    canSelectFolders: false,
+    filters: { 公開憑證: ["crt", "cer", "pem"] },
+  });
+  const file = selected?.[0];
+  if (!file) return;
+  const stat = await vscode.workspace.fs.stat(file);
+  if (
+    stat.type !== vscode.FileType.File ||
+    stat.size > 16384 ||
+    !/[.](crt|cer|pem)$/i.test(file.path)
+  )
+    throw new Error("請選擇單一 PEM 公開憑證。");
+  const pem = Buffer.from(await vscode.workspace.fs.readFile(file))
+    .toString("utf8")
+    .trim();
+  if (!/^-----BEGIN CERTIFICATE-----[a-zA-Z0-9+/=\s]+-----END CERTIFICATE-----$/.test(pem))
+    throw new Error("只支援單一 PEM 公開憑證。");
+  const cert = new X509Certificate(pem);
+  const answer = await vscode.window.showWarningMessage(
+    "請向管理員核對 SHA-256 指紋",
+    {
+      modal: true,
+      detail:
+        endpoint +
+        "\n\n" +
+        cert.fingerprint256 +
+        "\n\n核對一致後才繼續。此憑證僅適用於上述伺服器。",
+    },
+    "指紋相符",
+  );
+  if (answer === "指紋相符") return cert.toString();
+}
+
+async function authorized(endpoint: string, token: string, ca?: string): Promise<boolean> {
+  let untrusted = false;
   let denied = false;
   const client = new ScrapyardRpcClient(endpoint, (url) => {
     const socket = new WebSocket(url, {
       handshakeTimeout: 6000,
+      ...(ca ? { ca } : {}),
       headers: token ? { authorization: `Bearer ${token}` } : {},
     });
     socket.once("error", (e) => {
+      untrusted = [
+        "DEPTH_ZERO_SELF_SIGNED_CERT",
+        "SELF_SIGNED_CERT_IN_CHAIN",
+        "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+        "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+      ].includes((e as NodeJS.ErrnoException).code ?? "");
       denied = /Unexpected server response: (401|403)\b/.test(e.message);
     });
     return socket as unknown as RpcSocket;
@@ -46,6 +124,7 @@ async function authorized(endpoint: string, token: string): Promise<boolean> {
     await client.call("session.list", {});
     return true;
   } catch (error) {
+    if (untrusted) throw new UntrustedCertificate("無法驗證伺服器憑證。");
     if (denied) return false;
     throw error;
   } finally {
@@ -80,13 +159,21 @@ export class HarnessConnection {
     return "";
   }
 
-  async configure(): Promise<boolean> {
+  async certificate(endpoint: string) {
+    return endpoint.startsWith("wss:")
+      ? this.secrets.get("scrapyard.publicCertificate:" + endpoint)
+      : undefined;
+  }
+
+  async configure(suggested?: string): Promise<boolean> {
     const config = vscode.workspace.getConfiguration("scrapyard");
     const current = this.endpoint();
     const value = await vscode.window.showInputBox({
       title: "連線至 Harness",
-      prompt: "輸入 Harness 服務網址，例如 http://主機:8080。同機執行可使用預設值。",
-      value: current,
+      prompt: suggested
+        ? "請先向管理員確認網頁提供的網址，確認後按 Enter 連線。"
+        : "貼上 Web「安裝與連線」中的 wss:// 連線網址。同機執行可使用預設值。",
+      value: suggested ?? current,
       ignoreFocusOut: true,
       validateInput: (input) => {
         try {
@@ -100,17 +187,34 @@ export class HarnessConnection {
     if (!value) return false;
     const endpoint = websocketUrl(value);
     let token = await this.token(endpoint);
-    if (!(await authorized(endpoint, token))) {
+    let ca = await this.certificate(endpoint);
+    let ok: boolean;
+    try {
+      ok = await authorized(endpoint, token, ca);
+    } catch (error) {
+      if (!(error instanceof UntrustedCertificate) || !endpoint.startsWith("wss:")) throw error;
+      const select = await vscode.window.showWarningMessage(
+        "無法驗證 " + endpoint + " 的憑證。",
+        { modal: true, detail: "自簽憑證可從配對頁下載。請先向管理員取得指紋。" },
+        "選取公開憑證",
+      );
+      if (!select) return false;
+      ca = await selectCertificate(endpoint);
+      if (!ca) return false;
+      ok = await authorized(endpoint, token, ca);
+    }
+    if (!ok) {
       const entered = await vscode.window.showInputBox({
         title: "Harness 存取權杖",
-        prompt: "此伺服器需要授權。VS Code 會記住這個連線。",
+        prompt: "請輸入管理員提供給 " + endpoint + " 的權杖。VS Code 會記住這個連線。",
         password: true,
         ignoreFocusOut: true,
       });
       if (!entered?.trim()) return false;
       token = entered.trim();
-      if (!(await authorized(endpoint, token))) throw new Error("伺服器未接受這個權杖。");
+      if (!(await authorized(endpoint, token, ca))) throw new Error("伺服器未接受這個權杖。");
     }
+    if (ca) await this.secrets.store("scrapyard.publicCertificate:" + endpoint, ca);
     await this.secrets.store("scrapyard.serverToken:" + endpoint, token);
     if (endpoint !== current) {
       const urls = config.inspect<string>("serverUrl");

@@ -1,7 +1,16 @@
+import { execFileSync } from "node:child_process";
+import type { IncomingMessage } from "node:http";
+import { createServer } from "node:https";
 import { expect, it, vi } from "vitest";
+import { WebSocketServer } from "ws";
 import { createApp } from "../../server/src/http/app.js";
 import { FakePlanningModel, fixtureWorkspace } from "../../server/tests/helpers.js";
-import { defaultWebUrl, HarnessConnection } from "../src/connection.js";
+import {
+  connectionSuggestion,
+  defaultWebUrl,
+  HarnessConnection,
+  workspaceOrigin,
+} from "../src/connection.js";
 import { SessionList } from "../src/session-list.js";
 
 it("opens the local Web workspace on HTTP and preserves TLS for remote or secure endpoints", () => {
@@ -11,18 +20,38 @@ it("opens the local Web workspace on HTTP and preserves TLS for remote or secure
   expect(defaultWebUrl("ws://harness.internal:8080")).toBe("https://harness.internal:3080");
 });
 
+it("[connect.ide] follows a shared WSS origin when an internal server advertises its LAN address", () => {
+  const lan = "https://inside.example:3080/workspaces";
+  expect(workspaceOrigin("wss://edge.example:3080/v1/ws", lan)).toBe("https://edge.example:3080");
+  expect(workspaceOrigin("wss://edge.example/v1/ws", lan)).toBe("https://edge.example");
+  expect(workspaceOrigin("ws://inside.example:8080/v1/ws", lan)).toBe(lan);
+  expect(workspaceOrigin("wss://inside.example:8080/v1/ws", lan)).toBe(lan);
+  expect(workspaceOrigin("wss://edge.example:3080/v1/ws", lan, "https://web.example")).toBe(
+    "https://web.example",
+  );
+});
+
 const vscode = vi.hoisted(() => ({
   input: vi.fn(),
+  warn: vi.fn(),
+  open: vi.fn(),
+  read: vi.fn(),
   get: vi.fn(),
   inspect: vi.fn(),
   update: vi.fn(),
 }));
 vi.mock("vscode", () => ({
   ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
+  FileType: { File: 1 },
   workspace: {
+    fs: { stat: async () => ({ size: 1024, type: 1 }), readFile: vscode.read },
     getConfiguration: () => ({ get: vscode.get, inspect: vscode.inspect, update: vscode.update }),
   },
-  window: { showInputBox: vscode.input },
+  window: {
+    showInputBox: vscode.input,
+    showWarningMessage: vscode.warn,
+    showOpenDialog: vscode.open,
+  },
   TreeItem: class {
     constructor(readonly label: string) {}
   },
@@ -86,6 +115,7 @@ it("[sidebar.approvals] marks plan and tool decisions in the session list withou
 });
 
 it("asks for a server key once, remembers it for that endpoint and keeps it off other servers", async () => {
+  vi.clearAllMocks();
   const fixture = await fixtureWorkspace();
   const app = createApp({ ...fixture.settings, apiToken: "test-ide-key" }, new FakePlanningModel());
   const saved = new Map<string, string>();
@@ -144,4 +174,110 @@ it("gives code captions and state indicators identical semantics across clients"
   expect(codeCaption("ts", "  x\r\ny\r\n")).toBe("ts · 2 行");
   expect(workflowState("blocked")).toEqual({ label: "受阻", tone: "attention" });
   expect(workflowState("new-status")).toEqual({ label: "new-status", tone: "neutral" });
+});
+
+it("[connect.link] accepts one credential-free WSS endpoint or local WS and rejects redirects and injected options", async () => {
+  for (const url of ["wss://edge.example:3080/v1/ws", "ws://127.0.0.1:8080/v1/ws"]) {
+    expect(connectionSuggestion("server=" + encodeURIComponent(url))).toBe(url);
+  }
+  for (const query of [
+    "server=ws://edge.example/v1/ws",
+    "server=wss://user@edge.example/v1/ws",
+    "server=wss://edge.example/foo",
+    "server=wss://edge.example/v1/ws?key=abc",
+    "server=wss://edge.example/v1/ws&code=0000000000",
+    "server=wss://a/v1/ws&server=wss://b/v1/ws",
+  ]) {
+    expect(() => connectionSuggestion(query)).toThrow();
+  }
+  const get = vi.fn(),
+    store = vi.fn();
+  vscode.get.mockReturnValue("ws://127.0.0.1:8080/v1/ws");
+  vscode.input.mockResolvedValueOnce(undefined);
+  const url = "wss://edge.example/v1/ws";
+  expect(
+    await new HarnessConnection({
+      get,
+      store,
+      delete: vi.fn(),
+      onDidChange: vi.fn(),
+      keys: vi.fn(),
+    }).configure(url),
+  ).toBe(false);
+  expect(vscode.input).toHaveBeenLastCalledWith(expect.objectContaining({ value: url }));
+  expect(get).not.toHaveBeenCalled();
+  expect(store).not.toHaveBeenCalled();
+});
+
+it("[connect.tls] requires fingerprint confirmation before authorizing a self-signed endpoint and scopes trust to that address", async () => {
+  // Generate a short-lived, in-memory fixture. No host certificates or keys are loaded.
+  const pem = execFileSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-subj",
+      "/CN=localhost",
+      "-addext",
+      "subjectAltName=IP:127.0.0.1",
+      "-days",
+      "1",
+      "-keyout",
+      "-",
+      "-out",
+      "-",
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  );
+  const cert = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/)?.[0];
+  if (!cert) throw new Error("Fixture certificate missing");
+  const server = createServer({ key: pem, cert });
+  const sockets = new WebSocketServer({
+    server,
+    verifyClient: ({ req }: { req: IncomingMessage }) =>
+      req.headers.authorization === "Bearer fixture-only",
+  });
+  sockets.on("connection", (s) =>
+    s.on("message", (msg) =>
+      s.send(JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(msg.toString()).id, result: [] })),
+    ),
+  );
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("No test port");
+    const endpoint = "wss://127.0.0.1:" + address.port + "/v1/ws";
+    const saved = new Map<string, string>();
+    const storage = {
+      get: async (key: string) => saved.get(key),
+      store: async (key: string, val: string) => {
+        saved.set(key, val);
+      },
+      delete: vi.fn(),
+      onDidChange: vi.fn(),
+      keys: vi.fn(),
+    };
+    const client = new HarnessConnection(storage);
+    vscode.get.mockReturnValue(endpoint);
+    vscode.inspect.mockReturnValue({});
+    vscode.open.mockResolvedValue([{ path: "/test.crt" }]);
+    vscode.read.mockResolvedValue(Buffer.from(cert));
+    vscode.warn.mockResolvedValueOnce("選取公開憑證").mockResolvedValueOnce(undefined);
+    vscode.input.mockResolvedValueOnce(endpoint);
+    expect(await client.configure(endpoint)).toBe(false);
+    expect(saved.size).toBe(0);
+    vscode.warn.mockResolvedValueOnce("選取公開憑證").mockResolvedValueOnce("指紋相符");
+    vscode.input.mockResolvedValueOnce(endpoint).mockResolvedValueOnce("fixture-only");
+    expect(await client.configure(endpoint)).toBe(true);
+    expect(await client.certificate(endpoint)).toContain(cert);
+    expect(await client.certificate("wss://other.example/v1/ws")).toBeUndefined();
+    vscode.input.mockResolvedValueOnce(endpoint);
+    expect(await new HarnessConnection(storage).configure()).toBe(true);
+  } finally {
+    sockets.close();
+    server.close();
+  }
 });

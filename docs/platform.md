@@ -49,7 +49,7 @@ Web 用 `GET /v1/workspace/tasks` 讀清單。SSE 只通知需要更新，另一
 | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | [Agent Orchestrator](https://github.com/OrchestratorInc/agent-orchestrator/tree/eac17bd5fcafe7ffb81906da87792287cc3d0ec2) | 多個工作樹的狀態總覽和人工介入              | v0.15 獨立實作任務排序、分庫規劃與接手。下一步可驗證跨庫相依順序與個別取消，未自動建立或合併 PR。 |
 | [Codex Cloud](https://learn.chatgpt.com/docs/cloud)                                                                       | 可重用環境與每筆工作的獨立工作區            | 現有群組保存 repo 與基準偏好。之後可將環境設定版本與驗證結果一併釘選。                            |
-| [Coder Agents](https://coder.com/docs/coder-agents)                                                                       | 由工作區範本準備工具與執行環境              | 建議優先做可重建的環境範本。以同一範本在兩個全新隔離環境中通過相同的建置與測試為驗收條件。        |
+| [Coder Agents](https://coder.com/docs/coder-agents)                                                                       | 由工作區範本準備工具與執行環境              | v0.16 可固定各庫 commit 並帶入建置計畫。下一步是在兩個全新隔離環境中驗證相同的建置與測試。        |
 | [OpenHands Agent Server](https://docs.openhands.dev/sdk/arch/overview)                                                    | 將偏好的使用者介面與遠端 agent 執行服務分開 | 接續可加持久排程、工作租約和重啟恢復，驗證斷線後不會重複執行工具或重複計費。                      |
 
 本版只參考公開工作流程，未引入上述專案的程式、提示或資產。已採用的部分見[來源、契約、能力、缺口與測試清單](../references/upstreams.yaml)。

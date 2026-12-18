@@ -25,7 +25,7 @@ import * as vscode from "vscode";
 import { WebSocket } from "ws";
 import { type ChatLine, ChatView } from "./chat-view.js";
 
-import { defaultWebUrl, HarnessConnection } from "./connection.js";
+import { connectionSuggestion, HarnessConnection, workspaceOrigin } from "./connection.js";
 import { SessionList } from "./session-list.js";
 import { SideChatPanels } from "./side-chat.js";
 
@@ -234,6 +234,41 @@ export function activate(context: vscode.ExtensionContext): void {
   status.show();
   renderStatus(status, "disconnected");
 
+  async function configureServer(suggested?: string) {
+    const previous = connection.endpoint();
+    if (!(await connection.configure(suggested))) return;
+    ++selection;
+    clearTimeout(retryTimer);
+    clearTimeout(diagnosticTimer);
+    diagnosticTimer = undefined;
+    retryTimer = undefined;
+    const old = rpc;
+    rpc = null;
+    old?.close();
+    if (previous !== connection.endpoint()) {
+      panels.dispose();
+      sideChats = [];
+      sessionId = null;
+      nodeFolder = "";
+      project = "";
+      conversationTitle = "";
+      progress = "";
+      advertisedWebUrl = "";
+      transcript.clear();
+      approvals.clear();
+      diagnosticRows.clear();
+      planPending = false;
+      taskRoute.update(null);
+      chat.update();
+      await context.workspaceState.update("scrapyard.conversation", undefined);
+      await vscode.commands.executeCommand("setContext", "scrapyard.hasConversation", false);
+    }
+    if (sessionId) await attachToSession(sessionId, false);
+    else await ensureConnected();
+    sessions.refresh();
+    await vscode.commands.executeCommand("scrapyard.sessions.focus");
+  }
+
   async function ensureConnected(): Promise<ScrapyardRpcClient> {
     if (connecting) return connecting;
     if (rpc) return rpc;
@@ -248,12 +283,13 @@ export function activate(context: vscode.ExtensionContext): void {
   async function connect(): Promise<ScrapyardRpcClient> {
     const rawUrl = connection.endpoint();
     const apiToken = await connection.token(rawUrl);
+    const ca = await connection.certificate(rawUrl);
     needsAuthorization = false;
     const client = new ScrapyardRpcClient(rawUrl, (url) => {
-      const socket = new WebSocket(
-        url,
-        apiToken ? { headers: { authorization: `Bearer ${apiToken}` } } : {},
-      );
+      const socket = new WebSocket(url, {
+        ...(ca ? { ca } : {}),
+        headers: apiToken ? { authorization: `Bearer ${apiToken}` } : {},
+      });
       socket.once("error", (error) => {
         if (rpc === client && /Unexpected server response: (401|403)\b/.test(error.message))
           needsAuthorization = true;
@@ -461,6 +497,11 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.registerTreeDataProvider("scrapyard.sessions", sessions),
     vscode.window.registerUriHandler({
       async handleUri(uri) {
+        if (uri.path === "/connect") {
+          if (uri.fragment) throw new Error("連線連結無效");
+          await configureServer(connectionSuggestion(uri.query));
+          return;
+        }
         if (uri.path !== "/approve-browser") return;
         const code = new URLSearchParams(uri.query).get("code");
         if (!code || !/^[0-9A-F]{10}$/.test(code)) throw new Error("配對碼無效");
@@ -476,40 +517,7 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     }),
     vscode.commands.registerCommand("scrapyard.refreshSessions", () => sessions.refresh()),
-    vscode.commands.registerCommand("scrapyard.connect", async () => {
-      const previous = connection.endpoint();
-      if (!(await connection.configure())) return;
-      ++selection;
-      clearTimeout(retryTimer);
-      clearTimeout(diagnosticTimer);
-      diagnosticTimer = undefined;
-      retryTimer = undefined;
-      const old = rpc;
-      rpc = null;
-      old?.close();
-      if (previous !== connection.endpoint()) {
-        panels.dispose();
-        sideChats = [];
-        sessionId = null;
-        nodeFolder = "";
-        project = "";
-        conversationTitle = "";
-        progress = "";
-        advertisedWebUrl = "";
-        transcript.clear();
-        approvals.clear();
-        diagnosticRows.clear();
-        planPending = false;
-        taskRoute.update(null);
-        chat.update();
-        await context.workspaceState.update("scrapyard.conversation", undefined);
-        await vscode.commands.executeCommand("setContext", "scrapyard.hasConversation", false);
-      }
-      if (sessionId) await attachToSession(sessionId, false);
-      else await ensureConnected();
-      sessions.refresh();
-      await vscode.commands.executeCommand("scrapyard.sessions.focus");
-    }),
+    vscode.commands.registerCommand("scrapyard.connect", () => configureServer()),
     output,
     {
       dispose() {
@@ -572,9 +580,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const config = vscode.workspace.getConfiguration("scrapyard");
       const target = new URL(
         "/workspaces",
-        config.get<string>("webUrl") ||
-          advertisedWebUrl ||
-          defaultWebUrl(config.get<string>("serverUrl", "ws://127.0.0.1:8080/v1/ws")),
+        workspaceOrigin(connection.endpoint(), advertisedWebUrl, config.get<string>("webUrl")),
       );
       if (!["https:", "http:"].includes(target.protocol)) throw new Error("Expected a web URL");
       target.searchParams.set("session", sessionId);

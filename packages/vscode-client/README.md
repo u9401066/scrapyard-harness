@@ -11,6 +11,17 @@ default, including a Remote SSH host. To select a different server, run
 **Scrapyard: Connect to Harness** once. It requests a token if the server
 requires one and saves it in VS Code SecretStorage for that endpoint.
 
+## First connection from the Web
+
+Download the VSIX from the pairing screen. Run **Extensions: Install from VSIX…**
+and select the downloaded file. Return to the browser and choose **用 VS Code 連線**
+or **用 Insiders 連線**. Confirm the server address in the editor. For a self-signed
+server, select its public PEM certificate and verify the SHA-256 fingerprint with
+the administrator using an independent channel. Only confirm a match. This adds
+trust for this endpoint in Scrapyard only. Enter the operator-supplied token
+if prompted. Return to the pairing screen and approve your own browser separately.
+Use **Scrapyard: Connect to Harness** if URL handlers are unavailable.
+
 ## Side Chat
 
 With Harness 0.12.0 or later, select part of a Scrapyard reply and right-click
