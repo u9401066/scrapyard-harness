@@ -112,7 +112,7 @@ export class ChatScroll {
 	private controller: StickToBottomController | null = null;
 	private container: HTMLElement | null = null;
 	private contentEl: (() => HTMLElement | null | undefined) | null = null;
-	private composerHeight: number | undefined;
+	private composerClearance = MIN_CLEARANCE_PX;
 	private gutterPx = -1;
 
 	private lastConversationKey: string | undefined;
@@ -179,10 +179,11 @@ export class ChatScroll {
 		this.controller?.recompute();
 	}
 
-	setComposerHeight(height: number | undefined) {
-		if (height === this.composerHeight) return;
-		this.composerHeight = height;
-		this.bottomClearancePx = bottomClearance(height);
+	setComposerHeight(height: number | undefined, review = false) {
+		// Scrapyard's inline approval uses the measured overlay, including tall drafts and files.
+		const clearance = bottomClearance(height, review);
+		if (clearance === this.composerClearance) return;
+		this.composerClearance = this.bottomClearancePx = clearance;
 		this.controller?.recompute();
 	}
 

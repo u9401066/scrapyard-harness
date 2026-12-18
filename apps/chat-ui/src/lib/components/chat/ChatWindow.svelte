@@ -567,7 +567,7 @@
 	});
 
 	$effect(() => {
-		chatScroll.setComposerHeight(composerHeight);
+		chatScroll.setComposerHeight(composerHeight, !!workspace?.approval);
 	});
 
 	// Open the newest dashboard the first time it shows up: the point of the run
@@ -1224,7 +1224,9 @@
 			<!-- @container: descendants (e.g. the per-message router-metadata row) adapt
 			     to the actual column width, which shrinks when the artifact panel is open -->
 			<div
-				class="@container mx-auto flex h-full max-w-3xl flex-col gap-6 px-5 pt-6 sm:gap-8 xl:max-w-4xl xl:pt-10"
+				class="@container mx-auto flex h-full max-w-3xl flex-col gap-6 {workspace?.approval
+					? 'px-3 pt-3 sm:px-5 sm:pt-6'
+					: 'px-5 pt-6'} sm:gap-8 xl:max-w-4xl xl:pt-10"
 			>
 				{#if preprompt && preprompt != currentModel.preprompt}
 					<SystemPromptModal preprompt={preprompt ?? ""} />
@@ -1650,7 +1652,8 @@
 				<div
 					class={{
 						"mt-1.5 flex h-5 items-center self-stretch px-0.5 text-xs whitespace-nowrap text-gray-400/90 max-md:mb-2 max-sm:gap-2": true,
-						"max-sm:hidden": focused && isVirtualKeyboard(),
+						"max-sm:hidden":
+							(focused && isVirtualKeyboard()) || !!(workspace?.approval && !workspace.submitting),
 					}}
 				>
 					{#if workspace}

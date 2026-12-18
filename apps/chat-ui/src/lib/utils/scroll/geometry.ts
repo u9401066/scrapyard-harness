@@ -27,9 +27,10 @@ export const COMPOSER_CLEARANCE_PX = 24;
  * past the historical 208px clearance, which used to permanently occlude the
  * last lines of a reply.
  */
-export function bottomClearance(composerHeight: number | undefined): number {
+export function bottomClearance(composerHeight: number | undefined, measuredOnly = false): number {
 	if (!composerHeight) return MIN_CLEARANCE_PX;
-	return Math.max(MIN_CLEARANCE_PX, composerHeight + COMPOSER_CLEARANCE_PX);
+	const measured = composerHeight + COMPOSER_CLEARANCE_PX;
+	return measuredOnly ? measured : Math.max(MIN_CLEARANCE_PX, measured);
 }
 
 /**

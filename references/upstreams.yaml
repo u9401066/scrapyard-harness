@@ -26,7 +26,7 @@ web_client:
   capabilities:
     hf.inspector:
       upstream: 對話、草稿與側面板並存
-      retained: 工作流、看板、差異與基準驗證共用可展開的工具面板。保留對話及未送出的節點內容，只有與伺服器逐項相符的規劃回覆才會折疊
+      retained: 工作流、看板、差異與基準驗證共用可展開的工具面板。保留對話及未送出的節點內容，只有與伺服器逐項相符的規劃回覆才會折疊。待核准對話依輸入區實測高度預留捲動空間
       tests:
         [desk.split, desk.phone, desk.catalog, desk.verify, desk.approval, desk.jump, hub.dispatch]
     hf.recipes:

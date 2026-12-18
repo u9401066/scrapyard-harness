@@ -161,6 +161,8 @@ it("[desk.approval] shows the actual request and a single in-flow decision, with
 	const size = [innerWidth, innerHeight] as const;
 	await page.viewport(390, 844);
 	try {
+		const objective =
+			"/plan 修正登入逾時後的重試流程\n\n驗收條件\nAPI 回傳 401 時顯示登入畫面，保留尚未送出的訂單。";
 		const decisions: unknown[] = [];
 		const raw =
 			"PlanSpec waiting for approval (Session test)\n\nSession ID: `test`\n- 更新規則\n  Verify: npm test";
@@ -196,7 +198,7 @@ it("[desk.approval] shows the actual request and a single in-flow decision, with
 					messages: path.includes("?")
 						? []
 						: [
-								{ seq: 1, payload: { role: "user", content: "/plan 修正逾時" } },
+								{ seq: 1, payload: { role: "user", content: objective } },
 								{ seq: 2, payload: { role: "assistant", content: raw } },
 							],
 					more: false,
@@ -205,20 +207,31 @@ it("[desk.approval] shows the actual request and a single in-flow decision, with
 		});
 		render(WorkspaceHost);
 		const log = page.getByLabelText("專案對話紀錄");
-		await expect.element(log.getByText("/plan 修正逾時")).toBeVisible();
+		await expect.element(log.getByText(/\/plan 修正登入/)).toBeVisible();
 		await expect.element(log.getByText("驗證 · npm test")).toBeVisible();
 		const original = log.getByText("原始規劃訊息");
 		await expect.element(original).toBeVisible();
 		expect(original.element().closest("details")?.open).toBe(false);
 		const decision = log.getByRole("button", { name: "核准計畫" });
-		await vi.waitFor(() => {
-			expect(
-				log.getByText("/plan 修正逾時").element().getBoundingClientRect().top,
-			).toBeGreaterThanOrEqual(log.element().getBoundingClientRect().top);
-			expect(decision.element().getBoundingClientRect().bottom).toBeLessThan(
-				page.getByPlaceholder("輸入開發需求或接續指令…").element().getBoundingClientRect().top,
-			);
-		});
+		for (const [width, height] of [
+			[390, 844],
+			[320, 680],
+			[360, 740],
+		] as const) {
+			await page.viewport(width, height);
+			await vi.waitFor(() => {
+				expect(
+					log
+						.getByText(/\/plan 修正登入/)
+						.element()
+						.getBoundingClientRect().top,
+				).toBeGreaterThanOrEqual(log.element().getBoundingClientRect().top);
+				expect(decision.element().getBoundingClientRect().bottom).toBeLessThan(
+					page.getByPlaceholder("輸入開發需求或接續指令…").element().getBoundingClientRect().top,
+				);
+			});
+			expect(log.element().scrollWidth).toBeLessThanOrEqual(log.element().clientWidth);
+		}
 		await original.click();
 		await expect.element(log.getByText(/PlanSpec waiting/)).toBeVisible();
 		await original.click();

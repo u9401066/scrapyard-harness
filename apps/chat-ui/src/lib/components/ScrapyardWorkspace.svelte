@@ -1216,7 +1216,12 @@
 			class:standalone={!chatMessages.length}
 			aria-label={chatLabels.planApproval}
 		>
-			<h2><span></span>{chatLabels.planApproval}</h2>
+			<div class="plan-heading">
+				<h2><span></span>{chatLabels.planApproval}</h2>
+				{#if tab !== "workflow"}<button class="guide" onclick={() => switchView("workflow")}
+						>在流程圖加指引</button
+					>{/if}
+			</div>
 			{#if !chatMessages.length}<p>{route.objective || title}</p>{/if}
 			{#snippet stepList()}
 				<ol>
@@ -1244,9 +1249,6 @@
 					onclick={() => action(() => command("approval", { approved: false }))}
 					><Return />{chatLabels.rejectPlan}</button
 				>
-				{#if tab !== "workflow"}<button class="guide" onclick={() => switchView("workflow")}
-						>在流程圖加指引</button
-					>{/if}
 			</div>
 		</section>{/if}
 {/snippet}
@@ -2340,13 +2342,22 @@
 		color: var(--sy-canvas);
 		border-color: transparent;
 	}
-	.decide .guide {
+	.plan-heading {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 4px 8px;
+	}
+	.plan-heading .guide {
+		min-height: 32px;
 		font-size: 13px;
 		color: var(--sy-muted);
 		border: 0;
 		margin-left: auto;
 		padding-inline: 0;
 	}
+	.plan-heading .guide:hover,
 	.decide button:hover {
 		filter: brightness(0.92);
 		text-decoration: underline;
@@ -2457,7 +2468,7 @@
 	}
 	@media (max-width: 767px) {
 		.plan-card {
-			padding: 14px 15px;
+			padding: 10px 14px 14px;
 		}
 		.plan-card li {
 			margin-top: 10px;
@@ -2472,10 +2483,9 @@
 			margin-top: 12px;
 			gap: 8px;
 		}
-		.decide .guide {
-			margin: 0;
-			flex-basis: 100%;
-			padding: 4px 0;
+		.plan-heading .guide {
+			font-size: 12px;
+			color: var(--sy-accent);
 		}
 		.panel-head {
 			border-bottom: 1px solid var(--divider);

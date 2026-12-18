@@ -200,3 +200,4 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 - v0.54.0 同一份已授權目錄支援五類能力搜尋，設定依組裝、權限與偏好分組。 [操作與限制](workspace-desk.md)。
 
 - v0.55.0 手機同屏審閱需求與核准，流程與驗證之間可保留草稿。Web 和 VS Code 使用同一套對話標題。 [操作與限制](workspace-desk.md)。
+- v0.55.1 `desk.approval` 以 320、360、390 px 重測需求與核准動作的位置。[螢幕量測](workspace-desk.md#小螢幕修正-v0551)

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.55.0) · Web v0.52.0 · [VSIX v0.30.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.55.0/scrapyard-vscode-client-0.30.0.vsix)
+[Harness Server / Client v0.55.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.55.1) · Web v0.52.1 · [VSIX v0.30.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.55.1/scrapyard-vscode-client-0.30.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.55.1 · [修復小螢幕核准時需求被捲走](https://github.com/u9401066/scrapyard-harness/blob/v0.55.1/docs/workspace-desk.md)**　手機審閱使用實測輸入區高度。320 × 680 的單步範例可同時看到完整需求與核准操作。
 
 **v0.55.0 · [手機審閱計畫與跨裝置交接](https://github.com/u9401066/scrapyard-harness/blob/v0.55.0/docs/workspace-desk.md)**　手機同屏審閱需求與核准，流程與驗證之間可保留草稿。Web 和 VS Code 使用同一套對話標題。
 

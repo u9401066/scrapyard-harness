@@ -90,7 +90,7 @@ const webRules: [RegExp, string][] = [
     "desk.nav desk.catalog assembly.graph organize.web organize.mobile catalog.pending chat.drafts mobile.shortcuts hub.web connect.web settings.plugins settings.integrations",
   ],
   [
-    /composerDrafts|ChatInput|ChatWindow/,
+    /composerDrafts|ChatInput|ChatWindow|utils\/scroll\/(chatScroll\.svelte|geometry)\.ts/,
     "desk.split desk.phone desk.approval desk.jump desk.reuse attachments.delivery attachments.paste branches.web branches.regenerate chat.ime chat.drafts chat.delivery chat.retry chat.live side.composer side.empty side.web",
   ],
   [/workspace-updates/, "catalog.pending chat.drafts mobile.shortcuts board.retry hub.web"],
