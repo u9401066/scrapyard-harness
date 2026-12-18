@@ -360,6 +360,13 @@ export function registerWorkspaceRoutes(
   app.post(
     "/v1/sessions/:sessionId/chat",
     { schema: { params: sessionParamsSchema, body: sessionMessageRequestSchema } },
-    (req) => gateway.sessionChat(req.params.sessionId, req.body.content, "WEB", req.body.messageId),
+    (req) => {
+      if (
+        req.body.chatOnly &&
+        services.store.getConversation(req.params.sessionId).executionMode !== "CHAT_ONLY"
+      )
+        throw new WorkflowConflictError("此對話已加入專案，請重新確認操作。");
+      return gateway.sessionChat(req.params.sessionId, req.body.content, "WEB", req.body.messageId);
+    },
   );
 }

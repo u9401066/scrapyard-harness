@@ -14,13 +14,14 @@ export const smokeTests = [
 ];
 
 const webRules: [RegExp, string][] = [
+  [/BranchConversation|ChatIme/, "branches.web branches.regenerate chat.ime"],
   [
     /ScrapyardSettings|IntegrationList|server\/src\/http\/integrations/,
     "settings.plugins settings.integrations settings.roles settings.appearance side.composer side.empty",
   ],
   [
     /ScrapyardAppearance|AppearanceHost|switchTheme|messageSize|ChatMessage/,
-    "settings.appearance chat.live chat.code",
+    "settings.appearance chat.live chat.code branches.web branches.regenerate",
   ],
   [/ScrapyardSideChat|server\/src\/http\/side-chat/, "side.web side.composer side.empty"],
   [/workspaces\/api\//, "settings.plugins settings.integrations side.web side.composer side.empty"],
@@ -40,7 +41,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
+    "branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
   ],
   [
     /Nav(Menu|ConversationItem)|MobileNav|OrganizeConversation|ConvSidebar/,
@@ -48,7 +49,7 @@ const webRules: [RegExp, string][] = [
   ],
   [
     /composerDrafts|ChatInput|ChatWindow/,
-    "chat.drafts chat.delivery chat.retry chat.live side.composer side.empty side.web",
+    "branches.web branches.regenerate chat.ime chat.drafts chat.delivery chat.retry chat.live side.composer side.empty side.web",
   ],
   [/workspace-updates/, "catalog.pending chat.drafts mobile.shortcuts board.retry hub.web"],
   [/Operations/, "board.retry chat.diagnostics mobile.shortcuts"],
@@ -217,6 +218,15 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     )
   )
     tests.add("packages/server/tests/session-organization.test.ts");
+  if (
+    allPorts ||
+    paths.some((p) =>
+      /packages\/(server\/src\/(http\/(app|workspace|web-access|openai-gateway)|store\/(event-store|session-branch))|protocol\/src\/index)\.ts$|workspaces\/api\//.test(
+        p,
+      ),
+    )
+  )
+    tests.add("packages/server/tests/session-branch.test.ts");
   if (allPorts) {
     tests.add(ideBrowserTest);
     tests.add(sideChatTest);

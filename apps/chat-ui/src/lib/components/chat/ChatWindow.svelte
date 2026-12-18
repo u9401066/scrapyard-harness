@@ -47,7 +47,7 @@
 	} from "#lib/utils/resumeAfterFailure";
 	import file2base64 from "#lib/utils/file2base64";
 	import { base } from "#lib/base";
-	import ChatMessage from "./ChatMessage.svelte";
+	import ChatMessage, { type TurnActions } from "./ChatMessage.svelte";
 	import ThinkingEffortChip from "./ThinkingEffortChip.svelte";
 	import ScrollToBottomBtn from "../ScrollToBottomBtn.svelte";
 	import ScrollToPreviousBtn from "../ScrollToPreviousBtn.svelte";
@@ -137,6 +137,7 @@
 			submitting: boolean;
 			placeholder: string;
 			sendLabel: string;
+			turnActions?: (message: Message) => TurnActions | undefined;
 			loadEarlier?: () => void;
 			tools: import("svelte").Snippet;
 			footer: import("svelte").Snippet;
@@ -1237,6 +1238,7 @@
 									<ChatMessage
 										{loading}
 										{message}
+										turnActions={workspace?.turnActions?.(message)}
 										alternatives={messagesAlternatives.find((a) => a.includes(message.id)) ?? []}
 										isAuthor={!shared && !workspace}
 										readOnly={isReadOnly || !!workspace}
@@ -1585,7 +1587,9 @@
 											class="absolute right-2 bottom-2 btn size-8 self-end rounded-full border bg-white text-black shadow transition-none enabled:hover:bg-white enabled:hover:shadow-inner sm:size-7 dark:border-transparent dark:bg-gray-600 dark:text-white dark:hover:enabled:bg-black {!draft ||
 											isReadOnly
 												? ''
-												: 'bg-black! text-white! dark:bg-white! dark:text-black!'}"
+												: workspace
+													? 'bg-[#146e5e]! text-white! hover:bg-[#0e594a]!'
+													: 'bg-black! text-white! dark:bg-white! dark:text-black!'}"
 											disabled={workspace
 												? (workspace.submitting && !draftIsSideQuestion) || !draft.trim()
 												: !draft || isReadOnly}

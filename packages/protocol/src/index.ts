@@ -14,7 +14,7 @@ export * from "./tools/mutate.js";
 export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.20.0" as const;
+export const HARNESS_VERSION = "0.21.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -173,12 +173,35 @@ export const planSpecSchema = z
   .strict();
 export type PlanSpec = z.infer<typeof planSpecSchema>;
 
+const branchSequence = z
+  .number()
+  .int()
+  .positive()
+  .max(Number.MAX_SAFE_INTEGER - 1);
+export const branchFromSchema = z.strictObject({
+  sessionId: z.string().uuid(),
+  sourceSeq: branchSequence,
+});
+export const branchSessionRequestSchema = z.strictObject({
+  sourceSeq: branchSequence,
+  action: z.enum(["branch", "edit", "regenerate"]),
+  requestId: z.string().uuid(),
+});
+export type BranchSessionRequest = z.infer<typeof branchSessionRequestSchema>;
+export const sessionBranchSchema = branchSessionRequestSchema.omit({ requestId: true }).extend({
+  sessionId: z.string().uuid(),
+  sourceSessionId: z.string().uuid(),
+  draft: z.string().max(16_000),
+});
+export type SessionBranch = z.infer<typeof sessionBranchSchema>;
+
 export const sessionSchema = z
   .object({
     id: z.string().uuid(),
     externalChatId: z.string().min(1).max(500).nullable(),
     title: z.string().optional(),
     archived: z.boolean().optional(),
+    branchFrom: branchFromSchema.optional(),
     repoId: z.string(),
     repoPath: z.string(),
     worktreePath: z.string(),
@@ -316,6 +339,7 @@ export type TaskRoute = z.infer<typeof taskRouteSchema>;
 export const sessionMessageRequestSchema = z
   .object({
     content: z.string().trim().min(1).max(16_000),
+    chatOnly: z.literal(true).optional(),
     messageId: z.string().uuid().optional(),
   })
   .strict();

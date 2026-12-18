@@ -152,7 +152,7 @@
 	}
 
 	function handleTokenKeys(event: KeyboardEvent): boolean {
-		if (!textareaElement || !atomicTokens.length || isCompositionOn) return false;
+		if (!textareaElement || !atomicTokens.length) return false;
 		if (event.key !== "Backspace" && event.key !== "Delete") return false;
 		const { selectionStart: s, selectionEnd: e } = textareaElement;
 		if (s !== e) return false;
@@ -431,8 +431,11 @@
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
+		// Some IMEs dispatch the confirming Enter after compositionend.
+		// Leave candidate selection, token edits and command completion to the IME.
+		if (isCompositionOn || event.isComposing || event.keyCode === 229) return;
 		if (handleTokenKeys(event)) return;
-		if (isSlashCommandOpen && !isCompositionOn) {
+		if (isSlashCommandOpen) {
 			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 				event.preventDefault();
 				const step = event.key === "ArrowDown" ? 1 : -1;
@@ -451,7 +454,7 @@
 				return;
 			}
 		}
-		if (isHubMentionOpen && !isCompositionOn) {
+		if (isHubMentionOpen) {
 			if (event.key === "ArrowDown" && hub.results.length > 0) {
 				event.preventDefault();
 				hub.move(1);
@@ -482,13 +485,7 @@
 			}
 		}
 
-		if (
-			event.key === "Enter" &&
-			!event.shiftKey &&
-			!isCompositionOn &&
-			!isVirtualKeyboard() &&
-			value.trim() !== ""
-		) {
+		if (event.key === "Enter" && !event.shiftKey && !isVirtualKeyboard() && value.trim() !== "") {
 			event.preventDefault();
 			tick();
 			onsubmit?.();

@@ -32,3 +32,5 @@ Copyright (c) 2026 Lovecast Inc. MIT License.
 See src/lib/orca-mobile/LICENSE and src/lib/orca-mobile/README.md.
 Scrapyard adapted HF conversation menus for reversible archiving, the shared
 session catalog and persistent desktop and mobile navigation controls.
+Scrapyard adapted the HF message action row, input method handling and composer
+styling. Conversation branches use the Harness immutable transcript.

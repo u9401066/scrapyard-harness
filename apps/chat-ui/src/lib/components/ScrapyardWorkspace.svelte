@@ -34,6 +34,9 @@
 	import OrganizeConversation from "./OrganizeConversation.svelte";
 	import type { OrganizeSessionRequest, SessionOrganization } from "@scrapyard/protocol";
 	import type { ConvSidebar } from "#lib/types/ConvSidebar";
+	import BranchConversation from "./BranchConversation.svelte";
+	import type { BranchSessionRequest, SessionBranch } from "@scrapyard/protocol";
+	import BranchIcon from "~icons/lucide/git-branch-plus";
 	import NavMenu from "./NavMenu.svelte";
 	import { closeMobileNav, openMobileNav } from "./MobileNav.svelte";
 	import FilesIcon from "~icons/lucide/files";
@@ -191,10 +194,100 @@
 					?.focus({ preventScroll: true });
 		});
 	}
-	async function send(text: string) {
+	let branch = $state<{ request: BranchSessionRequest; excerpt: string; parent: string }>();
+	const byId = $derived(new Map(messages.map((entry) => [sid + "/" + entry.seq, entry])));
+	function turnActions(message: Message) {
+		const entry = byId.get(String(message.id));
+		if (!entry) return;
+		const selectAction = (action: BranchSessionRequest["action"]) => () => {
+			if (!sid || byId.get(String(message.id)) !== entry) return;
+			branch = {
+				request: { action, sourceSeq: entry.seq, requestId: crypto.randomUUID() },
+				excerpt: (entry.payload.content ?? "").slice(0, 360),
+				parent: sid,
+			};
+		};
+		const user = entry.payload.role === "user";
+		return {
+			disabled: !ready || working || sending,
+			...(user
+				? { edit: selectAction("edit") }
+				: entry.payload.messageId
+					? { regenerate: selectAction("regenerate") }
+					: {}),
+			...(!entry.payload.failed ? { branch: selectAction("branch") } : {}),
+		};
+	}
+	async function confirmBranch(request: BranchSessionRequest) {
+		const parent = sid;
+		if (!branch || branch.parent !== sid || !parent || sending || working) return;
+		const result: SessionBranch = await api(url("branch"), request);
+		if (
+			parent !== sid ||
+			result.sourceSessionId !== parent ||
+			result.sourceSeq !== request.sourceSeq ||
+			result.action !== request.action ||
+			result.sessionId === parent
+		)
+			throw Error("Wrong branch receipt");
+		const list: Session[] = await api("sessions?approvals=counts");
+		const child = list.find((s) => s.id === result.sessionId);
+		if (
+			parent !== sid ||
+			!child ||
+			child.repoId ||
+			child.branchFrom?.sessionId !== parent ||
+			child.branchFrom?.sourceSeq !== request.sourceSeq
+		)
+			throw Error("Wrong branch source");
+		catalogVersion++;
+		sessions = list;
+		branch = undefined;
+		try {
+			await select(child.id);
+			if (sid !== child.id) return;
+			if (result.draft) draft = result.draft;
+			if (request.action === "regenerate") await send(result.draft, true);
+			else {
+				await tick();
+				document
+					.querySelector<HTMLTextAreaElement>(".chat-pane textarea")
+					?.focus({ preventScroll: true });
+			}
+		} catch {
+			if (sid === child.id) chatError = "已建立分支，請重新整理對話。";
+		}
+	}
+	async function backToSource(source: { sessionId: string; sourceSeq: number }) {
+		await select(source.sessionId);
+		while (
+			sid === source.sessionId &&
+			older &&
+			messages.length &&
+			messages[0].seq > source.sourceSeq
+		) {
+			const first = messages[0].seq;
+			await loadOlder();
+			if (messages[0]?.seq === first) break;
+		}
+		await tick();
+		if (sid !== source.sessionId) return;
+		const found = document.querySelector<HTMLElement>(
+			'[data-message-id="' + sid + "/" + source.sourceSeq + '"]'
+		);
+		if (found)
+			requestAnimationFrame(() => {
+				found.scrollIntoView({ block: "center" });
+				if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+					found.animate([{ background: "#73bda333" }, { background: "transparent" }], {
+						duration: 1350,
+					});
+			});
+	}
+	async function send(text: string, forceChat = false) {
 		const content = text.trim();
 		if (!ready || !content) return;
-		if (isWebSideQuestion(content)) {
+		if (!forceChat && isWebSideQuestion(content)) {
 			openSide(webSideQuestion(content));
 			if (side && draft.trim() === content) draft = "";
 			return;
@@ -210,7 +303,11 @@
 					? retry
 					: { id: crypto.randomUUID(), text: content, session: id };
 			if (id === sid) retry = turn;
-			await api("sessions/" + id + "/chat", { content, messageId: turn.id });
+			await api("sessions/" + id + "/chat", {
+				content,
+				messageId: turn.id,
+				...(forceChat || (!current?.repoId && !!current?.branchFrom) ? { chatOnly: true } : {}),
+			});
 			if (id === sid) {
 				if (draft.trim() === content) draft = "";
 				retry = undefined;
@@ -264,7 +361,13 @@
 		seq: number;
 		sourceClient: string;
 		eventType: string;
-		payload: { role?: string; content?: string; approved?: boolean; failed?: boolean };
+		payload: {
+			messageId?: string;
+			role?: string;
+			content?: string;
+			approved?: boolean;
+			failed?: boolean;
+		};
 	};
 	let boardRequest = 0,
 		opsRequest = 0;
@@ -369,6 +472,7 @@
 	}
 	async function select(id: string, keepDraft = false) {
 		side = undefined;
+		branch = undefined;
 		rememberReviewDraft();
 		generation++;
 		closeMobileNav();
@@ -708,7 +812,7 @@
 		{#if ready}
 			<button
 				type="button"
-				class="project-chip shrink-0"
+				class="project-chip utility shrink-0"
 				aria-label="專案管理"
 				title="專案管理、環境建置與多庫同步"
 				disabled={working || sending}
@@ -721,7 +825,7 @@
 			{#if sid}
 				<button
 					type="button"
-					class="project-chip shrink-0"
+					class="project-chip utility shrink-0"
 					aria-label="側邊提問"
 					title="側邊提問 (/btw)"
 					onclick={() => openSide()}
@@ -762,6 +866,12 @@
 		onclose={() => (side = undefined)}
 	/>
 {/if}
+{#if branch}<BranchConversation
+		request={branch.request}
+		excerpt={branch.excerpt}
+		onconfirm={confirmBranch}
+		oncancel={() => (branch = undefined)}
+	/>{/if}
 {#if organization}<OrganizeConversation
 		{...organization}
 		submit={organize}
@@ -852,6 +962,18 @@
 						>{/each}
 				</nav>{/if}
 		</header>
+		{#if current?.branchFrom}
+			{@const source = current.branchFrom}
+			<button
+				class="return-source"
+				disabled={working}
+				onclick={() => action(() => backToSource(source))}
+				title="返回來源訊息"
+				><BranchIcon />返回原對話<span
+					>{sessions.find((s) => s.id === source.sessionId)?.title ?? ""}</span
+				></button
+			>
+		{/if}
 		{#if current?.archived}<div class="archived-note">
 				<span>對話已封存</span><button
 					onclick={() => {
@@ -929,6 +1051,7 @@
 					sendLabel: chatLabels.send,
 					placeholder: current?.repoId ? "輸入開發需求或接續指令…" : "輸入訊息…",
 					loadEarlier: older ? () => action(loadOlder) : undefined,
+					turnActions,
 					tools: composerTools,
 					footer,
 					introduction,
@@ -1389,5 +1512,65 @@
 			min-height: 44px;
 			line-height: 44px;
 		}
+	}
+
+	.return-source {
+		display: flex;
+		gap: 8px;
+		align-items: center;
+		min-height: 38px;
+		padding: 6px 24px;
+		color: var(--sy-accent);
+		font-size: 13px;
+		white-space: nowrap;
+		text-align: left;
+		background: color-mix(in srgb, var(--sy-accent) 6%, transparent);
+	}
+	.return-source:hover {
+		background: color-mix(in srgb, var(--sy-accent) 10%, transparent);
+	}
+	.return-source span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		color: var(--sy-muted);
+	}
+	.return-source :global(svg) {
+		flex: none;
+	}
+	.chat-pane :global(form:has(textarea)) {
+		border: 1px solid color-mix(in srgb, var(--sy-border) 78%, transparent);
+		background: var(--sy-canvas);
+		border-radius: 19px;
+		box-shadow: 0 2px 6px #072a1a08;
+	}
+	.chat-pane :global(form button[aria-label="送出"]) {
+		height: 36px;
+		width: 36px;
+		right: 10px;
+		bottom: 8px;
+		box-shadow: none;
+	}
+	.chat-pane :global(form button[aria-label="送出"]:enabled) {
+		background: #146e5e !important;
+		color: white !important;
+	}
+	.chat-pane :global(form button[aria-label="送出"]:enabled:hover) {
+		background: #0e594a !important;
+	}
+	.chat-pane .project-chip {
+		border-color: transparent;
+		box-shadow: none;
+		min-height: 32px;
+		border-radius: 8px;
+	}
+	.chat-pane .utility span {
+		display: none;
+	}
+	.chat-pane .utility {
+		padding: 7px;
+	}
+	.chat-pane .utility :global(svg) {
+		height: 18px;
+		width: 18px;
 	}
 </style>

@@ -14,6 +14,7 @@ import {
   applyPatchRequestSchema,
   approvalRequestSchema,
   astRewriteInputSchema,
+  branchSessionRequestSchema,
   chatCompletionRequestSchema,
   checkpointSchema,
   createSessionRequestSchema,
@@ -54,6 +55,7 @@ import {
   restoreCheckpointRequestSchema,
   retryTasksRequestSchema,
   reviseGoalsRequestSchema,
+  sessionBranchSchema,
   sessionControlStateSchema,
   sessionOrganizationSchema,
   sessionParamsSchema,
@@ -509,6 +511,22 @@ export function createApp(
       },
     },
     async (request) => services.store.getConversation(request.params.sessionId),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/branch",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        querystring: z.strictObject({}),
+        body: branchSessionRequestSchema,
+        response: { 200: sessionBranchSchema },
+      },
+    },
+    async (request, reply) => {
+      reply.header("cache-control", "private, no-store");
+      return services.store.branchSession(request.params.sessionId, request.body);
+    },
   );
 
   app.post(

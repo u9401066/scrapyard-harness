@@ -6,6 +6,9 @@ import {
   type AgentRole,
   type AgentRunRecord,
   agentRunSchema,
+  type BranchSessionRequest,
+  branchFromSchema,
+  branchSessionRequestSchema,
   type CheckpointRecord,
   checkpointSchema,
   type DiagnosticEvent,
@@ -27,6 +30,7 @@ import {
   type QueuedPrompt,
   queuedPromptSchema,
   type Session,
+  type SessionBranch,
   type SessionOrganization,
   type SessionStatus,
   type SteeringMessage,
@@ -40,8 +44,9 @@ import {
   taskSchema,
   type WorkflowMode,
 } from "@scrapyard/protocol";
-import { StaleSessionError, StoreError } from "../errors.js";
+import { StaleSessionError, StoreError, WorkflowConflictError } from "../errors.js";
 import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema.js";
+import { prepareBranch } from "./session-branch.js";
 
 // The model gateway's archive belongs to its own session namespace.
 export function chatReplyText(content: string): string {
@@ -117,6 +122,7 @@ type SessionRow = {
   id: string;
   automatic_title: string | null;
   organization_json: string | null;
+  branch_json: string | null;
   external_chat_id: string | null;
   repo_id: string;
   repo_path: string;
@@ -132,9 +138,11 @@ type SessionRow = {
   updated_at: number;
 };
 
-// Metadata edits are immutable snapshots. Both subqueries use existing
+// Metadata edits are immutable snapshots. The subqueries use existing
 // session indexes and do not depend on the transcript page a client opened.
 const conversationSelect = `SELECT s.*,
+  (SELECT json_extract(payload_json, '$.branchFrom') FROM events
+   WHERE session_id=s.id AND session_seq=1 AND event_type='SESSION_CREATED') AS branch_json,
   (SELECT payload_json FROM events
    WHERE session_id=s.id AND event_type='SESSION_ORGANIZED'
    ORDER BY session_seq DESC LIMIT 1) AS organization_json,
@@ -258,56 +266,106 @@ export class EventStore {
   }
 
   createSession(input: CreateSessionInput): { session: Session; event: EventRecord } {
+    return this.transaction(() => this.createSessionLocked(input));
+  }
+
+  branchSession(sourceSessionId: string, request: BranchSessionRequest): SessionBranch {
+    const input = branchSessionRequestSchema.parse(request);
+    const { sourceSeq, action, requestId } = input;
+    const branchFrom = { sessionId: sourceSessionId, sourceSeq };
+    const branchKey = createHash("sha256").update(requestId).digest("hex");
+    this.getConversation(sourceSessionId);
+    const { messages, draft } = prepareBranch(this, sourceSessionId, input);
+    // Serialized across processes. Keep the idempotency key in the immutable
+    // creation event, separate from workspace planning submissions.
     return this.transaction(() => {
-      const runId = randomUUID();
-      const now = Date.now();
-      try {
-        this.database
-          .prepare(
-            `INSERT INTO sessions (
+      const previous = this.database
+        .prepare(`SELECT s.id, e.payload_json FROM sessions s
+        CROSS JOIN events e WHERE e.session_id=s.id AND e.session_seq=1 AND e.event_type='SESSION_CREATED'
+        AND json_extract(e.payload_json, '$.branchKey')=? LIMIT 1`)
+        .get(branchKey);
+      if (previous) {
+        const saved = JSON.parse(String(previous.payload_json));
+        if (
+          saved.branchFrom?.sessionId !== sourceSessionId ||
+          saved.branchFrom?.sourceSeq !== sourceSeq ||
+          saved.branchAction !== action
+        )
+          throw new WorkflowConflictError("此分支請求識別碼已用於不同訊息或操作。");
+        return { sessionId: String(previous.id), sourceSessionId, sourceSeq, action, draft };
+      }
+      const sessionId = randomUUID();
+      const { event } = this.createSessionLocked(
+        { id: sessionId, chatOnly: true, repoId: "", repoPath: "", worktreePath: "" },
+        { branchFrom, branchKey, branchAction: action },
+      );
+      for (const message of messages)
+        this.appendEventLocked(sessionId, event.agentRunId, "SESSION_CHAT", message);
+      return { sessionId, sourceSessionId, sourceSeq, action, draft };
+    });
+  }
+
+  private createSessionLocked(
+    input: CreateSessionInput,
+    branch?: {
+      branchFrom: { sessionId: string; sourceSeq: number };
+      branchKey: string;
+      branchAction: BranchSessionRequest["action"];
+    },
+  ): { session: Session; event: EventRecord } {
+    const runId = randomUUID();
+    const now = Date.now();
+    try {
+      this.database
+        .prepare(
+          `INSERT INTO sessions (
               id, external_chat_id, repo_id, repo_path, worktree_path,
               execution_mode, workflow_mode, harness_version, status,
               version, plan_json, last_error, created_at, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, 'PLAN', ?, 'RUNNING',
               0, NULL, NULL, ?, ?)`,
-          )
-          .run(
-            input.id,
-            input.externalChatId ?? null,
-            input.repoId,
-            input.repoPath,
-            input.worktreePath,
-            input.chatOnly ? "CHAT_ONLY" : "REMOTE_REPO",
-            HARNESS_VERSION,
-            now,
-            now,
-          );
-        this.database
-          .prepare(
-            `INSERT INTO agent_runs (
+        )
+        .run(
+          input.id,
+          input.externalChatId ?? null,
+          input.repoId,
+          input.repoPath,
+          input.worktreePath,
+          input.chatOnly ? "CHAT_ONLY" : "REMOTE_REPO",
+          HARNESS_VERSION,
+          now,
+          now,
+        );
+      this.database
+        .prepare(
+          `INSERT INTO agent_runs (
               id, session_id, parent_run_id, role, worktree_path, model_id,
               prompt_tokens, cached_tokens, completion_tokens, wall_time_ms,
               status, created_at
             ) VALUES (?, ?, NULL, 'orchestrator', ?, 'control-plane',
               0, 0, 0, 0, 'running', ?)`,
-          )
-          .run(runId, input.id, input.chatOnly ? null : input.worktreePath, now);
-        if (input.submission)
-          this.database
-            .prepare(
-              "INSERT INTO workspace_submissions(request_id,digest,session_id) VALUES(?,?,?)",
-            )
-            .run(input.submission.requestId, input.submission.digest, input.id);
-        const event = this.appendEventLocked(input.id, runId, "SESSION_CREATED", {
+        )
+        .run(runId, input.id, input.chatOnly ? null : input.worktreePath, now);
+      if (input.submission)
+        this.database
+          .prepare("INSERT INTO workspace_submissions(request_id,digest,session_id) VALUES(?,?,?)")
+          .run(input.submission.requestId, input.submission.digest, input.id);
+      const event = this.appendEventLocked(
+        input.id,
+        runId,
+        "SESSION_CREATED",
+        {
           repoId: input.repoId,
           worktreePath: input.worktreePath,
           workflowMode: "PLAN",
-        });
-        return { session: this.getConversation(input.id), event };
-      } catch (error) {
-        throw new StoreError(`could not create session: ${errorMessage(error)}`);
-      }
-    });
+          ...branch,
+        },
+        branch ? { sourceClient: "WEB" } : {},
+      );
+      return { session: this.getConversation(input.id), event };
+    } catch (error) {
+      throw new StoreError(`could not create session: ${errorMessage(error)}`);
+    }
   }
 
   getSession(sessionId: string): Session {
@@ -1305,6 +1363,9 @@ export class EventStore {
       id: row.id,
       ...(title ? { title } : {}),
       ...(row.organization_json ? { archived: organization.archived } : {}),
+      ...(row.branch_json
+        ? { branchFrom: branchFromSchema.parse(JSON.parse(row.branch_json)) }
+        : {}),
       externalChatId: row.external_chat_id,
       repoId: row.repo_id,
       repoPath: row.repo_path,

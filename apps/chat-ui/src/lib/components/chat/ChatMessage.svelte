@@ -1,4 +1,13 @@
 <!-- Modified by Scrapyard Harness from Hugging Face Chat UI (Apache-2.0). -->
+<script module lang="ts">
+	export interface TurnActions {
+		edit?: () => void;
+		regenerate?: () => void;
+		branch?: () => void;
+		disabled?: boolean;
+	}
+</script>
+
 <script lang="ts">
 	import type { Message } from "#lib/types/Message";
 	import { tick } from "svelte";
@@ -14,6 +23,11 @@
 
 	import CarbonPen from "~icons/carbon/pen";
 	import CarbonCopy from "~icons/carbon/copy";
+	import Copy from "~icons/lucide/copy";
+	import Pencil from "~icons/lucide/pencil";
+	import Rotate from "~icons/lucide/rotate-ccw";
+	import Bubble from "~icons/lucide/message-circle";
+	import Branch from "~icons/lucide/git-branch-plus";
 	import CarbonCheckmark from "~icons/carbon/checkmark";
 	import CarbonInformation from "~icons/carbon/information";
 	import UploadedFile from "./UploadedFile.svelte";
@@ -60,6 +74,7 @@
 
 	interface Props {
 		message: Message;
+		turnActions?: TurnActions;
 		loading?: boolean;
 		isAuthor?: boolean;
 		readOnly?: boolean;
@@ -74,6 +89,7 @@
 
 	let {
 		message,
+		turnActions,
 		loading = false,
 		isAuthor = true,
 		readOnly = false,
@@ -135,6 +151,7 @@
 	}
 
 	function handleKeyDown(e: KeyboardEvent) {
+		if (e.isComposing || e.keyCode === 229) return;
 		if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
 			editFormEl?.requestSubmit();
 		}
@@ -370,6 +387,45 @@
 	});
 </script>
 
+{#snippet workspaceButtons(actions: TurnActions)}
+	{@const user = message.from === "user"}
+	<CopyToClipBoardBtn value={user ? displayContent : contentWithoutThink}>
+		<Copy />
+	</CopyToClipBoardBtn>
+	{#if user && actions.edit}
+		<button
+			type="button"
+			title="編輯訊息"
+			aria-label="編輯訊息"
+			disabled={actions.disabled}
+			onclick={actions.edit}
+		>
+			<Pencil />
+		</button>
+	{:else if !user && actions.regenerate}
+		<button
+			type="button"
+			title="重新生成"
+			aria-label="重新生成"
+			disabled={actions.disabled}
+			onclick={actions.regenerate}
+		>
+			<Rotate /><span class="tool-label">重新生成</span>
+		</button>
+	{/if}
+	{#if actions.branch}
+		<button
+			type="button"
+			title="從這裡分支"
+			aria-label="從這裡分支"
+			disabled={actions.disabled}
+			onclick={actions.branch}
+		>
+			<Branch /><span class="tool-label">建立分支</span>
+		</button>
+	{/if}
+{/snippet}
+
 {#snippet notice(text: string)}
 	<div
 		data-exclude-from-copy
@@ -389,15 +445,17 @@
 			: ''}"
 		data-message-id={message.id}
 		data-message-role="assistant"
+		class:with-actions={!!turnActions}
 		role="presentation"
 		onclick={() => (isTapped = !isTapped)}
 		onkeydown={() => (isTapped = !isTapped)}
 	>
-		<MessageAvatar
-			classNames="mt-5 size-3.5 flex-none select-none rounded-full shadow-lg max-sm:hidden"
-			animating={isLast && loading}
-		/>
+		{#if turnActions}<span class="agent-mark"><Bubble /></span>{:else}<MessageAvatar
+				classNames="mt-5 size-3.5 flex-none select-none rounded-full shadow-lg max-sm:hidden"
+				animating={isLast && loading}
+			/>{/if}
 		<div
+			class:agent-answer={!!turnActions}
 			class="relative flex min-w-[60px] flex-col gap-2 rounded-2xl border border-gray-100 bg-linear-to-br from-gray-50 px-5 py-3.5 wrap-break-word text-gray-600 dark:border-gray-800 dark:from-gray-800/80 dark:text-gray-300 prose-pre:my-2"
 		>
 			{#if message.files?.length}
@@ -550,7 +608,11 @@
 			{/if}
 		</div>
 
-		{#if message.routerMetadata || (!loading && fullContent)}
+		{#if turnActions}
+			<div class="turn-tools">
+				{@render workspaceButtons(turnActions)}
+			</div>
+		{:else if message.routerMetadata || (!loading && fullContent)}
 			<div
 				class="absolute -bottom-3.5 {message.routerMetadata && messageInfoWidth > messageWidth
 					? 'left-1 pl-1 @2xl:pl-7'
@@ -651,6 +713,7 @@
 			: ''} w-full items-start justify-start gap-4"
 		data-message-id={message.id}
 		data-message-type="user"
+		class:with-actions={!!turnActions}
 		role="presentation"
 		onclick={() => (isTapped = !isTapped)}
 		onkeydown={() => (isTapped = !isTapped)}
@@ -707,6 +770,7 @@
 				{#if !editMode}
 					<p
 						style:font-size={messageSizes[$messageSize]}
+						class:human-turn={!!turnActions}
 						class="disabled w-full appearance-none bg-inherit px-5 py-3.5 text-wrap wrap-break-word whitespace-break-spaces text-gray-500 dark:text-gray-400"
 					>
 						{#each contentSegments as segment, i (i)}{#if segment.kind === "view"}<TrackioViewChip
@@ -772,7 +836,11 @@
 					</form>
 				{/if}
 			</div>
-			<div class="absolute -bottom-4 ml-3.5 flex w-full items-center gap-1.5">
+			<div
+				class={turnActions
+					? "turn-tools"
+					: "absolute -bottom-4 ml-3.5 flex w-full items-center gap-1.5"}
+			>
 				{#if alternatives.length > 1 && editMsdgId === null}
 					<Alternatives
 						{message}
@@ -781,7 +849,9 @@
 						onshowAlternateMsg={(payload) => onshowAlternateMsg?.(payload)}
 					/>
 				{/if}
-				{#if (alternatives.length > 1 && editMsdgId === null) || (!loading && !editMode)}
+				{#if turnActions}
+					{@render workspaceButtons(turnActions)}
+				{:else if (alternatives.length > 1 && editMsdgId === null) || (!loading && !editMode)}
 					{#if !readOnly}
 						<button
 							class="hidden h-5 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-gray-400 group-hover:flex hover:flex hover:bg-gray-100 hover:text-gray-500 lg:-right-2 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-300 {isTapped
@@ -847,6 +917,119 @@
 {/if}
 
 <style>
+	.human-turn {
+		margin-left: auto;
+		width: fit-content;
+		max-width: min(92%, 680px);
+		padding: 10px 16px;
+		border-radius: 16px 16px 5px 16px;
+		color: var(--sy-text);
+		background: color-mix(in srgb, var(--sy-accent) 9%, var(--sy-canvas));
+	}
+	.agent-mark {
+		display: grid;
+		place-items: center;
+		background: color-mix(in srgb, var(--sy-accent) 11%, var(--sy-canvas));
+		color: var(--sy-accent);
+		width: 34px;
+		height: 34px;
+		border-radius: 50%;
+		flex: none;
+	}
+	.agent-mark :global(svg) {
+		width: 21px;
+		height: 21px;
+	}
+	.agent-answer {
+		background: none;
+		color: var(--sy-text);
+		padding: 3px 0 0;
+		border: none;
+		border-radius: 0;
+		min-width: 0;
+		max-width: 100%;
+		flex: 1;
+	}
+	.with-actions[data-message-role="assistant"] {
+		width: 100%;
+		gap: 13px;
+	}
+	@media (max-width: 639px) {
+		.agent-mark {
+			display: none;
+		}
+	}
+	/* Reserve the same space before hover or focus so live turns don't jump. */
+	.with-actions {
+		--turn-target: 44px;
+		padding-bottom: calc(var(--turn-target) + 2px);
+		margin-bottom: -1rem;
+	}
+	.turn-tools {
+		position: absolute;
+		bottom: 0;
+		display: flex;
+		gap: 2px;
+		color: var(--color-gray-500);
+	}
+	[data-message-type="user"] .turn-tools {
+		right: 0;
+	}
+	[data-message-role="assistant"] .turn-tools {
+		left: 0;
+	}
+	:global(.dark) .turn-tools {
+		color: var(--color-gray-400);
+	}
+	.turn-tools :global(button) {
+		display: grid;
+		place-items: center;
+		width: var(--turn-target);
+		height: var(--turn-target);
+		border-radius: 0.5rem;
+		font-size: 1rem;
+	}
+	.turn-tools :global(button:focus-visible) {
+		outline: 2px solid var(--color-blue-500);
+		outline-offset: -2px;
+	}
+	.turn-tools :global(button:enabled:hover) {
+		background: rgb(128 128 128 / 15%);
+	}
+	.turn-tools :global(button:disabled) {
+		cursor: default;
+		opacity: 0.45;
+	}
+	@media (min-width: 640px) {
+		[data-message-role="assistant"] .turn-tools {
+			left: 2.94rem;
+		}
+	}
+	@media (min-width: 640px) and (hover: hover) and (pointer: fine) {
+		.with-actions {
+			--turn-target: 30px;
+		}
+		.with-actions[data-message-type="user"]:not(:hover):not(:focus-within) .turn-tools {
+			opacity: 0;
+		}
+	}
+
+	.tool-label {
+		display: none;
+	}
+	@media (min-width: 768px) {
+		.turn-tools :global(button:has(.tool-label)) {
+			display: flex;
+			width: auto;
+			gap: 6px;
+			font-size: 14px;
+			padding: 0 9px;
+		}
+		.tool-label {
+			display: inline;
+			font-size: 12px;
+		}
+	}
 	@keyframes loading {
 		to {
 			stroke-dashoffset: 122.9;
