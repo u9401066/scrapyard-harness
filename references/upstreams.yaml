@@ -192,6 +192,10 @@ references:
       roles: 規劃模型、使用者、伺服器排程器
       permissions: 拒絕循環、懸空與重複相依，僅於原有核准與隔離範圍內執行
     capabilities:
+      pathway.guidance:
+        upstream: 節點輸入契約和工作流追蹤
+        retained: Scrapyard 自建預排指引，規劃者及使用者按任務與角色留註，收件紀錄限定本次派工
+        tests: [workflow.queue, workflow.delivery, workflow.planner]
       pathway.resolver:
         upstream: 依輸入與可用技能尋找替代實作
         retained: 依 Coder 角色與對話限制列出搜尋替代方案和工具缺口，不連線探測

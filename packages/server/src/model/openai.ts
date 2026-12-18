@@ -1,8 +1,8 @@
-import { PLAN_SPEC_JSON_SCHEMA, type PlanSpec } from "@scrapyard/protocol";
+import { PLAN_SPEC_JSON_SCHEMA } from "@scrapyard/protocol";
 import { z } from "zod";
 import type { ILlamaContextEngine } from "../context/llama.js";
 import { ModelError } from "../errors.js";
-import { remapPlan } from "../workflow/plan.js";
+import { remapGeneration } from "../workflow/plan.js";
 import type { PlanGeneration, PlanningModel } from "./types.js";
 
 const MAX_REPAIR_ATTEMPTS = 2;
@@ -58,9 +58,33 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
     const userContent = {
       objective,
       repositorySummary,
-      requiredJsonSchema: PLAN_SPEC_JSON_SCHEMA,
+      requiredJsonSchema: {
+        ...PLAN_SPEC_JSON_SCHEMA,
+        properties: {
+          ...PLAN_SPEC_JSON_SCHEMA.properties,
+          tasks: {
+            ...PLAN_SPEC_JSON_SCHEMA.properties.tasks,
+            items: {
+              ...PLAN_SPEC_JSON_SCHEMA.properties.tasks.items,
+              properties: {
+                ...PLAN_SPEC_JSON_SCHEMA.properties.tasks.items.properties,
+                guidance: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["audience", "text"],
+                  properties: {
+                    audience: { enum: ["all", "explorer", "coder", "verifier"] },
+                    text: { type: "string", minLength: 1, maxLength: 800 },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
       responseRequirements: [
         "Return JSON only",
+        "Optionally attach one task-specific guidance for a future role. Include only concise, actionable constraints. No secrets, approvals or tool requests.",
         "Every task must include a deterministic verification step",
         "For dependent work list prerequisite task IDs in dependencies. Use a directed acyclic graph. Array order is not a dependency.",
         "Do not include commands that require network or credentials",
@@ -118,9 +142,10 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
       const rawContent = parsed.data.choices[0]?.message.content ?? "";
       try {
         const json = extractJsonObject(rawContent);
-        const plan: PlanSpec = remapPlan(json);
+        const { plan, guidance } = remapGeneration(json);
         return {
           plan,
+          guidance,
           promptTokens: totalPromptTokens,
           cachedTokens: totalCachedTokens,
           completionTokens: totalCompletionTokens,

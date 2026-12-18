@@ -101,3 +101,126 @@ it("[workflow.doctor] resolves alternate capabilities and graph readiness withou
     409,
   );
 });
+
+import { createToonCodec } from "../src/plugins/agent-messages.js";
+
+it("[workflow.queue] locks a versioned future-task inbox at claim and rejects stale or forged updates", async () => {
+  const { engine, store } = app.services;
+  const { id: sessionId } = await engine.createSession("demo"),
+    p = graph();
+  await engine.submitPlan(sessionId, p);
+  const read = async () => (await send({ action: "read", sessionId })).json();
+  const first = await read();
+  const taskId = p.tasks[0]!.id;
+  const input = {
+    action: "add",
+    sessionId,
+    planSeq: first.planSeq,
+    taskId,
+    id: randomUUID(),
+    text: "Later only",
+    audience: "coder",
+  };
+  expect((await send({ ...input, author: "orchestrator" })).statusCode).toBe(400);
+  expect((await send({ ...input, taskId: randomUUID() })).statusCode).toBe(409);
+  await engine.resolveApproval(sessionId, true);
+  const run = store.getOrchestratorRunId(sessionId),
+    other = store.claimReadyTask(sessionId, run, 60000)!;
+  expect((await send(input)).statusCode).toBe(200);
+  expect((await send(input)).json().notes).toHaveLength(1);
+  const { version } = (await read()).notes[0];
+  const edit = { ...input, action: "edit", version, text: "Revised" };
+  expect((await send(edit)).statusCode).toBe(200);
+  expect((await send(edit)).statusCode).toBe(409);
+  const extra = { ...input, id: randomUUID(), audience: "board" };
+  const extraVersion = (await send(extra)).json().notes[1].version;
+  const { text: _, audience: __, ...revoke } = extra;
+  expect(
+    (await send({ ...revoke, action: "withdraw", version: extraVersion })).json().notes[1]
+      .withdrawn,
+  ).toBe(true);
+  expect((await send({ ...input, taskId: other.id, id: randomUUID() })).statusCode).toBe(409);
+  expect(store.listSteering(sessionId, true)).toHaveLength(0);
+  store.updateTask(other.id, sessionId, "DONE", run);
+  expect(store.claimReadyTask(sessionId, run, 60000)?.id).toBe(taskId);
+  expect((await send({ ...input, id: randomUUID() })).statusCode).toBe(409);
+});
+it("[workflow.delivery] sends the durable audience-specific brief via TOON only to its model run", async () => {
+  const { engine } = app.services;
+  const { id: sessionId } = await engine.createSession("demo");
+  const p = graph();
+  p.tasks.shift();
+  await engine.submitPlan(sessionId, p);
+  const read = async () => (await send({ action: "read", sessionId })).json();
+  const { planSeq } = await read();
+  for (const audience of ["coder", "verifier", "board", "explorer"]) {
+    expect(
+      (
+        await send({
+          action: "add",
+          sessionId,
+          taskId: p.tasks[0]!.id,
+          id: randomUUID(),
+          audience,
+          text: "marker-" + audience,
+          planSeq,
+        })
+      ).statusCode,
+    ).toBe(200);
+  }
+  await app.close();
+  app = make();
+  const spy = vi.spyOn(model, "step");
+  await app.services.engine.resolveApproval(sessionId, true);
+  await app.services.multiAgent.executeReadyTasks(sessionId, { profile: "fast" });
+  expect(spy.mock.calls.some(([a]) => a.role === "coder")).toBe(true);
+  for (const [agent, turn] of spy.mock.calls) {
+    const notes = turn.artifacts.plannedGuidance;
+    expect(notes).toEqual([expect.objectContaining({ text: "marker-" + agent.role })]);
+    const codec = createToonCodec();
+    const wire = codec.handoff(agent, turn);
+    expect(wire.task).toContain("marker-" + agent.role);
+    expect(wire.task).not.toContain("marker-board");
+    expect(codec.handoff(agent, turn)).toEqual(wire);
+  }
+  const report = await read();
+  expect(report.notes[0].receipts[0].role).toBe("coder");
+  expect(report.notes[2].receipts).toEqual([]);
+  expect(report.notes[3].receipts).toEqual([]);
+});
+
+it("[workflow.planner] binds model guidance to remapped IDs, with no inheritance on fork or replacement", async () => {
+  await app.close();
+  const input = graph();
+  Object.assign(input.tasks[0]!, { guidance: { audience: "verifier", text: "Check coverage" } });
+  const planner = new OpenAICompatiblePlanningModel("http://fixture.invalid", "stub", "", 1);
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ choices: [{ message: { content: JSON.stringify(input) } }] }),
+  );
+  app = createApp(f.settings, planner, model);
+  const { engine, store } = app.services;
+  const { id } = await engine.createSession("demo");
+  const plan = await engine.generatePlan(id, "test fixture");
+  const { planSeq, notes } = store.workflowInbox(id);
+  expect(notes[0]).toMatchObject({
+    author: "orchestrator",
+    taskId: plan.tasks[0]!.id,
+    audience: "verifier",
+  });
+  expect(store.workflowInbox((await engine.forkSession(id)).id).notes).toEqual([]);
+  await engine.submitPlan(id, plan);
+  expect(store.workflowInbox(id).notes).toEqual([]);
+  expect(
+    (
+      await send({
+        action: "add",
+        sessionId: id,
+        taskId: plan.tasks[0]!.id,
+        id: randomUUID(),
+        audience: "coder",
+        text: "stale",
+        planSeq,
+      })
+    ).statusCode,
+  ).toBe(409);
+});

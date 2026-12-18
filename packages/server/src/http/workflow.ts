@@ -53,18 +53,15 @@ export function readiness(services: Services, sessionId: string) {
 export function workflow(
   services: Services,
   input: WorkflowRequest,
-  _source: "WEB" | "VSCODE",
+  source: "WEB" | "VSCODE",
 ): WorkflowBoard {
   const { sessionId } = input;
   const { store } = services;
   const session = store.getConversation(sessionId);
   if (!projectRoot(session, services.backend.worktreeRoot))
     throw new WorkflowConflictError("請先加入專案。");
-  const planSeq = Number(
-    store.database
-      .prepare("SELECT MAX(seq) n FROM events WHERE session_id=? AND event_type='PLAN_CREATED'")
-      .get(sessionId)?.n ?? 0,
-  );
+  if (input.action !== "read") store.changeGuidance(input, source);
+  const { planSeq, notes } = store.workflowInbox(sessionId);
   const tasks = store.listTasks(sessionId);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   // Resolve layers without recursing into an untrusted graph. Unknown predecessors stay blocked.
@@ -96,6 +93,7 @@ export function workflow(
     sessionId,
     planSeq,
     mode: session.workflowMode,
+    notes: notes.filter((n) => byId.has(n.taskId)),
     nodes,
     ...readiness(services, sessionId),
   });

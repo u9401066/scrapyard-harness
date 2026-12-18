@@ -274,7 +274,7 @@ export class WorkflowEngine {
           .filter(Boolean)
           .join("\n\n");
         const generation = await this.planningModel.generatePlan(objective, enrichedSummary);
-        this.store.recordPlan(sessionId, runId, generation.plan);
+        this.store.recordPlan(sessionId, runId, generation.plan, generation.guidance);
         this.store.finishAgentRun(runId, {
           status: "completed",
           wallTimeMs: elapsedMs(started),

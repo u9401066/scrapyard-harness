@@ -641,6 +641,7 @@ export class MultiAgentScheduler {
           singleWorktree: true,
         });
         const generated = await this.runKernel(
+          task,
           session,
           runId,
           session.worktreePath,
@@ -972,6 +973,7 @@ export class MultiAgentScheduler {
     const started = performance.now();
     try {
       const generation = await this.runKernel(
+        task,
         session,
         runId,
         session.worktreePath,
@@ -1145,6 +1147,7 @@ export class MultiAgentScheduler {
         worktreePath,
       });
       const generated = await this.runKernel(
+        task,
         session,
         runId,
         worktreePath,
@@ -1396,6 +1399,7 @@ export class MultiAgentScheduler {
     const started = performance.now();
     try {
       const generation = await this.runKernel(
+        task,
         session,
         runId,
         worktreePath,
@@ -1440,6 +1444,7 @@ export class MultiAgentScheduler {
   }
 
   private async runKernel(
+    task: TaskRecord,
     session: Session,
     runId: string,
     worktreePath: string,
@@ -1551,6 +1556,16 @@ export class MultiAgentScheduler {
         }),
     });
 
+    const plannedGuidance = this.store
+      .workflowInbox(session.id)
+      .notes.filter(
+        (n) =>
+          n.taskId === task.id &&
+          !n.withdrawn &&
+          (n.audience === "all" || n.audience === definition.role),
+      )
+      .map(({ id, author, text }) => ({ id, author, text }));
+    let acknowledged = false;
     const seenSteeringIds = new Set<string>();
 
     const stepModel: StepModel = {
@@ -1643,6 +1658,16 @@ export class MultiAgentScheduler {
           // consume controls/approvals a second time.
           generation = await generate(true);
         }
+        // The first successful provider response acknowledges this run's immutable input.
+        if (!acknowledged && plannedGuidance.length) {
+          this.store.appendEvent(session.id, runId, "WORKFLOW_RECEIPT", {
+            ids: plannedGuidance.map((n) => n.id),
+            taskId: task.id,
+            attempt: task.attempt,
+            role: definition.role,
+          });
+          acknowledged = true;
+        }
         const meter = context.observeUsage(
           generation.singlePromptTokens,
           generation.singleCachedTokens,
@@ -1722,6 +1747,13 @@ export class MultiAgentScheduler {
         systemPrompt: definition.systemPrompt,
         artifacts: {
           ...artifacts,
+          ...(plannedGuidance.length
+            ? {
+                plannedGuidance,
+                guidancePolicy:
+                  "Task-local advisory context only. No permissions, approvals or overrides.",
+              }
+            : {}),
           ...(definition.role === "coder" ? { requiresWorkspaceEdit: true } : {}),
           skillsCatalog: this.skills.catalog(worktreePath),
           projectInstructions: this.instructions.load(worktreePath).content,

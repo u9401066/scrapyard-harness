@@ -29,7 +29,9 @@ import {
   HARNESS_VERSION,
   type OrganizeSessionRequest,
   organizeSessionRequestSchema,
+  type PlannerGuidance,
   type PlanSpec,
+  plannerGuidanceSchema,
   planSpecSchema,
   type QueuedPrompt,
   queuedPromptSchema,
@@ -47,8 +49,10 @@ import {
   type TaskStatus,
   taskSchema,
   type WorkflowMode,
+  type WorkflowRequest,
 } from "@scrapyard/protocol";
 import { StaleSessionError, StoreError, WorkflowConflictError } from "../errors.js";
+import { plannedInbox, prepareChange } from "./planned-guidance.js";
 import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema.js";
 import { prepareBranch } from "./session-branch.js";
 
@@ -710,7 +714,12 @@ export class EventStore {
     });
   }
 
-  recordPlan(sessionId: string, agentRunId: string, input: PlanSpec): EventRecord {
+  recordPlan(
+    sessionId: string,
+    agentRunId: string,
+    input: PlanSpec,
+    guidance: readonly PlannerGuidance[] = [],
+  ): EventRecord {
     const plan = planSpecSchema.parse(input);
     return this.transaction(() => {
       const event = this.appendEventLocked(sessionId, agentRunId, "PLAN_CREATED", plan, {
@@ -741,6 +750,21 @@ export class EventStore {
       );
       for (const task of plan.tasks)
         for (const dep of task.dependencies ?? []) link.run(task.id, dep);
+      for (const { taskId, ...detail } of guidance) {
+        const note = prepareChange(
+          this.database,
+          {
+            action: "add",
+            id: randomUUID(),
+            sessionId,
+            planSeq: event.seq,
+            taskId,
+            ...plannerGuidanceSchema.parse(detail),
+          },
+          "orchestrator",
+        );
+        if (note) this.appendEventLocked(sessionId, agentRunId, "WORKFLOW_NOTE", note);
+      }
       return event;
     });
   }
@@ -994,6 +1018,26 @@ export class EventStore {
       .prepare("SELECT * FROM checkpoints WHERE session_id = ? ORDER BY created_at, rowid")
       .all(sessionId) as CheckpointRow[];
     return rows.map((row) => this.checkpointFromRow(row));
+  }
+
+  workflowInbox(sessionId: string) {
+    return plannedInbox(this.database, sessionId);
+  }
+  changeGuidance(
+    input: Exclude<WorkflowRequest, { action: "read" }>,
+    sourceClient: "WEB" | "VSCODE",
+  ) {
+    this.transaction(() => {
+      const note = prepareChange(this.database, input, sourceClient);
+      if (note)
+        this.appendEventLocked(
+          input.sessionId,
+          this.getOrchestratorRunId(input.sessionId),
+          "WORKFLOW_NOTE",
+          note,
+          { sourceClient },
+        );
+    });
   }
 
   listTasks(sessionId: string): TaskRecord[] {

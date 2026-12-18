@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import { randomUUID } from "node:crypto";
-import { type PlanSpec, planSpecSchema } from "@scrapyard/protocol";
+import {
+  type PlannerGuidance,
+  type PlanSpec,
+  plannerGuidanceSchema,
+  planSpecSchema,
+} from "@scrapyard/protocol";
 import { z } from "zod";
 // Provider keys are local references. Allocate every ID before linking forward edges.
 export function remapPlan(input: unknown): PlanSpec {
+  return remapGeneration(input).plan;
+}
+export function remapGeneration(input: unknown) {
   const key = z.string().trim().min(1).max(128);
   const candidate = z
     .object({
@@ -14,6 +22,7 @@ export function remapPlan(input: unknown): PlanSpec {
           z
             .object({
               id: key.optional(),
+              guidance: plannerGuidanceSchema.optional(),
               title: z.string(),
               verification: z.string(),
               dependencies: z.array(key).max(99).optional(),
@@ -23,7 +32,12 @@ export function remapPlan(input: unknown): PlanSpec {
         .max(100),
     })
     .parse(input);
-  const tasks = candidate.tasks.map((t) => ({ ...t, id: randomUUID() }));
+  const guidance: PlannerGuidance[] = [];
+  const tasks = candidate.tasks.map(({ guidance: brief, ...task }) => {
+    const id = randomUUID();
+    if (brief) guidance.push({ ...brief, taskId: id });
+    return { ...task, id };
+  });
   const ids = new Map<string, string>();
   candidate.tasks.forEach(({ id }, index) => {
     if (id === undefined) return;
@@ -37,5 +51,5 @@ export function remapPlan(input: unknown): PlanSpec {
         if (!id) throw Error("Unknown task dependency");
         return id;
       });
-  return planSpecSchema.parse({ ...candidate, tasks });
+  return { plan: planSpecSchema.parse({ ...candidate, tasks }), guidance };
 }

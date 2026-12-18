@@ -17,7 +17,7 @@ export function projectUiNotification(event: EventRecord): UiNotification {
       sessionSeq: event.sessionSeq,
       eventType: event.eventType,
       sourceClient: event.sourceClient,
-      ...event.payload,
+      ...(event.eventType === "WORKFLOW_NOTE" ? { taskId: event.payload.taskId } : event.payload),
     },
     timestamp: event.createdAt,
   };

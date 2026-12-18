@@ -3,11 +3,13 @@ import type {
   AgentDefinition,
   KernelStep,
   ModelResponseRejection,
+  PlannerGuidance,
   PlanSpec,
 } from "@scrapyard/protocol";
 
 export type PlanGeneration = {
   plan: PlanSpec;
+  guidance?: PlannerGuidance[];
   promptTokens: number;
   cachedTokens: number;
   completionTokens: number;

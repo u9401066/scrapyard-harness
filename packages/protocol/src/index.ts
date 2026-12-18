@@ -20,7 +20,7 @@ export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.37.0" as const;
+export const HARNESS_VERSION = "0.38.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -98,6 +98,8 @@ export const eventTypeSchema = z.enum([
   "CHECKPOINT_CREATED",
   "CHECKPOINT_RESTORED",
   "TASK_UPDATED",
+  "WORKFLOW_NOTE",
+  "WORKFLOW_RECEIPT",
   "TASK_CLAIMED",
   "SUBAGENT_DISPATCHED",
   "SUBAGENT_RESULT",
@@ -128,7 +130,7 @@ export const eventTypeSchema = z.enum([
 export type EventType = z.infer<typeof eventTypeSchema>;
 
 export function affectsTaskRoute(type: EventType): boolean {
-  return /^(?:PLAN_|TASK_|SUBAGENT_|CHECKPOINT_|MODE_CHANGED$|COMPLETED$|FAILED$|ESCALATED$|BUDGET_EXCEEDED$|SESSION_(?:REPOSITORY_ATTACHED|CANCELLED|RESUMED|PAUSED)$|AGENT_RECOVERED$)/.test(
+  return /^(?:PLAN_|WORKFLOW_|TASK_|SUBAGENT_|CHECKPOINT_|MODE_CHANGED$|COMPLETED$|FAILED$|ESCALATED$|BUDGET_EXCEEDED$|SESSION_(?:REPOSITORY_ATTACHED|CANCELLED|RESUMED|PAUSED)$|AGENT_RECOVERED$)/.test(
     type,
   );
 }
