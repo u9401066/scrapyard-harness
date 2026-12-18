@@ -164,6 +164,27 @@ runtime_dependencies:
         acceptance: 同模型同任務比較原始與壓縮資料的有效值、完成率和實測輸入 token
 
 references:
+  - name: Aider
+    repository: https://github.com/Aider-AI/aider
+    revision: 5dc9490bb35f9729ef2c95d00a19ccd30c26339c
+    license: Apache-2.0
+    source_policy: reference-only
+    extraction_scope: [依模型與工作調整編輯格式、整檔建議轉換]
+    current_adaptation: packages/server/src/code-mutate/whole-file.ts
+    contract:
+      input: 同一執行讀過的小型文字檔與一份新內容
+      output: 一筆送回原核心的結構化 apply_patch 請求
+      roles: 已獲讀檔及修改權限的 coder
+      permissions: 排除分階段試驗、立即回答、混合改動、連結、過期及部分讀取
+    capabilities:
+      aider.formats:
+        upstream: 為不同模型選擇整檔或差異編輯格式
+        retained: 允許對話選擇提示格式，小檔整檔提案仍由同一政策及診斷管線核對
+        tests: [dynamic.edit, dynamic.stale, dynamic.adaptive]
+    gaps:
+      aider.multi:
+        difference: 只轉換單一既有 LF 文字檔，不支援整批覆寫
+        acceptance: 多檔衝突時完整復原且不繞過每個檔案的核准及診斷
   - name: HyperHierarchicalRAG
     repository: https://github.com/u9401066/HyperHierarchicalRAG
     revision: d385aa25a7c337af00e6cf24a6ee3563147fdd41

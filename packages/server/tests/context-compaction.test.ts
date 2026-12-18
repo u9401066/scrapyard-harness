@@ -4,6 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { decode } from "@toon-format/toon";
 import { afterEach, expect, it, vi } from "vitest";
+import { replacementStep } from "../src/code-mutate/whole-file.js";
 import { contextBudget, estimateTokens, triggerTokens } from "../src/context/budget.js";
 import { cleanObservation } from "../src/context/memory.js";
 import { contextReport } from "../src/context/report.js";
@@ -72,6 +73,7 @@ async function setup(compactionTriggerChars = 48000, contextReview = false, toke
   await engine.resolveApproval(id, true);
   const base = "/v1/sessions/" + id;
   const history: Msg[][] = [];
+  const toolSets: string[][] = [];
   const lengths: number[] = [];
   const execute = async (
     respond: (step: number, messages: Msg[]) => Response | Promise<Response>,
@@ -86,13 +88,18 @@ async function setup(compactionTriggerChars = 48000, contextReview = false, toke
         return review(String(init?.body));
       const { role } = decode(messages[1]!.content!) as { role: string };
       if (role !== "coder") return finish({ approved: true, reason: "verified" });
+      toolSets.push(
+        (JSON.parse(String(init?.body)).tools ?? []).map(
+          (t: { function: { name: string } }) => t.function.name,
+        ),
+      );
       history.push(messages);
       lengths.push(String(init?.body).length);
       return respond(history.length, messages);
     });
     return multiAgent.executeReadyTasks(id);
   };
-  return { app, base, work, store, id, history, lengths, execute };
+  return { app, base, work, store, id, history, lengths, execute, toolSets };
 }
 
 it("[context.recall] keeps an early constraint through automatic compaction, reads hidden middle data by reference and never reopens a modified file", async () => {
@@ -624,4 +631,81 @@ it("[dynamic.cache] changes old batches together and distinguishes missing cache
     expect.objectContaining({ cached: 800, firstDeltaMs: expect.any(Number), strategy: "batch" }),
   );
   expect(contextReport(store, id).cache).toMatchObject({ input: 6000, cached: 4000, samples: 6 });
+});
+
+it("[dynamic.edit] sends a minimal tool set and routes whole file suggestions back through an existing native patch step", async () => {
+  const { store, id, work, execute, history, toolSets } = await setup();
+  store.changeContext(id, {
+    action: "set",
+    version: 0,
+    profile: "balanced",
+    inherit: true,
+    minimal: true,
+    editor: "whole-file",
+    strategy: "adaptive",
+  });
+  const result = await execute(async (step) =>
+    step === 1
+      ? reads({ path: "hello.txt" })
+      : step === 2
+        ? finish({ replacement: { filePath: "hello.txt", content: "hello world\n" } })
+        : finish({}),
+  );
+  expect(history[0]?.[1]?.content).toContain("replacement");
+  expect(toolSets[0]).toContain("apply_patch");
+  expect(toolSets[0]).toHaveLength(4);
+  expect(
+    history[2]?.some((m) => m.tool_calls?.length && JSON.stringify(m).includes("apply_patch")),
+  ).toBe(true);
+  expect(result.completedTaskIds).toHaveLength(1);
+  expect(await readFile(path.join(work, "hello.txt"), "utf8")).toBe("hello world\n");
+  expect(contextReport(store, id).meter?.strategy).toBe("adaptive");
+});
+it("[dynamic.adaptive] keeps historical cards stable, promotes new full reads after repeated lookups and never folds a retrieved page", async () => {
+  const { store, id, work, execute, history } = await setup();
+  store.changeContext(id, {
+    action: "set",
+    version: 0,
+    profile: "balanced",
+    inherit: true,
+    strategy: "adaptive",
+  });
+  for (const file of ["a", "b"])
+    await writeFile(
+      path.join(work, file + ".txt"),
+      "Constraint: keep " + file + "\n" + "x".repeat(3600) + "\nAmount: 77273\n",
+    );
+  let uri = "";
+  await execute(async (step, messages) => {
+    if (step === 1) return reads({ path: "a.txt" });
+    if (step === 2) uri = messages.at(-1)?.content?.match(/evidence:\/\/[a-f0-9]{32}/)?.[0] ?? "";
+    if (step === 2 || step === 3) return reads({ path: uri, query: "Amount:", limit: 50 });
+    if (step === 4) return reads({ path: "b.txt" });
+    return finish({ patch: helloPatch() });
+  });
+  expect(uri).toContain("evidence://");
+  expect(history[2]?.at(-1)?.content).toContain("77273");
+  expect(history[4]?.slice(0, history[1]!.length)).toEqual(history[1]);
+  expect(history[4]?.at(-1)?.content).toContain("x".repeat(300));
+});
+
+it("[dynamic.stale] rejects a stale, partial or unsafe read before returning any mutation", async () => {
+  const { work } = await setup();
+  const input = { filePath: "hello.txt", content: "edited\n" };
+  const read = {
+    callId: "one",
+    name: "filesystem.read_file",
+    arguments: { path: input.filePath },
+    ok: true,
+    output: "hello\n",
+  };
+  await expect(
+    replacementStep(work, input, [{ ...read, arguments: { ...read.arguments, limit: 20 } }]),
+  ).rejects.toThrow(/full/);
+  await expect(
+    replacementStep(work, { ...input, filePath: "../untrusted" }, [read]),
+  ).rejects.toThrow(/bounded/);
+  await writeFile(path.join(work, input.filePath), "concurrent update\n");
+  await expect(replacementStep(work, input, [read])).rejects.toThrow(/changed/);
+  expect(await readFile(path.join(work, input.filePath), "utf8")).toBe("concurrent update\n");
 });

@@ -147,17 +147,34 @@ export class RunContext {
     const review = canRead && !emergency ? this.options.review : undefined;
     review?.prepare(raw, this.memory);
     const size = this.options.management?.batch_size ?? 6;
-    const strategy = this.options.management?.mode ?? "sliding";
+    const strategy = policy.strategy ?? this.options.management?.mode ?? "sliding";
     // Only fold complete tool call groups at batch boundaries.
     const ready = Math.max(0, groups.length - pruneAfter);
     const fold =
-      strategy === "batch" && this.options.freezePrefix !== false ? ready - (ready % size) : ready;
+      (strategy === "batch" || strategy === "adaptive") && this.options.freezePrefix !== false
+        ? ready - (ready % size)
+        : ready;
     const pruneAt = groups[fold]?.start ?? this.cutoff;
     const normal = raw.map((obs, i) => (i < this.cutoff ? obs : this.view(obs, false)));
     const management = this.options.management;
     const observations = normal.map((obs, i) => {
       if (i < this.cutoff || !canRead) return obs;
-      if (management?.mode === "brief" && policy.profile !== "preserve") {
+      // Only earlier reads affect this observation. A later lookup must not rewrite its prefix.
+      const needsDetail =
+        strategy === "adaptive" &&
+        raw
+          .slice(Math.max(0, i - 6), i)
+          .filter(
+            (o) =>
+              o.ok &&
+              o.name === "filesystem.read_file" &&
+              String(o.arguments?.path).startsWith("evidence://"),
+          ).length >= 2;
+      if (
+        management &&
+        (strategy === "brief" || (strategy === "adaptive" && !needsDetail)) &&
+        policy.profile !== "preserve"
+      ) {
         const card = this.memory.card(raw[i]!, management.brief_min_chars);
         if (card && this.codec.observation(card).length < this.codec.observation(obs).length)
           return card;

@@ -39,10 +39,14 @@ export const memoryCardSchema = z.strictObject({
   brief: z.string().max(240),
 });
 export type MemoryCard = z.infer<typeof memoryCardSchema>;
+const strategySchema = z.enum(["sliding", "brief", "batch", "adaptive"]);
 export const contextPolicySchema = z.strictObject({
   version: count,
   profile: z.enum(["balanced", "compact", "preserve"]),
   inherit: z.boolean(),
+  strategy: strategySchema.optional(),
+  minimal: z.boolean().optional(),
+  editor: z.enum(["auto", "unified", "search-replace", "whole-file"]).optional(),
   recall: z.boolean().optional(),
   pins: z
     .array(count.positive())
@@ -85,7 +89,7 @@ export const contextMeterSchema = z.strictObject({
   source: z.enum(["estimate", "llama-cpp", "fallback"]),
   estimated: count,
   tokenized: count.positive().optional(),
-  strategy: z.enum(["sliding", "brief", "batch"]).optional(),
+  strategy: strategySchema.optional(),
   cached: count.optional(),
   firstDeltaMs: count.optional(),
   actual: count.positive().optional(),

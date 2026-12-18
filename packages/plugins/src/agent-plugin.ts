@@ -150,7 +150,7 @@ export const agentMessageCodecSchema = z
 export type AgentMessageCodecConfig = z.infer<typeof agentMessageCodecSchema>;
 
 export const contextManagementSchema = z.strictObject({
-  mode: z.enum(["sliding", "brief", "batch"]),
+  mode: z.enum(["sliding", "brief", "batch", "adaptive"]),
   batch_size: z.number().int().min(2).max(32),
   brief_min_chars: z.number().int().min(1024).max(128000),
 });

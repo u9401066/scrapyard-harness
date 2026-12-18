@@ -1,5 +1,15 @@
 import type { AgentDefinition, ExecutionProfile } from "@scrapyard/protocol";
 
+const minimal = new Set([
+  "code_search.search",
+  "filesystem.read_file",
+  "filesystem.list_dir",
+  "apply_patch",
+]);
+export function minimalTool(name: string) {
+  return minimal.has(name);
+}
+
 export type ToolBundleName =
   | "rename"
   | "refactor"

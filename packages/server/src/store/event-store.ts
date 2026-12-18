@@ -671,6 +671,9 @@ export class EventStore {
               profile: change.profile,
               inherit: change.inherit,
               ...(change.recall !== undefined ? { recall: change.recall } : {}),
+              ...(change.strategy ? { strategy: change.strategy } : {}),
+              ...(change.editor ? { editor: change.editor } : {}),
+              ...(change.minimal !== undefined ? { minimal: change.minimal } : {}),
               ...(change.pins ? { pins: change.pins } : {}),
               ...(change.review !== undefined ? { review: change.review } : {}),
             };

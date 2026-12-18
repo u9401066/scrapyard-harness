@@ -16,6 +16,7 @@ import type {
 import { harness2OptionsSchema } from "@scrapyard/protocol";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import { createUnifiedPatch } from "../code-mutate/unified-diff.js";
+import { replacementStep } from "../code-mutate/whole-file.js";
 import { mergeTypeScriptEntities } from "../code-review/entity-merge.js";
 import type {
   StructuralDiffReport,
@@ -51,7 +52,7 @@ import {
   trialDefinition,
   trialTools,
 } from "./harness2.js";
-import { ToolRouter } from "./tool-router.js";
+import { minimalTool, ToolRouter } from "./tool-router.js";
 
 const LEASE_DURATION_MS = 60_000;
 
@@ -1464,7 +1465,10 @@ export class MultiAgentScheduler {
       githubEnabled: this.githubEnabled,
       hasMcpServers: this.hasMcpServers,
     });
-    const routedToolNames = routeDecision.toolNames;
+    const runPolicy = this.store.contextPolicy(session.id);
+    const routedToolNames = runPolicy.minimal
+      ? routeDecision.toolNames.filter(minimalTool)
+      : routeDecision.toolNames;
     const scope: ToolScope = {
       sessionId: session.id,
       agentRunId: runId,
@@ -1478,6 +1482,8 @@ export class MultiAgentScheduler {
       this.model instanceof RoutedAgentModel
         ? this.model.profileForRoute(definition.modelRoute)
         : undefined;
+    const style =
+      runPolicy.editor && runPolicy.editor !== "auto" ? runPolicy.editor : routeProfile?.patchStyle;
     const budget = contextBudget({
       contextWindow: routeProfile?.contextWindow ?? this.contextOptions.contextWindow,
       reserveTokens: routeProfile?.reserveTokens ?? this.contextOptions.reserveTokens,
@@ -1564,8 +1570,8 @@ export class MultiAgentScheduler {
         const controlState = this.controls?.getState(session.id);
         const answerNow = this.controls?.consumeAnswerNow(session.id);
         const controlArtifacts: Record<string, unknown> = {
-          ...(routeProfile?.patchStyle && routeProfile.patchStyle !== "auto"
-            ? { preferredPatchStyle: routeProfile.patchStyle }
+          ...(style && style !== "auto" && style !== "whole-file"
+            ? { preferredPatchStyle: style }
             : {}),
           ...(controlState
             ? {
@@ -1589,15 +1595,26 @@ export class MultiAgentScheduler {
           artifacts: {
             ...turn.artifacts,
             ...controlArtifacts,
-            ...(routeProfile?.patchStyle && routeProfile.patchStyle !== "auto"
-              ? { preferredPatchStyle: routeProfile.patchStyle }
-              : {}),
           },
         };
         this.store.renewAgentRunLease(runId, LEASE_DURATION_MS);
         const descriptors = tools.descriptors();
         const visible = trial ? trialTools(trial, descriptors, turn.observations) : descriptors;
         const selected = routeProfile?.maxTools ? visible.slice(0, routeProfile.maxTools) : visible;
+        const canReplace =
+          style === "whole-file" &&
+          !trial &&
+          !answerNow?.requested &&
+          definition.role === "coder" &&
+          ["apply_patch", "filesystem.read_file"].every((name) =>
+            selected.some((t) => t.name === name),
+          );
+        if (canReplace)
+          Object.assign(input.artifacts, {
+            preferredPatchStyle: "whole-file",
+            replacement:
+              "After a full read of a small existing LF text file, suggest exactly one change as final artifact.replacement={filePath,content} including final newline. Wait for apply_patch result before finishing. Use native patch for other edits.",
+          });
         const generate = async (emergency: boolean) => {
           const candidate = await context.prepare(input, selected, emergency);
           stepSignal?.throwIfAborted();
@@ -1654,7 +1671,17 @@ export class MultiAgentScheduler {
             throw new Error("Harness² requires the selected tool phase before an edit");
           }
         }
-        return generation.step;
+        const step = generation.step;
+        if (step.type === "final" && step.artifact?.replacement !== undefined) {
+          if (
+            !canReplace ||
+            step.artifact.patch !== undefined ||
+            /^diff --git /m.test(step.content)
+          )
+            throw new Error("Replacement is unavailable for this phase or mixed edit");
+          return replacementStep(worktreePath, step.artifact.replacement, turn.observations);
+        }
+        return step;
       },
     };
     try {

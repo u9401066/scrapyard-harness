@@ -27,3 +27,9 @@ context_management:
 用版本化 `context-policy` 的 set 動作啟用 `recall: true`，`pins` 最多四個同對話回答事件序號。清空釘選或關閉回查會在下輪生效。Server 從 SQLite 可見問答重建分組，每八組一段，最多 512 組加釘選。略過命令、附件、失敗、憑證特徵與被同名欄位覆寫的舊值。新建對話預設關閉。
 
 標題、回答與一次關聯查詢分別排名後融合，先帶入釘選；最多四組舊引文且受 1,024 token 估算和當次剩餘預算限制。歷史文字只作引文。實驗比較見 `dynamic.rank`，0.29 的 `dynamic.history` 不支援這項偏好。參考 HyperHierarchicalRAG 與 Lossless Claw 的設計，僅用 TypeScript 重建。沒有開啟跨專案搜尋或額外模型服務。
+
+## v0.31 自適應、精簡與編輯格式
+
+在對話政策選 `strategy: "adaptive"`，先顯示摘要，每六批縮減。前六次觀察中若已有兩次成功調閱，下一個符合條件的讀取先給細節，不回頭改寫舊卡。這是可重播的規則。未覆寫時沿用專案設定。0.30 尚無對話級選擇，`dynamic.adaptive` 最初拿不到證據識別碼。
+
+`minimal: true` 取既有角色路由與搜尋、讀檔、列目錄、套用修補的交集。編輯格式可選 auto、unified、search-replace 或 whole-file，前兩種差異格式是提示偏好。整檔提案限 coder 最近完整讀取、內容未變且各不超過 6,000 字元的 LF 文字，使用既有 apply_patch 走檢查，範圍外沿用原生工具。角色工具和編輯格式在下次啟動角色時生效。0.30 的 `dynamic.edit` 缺少整檔提案指示，`dynamic.stale` 同時防守過期及部分讀檔。設計參考 [Aider 編輯格式](https://aider.chat/docs/more/edit-formats.html)。

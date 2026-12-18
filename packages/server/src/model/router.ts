@@ -120,7 +120,7 @@ export class RoutedAgentModel implements AgentModel {
     const enrichedTurn =
       profile?.patchStyle &&
       profile.patchStyle !== "auto" &&
-      turn.artifacts.preferredPatchStyle !== profile.patchStyle
+      turn.artifacts.preferredPatchStyle === undefined
         ? {
             ...turn,
             artifacts: {

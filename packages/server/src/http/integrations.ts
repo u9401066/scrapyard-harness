@@ -10,6 +10,7 @@ import {
 } from "@scrapyard/protocol";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { minimalTool } from "../agents/tool-router.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { Services } from "../services.js";
 
@@ -81,7 +82,9 @@ export function registerIntegrationRoutes(
     const { dir, canActivate } = context(sessionId);
     const report = services.inspectPlugins(objective);
     const disabled = integrations.state(sessionId);
-    const allowed = (tools: string[]) => tools.filter((t) => !disabled.tools.has(t) && publicId(t));
+    const minimal = sessionId && store.contextPolicy(sessionId).minimal;
+    const excluded = (t: string) => disabled.tools.has(t) || (minimal && !minimalTool(t));
+    const allowed = (tools: string[]) => tools.filter((t) => !excluded(t) && publicId(t));
     let hooks: WorkspaceIntegrations["hooks"] = [];
     let hookStatus: WorkspaceIntegrations["hookStatus"] = "no-project";
     if (dir) {
@@ -127,7 +130,7 @@ export function registerIntegrationRoutes(
         blocked: [
           ...a.blocked.map((b) => ({ ...b, name: label(b.name) })),
           ...a.eligible
-            .filter((t) => disabled.tools.has(t) && publicId(t))
+            .filter((t) => excluded(t) && publicId(t))
             .map((name) => ({ name, reason: "session" as const })),
         ],
       })),
