@@ -23,6 +23,11 @@ export function contextReport(
   const conversation = store.getConversation(sessionId);
   const policy = store.contextPolicy(sessionId);
   const review = reviewUsage(store, sessionId);
+  const sample = store.database
+    .prepare(`SELECT json_extract(payload_json,'$.contextMeter') meter FROM events
+    WHERE session_id=? AND event_type='LEASE_RENEWED' AND json_type(payload_json,'$.contextMeter')='object'
+    ORDER BY session_seq DESC LIMIT 1`)
+    .get(sessionId);
   const pendingRequest = store.pendingCompact(sessionId);
   const branch =
     policy.inherit && conversation.branchFrom ? inheritedMemory(store, sessionId) : undefined;
@@ -48,6 +53,7 @@ export function contextReport(
     .get(sessionId);
   return contextReportSchema.parse({
     sessionId,
+    ...(sample ? { meter: JSON.parse(String(sample.meter)) } : {}),
     reviewAvailable: available && conversation.executionMode !== "CHAT_ONLY",
     ...(review ? { review } : {}),
     ...(branch ? { branch } : {}),

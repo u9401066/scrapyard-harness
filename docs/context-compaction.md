@@ -2,6 +2,31 @@
 
 當 Agent 已讀過一份規格，幾輪後才發現缺少其中一個數字，應該能查到**當時讀到的版本**。v0.23 在執行期間為可安全保留的工具結果建立短效索引。即使工作樹的檔案已被修改，舊證據仍指向舊內容。要看現在的檔案，仍須按一般路徑重新讀取。
 
+## v0.27 分支導覽與用量對照
+
+從[分支導覽](client-ports.md#分支導覽)切換對話。來源摘要只顯示可見祖先的引文，後續補寫的內容和旁支都不會進入目前的摘要。可單獨停用再開啟，舊版本建立且沒有儲存引文的分支不會自動補寫。
+
+「任務看板 → 上下文」列出最近一個完成步驟的首筆輸入估計與模型回報。回應格式錯誤時，修正請求另計入總費用，不會灌進同一筆估值。未回報會標示「未提供」。以下畫面使用合成資料。
+
+![用量對照與背景覆核](images/context-meter.png)
+
+程式任務預設用本機估算。若管理員確認路由支援 [llama.cpp 的伺服器介面](https://github.com/ggml-org/llama.cpp/blob/0e66caddc718cfabf35b7c04c4097a8cfa26eb4e/tools/server/README.md)，可在既有 `SCRAPYARD_MODEL_ROUTES_JSON` 的該角色 `harnessProfile` 加入 `"tokenizer": "llama-cpp"`。移除此欄或設為 `"estimate"` 即可停用。每個候選請求會將訊息和工具宣告送到同一路由的 `/apply-template`，再把渲染文字送到 `/tokenize`。兩步共限 2.5 秒，禁止轉址。請先確認伺服器可受理多次評估及其記錄政策。Harness 的計量事件只記數值和來源。
+
+使用估值及分詞數的較大值判斷壓縮，特殊 token、伺服端模板或隱藏指示仍可能讓兩者不同。服務失敗時畫面明示改用估算。管理員應按路由檢查模型回報後，再調整預留空間。現有測試使用模擬回應，尚待正式模型校準。
+
+### 回查實驗
+
+```sh
+npm run eval:context -- --fixture
+npm run eval:context -- --export /tmp/scrapyard-quiz
+npm run eval:context -- --score /tmp/scrapyard-quiz.key.json /tmp/answers.json
+npm run eval:context -- --lookup 0 1 'ceiling:'
+```
+
+第一個命令是無網路的規則對照。匯出需指定不存在的目錄，隨機排列九份訊息。只把題目檔交給受試者，答案鍵留在目錄外。為了避免提示洩漏，同一個受試者只應看同一題的一種條件。把每份回覆以檔名數字作鍵，例如 `{"01":{"currency":"EUR","ceiling":null,"fee":26}}`。評分時重建合成輸入核對雜湊，缺答另列。自主回查時提供題號 0–2，受試者自選來源 1 或 2 及字面搜尋詞。每次只重建該題的合成歸檔，最多回傳 96 字元。
+
+只有 `npm run eval:context -- --live` 會向使用者指定的 `EVAL_BASE`（完整主機及連接埠，路徑為 `/v1`）和 `EVAL_MODEL` 送出九個無工具請求。目標須允許無金鑰呼叫。回查組由程式預先提供片段，自主查證另做。比較各條件的正確率、失敗原因與實際回報用量。[盲測紀錄](failure-evidence.md#v0270-回查盲測)列出樣本限制。
+
 ## v0.26 背景選取與第二次模型覆核
 
 伺服器管理員先設定 `SCRAPYARD_CONTEXT_REVIEW=true`，再由使用者在「任務看板 → 上下文」按「開啟背景覆核」。任一端未開啟時都不會新增模型請求。API 可在設定物件中傳入 `review: true`。新執行開始時讀取偏好，執行中修改政策或撤銷工具會使現有覆核失效。原始問答、附件和未過濾的終端輸出不會送去覆核。
@@ -103,7 +128,7 @@ v0.23 的重現案例在首輪要求「請保留繁體中文」後追加 28 輪�
 
 | 參考                                                                                                                                                        | 已加入                                         | 還有差異                                               |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------ |
-| [Pi](https://github.com/earendil-works/pi/blob/2f5b9b232ba0e1fc7d0669979dd67c27c81acd02/packages/coding-agent/docs/compaction.md)                           | 預留、連續與手動壓縮、超限恢復                 | 已有分支引文，已提供宣告式掛鉤，尚待分支樹導覽         |
+| [Pi](https://github.com/earendil-works/pi/blob/2f5b9b232ba0e1fc7d0669979dd67c27c81acd02/packages/coding-agent/docs/compaction.md)                           | 預留、連續與手動壓縮、超限恢復                 | Web 已可切換分支與管理引文，掛鉤僅支援宣告式設定       |
 | [OpenCode](https://github.com/anomalyco/opencode/blob/ce279199f8c63c2717e5c9b88089935b88d37b9a/packages/core/src/session/compaction.ts)                     | 依預算保留近期交換，精簡舊工具，另加入原文回查 | 可選用背景模型，範圍限於具權限的程式任務讀檔片段       |
 | [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/d2cc59adf56107c77deb2bf633a1d4e4886e954a/packages/core/src/context/chatCompressionService.ts) | 保留最新問答，拒用變長的工作狀態               | 程式任務可開啟兩次模型選取及覆核，一般聊天保留本機引文 |
 

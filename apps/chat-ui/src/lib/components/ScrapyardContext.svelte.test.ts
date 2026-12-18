@@ -24,6 +24,14 @@ it("[context.web] requests public measures on demand, handles actual compact rec
 	const report: ContextReport = {
 		sessionId: first.id,
 		pending: false,
+		meter: {
+			source: "llama-cpp",
+			estimated: 4200,
+			tokenized: 4285,
+			actual: 4291,
+			window: 16000,
+			createdAt: 1,
+		},
 		reviewAvailable: true,
 		review: {
 			state: "accepted",
@@ -150,6 +158,7 @@ it("[context.web] requests public measures on demand, handles actual compact rec
 	await refresh.click();
 	await expect.element(region).toHaveTextContent("12,500 → 4,000 tokens");
 	await expect.element(region).toHaveTextContent("壓縮後占 25%");
+	await expect.element(region).toHaveTextContent("估算 4,200 · 分詞 4,285 · 模型回報 4,291 tokens");
 	await expect.element(region).toHaveTextContent("預留 1,500 tokens");
 	await expect.element(region.getByRole("progressbar")).toHaveAttribute("max", "16000");
 	await expect.element(region.getByRole("progressbar")).toHaveAttribute("value", "4000");

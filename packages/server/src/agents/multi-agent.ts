@@ -1513,6 +1513,13 @@ export class MultiAgentScheduler {
           )
         : undefined;
     const context = new RunContext(this.store, scope, definition, this.codec, {
+      ...(selectedModel instanceof OpenAICompatibleAgentModel &&
+      routeProfile?.tokenizer === "llama-cpp"
+        ? {
+            measure: (messages, tools, candidate) =>
+              selectedModel.countPrompt(messages, tools, candidate, signal),
+          }
+        : {}),
       ...(review ? { review } : {}),
       budget,
       softLimit: Math.min(
@@ -1568,7 +1575,16 @@ export class MultiAgentScheduler {
               }
             : {}),
         };
-        const input = { ...turn, artifacts: { ...turn.artifacts, ...controlArtifacts } };
+        const input = {
+          ...turn,
+          artifacts: {
+            ...turn.artifacts,
+            ...controlArtifacts,
+            ...(routeProfile?.patchStyle && routeProfile.patchStyle !== "auto"
+              ? { preferredPatchStyle: routeProfile.patchStyle }
+              : {}),
+          },
+        };
         this.store.renewAgentRunLease(runId, LEASE_DURATION_MS);
         const descriptors = tools.descriptors();
         const visible = trial ? trialTools(trial, descriptors, turn.observations) : descriptors;
@@ -1601,12 +1617,13 @@ export class MultiAgentScheduler {
           // consume controls/approvals a second time.
           generation = await generate(true);
         }
-        context.observeUsage(generation.promptTokens);
+        const meter = context.observeUsage(generation.singlePromptTokens);
         usage.promptTokens += generation.promptTokens;
         usage.cachedTokens += generation.cachedTokens;
         usage.completionTokens += generation.completionTokens;
         this.store.appendEvent(session.id, runId, "LEASE_RENEWED", {
           leaseDurationMs: LEASE_DURATION_MS,
+          ...(meter ? { contextMeter: meter } : {}),
           promptTokens: generation.promptTokens,
           cachedTokens: generation.cachedTokens,
         });

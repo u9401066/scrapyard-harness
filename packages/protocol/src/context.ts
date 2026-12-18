@@ -67,7 +67,17 @@ export const contextReviewSchema = z.strictObject({
   chargedTokens: count,
   used: count,
 });
+export const contextMeterSchema = z.strictObject({
+  source: z.enum(["estimate", "llama-cpp", "fallback"]),
+  estimated: count,
+  tokenized: count.positive().optional(),
+  actual: count.positive().optional(),
+  window: count.positive(),
+  createdAt: count,
+});
+export type ContextMeter = z.infer<typeof contextMeterSchema>;
 export const contextReportSchema = z.strictObject({
+  meter: contextMeterSchema.optional(),
   reviewAvailable: z.boolean().optional(),
   review: contextReviewSchema.optional(),
   branch: branchMemorySchema.optional(),

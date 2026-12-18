@@ -17,6 +17,7 @@ import type {
 
 const harnessProfileSchema = z
   .object({
+    tokenizer: z.enum(["estimate", "llama-cpp"]).optional(),
     reviewModel: z.string().trim().min(1).max(200).optional(),
     maxTools: z.number().int().min(4).max(24).optional(),
     patchStyle: z.enum(["auto", "search-replace", "unified"]).optional(),

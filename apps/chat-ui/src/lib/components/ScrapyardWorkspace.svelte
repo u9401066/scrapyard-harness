@@ -42,7 +42,7 @@
 	import type { ConvSidebar } from "#lib/types/ConvSidebar";
 	import BranchConversation from "./BranchConversation.svelte";
 	import type { BranchSessionRequest, SessionBranch } from "@scrapyard/protocol";
-	import BranchIcon from "~icons/lucide/git-branch-plus";
+	import ScrapyardBranchTree from "./ScrapyardBranchTree.svelte";
 	import NavMenu from "./NavMenu.svelte";
 	import { closeMobileNav, openMobileNav } from "./MobileNav.svelte";
 	import FilesIcon from "~icons/lucide/files";
@@ -1085,18 +1085,15 @@
 						>{/each}
 				</nav>{/if}
 		</header>
-		{#if current?.branchFrom}
-			{@const source = current.branchFrom}
-			<button
-				class="return-source"
-				disabled={working}
-				onclick={() => action(() => backToSource(source))}
-				title="返回來源訊息"
-				><BranchIcon />返回原對話<span
-					>{sessions.find((s) => s.id === source.sessionId)?.title ?? ""}</span
-				></button
-			>
-		{/if}
+		<ScrapyardBranchTree
+			{sid}
+			{sessions}
+			disabled={working}
+			onselect={(id) => {
+				const source = current?.branchFrom;
+				void action(() => (source?.sessionId === id ? backToSource(source) : select(id)));
+			}}
+		/>
 		{#if current?.archived}<div class="archived-note">
 				<span>對話已封存</span><button
 					onclick={() => {
@@ -1644,29 +1641,6 @@
 		}
 	}
 
-	.return-source {
-		display: flex;
-		gap: 8px;
-		align-items: center;
-		min-height: 38px;
-		padding: 6px 24px;
-		color: var(--sy-accent);
-		font-size: 13px;
-		white-space: nowrap;
-		text-align: left;
-		background: color-mix(in srgb, var(--sy-accent) 6%, transparent);
-	}
-	.return-source:hover {
-		background: color-mix(in srgb, var(--sy-accent) 10%, transparent);
-	}
-	.return-source span {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		color: var(--sy-muted);
-	}
-	.return-source :global(svg) {
-		flex: none;
-	}
 	.chat-pane :global(form:has(textarea)) {
 		border: 1px solid color-mix(in srgb, var(--sy-border) 78%, transparent);
 		background: var(--sy-canvas);

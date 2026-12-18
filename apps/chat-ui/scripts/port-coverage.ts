@@ -40,6 +40,8 @@ export const clientFlows = [
 	"environment.plan",
 	"board.retry",
 	"context.web",
+	"context.tree",
+	"context.inherit",
 	"mobile.shortcuts",
 	"mobile.restore",
 	"mobile.files",

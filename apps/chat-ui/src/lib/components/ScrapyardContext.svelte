@@ -212,6 +212,27 @@
 					{/if}
 				</fieldset>
 			{/if}
+			{#if report.meter}
+				{@const meter = report.meter}
+				<div class="sample">
+					<div class="line">
+						<h4>最近一次模型輸入</h4>
+						<span
+							>{meter.source === "llama-cpp"
+								? "llama.cpp 分詞"
+								: meter.source === "fallback"
+									? "分詞失敗，改用估算"
+									: "本機估算"}</span
+						>
+					</div>
+					<p>
+						估算 {number.format(meter.estimated)}{meter.tokenized !== undefined
+							? " · 分詞 " + number.format(meter.tokenized)
+							: ""} · 模型回報 {meter.actual === undefined ? "未提供" : number.format(meter.actual)} tokens
+					</p>
+					<p>上下文上限 {number.format(meter.window)} tokens。僅比較單次請求，不含重試累計。</p>
+				</div>
+			{/if}
 			{#if report.review}
 				{@const review = report.review}
 				<div class="sample">

@@ -33,11 +33,26 @@ afterEach(async () => {
   for (const close of cleanups.splice(0)) await close();
 });
 
-async function setup(compactionTriggerChars = 48000, contextReview = false) {
+async function setup(compactionTriggerChars = 48000, contextReview = false, tokenizer = false) {
   const f = await fixtureWorkspace();
   const app = createApp(
     {
       ...f.settings,
+      ...(tokenizer
+        ? {
+            modelRoutesJson: JSON.stringify({
+              coder: {
+                model: "fixture-count",
+                harnessProfile: {
+                  tokenizer: "llama-cpp",
+                  contextWindow: 16000,
+                  reserveTokens: 2000,
+                  compactionTriggerRatio: 0.75,
+                },
+              },
+            }),
+          }
+        : {}),
       contextReview,
       compactionTriggerChars,
       executionProfile: "fast",
@@ -61,8 +76,11 @@ async function setup(compactionTriggerChars = 48000, contextReview = false) {
   const execute = async (
     respond: (step: number, messages: Msg[]) => Response | Promise<Response>,
     review?: (body: string) => Response | Promise<Response>,
+    measure?: (path: string, body: string) => Response,
   ) => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      if (measure && /\/(?:apply-template|tokenize)$/.test(String(_url)))
+        return measure(String(_url), String(init?.body));
       const { messages } = JSON.parse(String(init?.body)) as { messages: Msg[] };
       if (review && messages[0]?.content?.includes("TOON sources"))
         return review(String(init?.body));
@@ -446,4 +464,67 @@ it("[summary.consent] disallows bypassing operator opt-in and drops a delayed re
   expect(result.completedTaskIds).toHaveLength(1);
   expect(calls).toBe(1);
   expect(contextReport(store, id).review).toMatchObject({ state: "cancelled", calls: 1, used: 0 });
+});
+
+it("[context.meter] uses route measurements to trigger compaction and keeps per-prompt counts separate from total billing", async () => {
+  const { id, store, work, history, execute } = await setup(48000, false, true);
+  await writeFile(path.join(work, "record.txt"), "x".repeat(3200));
+  const rendered: string[] = [];
+  const result = await execute(
+    async (step) => {
+      const response =
+        step === 1
+          ? reads({ path: "record.txt" })
+          : step === 2
+            ? answer({ content: null })
+            : finish({ patch: helloPatch() });
+      return Response.json({
+        ...(await response.json()),
+        usage: {
+          prompt_tokens: step === 1 ? 2020 : step === 2 ? 4200 : 4700,
+          completion_tokens: 10,
+        },
+      });
+    },
+    undefined,
+    (path, body) => {
+      if (path.endsWith("/apply-template")) {
+        const value = JSON.parse(body);
+        rendered.push(JSON.stringify(value.messages));
+        return Response.json({ prompt: body });
+      }
+      return Response.json({
+        tokens: Array(JSON.parse(body).content.includes("x".repeat(1200)) ? 13000 : 2123).fill(1),
+      });
+    },
+  );
+  expect(result.completedTaskIds).toHaveLength(1);
+  expect(rendered).toContain(JSON.stringify(history[0]));
+  expect(rendered).toContain(JSON.stringify(history[1]));
+  expect(rendered.length).toBeGreaterThan(2);
+  expect(contextReport(store, id).totals.auto).toBeGreaterThan(0);
+  const events = store
+    .listEvents(id)
+    .filter((e) => e.eventType === "LEASE_RENEWED" && e.payload.contextMeter);
+  expect(events.some((e) => e.payload.promptTokens === 8900)).toBe(true);
+  expect(events.some((e) => JSON.stringify(e.payload.contextMeter).includes("record.txt"))).toBe(
+    false,
+  );
+  expect(events.map((e) => e.payload.contextMeter)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        source: "llama-cpp",
+        actual: 2020,
+        tokenized: 2123,
+        window: 16000,
+      }),
+      expect.objectContaining({
+        source: "llama-cpp",
+        actual: 4200,
+        tokenized: 2123,
+        window: 16000,
+      }),
+    ]),
+  );
+  expect(contextReport(store, id).meter?.estimated).toBeGreaterThan(0);
 });

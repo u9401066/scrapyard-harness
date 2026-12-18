@@ -28,6 +28,8 @@ export type AgentToolDescriptor = {
 
 export type AgentStepGeneration = {
   step: KernelStep;
+  /** Provider measurement for one request only. Aggregate retry usage stays separate. */
+  singlePromptTokens?: number;
   promptTokens: number;
   cachedTokens: number;
   completionTokens: number;

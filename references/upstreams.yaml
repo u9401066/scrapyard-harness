@@ -174,6 +174,7 @@ references:
       - packages/server/src/context/budget.ts
       - packages/server/src/context/chat-memory.ts
       - packages/server/src/store/session-branch.ts
+      - apps/chat-ui/src/lib/components/ScrapyardBranchTree.svelte
       - packages/server/src/context/run-context.ts
       - packages/server/src/agents/multi-agent.ts
     contract:
@@ -182,6 +183,10 @@ references:
       roles: 排程器、同一次執行中的 Agent、已配對使用者
       permissions: 不變更原始事件、核准、工具清單或可寫範圍
     capabilities:
+      pi.tree:
+        upstream: 從工作階段樹切換分支並掌握來源摘要
+        retained: 依可見對話及各代切點顯示來源引文，能停用、恢復和切換，掛鉤只接受有界的宣告式設定
+        tests: [context.tree, context.inherit, context.branchcut, context.hooks]
       pi.hooks:
         upstream: 壓縮前後讓擴充套件影響保留界線與採用條件
         retained: TOON 外掛限定近期完整批次與最低節省比例，對話可覆寫偏好、復原預設和取消排隊，模型硬上限仍生效
@@ -202,6 +207,7 @@ references:
       pi.navigation:
         difference: 未實作 Pi 的工作階段樹切換摘要及外部壓縮掛鉤
         acceptance: 切換分支後能依來源重建摘要，驗證來源可見性、取消、回滾及耗用上限
+        closed_by: pi.tree
   - name: OpenCode context
     repository: https://github.com/anomalyco/opencode
     revision: ce279199f8c63c2717e5c9b88089935b88d37b9a
@@ -242,6 +248,7 @@ references:
     current_adaptation:
       - packages/server/src/context/chat-memory.ts
       - packages/server/src/context/report.ts
+      - packages/server/tests/live-context.ts
       - packages/server/src/context/summary-worker.ts
       - packages/server/src/http/openai-gateway.ts
     contract:
@@ -250,6 +257,10 @@ references:
       roles: 同一對話使用者、一般聊天模型及可選用的程式任務背景覆核器
       permissions: 不帶入工作區工具，不重傳歷史附件，不改寫逐字稿。僅同平台同路由可覆核具權限的來源
     capabilities:
+      gemini.recovery:
+        upstream: 比較壓縮前後保留的資訊和模型用量
+        retained: 以相同合成任務比較原文、壓縮、定點回查，提供盲測、輸入雜湊核對和受限自主查詢
+        tests: [context.eval, context.evalguard, context.evalblind, context.lookup]
       gemini.review:
         upstream: 先產生摘要，再透過第二次模型請求檢查
         retained: 對程式任務的舊檔案以兩次 TOON 請求選取及覆核原文，捏造、更換來源、超額與失敗均不採納
@@ -260,8 +271,33 @@ references:
         tests: [context.chat, context.chatmanual, context.chatoverflow, context.nogain]
     gaps:
       gemini.verification:
-        difference: 以來源引文及長度檢查取代額外的生成與覆核模型，尚無跨模型精確 tokenizer 校準
+        difference: 已有原句覆核與回查盲測，尚無多個正式模型同任務的覆核品質和用量對照
         acceptance: 同任務比較原文、摘要及再覆核的事實召回、過時資訊、完成率和實際用量
+  - name: llama.cpp server
+    repository: https://github.com/ggml-org/llama.cpp
+    revision: 0e66caddc718cfabf35b7c04c4097a8cfa26eb4e
+    license: MIT
+    source_policy: reference-only
+    extraction_scope: [伺服器的對話模板與分詞 HTTP 契約]
+    current_adaptation:
+      - packages/server/src/context/tokenizer.ts
+      - packages/server/src/context/run-context.ts
+      - packages/server/src/model/openai-agent.ts
+      - apps/chat-ui/src/lib/components/ScrapyardContext.svelte
+    contract:
+      input: 管理員指定的路由、準備中的訊息與可見工具宣告
+      output: 本機估值、分詞計數或降級標記，以及供應端單次輸入用量
+      roles: 程式任務 Agent 及可檢視同一對話的已配對使用者
+      permissions: 同一路由、禁止轉址、不新增工具，事件僅記數值與計量方式
+    capabilities:
+      llama.measure:
+        upstream: 伺服器渲染對話模板及分詞
+        retained: 個別路由自願啟用兩個端點，保守判斷壓縮門檻，失效時明示估算，分開顯示重試前的輸入用量
+        tests: [context.tokenizer, context.fallback, context.meter, context.web]
+    gaps:
+      llama.calibration:
+        difference: 以模擬回應驗證傳輸與決策，服務端實際模板、特殊 token 和工具編碼可能有差異
+        acceptance: 對核准模型進行多語言、多工具與超限測試，按路由報告分詞和供應端回報差距
   - name: Orca desktop workflows
     repository: https://github.com/stablyai/orca
     revision: b13072bb1f51c581a1ce4540c1769e2968bc6054

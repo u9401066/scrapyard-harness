@@ -4,6 +4,7 @@ import { type AgentDefinition, type KernelStep, kernelStepSchema } from "@scrapy
 import { z } from "zod";
 import type { ILlamaContextEngine } from "../context/llama.js";
 import { SummaryWorker, type SummaryWorkerOptions } from "../context/summary-worker.js";
+import { countLlamaPrompt } from "../context/tokenizer.js";
 import type { SessionControlService } from "../control/service.js";
 import { checkContextOverflow, ModelError } from "../errors.js";
 import type { DeltaBus } from "../http/delta-bus.js";
@@ -122,6 +123,35 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     this.modelId = modelId;
   }
 
+  countPrompt(
+    messages: unknown[],
+    tools: readonly AgentToolDescriptor[],
+    turn: KernelTurn,
+    signal: AbortSignal,
+  ) {
+    const level =
+      turn.artifacts.forceAnswerNow === true
+        ? "off"
+        : typeof turn.artifacts.thinkingLevel === "string"
+          ? turn.artifacts.thinkingLevel
+          : undefined;
+    return countLlamaPrompt(
+      this.baseUrl,
+      this.apiKey,
+      {
+        model: this.modelId,
+        messages,
+        ...buildThinkingRequestFields(level, Boolean(this.context)),
+        ...(tools.length
+          ? {
+              tools: tools.map((tool) => nativeTool(tool, encodeToolName(tool.name))),
+              tool_choice: "auto",
+            }
+          : {}),
+      },
+      signal,
+    );
+  }
   // Background requests use this route's endpoint and authentication. No
   // project, plugin or model response can supply a new destination.
   createReviewWorker(
@@ -150,14 +180,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       const encodedName = encodeToolName(tool.name);
       encodedToDescriptor.set(encodedName, tool);
       nameToDescriptor.set(tool.name, tool);
-      return {
-        type: "function" as const,
-        function: {
-          name: encodedName,
-          description: tool.description,
-          parameters: sanitizeToolParameters(tool.inputSchema),
-        },
-      };
+      return nativeTool(tool, encodedName);
     });
 
     const messages = buildStableMessages(definition, turn, this.codec);
@@ -168,17 +191,6 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         ? turn.artifacts.maxReasoningChars
         : undefined;
     let forceAnswerNow = turn.artifacts.forceAnswerNow === true;
-    const answerNowNote =
-      typeof turn.artifacts.answerNowNote === "string" ? turn.artifacts.answerNowNote : null;
-    if (forceAnswerNow) {
-      messages.push({
-        role: "user",
-        content: answerNowNote
-          ? `[Answer Now] Stop calling tools and immediately return your best final response now (${answerNowNote}).`
-          : "[Answer Now] Stop calling tools and immediately return your best final response now using current evidence.",
-      });
-    }
-
     const streamContext: StreamContext = {
       sessionId: turn.sessionId,
       agentRunId: turn.agentRunId,
@@ -186,6 +198,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       reasoningAssist: this.reasoningAssist,
       maxReasoningChars,
     };
+    let singlePromptTokens: number | undefined;
     let totalPromptTokens = 0;
     let totalCachedTokens = 0;
     let totalCompletionTokens = 0;
@@ -209,6 +222,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         ...(effectiveTools.length > 0 ? { tools: effectiveTools, tool_choice: "auto" } : {}),
       };
       const decoded = await this.invoke(request, streamContext, signal);
+      if (attempt === 0) singlePromptTokens = decoded.usage?.prompt_tokens;
       totalPromptTokens += decoded.usage?.prompt_tokens ?? 0;
       totalCachedTokens += decoded.usage?.prompt_tokens_details?.cached_tokens ?? 0;
       totalCompletionTokens += decoded.usage?.completion_tokens ?? 0;
@@ -256,6 +270,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         }
         return {
           step,
+          ...(singlePromptTokens ? { singlePromptTokens } : {}),
           promptTokens: totalPromptTokens,
           cachedTokens: totalCachedTokens,
           completionTokens: totalCompletionTokens,
@@ -820,6 +835,17 @@ export function buildStableMessages(
       content: `Live user steering instructions:\n${turn.steering.map((item) => `- ${item}`).join("\n")}`,
     });
   }
+  const answerNowNote =
+    typeof turn.artifacts.answerNowNote === "string" ? turn.artifacts.answerNowNote : null;
+  if (turn.artifacts.forceAnswerNow === true) {
+    messages.push({
+      role: "user",
+      content: answerNowNote
+        ? `[Answer Now] Stop calling tools and immediately return your best final response now (${answerNowNote}).`
+        : "[Answer Now] Stop calling tools and immediately return your best final response now using current evidence.",
+    });
+  }
+
   if (preview) previews.set(turn, { definition, codec, messages });
   return messages;
 }
@@ -913,6 +939,17 @@ function parseAgentStep(
     content: rawContent,
     artifact: null,
   });
+}
+
+function nativeTool(tool: AgentToolDescriptor, name: string) {
+  return {
+    type: "function" as const,
+    function: {
+      name,
+      description: tool.description,
+      parameters: sanitizeToolParameters(tool.inputSchema),
+    },
+  };
 }
 
 function encodeToolName(name: string): string {
