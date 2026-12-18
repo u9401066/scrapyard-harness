@@ -60,6 +60,7 @@ test("the workspace reuses a scoped device credential after a new frontend reque
 
 test("pairing retains only the task center and a validated session target", async () => {
 	for (const [query, target] of [
+		["?view=workflow&approved=true", "?view=workflow"],
 		["?view=tasks&redirect=https://example.invalid", "?view=tasks"],
 		["?session=malformed&view=elsewhere", ""],
 		[

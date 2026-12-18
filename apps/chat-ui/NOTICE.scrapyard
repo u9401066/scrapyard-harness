@@ -45,3 +45,6 @@ Scrapyard implemented the optional background review switch and aggregate model 
 Scrapyard added ScrapyardRecipes.svelte and modified ScrapyardSettings,
 ScrapyardAssembly, the device return route and workspace proxy to compare
 and apply project recipes. Goose supplied design references only.
+Scrapyard added ScrapyardWorkflow.svelte and changed the workspace,
+pairing return route and proxy to display a Harness plan and edit queued
+node guidance. The workflow is an independent Scrapyard implementation.

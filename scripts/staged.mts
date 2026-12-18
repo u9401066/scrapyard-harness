@@ -15,6 +15,10 @@ export const smokeTests = [
 
 const webRules: [RegExp, string][] = [
   [
+    /ScrapyardWorkflow|planned-guidance|src\/http\/workflow|protocol\/src\/workflow/,
+    "workflow.chart workflow.lock",
+  ],
+  [
     /ScrapyardRecipes|(?:protocol\/src|server\/src\/http)\/(?:recipes|integration-guard)/,
     "recipes.web recipes.stale",
   ],
@@ -36,7 +40,7 @@ const webRules: [RegExp, string][] = [
   [/BranchConversation|ChatIme/, "branches.web branches.regenerate chat.ime"],
   [
     /ScrapyardSettings|IntegrationList|server\/src\/http\/integrations/,
-    "recipes.web recipes.stale assembly.graph assembly.compare lab.compare settings.plugins settings.integrations settings.roles settings.appearance side.composer side.empty",
+    "workflow.chart workflow.lock recipes.web recipes.stale assembly.graph assembly.compare lab.compare settings.plugins settings.integrations settings.roles settings.appearance side.composer side.empty",
   ],
   [
     /ScrapyardAppearance|AppearanceHost|switchTheme|messageSize|ChatMessage/,
@@ -45,7 +49,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardSideChat|server\/src\/http\/side-chat/, "side.web side.composer side.empty"],
   [
     /workspaces\/api\//,
-    "recipes.web recipes.stale context.web context.tree context.inherit settings.plugins settings.integrations side.web side.composer side.empty attachments.delivery drafts.web",
+    "workflow.chart workflow.lock recipes.web recipes.stale context.web context.tree context.inherit settings.plugins settings.integrations side.web side.composer side.empty attachments.delivery drafts.web",
   ],
   [
     /ScrapyardLinks|routes\/workspaces\/pair|routes\/\+layout.server|lib\/server\/scrapyard/,
@@ -63,7 +67,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "recipes.web recipes.stale assembly.graph assembly.compare lab.compare context.web context.tree context.inherit attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
+    "workflow.chart workflow.lock recipes.web recipes.stale assembly.graph assembly.compare lab.compare context.web context.tree context.inherit attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
   ],
   [
     /Nav(Menu|ConversationItem)|MobileNav|OrganizeConversation|ConvSidebar/,
@@ -87,7 +91,10 @@ const webRules: [RegExp, string][] = [
     "mobile.shortcuts mobile.restore mobile.files mobile.keyboard mobile.drawer",
   ],
   [/orca-mobile\//, "mobile.shortcuts"],
-  [/client\/src\/presentation\.ts/, "recipes.web recipes.stale chat.code chat.live"],
+  [
+    /client\/src\/presentation\.ts/,
+    "workflow.chart workflow.lock recipes.web recipes.stale chat.code chat.live",
+  ],
   [/presentation\.|CodeBlock|Markdown/, "chat.code chat.live"],
 ];
 

@@ -1,5 +1,7 @@
 <!-- Scrapyard workspace and checkpoint review, Apache-2.0. -->
 <script lang="ts">
+	import ScrapyardWorkflow from "./ScrapyardWorkflow.svelte";
+	import FlowIcon from "~icons/lucide/workflow";
 	import { chatLabels, pendingDecisions, workflowState } from "@scrapyard/client/presentation";
 	import { createComposerDrafts, type PendingTurn } from "#lib/stores/composerDrafts";
 	import "@scrapyard/client/presentation.css";
@@ -373,7 +375,8 @@
 			sending = false;
 		}
 	}
-	let tab = $state<WorkspaceView>("chat");
+	let tab = $state<WorkspaceView | "workflow">("chat"),
+		workflowRevision = $state(0);
 	let keyboardInset = $state(0);
 	let showFiles = $state(false);
 	let boardPanel: HTMLDivElement | undefined = $state();
@@ -582,6 +585,7 @@
 		]);
 		if (sid !== id || version !== boardRequest) return;
 		route = next;
+		workflowRevision++;
 		checkpoints = [...cps].reverse();
 		if (
 			tab === "changes" &&
@@ -606,8 +610,13 @@
 		if (revision === sha && file && view) await refreshNotes();
 		else await selectSha(revision);
 	}
-	function switchView(next: WorkspaceView) {
+	function switchView(next: WorkspaceView | "workflow") {
 		if (next === tab) return;
+		if (sid && (next === "workflow" || tab === "workflow"))
+			replaceState(
+				base + "/workspaces?session=" + sid + (next === "workflow" ? "&view=workflow" : ""),
+				page.state
+			);
 		showFiles = false;
 		if (next === "changes") void action(showChanges);
 		else tab = next;
@@ -808,10 +817,13 @@
 					const wantsSettings = q.get("view") === "settings";
 					await select(
 						selected?.id ??
-							(wantsSettings && id ? "" : (sessions.find((s) => !s.archived)?.id ?? ""))
+							((wantsSettings || q.get("view") === "workflow") && id
+								? ""
+								: (sessions.find((s) => !s.archived)?.id ?? ""))
 					);
 					ready = true;
 					if (q.get("view") === "changes" && route) await showChanges();
+					if (q.get("view") === "workflow" && route) switchView("workflow");
 					if (q.get("view") === "tasks") await openCenter();
 					if (wantsSettings) await openSettings(settingsSection(q.get("section")));
 				}
@@ -834,6 +846,7 @@
 	);
 	const views = [
 		{ id: "chat", label: chatLabels.chat, icon: ChatIcon },
+		{ id: "workflow", label: chatLabels.workflow, icon: FlowIcon },
 		{ id: "board", label: chatLabels.board, icon: BoardIcon },
 		{ id: "changes", label: chatLabels.changes, icon: DiffIcon },
 	] as const;
@@ -1082,7 +1095,13 @@
 							aria-pressed={tab === v.id}
 							aria-label={v.label}
 							onclick={() => switchView(v.id)}
-							><v.icon />{v.id === "chat" ? "對話" : v.id === "board" ? "看板" : "變更"}</button
+							><v.icon />{v.id === "chat"
+								? "對話"
+								: v.id === "board"
+									? "看板"
+									: v.id === "workflow"
+										? "流程"
+										: "變更"}</button
 						>{/each}
 				</nav>{/if}
 		</header>
@@ -1119,7 +1138,9 @@
 							· {route.steps.filter((t) => t.status === "BLOCKED").length} 個步驟受阻{/if}
 					</div>{/if}
 				{#if route.status === "WAITING_APPROVAL"}<div class="decision">
-						<strong>{chatLabels.planApproval}</strong>
+						<strong>{chatLabels.planApproval}</strong>{#if tab !== "workflow"}<button
+								onclick={() => switchView("workflow")}>在流程圖加指引</button
+							>{/if}
 						{#if route.steps.length}<details>
 								<summary>查看計畫 · {route.steps.length} 項任務</summary>
 								<ol>
@@ -1188,8 +1209,18 @@
 		{#if route && current && tab !== "chat"}
 			<div bind:this={boardPanel} class="board scrollbar-custom min-h-0 flex-1 overflow-auto">
 				<div class="mx-auto grid max-w-6xl gap-3 px-5 py-6 md:px-8">
-					{#if route && tab === "board"}
+					{#if route && tab === "workflow"}
+						{#key sid}<ScrapyardWorkflow
+								{sid}
+								{api}
+								revision={workflowRevision}
+								openBoard={() => switchView("board")}
+							/>{/key}
+					{:else if route && tab === "board"}
 						<h2>{chatLabels.board}</h2>
+						<button class="tools" onclick={() => switchView("workflow")}
+							><FlowIcon />工作流程與預排指引</button
+						>
 						<div class="lanes">
 							{#each lanes as lane}<section>
 									<h3>
@@ -1296,7 +1327,7 @@
 		{#if route && current}
 			{#key sid}
 				<MobileHomeTabBar
-					active={tab}
+					active={tab === "workflow" ? "board" : tab}
 					repo={current.repoId}
 					inset={keyboardInset}
 					pending={pendingDecisions({

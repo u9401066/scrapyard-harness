@@ -10,6 +10,7 @@ export const chatLabels = {
   taskCenter: "任務中心",
   chat: "專案對話",
   board: "任務看板",
+  workflow: "工作流程",
   changes: "程式碼變更",
   diagnostics: "診斷紀錄",
   send: "送出",
@@ -118,3 +119,24 @@ export function compareRecipe(book: RecipeBook, target: RecipeSpec) {
   });
   return { changes, roles };
 }
+
+export const audiences = {
+  coder: "Coder · 實作",
+  explorer: "Explorer · 探索",
+  verifier: "Verifier · 驗證",
+  all: "此節點所有角色",
+  board: "只留在圖上",
+} as const;
+export const noteSource = {
+  WEB: "Web",
+  VSCODE: "VS Code",
+  orchestrator: "主 Agent",
+  coder: "上游 Coder",
+} as const;
+export const capabilityLabels = {
+  locate: "定位",
+  patch: "修補",
+  diagnostics: "診斷",
+  test: "終端機",
+  external: "MCP",
+} as const;

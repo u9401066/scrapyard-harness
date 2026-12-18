@@ -30,6 +30,7 @@ function targetQuery(url: URL) {
 		url.searchParams.get("session") ?? url.pathname.match(/^\/conversation\/([^/]+)$/)?.[1];
 	const query = new URLSearchParams();
 	if (id && sessionPattern.test(id)) query.set("session", id);
+	if (url.searchParams.get("view") === "workflow") query.set("view", "workflow");
 	if (url.searchParams.get("view") === "tasks") query.set("view", "tasks");
 	if (url.searchParams.get("view") === "settings") {
 		query.set("view", "settings");

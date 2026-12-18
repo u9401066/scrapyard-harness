@@ -14,6 +14,38 @@ afterEach(async () => {
 });
 function setup(fail = false, withMessages = false, external = false) {
 	const actions: Record<string, unknown>[] = [];
+	const a = crypto.randomUUID(),
+		b = crypto.randomUUID();
+	const flow = {
+		sessionId: id,
+		planSeq: 21,
+		mode: "PLAN",
+		nodes: [
+			{
+				id: a,
+				title: "準備元件",
+				verification: "建置成功",
+				dependencies: [],
+				waiting: [],
+				status: "PENDING",
+				attempt: 0,
+				depth: 0,
+			},
+			{
+				id: b,
+				title: "驗證介面",
+				verification: "執行元件測試",
+				dependencies: [a],
+				waiting: [a],
+				status: "PENDING",
+				attempt: 0,
+				depth: 1,
+			},
+		],
+		notes: [] as Record<string, unknown>[],
+		capabilities: [],
+		mcp: { enabled: 0, connected: 0, failed: 0 },
+	};
 	const reads: string[] = [];
 	const current = {
 		disabled: [] as string[],
@@ -53,6 +85,28 @@ function setup(fail = false, withMessages = false, external = false) {
 	);
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "workspace/workflow") {
+			const cmd = JSON.parse(String(init?.body));
+			if (cmd.action !== "read") {
+				actions.push(cmd);
+				if (flow.nodes.find((n) => n.id === cmd.taskId)?.status !== "PENDING")
+					return Response.json({}, { status: 409 });
+				const item = flow.notes.find((n) => n.id === cmd.id);
+				const next = {
+					id: cmd.id,
+					taskId: cmd.taskId,
+					version: actions.length,
+					author: "WEB",
+					text: cmd.text ?? item?.text,
+					audience: cmd.audience ?? item?.audience,
+					receipts: [],
+					withdrawn: cmd.action === "withdraw",
+				};
+				if (item) Object.assign(item, next);
+				else flow.notes.push(next);
+			}
+			return Response.json(flow);
+		}
 		if (path === "workspace/recipes") {
 			const input = JSON.parse(String(init?.body));
 			if (input.action !== "list") {
@@ -103,7 +157,14 @@ function setup(fail = false, withMessages = false, external = false) {
 		if (path.endsWith("/task-route"))
 			return Response.json({ workflowMode: "PLAN", status: "RUNNING", steps: [], agentRuns: [] });
 		if (path.endsWith("/workbench"))
-			return Response.json({ controls: { paused: false }, approvals: [] });
+			return Response.json({
+				controls: { paused: false },
+				approvals: [],
+				queue: [],
+				proposals: [],
+				nodes: 0,
+				goals: null,
+			});
 		if (path.endsWith("/checkpoints")) return Response.json([]);
 		if (path === "sessions/" + id + "/context" || path === "sessions/" + id + "/context-policy") {
 			if (init?.body) {
@@ -234,7 +295,7 @@ function setup(fail = false, withMessages = false, external = false) {
 		});
 	});
 	render(WorkspaceHost);
-	return { actions, reads, shelf };
+	return { actions, reads, shelf, flow };
 }
 it("[settings.plugins] scopes tool access to one session, requires confirmation and preserves the draft", async () => {
 	await page.viewport(1120, 820);
@@ -474,4 +535,52 @@ it("[recipes.stale] keeps an obsolete recipe draft from overwriting another clie
 	expect(shelf.items).toHaveLength(0);
 	await button("重新讀取配方").click();
 	await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+});
+
+it("[workflow.chart] visits the dependency chart, keeps node drafts, edits and withdraws future guidance", async () => {
+	await page.viewport(1310, 900);
+	const { actions, flow } = setup();
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill("未送出的對話");
+	await button("工作流程").click();
+	const note = page.getByRole("textbox", { name: "節點說明" });
+	await note.fill("準備草稿");
+	await page.getByRole("button", { name: /驗證介面/ }).click();
+	await expect.element(note).toHaveValue("");
+	await page.getByRole("combobox", { name: "交付對象" }).selectOptions("verifier");
+	await note.fill("核對邊界");
+	await button("排入指引").click();
+	await expect.element(button("編輯")).toBeVisible();
+	expect(actions[0]).toMatchObject({
+		taskId: flow.nodes[1]!.id,
+		audience: "verifier",
+		text: "核對邊界",
+	});
+	await button("編輯").click();
+	await note.fill("重新核對");
+	await button("儲存修改").click();
+	await expect.element(page.getByText("重新核對", { exact: true })).toBeVisible();
+	const accept = vi.spyOn(window, "confirm").mockReturnValue(true);
+	await button("撤回").click();
+	accept.mockRestore();
+	await expect.element(page.getByText("已撤回", { exact: true })).toBeVisible();
+	await page.getByRole("button", { name: /^01 待處理 準備元件/ }).click();
+	await expect.element(note).toHaveValue("準備草稿");
+	await button("專案對話").click();
+	await expect.element(draft).toHaveValue("未送出的對話");
+});
+it("[workflow.lock] rejects an in-flight edit and retains the unsent note on mobile", async () => {
+	await page.viewport(390, 850);
+	const { flow } = setup();
+	await page.getByRole("button", { name: "任務看板", exact: true }).first().click();
+	await button("工作流程與預排指引").click();
+	await page.getByRole("textbox", { name: "節點說明" }).fill("不要送入執行中任務");
+	flow.nodes[0]!.status = "IN_PROGRESS";
+	await button("排入指引").click();
+	await expect.element(page.getByText(/無法確認流程狀態/)).toBeVisible();
+	await button("重新整理").click();
+	await expect.element(page.getByText(/未送出 · 不要送入執行中任務/)).toBeVisible();
+	expect(flow.notes).toHaveLength(0);
+	const panel = document.querySelector(".workflow")!;
+	expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
 });

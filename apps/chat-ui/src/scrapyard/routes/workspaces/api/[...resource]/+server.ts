@@ -1,6 +1,12 @@
 // Scrapyard integration, Apache-2.0.
 
-import { contextReportSchema, recipeBookSchema, recipeRequestSchema } from "@scrapyard/protocol";
+import {
+	contextReportSchema,
+	recipeBookSchema,
+	recipeRequestSchema,
+	workflowBoardSchema,
+	workflowRequestSchema,
+} from "@scrapyard/protocol";
 import { error } from "@sveltejs/kit";
 import { harness } from "#lib/server/scrapyard.ts";
 import type { RequestHandler } from "./$types";
@@ -34,6 +40,7 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 					path !== "workspace/tasks" &&
 					path !== "workspace/integrations" &&
 					path !== "workspace/recipes" &&
+					path !== "workspace/workflow" &&
 					!/^workspace\/projects\/(groups|sync|open|verify)$/.test(path) &&
 					!write.test(path)
 	)
@@ -42,17 +49,21 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 		error(403, "Invalid origin");
 	const headers = { "cache-control": "private, no-store, no-transform" };
 	const body = request.method === "POST" ? await request.text() : undefined;
+	const workflow = path === "workspace/workflow";
 	const recipeFailure = (status: number) =>
-		Response.json({ error: "無法確認配方狀態" }, { status, headers });
+		Response.json(
+			{ error: workflow ? "無法確認流程狀態" : "無法確認配方狀態" },
+			{ status, headers },
+		);
 	let expectedSession: string | undefined;
-	if (path === "workspace/recipes") {
+	if (workflow || path === "workspace/recipes") {
 		let value: unknown;
 		try {
 			value = JSON.parse(body ?? "");
 		} catch {
 			return recipeFailure(400);
 		}
-		const parsed = recipeRequestSchema.safeParse(value);
+		const parsed = (workflow ? workflowRequestSchema : recipeRequestSchema).safeParse(value);
 		if (!parsed.success) return recipeFailure(400);
 		expectedSession = parsed.data.sessionId;
 	}
@@ -65,7 +76,9 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 	});
 	if (expectedSession) {
 		if (!response.ok) return recipeFailure(response.status >= 400 ? response.status : 502);
-		const result = recipeBookSchema.safeParse(await response.json().catch(() => null));
+		const result = (workflow ? workflowBoardSchema : recipeBookSchema).safeParse(
+			await response.json().catch(() => null),
+		);
 		return result.success && result.data.sessionId === expectedSession
 			? Response.json(result.data, { headers })
 			: recipeFailure(502);
