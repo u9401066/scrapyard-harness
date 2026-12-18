@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type {
   EvolutionMetrics,
   EvolutionProposal,
@@ -36,16 +37,16 @@ export class MetaHarness {
       ? [this.store.getSession(sessionId)]
       : this.store.listSessions();
     const runs = targetSessions.flatMap((session) => this.store.listAgentRuns(session.id));
-    const events = targetSessions.flatMap((session) => this.store.listEvents(session.id, 0, 2_000));
+    const counts = targetSessions.map((session) => this.store.evolutionEventCounts(session.id));
     const completed = runs.filter((run) => run.status !== "running");
     const passed = completed.filter((run) => run.status === "completed").length;
     const wallTimeMs = completed.reduce((sum, run) => sum + run.wallTimeMs, 0);
     const promptTokens = completed.reduce((sum, run) => sum + run.promptTokens, 0);
     const completionTokens = completed.reduce((sum, run) => sum + run.completionTokens, 0);
     const cachedTokens = completed.reduce((sum, run) => sum + run.cachedTokens, 0);
-    const repairAttempts = events.filter((event) => event.eventType === "REPAIR_ATTEMPTED").length;
-    const escalations = events.filter((event) => event.eventType === "ESCALATED").length;
-    const compactions = events.filter((event) => event.eventType === "CONTEXT_PROJECTED").length;
+    const repairAttempts = counts.reduce((sum, row) => sum + row.repairAttempts, 0);
+    const escalations = counts.reduce((sum, row) => sum + row.escalations, 0);
+    const compactions = counts.reduce((sum, row) => sum + row.compactions, 0);
     return {
       passRate: completed.length === 0 ? 0 : passed / completed.length,
       averageWallTimeMs: completed.length === 0 ? 0 : Math.round(wallTimeMs / completed.length),
@@ -63,8 +64,12 @@ export class MetaHarness {
 
   async propose(sessionId: string): Promise<EvolutionProposal | null> {
     const session = this.store.getSession(sessionId);
+    const candidate = this.candidate(sessionId, await this.loadManifest(session.worktreePath));
+    return candidate ? this.store.createEvolutionProposal(candidate) : null;
+  }
+
+  private candidate(sessionId: string, baseline: Record<string, unknown>) {
     const metrics = this.metrics(sessionId);
-    const baseline = await this.loadManifest(session.worktreePath);
     const candidate = structuredClone(baseline);
     const routing = objectAt(candidate, "routing");
     const coder = objectAt(routing, "coder");
@@ -101,7 +106,7 @@ export class MetaHarness {
     if (!changed) {
       return null;
     }
-    return this.store.createEvolutionProposal({
+    return {
       sessionId,
       title:
         "Tune harness routing, repair budget, and cache compaction from observed trace metrics",
@@ -117,7 +122,7 @@ export class MetaHarness {
         "Proposal is persisted and must pass shadow replay before approval.",
       ].join("; "),
       metrics,
-    });
+    };
   }
 
   async shadowReplay(proposalId: string): Promise<EvolutionReplay> {
@@ -126,8 +131,15 @@ export class MetaHarness {
       throw new Error("shadow replay requires a source session");
     }
     const session = this.store.getSession(proposal.sessionId);
+    return this.replay(session, proposal, this.replayEvidence(session.id).patches);
+  }
+
+  private async replay(
+    session: Session,
+    proposal: EvolutionProposal,
+    patches: string[],
+  ): Promise<EvolutionReplay> {
     this.store.updateEvolutionProposalStatus(proposal.id, "replaying");
-    const patches = this.successfulPatches(session.id);
     if (patches.length === 0) {
       this.store.updateEvolutionProposalStatus(proposal.id, "rejected");
       throw new Error("no successful patch trace is available for shadow replay");
@@ -205,40 +217,54 @@ export class MetaHarness {
   }
 
   async analyzeAndEvolve(session: Session): Promise<EvolutionProposal | null> {
-    const recent = this.store
-      .listEvolutionProposals()
-      .find(
-        (proposal) =>
-          proposal.sessionId === session.id && proposal.createdAt > Date.now() - 60 * 60_000,
-      );
-    if (recent) {
+    const baseline = await this.loadManifest(session.worktreePath);
+    const { patches, previousId, patchSinceProposal } = this.replayEvidence(session.id);
+    if (!patches.length) return null;
+    const previous = previousId ? this.store.getEvolutionProposal(previousId) : null;
+    if (previous && previous.createdAt > Date.now() - 60 * 60_000) return null;
+    const candidate = this.candidate(session.id, baseline);
+    if (!candidate) return null;
+    if (
+      previous?.status === "verified" &&
+      !patchSinceProposal &&
+      isDeepStrictEqual(previous.metrics, candidate.metrics) &&
+      isDeepStrictEqual(previous.baselineManifest, candidate.baselineManifest) &&
+      isDeepStrictEqual(previous.proposedManifest, candidate.proposedManifest)
+    )
       return null;
-    }
-    const proposal = await this.propose(session.id);
-    if (proposal) {
-      await this.shadowReplay(proposal.id);
-    }
-    return proposal;
+    const proposal = this.store.createEvolutionProposal(candidate);
+    await this.replay(session, proposal, patches);
+    return this.store.getEvolutionProposal(proposal.id);
   }
 
-  private successfulPatches(sessionId: string): string[] {
-    const events = this.store.listEvents(sessionId, 0, 1_000);
-    const successful = new Set(
-      events
-        .filter((event) => event.eventType === "TOOL_RESULT" && event.payload.ok === true)
-        .map((event) => event.payload.toolCallId)
-        .filter((id): id is string => typeof id === "string"),
-    );
-    return events
-      .filter(
-        (event) =>
-          event.eventType === "TOOL_PROPOSED" &&
-          event.payload.worktreePath === undefined &&
-          typeof event.payload.toolCallId === "string" &&
-          successful.has(event.payload.toolCallId) &&
-          typeof event.payload.patch === "string",
-      )
-      .map((event) => event.payload.patch as string);
+  private replayEvidence(sessionId: string) {
+    const pending = new Map<string, string>();
+    const patches: string[] = [];
+    let previousId: string | undefined;
+    let patchSinceProposal = false;
+    for (const { eventType, payload } of this.store.evolutionTrace(sessionId)) {
+      if (eventType === "EVOLUTION_PROPOSED" && typeof payload.proposalId === "string") {
+        previousId = payload.proposalId;
+        patchSinceProposal = false;
+      }
+      const id = payload.toolCallId;
+      if (typeof id !== "string") continue;
+      if (
+        eventType === "TOOL_PROPOSED" &&
+        payload.tool === "apply_patch" &&
+        typeof payload.patch === "string"
+      ) {
+        pending.set(id, payload.patch);
+      } else if (eventType === "TOOL_RESULT") {
+        const patch = pending.get(id);
+        pending.delete(id);
+        if (payload.ok === true && patch) {
+          patches.push(patch);
+          patchSinceProposal = true;
+        }
+      }
+    }
+    return { patches, previousId, patchSinceProposal };
   }
 
   private async runVariant(

@@ -362,6 +362,29 @@ export class EventStore {
     return rows.map((row) => this.evolutionProposalFromRow(row));
   }
 
+  evolutionEventCounts(sessionId: string) {
+    return this.database
+      .prepare(
+        `SELECT count(*) FILTER (WHERE event_type='REPAIR_ATTEMPTED') AS repairAttempts,
+                count(*) FILTER (WHERE event_type='ESCALATED') AS escalations,
+                count(*) FILTER (WHERE event_type='CONTEXT_PROJECTED') AS compactions
+         FROM events WHERE session_id=? AND event_type IN ('REPAIR_ATTEMPTED','ESCALATED','CONTEXT_PROJECTED')`,
+      )
+      .get(sessionId) as { repairAttempts: number; escalations: number; compactions: number };
+  }
+
+  // A paged transcript may end before a proposal's result. Stream only the
+  // evidence needed for replay, in order, without loading chat or model turns.
+  *evolutionTrace(sessionId: string) {
+    const events = this.database.prepare(
+      `SELECT * FROM events WHERE session_id=? AND (
+        event_type='EVOLUTION_PROPOSED' OR
+        (event_type IN ('TOOL_PROPOSED','TOOL_RESULT') AND json_type(payload_json,'$.worktreePath') IS NULL)
+      ) ORDER BY session_seq`,
+    );
+    for (const row of events.iterate(sessionId)) yield this.eventFromRow(row as EventRow);
+  }
+
   getEvolutionProposal(proposalId: string): EvolutionProposal {
     const row = this.database
       .prepare("SELECT * FROM evolution_proposals WHERE id = ?")

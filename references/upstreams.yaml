@@ -489,8 +489,8 @@ references:
     capabilities:
       evaluation.local:
         upstream: 以可重現執行結果評估可靠性
-        retained: 只驗證本機提案、影子重播和事件流程，沒有執行外部基準
-        tests: [evaluation.replay]
+        retained: 自動提案須有主工作樹的成功補丁，跨頁取證並排除已驗證的相同提案。手動重播失敗會留下拒絕狀態，未執行外部基準
+        tests: [evaluation.replay, evaluation.evidence, evaluation.dedup, evaluation.manual]
     gaps:
       evaluation.external:
         difference: 未接入外部 Pass@1、token 效率或認證流程
