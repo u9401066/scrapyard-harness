@@ -71,6 +71,9 @@ export const contextMeterSchema = z.strictObject({
   source: z.enum(["estimate", "llama-cpp", "fallback"]),
   estimated: count,
   tokenized: count.positive().optional(),
+  strategy: z.enum(["sliding", "brief", "batch"]).optional(),
+  cached: count.optional(),
+  firstDeltaMs: count.optional(),
   actual: count.positive().optional(),
   window: count.positive(),
   createdAt: count,
@@ -78,6 +81,9 @@ export const contextMeterSchema = z.strictObject({
 export type ContextMeter = z.infer<typeof contextMeterSchema>;
 export const contextReportSchema = z.strictObject({
   meter: contextMeterSchema.optional(),
+  cache: z
+    .strictObject({ input: count.positive(), cached: count, samples: count.positive() })
+    .optional(),
   reviewAvailable: z.boolean().optional(),
   review: contextReviewSchema.optional(),
   branch: branchMemorySchema.optional(),

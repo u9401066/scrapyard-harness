@@ -16,6 +16,7 @@ export type RuntimeManifestOverrides = {
   explorerMaxParallel?: number;
   compactionTriggerRatio?: number;
   pruneAfter?: number;
+  freezePrefix?: boolean;
   contextManagement?: Partial<ContextManagement>;
   softRatio?: number;
   sweetSpotTokens?: number;
@@ -46,6 +47,7 @@ export async function loadRuntimeManifestOverrides(
   if (parsed.context_management !== undefined) {
     const policy = contextManagementSchema.partial().parse(parsed.context_management);
     overrides.contextManagement = {
+      ...(policy.batch_size ? { batch_size: policy.batch_size } : {}),
       ...(policy.mode ? { mode: policy.mode } : {}),
       ...(policy.brief_min_chars ? { brief_min_chars: policy.brief_min_chars } : {}),
     };
@@ -94,6 +96,11 @@ export async function loadRuntimeManifestOverrides(
     if (typeof soft === "number" && soft >= 0.3 && soft <= 0.95) overrides.softRatio = soft;
   }
   const cachePolicy = isRecord(parsed.kv_cache_policy) ? parsed.kv_cache_policy : null;
+  if (cachePolicy && cachePolicy.freeze_system_prefix !== undefined) {
+    if (typeof cachePolicy.freeze_system_prefix !== "boolean")
+      throw Error("freeze_system_prefix must be boolean");
+    overrides.freezePrefix = cachePolicy.freeze_system_prefix;
+  }
   if (cachePolicy && typeof cachePolicy.compaction_trigger_ratio === "number") {
     const ratio = cachePolicy.compaction_trigger_ratio;
     if (Number.isFinite(ratio) && ratio >= 0.3 && ratio <= 0.95) {

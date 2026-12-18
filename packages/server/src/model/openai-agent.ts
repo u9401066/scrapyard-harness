@@ -93,6 +93,7 @@ type ChatMessage =
   | { role: "tool"; tool_call_id: string; content: string };
 
 type StreamContext = {
+  firstDelta?: () => void;
   sessionId: string;
   agentRunId: string;
   deltaBus?: DeltaBus | undefined;
@@ -199,6 +200,8 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       maxReasoningChars,
     };
     let singlePromptTokens: number | undefined;
+    let singleCachedTokens: number | undefined;
+    let firstDeltaMs: number | undefined;
     let totalPromptTokens = 0;
     let totalCachedTokens = 0;
     let totalCompletionTokens = 0;
@@ -221,8 +224,23 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         messages,
         ...(effectiveTools.length > 0 ? { tools: effectiveTools, tool_choice: "auto" } : {}),
       };
-      const decoded = await this.invoke(request, streamContext, signal);
-      if (attempt === 0) singlePromptTokens = decoded.usage?.prompt_tokens;
+      const started = performance.now();
+      const decoded = await this.invoke(
+        request,
+        attempt === 0
+          ? {
+              ...streamContext,
+              firstDelta: () => {
+                firstDeltaMs ??= Math.round(performance.now() - started);
+              },
+            }
+          : streamContext,
+        signal,
+      );
+      if (attempt === 0) {
+        singlePromptTokens = decoded.usage?.prompt_tokens;
+        singleCachedTokens = decoded.usage?.prompt_tokens_details?.cached_tokens;
+      }
       totalPromptTokens += decoded.usage?.prompt_tokens ?? 0;
       totalCachedTokens += decoded.usage?.prompt_tokens_details?.cached_tokens ?? 0;
       totalCompletionTokens += decoded.usage?.completion_tokens ?? 0;
@@ -270,6 +288,8 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         }
         return {
           step,
+          ...(singleCachedTokens !== undefined ? { singleCachedTokens } : {}),
+          ...(firstDeltaMs !== undefined ? { firstDeltaMs } : {}),
           ...(singlePromptTokens ? { singlePromptTokens } : {}),
           promptTokens: totalPromptTokens,
           cachedTokens: totalCachedTokens,
@@ -648,6 +668,12 @@ async function readSseCompletion(
         : typeof delta.reasoning === "string"
           ? delta.reasoning
           : "";
+    if (
+      reasoningChunk ||
+      (typeof delta.content === "string" && delta.content) ||
+      (Array.isArray(delta.tool_calls) && delta.tool_calls.length)
+    )
+      streamContext.firstDelta?.();
     if (reasoningChunk && publishReasoning(reasoningChunk)) {
       return true;
     }

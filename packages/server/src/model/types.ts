@@ -30,6 +30,8 @@ export type AgentStepGeneration = {
   step: KernelStep;
   /** Provider measurement for one request only. Aggregate retry usage stays separate. */
   singlePromptTokens?: number;
+  singleCachedTokens?: number;
+  firstDeltaMs?: number;
   promptTokens: number;
   cachedTokens: number;
   completionTokens: number;

@@ -29,6 +29,7 @@ function batches(observations: ToolObservation[], start: number) {
 type Options = {
   budget: ContextBudget;
   management?: ContextManagement;
+  freezePrefix?: boolean;
   measure?: (
     messages: unknown[],
     tools: AgentToolDescriptor[],
@@ -66,7 +67,7 @@ export class RunContext {
 
   private readonly meters = new WeakMap<KernelTurn, ContextMeter>();
   private currentMeter: ContextMeter | undefined;
-  observeUsage(tokens?: number) {
+  observeUsage(tokens?: number, cached?: number, firstDeltaMs?: number) {
     this.lastUsage =
       tokens &&
       Number.isSafeInteger(tokens) &&
@@ -75,7 +76,18 @@ export class RunContext {
         ? tokens
         : 0;
     if (!this.currentMeter) return;
-    return { ...this.currentMeter, ...(this.lastUsage ? { actual: this.lastUsage } : {}) };
+    return {
+      ...this.currentMeter,
+      ...(this.lastUsage ? { actual: this.lastUsage } : {}),
+      ...(this.lastUsage &&
+      cached !== undefined &&
+      Number.isSafeInteger(cached) &&
+      cached >= 0 &&
+      cached <= this.lastUsage
+        ? { cached }
+        : {}),
+      ...(firstDeltaMs !== undefined ? { firstDeltaMs } : {}),
+    };
   }
 
   private view(obs: ToolObservation, aged: boolean) {
@@ -134,7 +146,13 @@ export class RunContext {
     const canRead = tools.some((tool) => tool.name === "filesystem.read_file");
     const review = canRead && !emergency ? this.options.review : undefined;
     review?.prepare(raw, this.memory);
-    const pruneAt = groups.at(-pruneAfter)?.start ?? this.cutoff;
+    const size = this.options.management?.batch_size ?? 6;
+    const strategy = this.options.management?.mode ?? "sliding";
+    // Only fold complete tool call groups at batch boundaries.
+    const ready = Math.max(0, groups.length - pruneAfter);
+    const fold =
+      strategy === "batch" && this.options.freezePrefix !== false ? ready - (ready % size) : ready;
+    const pruneAt = groups[fold]?.start ?? this.cutoff;
     const normal = raw.map((obs, i) => (i < this.cutoff ? obs : this.view(obs, false)));
     const management = this.options.management;
     const observations = normal.map((obs, i) => {
@@ -169,6 +187,7 @@ export class RunContext {
         : { source: "estimate" as const };
       const meter: ContextMeter = {
         ...metering,
+        strategy,
         estimated,
         window: budget.contextWindow,
         createdAt: Date.now(),

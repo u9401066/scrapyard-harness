@@ -180,6 +180,10 @@ references:
       roles: 同一執行中有讀檔權的程式任務角色
       permissions: 只能重讀已通過保存規則的片段，不能以回查重跑工具或覆寫工作樹
     capabilities:
+      cadoc.boundary:
+        upstream: 累積候選後集中替換，減少重建前綴
+        retained: 對完整工具批次集中縮減，串流計首段延遲，分開計算首筆輸入與快取回報
+        tests: [dynamic.cache, context.meter, context.repeated]
       cadoc.cards:
         upstream: 外置長物件並依識別碼取回原文
         retained: 可選擇第一次讀長檔案即顯示卡片，沿用既有讀檔工具查詢原文，保留原生工具配對
@@ -188,6 +192,7 @@ references:
       cadoc.batch:
         difference: 逐批縮減可能重寫先前前綴
         acceptance: 比較相同軌跡的批次排程、前綴穩定度和模型所回報的快取計數
+        closed_by: cadoc.boundary
       cadoc.economics:
         difference: 未照搬論文的價格模型與最適批次公式
         acceptance: 用核准推論端及實際計價比較成本、正確性與往返次數

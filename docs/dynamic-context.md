@@ -13,3 +13,11 @@ context_management:
 內部 `scrapyard-context` Agent Plugin 定義範圍，Server 實作政策，`scrapyard-toon` 編碼。只有已授權、成功保存且足夠長的完整純文字讀檔會先顯示標題和原句。指定行、指定搜尋詞、失敗和無法保存的結果沿用原機制。「保留細節」略過首讀摘要。可設 `sliding` 回到逐輪縮減。
 
 模型透過既有 `filesystem.read_file` 指定 `path` 為證據 URI，另帶 `query` 或 `offset` 與 `limit`。結果附加於後，工具資料保留原順序及型別。檔案證據只限同角色、執行、工作樹及權限，最多 30 分鐘、每次執行 32 份合計 1 MiB。變更前須重新讀取現況。參考 [CADOC](https://arxiv.org/abs/2609.37012v1) 的卡片設計，未複製論文或其他專案程式。
+
+## v0.29 快取與批次
+
+將 `context_management.mode` 設為 `batch`，預設每累積 6 批舊觀察才縮減，`batch_size` 可設 2–32。保留近期完整工具批次，手動、視窗不足與溢位恢復優先。`kv_cache_policy.freeze_system_prefix` 預設 true，false 允許每輪改寫舊觀察。系統指令及原生工具配對始終保留。
+
+`GET /v1/sessions/:id/context` 的 `cache` 只統計有回報首筆輸入和有效快取數的步驟。缺值不算零，總費用仍包含重試。`meter.firstDeltaMs` 量到首段有效串流內容、推理或工具事件，包括網路時間。未接入實際推論端時不可宣稱已節省費用。
+
+0.27 在 24 份合成檔案的離線重播中逐輪縮減改寫 21 次前綴，每六批改寫 3 次。0.28 上 `dynamic.cache` 首次無法識別批次設定。現在測試用同一串六份觀察核對前五輪的前綴，最後只折疊前三份，並區分未回報和真的零命中。

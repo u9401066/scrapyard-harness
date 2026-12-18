@@ -1518,6 +1518,7 @@ export class MultiAgentScheduler {
     if (!this.contextManagement && manifestOverrides.contextManagement)
       throw new WorkflowConflictError("context_management requires the scrapyard-context plugin");
     const context = new RunContext(this.store, scope, definition, this.codec, {
+      freezePrefix: manifestOverrides.freezePrefix ?? true,
       ...(this.contextManagement
         ? { management: { ...this.contextManagement, ...manifestOverrides.contextManagement } }
         : {}),
@@ -1625,7 +1626,11 @@ export class MultiAgentScheduler {
           // consume controls/approvals a second time.
           generation = await generate(true);
         }
-        const meter = context.observeUsage(generation.singlePromptTokens);
+        const meter = context.observeUsage(
+          generation.singlePromptTokens,
+          generation.singleCachedTokens,
+          generation.firstDeltaMs,
+        );
         usage.promptTokens += generation.promptTokens;
         usage.cachedTokens += generation.cachedTokens;
         usage.completionTokens += generation.completionTokens;

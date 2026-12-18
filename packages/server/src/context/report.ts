@@ -28,6 +28,11 @@ export function contextReport(
     WHERE session_id=? AND event_type='LEASE_RENEWED' AND json_type(payload_json,'$.contextMeter')='object'
     ORDER BY session_seq DESC LIMIT 1`)
     .get(sessionId);
+  const cache = store.database
+    .prepare(`SELECT COUNT(*) samples,
+ SUM(json_extract(payload_json,'$.contextMeter.actual')) input,SUM(json_extract(payload_json,'$.contextMeter.cached')) cached
+ FROM events WHERE session_id=? AND event_type='LEASE_RENEWED' AND json_type(payload_json,'$.contextMeter.cached')='integer' AND json_extract(payload_json,'$.contextMeter.actual')>0`)
+    .get(sessionId);
   const pendingRequest = store.pendingCompact(sessionId);
   const branch =
     policy.inherit && conversation.branchFrom ? inheritedMemory(store, sessionId) : undefined;
@@ -53,6 +58,7 @@ export function contextReport(
     .get(sessionId);
   return contextReportSchema.parse({
     sessionId,
+    ...(cache?.samples ? { cache } : {}),
     ...(sample ? { meter: JSON.parse(String(sample.meter)) } : {}),
     reviewAvailable: available && conversation.executionMode !== "CHAT_ONLY",
     ...(review ? { review } : {}),

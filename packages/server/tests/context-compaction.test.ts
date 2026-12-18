@@ -574,3 +574,54 @@ it("[dynamic.settings] rejects unknown strategies and invalid retention limits i
     await expect(loadRuntimeManifestOverrides(work)).rejects.toThrow();
   }
 });
+
+it("[dynamic.cache] changes old batches together and distinguishes missing cache usage, zero hits and first streamed response", async () => {
+  const { work, execute, history, store, id } = await setup();
+  await writeFile(
+    path.join(work, "scrapyard.manifest.yaml"),
+    "context_management:\n  mode: batch\n  batch_size: 3\nkv_cache_policy:\n  freeze_system_prefix: true\n",
+  );
+  for (let n = 1; n <= 6; n++)
+    await writeFile(
+      path.join(work, n + ".txt"),
+      "Constraint: sample " + n + "\n" + "a".repeat(1600),
+    );
+  const result = await execute(async (step) => {
+    const resp = step <= 6 ? reads({ path: step + ".txt" }) : finish({ patch: helloPatch() });
+    const data = await resp.json();
+    const usage = {
+      prompt_tokens: 1000,
+      completion_tokens: 16,
+      ...(step === 1 ? {} : { prompt_tokens_details: { cached_tokens: step === 2 ? 0 : 800 } }),
+    };
+    if (step !== 7) return Response.json({ ...data, usage });
+    const chunk = { choices: [{ delta: { content: data.choices[0].message.content } }], usage };
+    return new Response("data: " + JSON.stringify(chunk) + "\n\ndata: [DONE]\n\n", {
+      headers: { "content-type": "text/event-stream" },
+    });
+  });
+  expect(result.completedTaskIds).toHaveLength(1);
+  for (let n = 1; n <= 5; n++)
+    expect(history[n]?.slice(0, history[n - 1]!.length)).toEqual(history[n - 1]);
+  expect(history[6]?.slice(0, 2)).toEqual(history[0]);
+  const bodies = history[6]!.filter((m) => m.role === "tool");
+  expect(bodies.map((m) => m.content?.includes("evidence://"))).toEqual([
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+  ]);
+  const meters = store
+    .listEvents(id)
+    .filter((e) => e.eventType === "LEASE_RENEWED")
+    .map((e) => e.payload.contextMeter)
+    .filter(Boolean);
+  expect(meters[0]).not.toHaveProperty("cached");
+  expect(meters).toContainEqual(expect.objectContaining({ cached: 0 }));
+  expect(meters).toContainEqual(
+    expect.objectContaining({ cached: 800, firstDeltaMs: expect.any(Number), strategy: "batch" }),
+  );
+  expect(contextReport(store, id).cache).toMatchObject({ input: 6000, cached: 4000, samples: 6 });
+});
