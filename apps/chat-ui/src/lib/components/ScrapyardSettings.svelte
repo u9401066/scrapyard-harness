@@ -43,7 +43,7 @@
 	import ScrapyardRecipes from "./ScrapyardRecipes.svelte";
 	import ScrapyardAssembly from "./ScrapyardAssembly.svelte";
 	import ScrapyardLab from "./ScrapyardLab.svelte";
-	import IntegrationList from "./IntegrationList.svelte";
+	import IntegrationList, { searchCatalog } from "./IntegrationList.svelte";
 	let {
 		api,
 		sessions,
@@ -84,6 +84,21 @@
 		objective = $state(""),
 		applied = $state("");
 	let pending = $state<Exclude<IntegrationAction, { action: "preview" }>>();
+	const results = $derived(data ? searchCatalog(data, filter) : undefined);
+	const catalogPages = pages.filter(
+		(p) =>
+			p.id === "plugins" ||
+			p.id === "mcp" ||
+			p.id === "skills" ||
+			p.id === "agents" ||
+			p.id === "hooks"
+	);
+	const searchable = $derived(catalogPages.some((p) => p.id === section));
+	function count(id: SettingsSection) {
+		return results && id !== "assembly" && id !== "appearance" && id !== "lab" && id !== "recipes"
+			? results[id].length
+			: 0;
+	}
 	const current = $derived(pages.find((p) => p.id === section)!);
 	const endpoint = "workspace/integrations";
 	const description = $derived({
@@ -253,15 +268,19 @@
 	<div class="layout">
 		<nav aria-label="設定分類">
 			{#each pages as item}
+				{#if item.id === "recipes"}<strong>組裝與實驗</strong
+					>{:else if item.id === "plugins"}<strong>能力與權限</strong
+					>{:else if item.id === "appearance"}<strong>偏好設定</strong>{/if}
 				<button
 					aria-current={section === item.id ? "page" : undefined}
 					disabled={saving}
-					onclick={() => show(item.id)}
+					onclick={() =>
+						show(item.id, searchable && catalogPages.some((p) => p.id === item.id) ? filter : "")}
 					aria-label={item.label}
 				>
 					<item.icon /><span>{item.label}</span>
 					{#if data && item.id !== "appearance" && item.id !== "lab" && item.id !== "assembly" && item.id !== "recipes"}<small
-							aria-hidden="true">{data[item.id].length}</small
+							aria-hidden="true">{count(item.id)}</small
 						>{/if}
 				</button>
 			{/each}
@@ -294,16 +313,28 @@
 							<h3>{current.label}</h3>
 							{#if data || section === "appearance"}<p>{description[section]}</p>{/if}
 						</div>
-						{#if data && section !== "appearance" && section !== "agents" && section !== "lab"}
+						{#if data && searchable}
 							<label class="search"
 								><Search /><input
-									aria-label={"搜尋" + current.label}
-									placeholder={"搜尋" + current.label}
+									aria-label="搜尋所有能力"
+									placeholder="搜尋能力、工具或角色"
 									type="search"
 									bind:value={filter}
 								/></label
 							>
 						{/if}
+					</div>
+				{/if}
+				{#if results?.query && searchable}
+					<div class="matches" aria-label="搜尋結果分類" role="group">
+						{#each catalogPages.filter((p) => count(p.id) > 0) as p}
+							<button
+								disabled={saving}
+								aria-pressed={p.id === section}
+								onclick={() => show(p.id, filter)}>{p.label} · {count(p.id)}</button
+							>
+						{:else}<span>沒有相符的能力</span>{/each}
+						<button disabled={saving} onclick={() => (filter = "")}>清除搜尋</button>
 					</div>
 				{/if}
 				{#if section === "recipes"}
@@ -376,9 +407,14 @@
 								{#key data.sessionId}
 									<ScrapyardLab {comparison} {applied} {data} {api} onminimal={() => request()} />
 								{/key}
-							{:else}
-								<IntegrationList {section} {data} {filter} busy={saving || loading} {ask} {show} />
-							{/if}
+							{:else if results}<IntegrationList
+									{section}
+									{data}
+									{results}
+									busy={saving || loading}
+									{ask}
+									{show}
+								/>{/if}
 						{/key}
 					{/if}
 				{/if}
@@ -428,6 +464,39 @@
 </dialog>
 
 <style>
+	nav strong {
+		font-size: 12px;
+		font-weight: 560;
+		color: var(--sy-muted);
+		padding: 12px 10px 4px;
+	}
+	nav strong:first-child {
+		padding-top: 0;
+	}
+	.matches {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		flex-wrap: wrap;
+		font-size: 13px;
+		margin: 0 0 16px;
+	}
+	.matches button {
+		font-size: 13px;
+		border-radius: 20px;
+		padding: 6px 12px;
+		background: var(--soft);
+	}
+	.matches button[aria-pressed="true"] {
+		color: var(--sy-accent);
+		background: var(--highlight);
+	}
+	@media (max-width: 760px) {
+		nav strong {
+			display: none;
+		}
+	}
+
 	dialog {
 		margin: auto;
 		color: var(--sy-text);
@@ -565,9 +634,7 @@
 		font-variant-numeric: tabular-nums;
 		margin-left: auto;
 	}
-	nav button:last-child {
-		margin-top: 11px;
-	}
+
 	.scope {
 		padding: 11px 24px;
 		border-bottom: 1px solid var(--line);
@@ -717,9 +784,7 @@
 			min-height: 34px;
 			gap: 5px;
 		}
-		nav button:last-child {
-			margin: 0;
-		}
+
 		nav small {
 			display: none;
 		}

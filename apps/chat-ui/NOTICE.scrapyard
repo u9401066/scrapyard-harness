@@ -71,3 +71,4 @@ Scrapyard 0.50 modifies ScrapyardWorkBoard and its tests. Updates ScrapyardTaskC
 Scrapyard 0.51 updates the workspace interface and browser regressions. Modified NavMenu, ScrapyardWorkspace, ScrapyardTaskCenter, ScrapyardWorkBoard, ScrapyardProjects, ScrapyardTaskForm and related tests for workspace navigation.
 Scrapyard 0.52 updates the workspace interface and browser regressions. Modified HF ChatWindow and the ScrapyardWorkspace adapter and browser tests. Preserve original gateway output and upstream message actions.
 Scrapyard 0.53 updates the workspace interface and browser regressions. Modified ScrapyardWorkspace, ScrapyardWorkflow, Orca MobileHomeTabBar (Lovecast, MIT), pairing navigation and related tests. Added ScrapyardVerification.
+Scrapyard 0.54 updates the workspace interface and browser regressions. Modified NavMenu, ScrapyardSettings, IntegrationList and browser coverage for scoped capability search and workspace utilities.

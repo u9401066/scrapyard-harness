@@ -196,3 +196,5 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 - v0.52.0 計畫核准回到對話內，保留真實訊息、分支操作和個別工具授權。 [操作與限制](workspace-desk.md)。
 
 - v0.53.0 將四種工作檢視集中到一個面板，核對預期條件與已執行的基準檢查。 [操作與限制](workspace-desk.md)。
+
+- v0.54.0 同一份已授權目錄支援五類能力搜尋，設定依組裝、權限與偏好分組。 [操作與限制](workspace-desk.md)。

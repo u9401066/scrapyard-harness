@@ -19,6 +19,7 @@
 	import Forget from "~icons/lucide/log-out";
 	import ScrapyardLinks from "./ScrapyardLinks.svelte";
 	import Blocks from "~icons/lucide/blocks";
+	import MoreIcon from "~icons/lucide/ellipsis";
 	import Settings from "~icons/lucide/settings";
 	import Tasks from "~icons/lucide/inbox";
 	import Projects from "~icons/lucide/folder";
@@ -177,6 +178,14 @@
 		}
 	});
 
+	const utilitiesId = $props.id();
+	let utilityPanel = $state<HTMLDivElement>();
+	function anchorUtilities(e: MouseEvent) {
+		if (!utilityPanel) return;
+		const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		utilityPanel.style.left = Math.max(8, rect.right - 250) + "px";
+		utilityPanel.style.bottom = innerHeight - rect.top + 6 + "px";
+	}
 	let isDark = $state(false);
 	let unsubscribeTheme: (() => void) | undefined;
 	let showMcpModal = $state(false);
@@ -365,19 +374,40 @@
 			</button>
 		{/if}
 	{/if}
-	{#if workspace?.assembly}<button
-			class="rail-action"
-			aria-haspopup="dialog"
-			onclick={workspace.assembly}><Blocks />Agent 組裝圖</button
-		>{/if}
-	{#if workspace?.settings}<button
-			class="rail-action"
-			aria-haspopup="dialog"
-			onclick={workspace.settings}><Settings />工作區設定</button
-		>{/if}
-	<div class="flex items-center gap-px">
-		{#if workspace}
-			<div class="min-w-0 grow"><ScrapyardLinks compact /></div>
+	{#if workspace}
+		<div class="rail-settings">
+			{#if workspace.settings}<button
+					class="rail-action"
+					aria-haspopup="dialog"
+					onclick={workspace.settings}><Settings />工作區設定</button
+				>{/if}
+			<button
+				class="extras"
+				aria-label="工作區選單"
+				title="安裝、GitHub 與偏好設定"
+				popovertarget={utilitiesId}
+				onclick={anchorUtilities}><MoreIcon /></button
+			>
+		</div>
+		<div
+			id={utilitiesId}
+			class="rail-utilities"
+			data-sy-shell
+			bind:this={utilityPanel}
+			popover="auto"
+		>
+			{#if workspace.assembly}<button
+					class="rail-action"
+					aria-haspopup="dialog"
+					onclick={() => {
+						utilityPanel?.hidePopover();
+						workspace?.assembly?.();
+					}}><Blocks />Agent 組裝圖</button
+				>{/if}
+			<button class="rail-action" onclick={() => switchTheme()}
+				>{#if isDark}<IconSun />{:else}<IconMoon />{/if}切換明暗主題</button
+			>
+			<ScrapyardLinks compact />
 			<form
 				action={base + "/workspaces/logout"}
 				method="post"
@@ -389,10 +419,12 @@
 					aria-label="忘記此瀏覽器"
 					title="忘記此瀏覽器"
 					class="flex size-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700"
-					><Forget class="size-4" /></button
+					><Forget class="size-4" />忘記此瀏覽器</button
 				>
 			</form>
-		{:else}
+		</div>
+	{:else}
+		<div class="flex items-center gap-px">
 			<a
 				href="{base}/settings/application"
 				class="flex h-8 flex-none grow items-center gap-1.5 rounded-lg pr-2 pl-2 text-gray-500 hover:bg-gray-100 max-sm:h-10 dark:text-gray-400 dark:hover:bg-gray-700"
@@ -400,30 +432,72 @@
 			>
 				Settings
 			</a>
-		{/if}
-		<button
-			onclick={() => {
-				switchTheme();
-			}}
-			aria-label={workspace ? "切換明暗主題" : "Toggle theme"}
-			title={workspace ? "切換明暗主題" : "Toggle theme"}
-			class="flex size-8 min-w-[1.5em] flex-none items-center justify-center rounded-lg p-2 text-gray-500 hover:bg-gray-100 max-sm:size-10 dark:text-gray-400 dark:hover:bg-gray-700"
-		>
-			{#if browser}
-				{#if isDark}
-					<IconSun />
-				{:else}
-					<IconMoon />
+			<button
+				onclick={() => {
+					switchTheme();
+				}}
+				aria-label="Toggle theme"
+				title="Toggle theme"
+				class="flex size-8 min-w-[1.5em] flex-none items-center justify-center rounded-lg p-2 text-gray-500 hover:bg-gray-100 max-sm:size-10 dark:text-gray-400 dark:hover:bg-gray-700"
+			>
+				{#if browser}
+					{#if isDark}
+						<IconSun />
+					{:else}
+						<IconMoon />
+					{/if}
 				{/if}
-			{/if}
-		</button>
-	</div>
+			</button>
+		</div>
+	{/if}
 </div>
 {#if showMcpModal}
 	<MCPServerManager onclose={() => (showMcpModal = false)} />
 {/if}
 
 <style>
+	.rail-settings {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+	.rail-settings .rail-action {
+		flex: 1;
+	}
+	.extras {
+		padding: 10px;
+		border-radius: 10px;
+	}
+	.extras:hover {
+		background: #8882;
+	}
+	.rail-utilities {
+		position: fixed;
+		inset: auto;
+		margin: 0;
+		max-height: 70dvh;
+		width: min(250px, 94vw);
+		border-radius: 16px;
+		padding: 10px;
+		background: var(--sy-canvas);
+		color: inherit;
+		border: 1px solid var(--sy-border);
+		box-shadow: 0 8px 36px #0003;
+	}
+	.rail-utilities form button {
+		display: flex;
+		align-items: center;
+		justify-content: flex-start;
+		gap: 10px;
+		width: 100%;
+		padding: 10px;
+		font-size: 14px;
+	}
+	.rail-utilities form {
+		border-top: 1px solid var(--sy-border);
+		margin-top: 7px;
+		padding-top: 6px;
+	}
 	.rail-top,
 	.rail-bottom,
 	.rail-list {

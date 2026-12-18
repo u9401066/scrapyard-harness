@@ -353,7 +353,7 @@ it("[settings.plugins] scopes tool access to one session, requires confirmation 
 	await draft.fill("保留草稿");
 	expect(reads).toHaveLength(0);
 	await button("工作區設定").click();
-	const search = page.getByRole("searchbox", { name: "搜尋外掛" });
+	const search = page.getByRole("searchbox", { name: "搜尋所有能力" });
 	await search.fill("code_search.search");
 	await expect.element(page.getByText("scrapyard-core", { exact: true })).not.toBeInTheDocument();
 	await page.getByText("scrapyard-code-search", { exact: true }).click();
@@ -486,6 +486,7 @@ it("[assembly.graph] connects declared blocks, switches roles, previews a route 
 	const { actions } = setup(false, false, true);
 	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
 	await draft.fill("尚未送出的想法");
+	await button("工作區選單").click();
 	await button("Agent 組裝圖").click();
 	const node = button("檢視 scrapyard-code-search");
 	await button("檢視 custom-notes").click();
@@ -527,6 +528,7 @@ it("[assembly.graph] connects declared blocks, switches roles, previews a route 
 it("[assembly.compare] takes the selected role and plugin to a read-only ablation without changing permissions", async () => {
 	await page.viewport(1300, 910);
 	const { actions } = setup();
+	await button("工作區選單").click();
 	await button("Agent 組裝圖").click();
 	await button("檢視 scrapyard-code-search").click();
 	await page.getByRole("combobox", { name: "組裝角色" }).selectOptions("explorer");
@@ -544,6 +546,7 @@ it("[recipes.web] saves a draft as a project recipe, confirms application, and r
 	const { actions, shelf } = setup();
 	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
 	await draft.fill("保留這段草稿");
+	await button("工作區選單").click();
 	await button("Agent 組裝圖").click();
 	await button("管理配方").click();
 	const toggle = page.getByRole("switch", { name: "程式碼搜尋", exact: true });
@@ -797,4 +800,23 @@ it("[desk.verify] reads only on demand and separates plan expectations from the 
 	await button("關閉面板").click();
 	await button("工作詳情").click();
 	await expect.element(button("驗證")).toHaveAttribute("aria-pressed", "true");
+});
+
+it("[desk.catalog] finds the owning plugin, skill, MCP and agent tools with one scoped read", async () => {
+	await page.viewport(1200, 850);
+	const { actions, reads } = setup();
+	await button("工作區設定").click();
+	const search = page.getByRole("searchbox", { name: "搜尋所有能力" });
+	await search.fill("scrapyard-code-search");
+	await button("技能 · 1").click();
+	await expect.element(page.getByText("find-symbol", { exact: true })).toBeVisible();
+	await button("MCP 伺服器 · 1").click();
+	await expect.element(page.getByText("search/docs", { exact: true })).toBeVisible();
+	await search.fill("git.commit");
+	await button("Agent 角色 · 1").click();
+	await expect.element(page.getByText("coder", { exact: true })).toBeVisible();
+	await button("清除搜尋").click();
+	await expect.element(page.getByText("explorer", { exact: true })).toBeVisible();
+	expect(actions).toEqual([]);
+	expect(reads).toHaveLength(1);
 });

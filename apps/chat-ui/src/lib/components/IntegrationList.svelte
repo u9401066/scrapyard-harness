@@ -1,54 +1,67 @@
 <!-- Scrapyard Agent Plugin and routing projections, Apache-2.0. -->
-<script lang="ts">
-	import type { WorkspaceIntegrations, IntegrationAction } from "@scrapyard/protocol";
-	import type { SettingsSection } from "./ScrapyardSettings.svelte";
-	import Chevron from "~icons/lucide/chevron-right";
-	import Plug from "~icons/lucide/plug";
-	import Box from "~icons/lucide/box";
-	import Lock from "~icons/lucide/lock-keyhole";
-	import Book from "~icons/lucide/book-open";
-	import Agent from "~icons/lucide/bot";
-	import Add from "~icons/lucide/plus";
+<script lang="ts" module>
 	import { kinds } from "./pluginKinds";
-	let {
-		section,
-		data,
-		filter,
-		busy,
-		ask,
-		show,
-	}: {
-		section: SettingsSection;
-		data: WorkspaceIntegrations;
-		filter: string;
-		busy: boolean;
-		ask: (action: Exclude<IntegrationAction, { action: "preview" }>) => void;
-		show: (section: SettingsSection, query?: string) => void;
-	} = $props();
-	const query = $derived(filter.trim().toLowerCase());
-	const matches = (...words: string[]) =>
-		!query || words.some((w) => w.toLowerCase().includes(query));
-	const scope = $derived(data.sessionId);
-	const plugins = $derived(
-		data.plugins
+	import Box from "~icons/lucide/box";
+	import type { WorkspaceIntegrations as Catalog } from "@scrapyard/protocol";
+	export function searchCatalog(data: Catalog, filter: string) {
+		const query = filter.trim().toLowerCase();
+		const matches = (...words: string[]) =>
+			!query || words.some((w) => w.toLowerCase().includes(query));
+
+		const plugins = data.plugins
 			.map((p) => ({
 				...p,
 				info: kinds.get(p.name) ?? { label: p.name, icon: Box },
 				owned: data.tools.filter((t) => t.owners.includes(p.name)),
 				control: data.pluginControls.find((c) => c.name === p.name),
 			}))
-			.filter((p) => matches(p.name, p.info.label, ...p.owned.map((t) => t.name)))
-	);
-	const skills = $derived(data.skills.filter((s) => matches(s.name, s.source, s.description)));
-	const servers = $derived(
-		data.mcp.filter((s) => matches(s.id, s.transport, s.plugin ?? "", ...s.tools))
-	);
-	const phases = { pre_tool_use: "執行工具前", post_tool_use: "執行工具後", on_stop: "任務結束時" };
-	const hooks = $derived(
-		data.hooks.filter((h) =>
+			.filter((p) => matches(p.name, p.info.label, ...p.owned.map((t) => t.name)));
+		const skills = data.skills.filter((s) => matches(s.name, s.source, s.description));
+		const servers = data.mcp.filter((s) => matches(s.id, s.transport, s.plugin ?? "", ...s.tools));
+		const phases = {
+			pre_tool_use: "執行工具前",
+			post_tool_use: "執行工具後",
+			on_stop: "任務結束時",
+		};
+		const hooks = data.hooks.filter((h) =>
 			matches(h.matcher, h.phase, phases[h.phase], h.builtIn ? "內建" : "專案")
-		)
-	);
+		);
+
+		const agents = data.agents.filter((a) =>
+			matches(a.name, a.role, ...a.eligible, ...a.selected, ...a.blocked.map((b) => b.name))
+		);
+		return { plugins, skills, mcp: servers, hooks, agents, phases, query };
+	}
+</script>
+
+<script lang="ts">
+	import type { WorkspaceIntegrations, IntegrationAction } from "@scrapyard/protocol";
+	import type { SettingsSection } from "./ScrapyardSettings.svelte";
+	import Chevron from "~icons/lucide/chevron-right";
+	import Plug from "~icons/lucide/plug";
+
+	import Lock from "~icons/lucide/lock-keyhole";
+	import Book from "~icons/lucide/book-open";
+	import Agent from "~icons/lucide/bot";
+	import Add from "~icons/lucide/plus";
+
+	let {
+		section,
+		data,
+		results,
+		busy,
+		ask,
+		show,
+	}: {
+		section: SettingsSection;
+		data: WorkspaceIntegrations;
+		results: ReturnType<typeof searchCatalog>;
+		busy: boolean;
+		ask: (action: Exclude<IntegrationAction, { action: "preview" }>) => void;
+		show: (section: SettingsSection, query?: string) => void;
+	} = $props();
+	const scope = $derived(data.sessionId);
+	const { query, plugins, skills, mcp: servers, hooks, agents, phases } = $derived(results);
 	const reasons = {
 		role: "角色限制",
 		group: "工具群組限制",
@@ -253,7 +266,7 @@
 	{/if}
 {:else if section === "agents"}
 	<div class="rows">
-		{#each data.agents as a (a.name)}
+		{#each agents as a (a.name)}
 			{@const route = data.modelRoutes.find((r) => r.agent === a.name)}
 			<details>
 				<summary

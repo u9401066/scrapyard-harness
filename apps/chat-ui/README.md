@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.53.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.53.0) · Web v0.50.0 · [VSIX v0.28.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.53.0/scrapyard-vscode-client-0.28.0.vsix)
+[Harness Server / Client v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.54.0) · Web v0.51.0 · [VSIX v0.29.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.54.0/scrapyard-vscode-client-0.29.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.54.0 · [搜尋工具所屬的外掛與角色](../../docs/workspace-desk.md)**　同一份已授權目錄支援五類能力搜尋，設定依組裝、權限與偏好分組。
 
 **v0.53.0 · [在工作詳情核對流程與驗證紀錄](../../docs/workspace-desk.md)**　將四種工作檢視集中到一個面板，核對預期條件與已執行的基準檢查。
 
