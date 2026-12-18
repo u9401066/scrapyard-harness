@@ -23,7 +23,7 @@ function workspace(empty = false) {
 		ahead: 0,
 		behind: 1,
 		dirty: repoId === "web",
-		setup: ["npm ci"],
+		setup: ["npm ci", "npm run build", "npm run test"],
 		remoteSetup: ["pnpm install --frozen-lockfile"],
 		error: null,
 	}));
@@ -55,6 +55,7 @@ function workspace(empty = false) {
 				projects: empty ? [] : projects,
 				environment: {
 					node: "24.0.0",
+					runtime: { image: "node@sha256:" + "b".repeat(64), available: !empty },
 					npm: "11.0.0",
 					git: "2.34.0",
 					provider: "auto",
@@ -64,6 +65,18 @@ function workspace(empty = false) {
 					workers: 2,
 				},
 			});
+		if (path === "workspace/projects/verify") {
+			return Response.json({
+				sha: body.sha,
+				stage: body.downloads ? "passed" : "cache",
+				lockHash: "a".repeat(64),
+				image: "node@sha256:" + "b".repeat(64),
+				ms: 900,
+				at: Date.now(),
+				dependencies: 1,
+				downloads: body.downloads,
+			});
+		}
 		if (path === "workspace/projects/groups") {
 			const g = { id: "group1", version: 1, ...body };
 			groups.push(g);
@@ -144,6 +157,7 @@ it("[projects.setup] shows safe bootstrap instructions even before the first rep
 		.element(page.getByText(/git clone -- https/))
 		.toHaveTextContent("github.com/team/demo.git");
 	await button("環境建置").click();
+	await expect.element(page.getByText(/docker pull node@sha256/)).toBeVisible();
 	await page.getByText("從零建置 Harness").click();
 	await expect.element(page.getByText(/export SCRAPYARD_REPOSITORY_ROOT/)).toBeVisible();
 	const panel = page.getByRole("dialog").element();
@@ -190,4 +204,36 @@ it("[environment.save] freezes a group and blocks opening a changed base until t
 	expect(requests.slice(1).map((r) => r.body.template)).toEqual(
 		Array(2).fill({ id: "group1", version: 1 }),
 	);
+});
+
+it("[environment.verify] confirms the exact version and requires separate consent for missing packages", async () => {
+	await page.viewport(360, 710);
+	const requests = workspace();
+	await button("專案管理").click();
+	await button("api 建置設定").click();
+	await button("驗證此版本").click();
+	await button("取消").click();
+	expect(requests).toEqual([]);
+	await button("驗證此版本").click();
+	const consent = page.getByLabelText(/允許伺服器從 npm/);
+	await expect.element(consent).not.toBeChecked();
+	await button("確認驗證").click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("缺少套件");
+	const body = {
+		repoId: "api",
+		base: "head",
+		sha: "a".repeat(40),
+		approved: true,
+		downloads: false,
+	};
+	expect(requests).toEqual([{ path: "workspace/projects/verify", body }]);
+	await button("驗證此版本").click();
+	await consent.click();
+	await button("確認驗證").click();
+	await expect.element(page.getByText(/安裝、建置與測試通過 ·/)).toBeVisible();
+	expect(requests[1]?.body).toEqual({ ...body, downloads: true });
+	const panel = page.getByRole("dialog").element();
+	expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+	await button("驗證此版本").click();
+	await expect.element(consent).not.toBeChecked();
 });

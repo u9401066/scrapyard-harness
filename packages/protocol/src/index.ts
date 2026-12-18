@@ -14,7 +14,7 @@ export * from "./tools/mutate.js";
 export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.17.1" as const;
+export const HARNESS_VERSION = "0.18.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;

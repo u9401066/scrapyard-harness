@@ -2,6 +2,8 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  type EnvironmentCheck,
+  environmentCheckSchema,
   type groupRequestSchema,
   type ProjectSyncReceipt,
   type ProjectSyncResult,
@@ -12,6 +14,23 @@ import { WorkflowConflictError } from "../errors.js";
 
 export class ProjectStore {
   constructor(private readonly db: DatabaseSync) {}
+  recordCheck(repoId: string, check: EnvironmentCheck) {
+    this.db
+      .prepare("INSERT INTO project_check_log(repo_id,sha,receipt) VALUES(?,?,?)")
+      .run(repoId, check.sha, JSON.stringify(environmentCheckSchema.parse(check)));
+  }
+  checks(repoId: string, head: string, remote: string | null) {
+    const query = this.db.prepare(
+      "SELECT receipt FROM project_check_log WHERE repo_id=? AND sha=? ORDER BY seq DESC LIMIT 2",
+    );
+    return [...new Set([head, remote])].flatMap((sha) =>
+      sha
+        ? query
+            .all(repoId, sha)
+            .map((r) => environmentCheckSchema.parse(JSON.parse(String(r.receipt))))
+        : [],
+    );
+  }
   list() {
     return this.db
       .prepare("SELECT id,version,selection FROM project_groups ORDER BY rowid")

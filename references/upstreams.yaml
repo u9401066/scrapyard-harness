@@ -38,12 +38,12 @@ web_client:
       tests: [web.pairing, chat.diagnostics, connect.web]
     hf.projects:
       upstream: 聊天輸入區提供工具操作入口，專案管理及 Git 流程由 Scrapyard 自行實作
-      retained: 在同一對話加入專案，檢查伺服器與依賴、保存多庫群組與固定版本、核對變更、確認抓取並以指定版本建立隔離工作樹
-      tests: [projects.manage, projects.setup, projects.plan, projects.catalog, projects.groups, projects.sync, projects.access, environment.pins, environment.save, environment.plan]
+      retained: 在同一對話加入專案，檢查伺服器與依賴、保存多庫群組與固定版本、核對變更、確認抓取並以指定版本建立隔離工作樹，可以在斷網容器安裝、建置及測試 npm 專案並保留結果
+      tests: [projects.manage, projects.setup, projects.plan, projects.catalog, projects.groups, projects.sync, projects.access, environment.pins, environment.save, environment.plan, environment.runtime, environment.snapshot, environment.cache, environment.isolation, environment.verify]
   gaps:
     hf.environment:
-      difference: 固定群組基準並逐庫帶入偵測到的建置步驟，外部套件和工具鏈仍需自行準備
-      acceptance: 從同一範本在兩個全新隔離環境通過相同的安裝、建置和驗證
+      difference: 容器驗證限已提交的 npm v2 或 v3 鎖檔及公開套件，須預載固定映像。其餘工具鏈只提供建置計畫
+      acceptance: 下一種工具鏈也須從同一範本在兩個全新隔離環境建置及測試，第二次關閉下載且來源目錄有未提交修改
     hf.attachments:
       difference: 文字快取限同頁最近 20 個對話，沒有附件與跨裝置草稿
       acceptance: 驗證附件大小、讀取權限、裝置撤銷及切換對話後的草稿隔離

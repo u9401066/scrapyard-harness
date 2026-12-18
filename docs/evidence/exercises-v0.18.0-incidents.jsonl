@@ -1,0 +1,6 @@
+{"exercise":"page","seed":809,"arm":"agent","round":1,"event":"SUBAGENT_RESULT","role":"coder","phase":"git-apply-check","exit":128,"reason":"corrupt-patch","patchLine":14}
+{"exercise":"unicode","seed":809,"arm":"agent","round":1,"event":"SUBAGENT_RESULT","role":"coder","phase":"git-apply-check","exit":1,"reason":"patch-does-not-apply","sourceLine":1}
+{"exercise":"ranges","seed":809,"arm":"agent","round":1,"event":"SUBAGENT_RESULT","role":"coder","phase":"git-apply-check","exit":128,"reason":"corrupt-patch","patchLine":22}
+{"exercise":"retry","seed":809,"arm":"agent","round":1,"event":"SUBAGENT_RESULT","role":"coder","phase":"git-apply-check","exit":128,"reason":"corrupt-patch","patchLine":17}
+{"exercise":"latest","seed":809,"arm":"agent","round":1,"event":"SUBAGENT_RESULT","role":"coder","phase":"scope","reason":"denied"}
+{"exercise":"deps","seed":809,"arm":"agent","round":1,"event":"SUBAGENT_RESULT","role":"coder","phase":"git-apply-check","exit":1,"reason":"patch-does-not-apply","sourceLine":1}

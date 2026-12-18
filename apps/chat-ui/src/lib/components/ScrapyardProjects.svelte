@@ -2,6 +2,7 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import type {
+		EnvironmentCheck,
 		ProjectCatalog,
 		ProjectGroup,
 		ProjectStatus,
@@ -50,7 +51,39 @@
 	let busy = $state("");
 	let error = $state("");
 	let notice = $state("");
-	let confirm = $state<"sync" | "save" | "remove" | "">("");
+	let confirm = $state<"sync" | "save" | "remove" | "verify" | "">("");
+	let downloads = $state(false);
+	const stages: Record<EnvironmentCheck["stage"], string> = {
+		snapshot: "無法建立快照，請檢查檔案大小、符號連結或子模組",
+		recipe: "需要 npm 鎖檔、公開套件與 build、test 腳本",
+		cache: "缺少套件或雜湊不符，請檢查下載權限與鎖檔",
+		runtime: "容器無法啟動，請檢查 Docker 和固定映像",
+		install: "安裝失敗，請核對 package.json 與鎖檔",
+		build: "建置失敗，請檢查 npm run build",
+		test: "測試失敗，請檢查 npm test",
+		timeout: "容器執行逾時",
+		passed: "安裝、建置與測試通過",
+	};
+	async function verify(p: ProjectStatus) {
+		const sha = revision(p);
+		if (!sha || drift(p)) return;
+		const pinned = currentGroup?.pins?.some((pin) => pin.repoId === p.repoId)
+			? { id: currentGroup.id, version: currentGroup.version }
+			: undefined;
+		await run("正在建立隔離環境並執行測試…", async () => {
+			const receipt = await api<EnvironmentCheck>(root + "/verify", {
+				repoId: p.repoId,
+				base,
+				sha,
+				approved: true,
+				downloads,
+				template: pinned,
+			});
+			p.checks = [receipt, ...(p.checks ?? [])].slice(0, 4);
+			if (receipt.stage === "passed") notice = stages.passed;
+			else error = stages[receipt.stage];
+		});
+	}
 	let failuresByRepo = $state<ProjectSyncResult[]>([]);
 	let retrySync = $state(false);
 	let focus = $state("");
@@ -484,7 +517,7 @@
 			{@const env = catalog.environment}
 			<h3>Harness 伺服器</h3>
 			<div class="checks">
-				{#each [["Node.js", env.node], ["npm", env.npm], ["Git", env.git], ["專案根目錄", env.root ? "可讀" : null], ["資料目錄", env.data ? "可寫" : null], ["執行模式", env.profile]] as check}
+				{#each [["Node.js", env.node], ["npm", env.npm], ["Git", env.git], ["專案根目錄", env.root ? "可讀" : null], ["資料目錄", env.data ? "可寫" : null], ["執行模式", env.profile], ["隔離驗證", env.runtime.available ? "Node.js 24 · 斷網容器" : null]] as check}
 					<div>
 						<small>{check[0]}</small><b class:warning={!check[1]}
 							>{check[1] ?? "請檢查"}{#if check[1]}<Check />{/if}</b
@@ -497,11 +530,16 @@
 					? "背景工作上限 " + env.workers + " 個對話"
 					: "背景工作已停用"}。此檢查不呼叫模型。
 			</p>
+			{#if !env.runtime.available}
+				<p class="warning">請在伺服器確認 Docker 權限並預載固定映像，然後重新掃描。</p>
+				{@render snippetCode("docker pull " + env.runtime.image)}
+			{/if}
 			{#if project}
 				<div class="section">
 					<h3>專案建置</h3>
 					<select
 						aria-label="建置專案"
+						disabled={confirm === "verify" || !!busy}
 						value={project.repoId}
 						onchange={(e) => {
 							profile = "";
@@ -523,6 +561,38 @@
 				<p class="hint">
 					依已提交的檔案列出建議。先檢閱套件和腳本，「帶入建置計畫」只把需求加入草稿，等待你送出與核准。
 				</p>
+				<div class="section">
+					<h3>隔離驗證</h3>
+					<button
+						class="subtle"
+						disabled={!env.runtime.available ||
+							!revision(project) ||
+							drift(project) ||
+							!recipe(project).includes("npm ci") ||
+							!recipe(project).includes("npm run build") ||
+							!recipe(project).includes("npm run test")}
+						onclick={() => {
+							downloads = false;
+							confirm = "verify";
+						}}>驗證此版本</button
+					>
+				</div>
+				<p class="hint">
+					使用固定的 Node.js 24 映像。專案需要 package-lock.json、build 和 test
+					腳本。僅驗證已提交版本。
+				</p>
+				{#each (project.checks ?? [])
+					.filter((c) => c.sha === revision(project))
+					.slice(0, 2) as check}
+					<p class="hint" class:warning={check.stage !== "passed"}>
+						{stages[check.stage]} · {(check.ms / 1000).toFixed(1)} 秒 · {new Date(
+							check.at
+						).toLocaleString()}<br />鎖檔 {check.lockHash?.slice(0, 10) ?? "—"} · 映像 {check.image
+							.split(":")
+							.at(-1)
+							?.slice(0, 10)} · {check.downloads ? "允許下載" : "離線"}
+					</p>
+				{/each}
 				<details>
 					<summary>專案設定 · scrapyard.manifest.yaml</summary>
 					<p class="hint">
@@ -664,6 +734,21 @@
 				<button onclick={() => (confirm = "")}>取消</button><button
 					class="primary"
 					onclick={() => save(true)}>確認移除</button
+				>
+			</div>
+		{:else if confirm === "verify" && project}
+			<p>確認執行 {project.repoId} · {revision(project)?.slice(0, 8)} 的建置與測試腳本？</p>
+			<small class="summary"
+				>斷網容器執行 npm ci --ignore-scripts、npm run build、npm
+				test。結束後刪除容器，不會改寫來源專案。</small
+			>
+			<label class="lock"
+				><input type="checkbox" bind:checked={downloads} />允許伺服器從 npm 公開站下載鎖檔缺少的套件</label
+			>
+			<div class="actions">
+				<button onclick={() => (confirm = "")}>取消</button><button
+					class="primary"
+					onclick={() => verify(project)}>確認驗證</button
 				>
 			</div>
 		{:else if confirm === "sync"}
@@ -1086,6 +1171,13 @@
 	.checks div {
 		background: var(--paper);
 		padding: 10px 14px;
+	}
+	.checks div:last-child {
+		grid-column: 1 / -1;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
 	}
 	.checks b {
 		font-size: 14px;

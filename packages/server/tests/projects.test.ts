@@ -124,7 +124,7 @@ it("[projects.access] enforces device grants, registered IDs and pinned commits"
   const read = () => app.inject({ url: root, headers });
   expect((await read()).statusCode).toBe(200);
   expect((await app.inject({ url: root + "/groups", headers })).statusCode).toBe(401);
-  for (const suffix of ["sync", "open", "groups"]) {
+  for (const suffix of ["sync", "open", "groups", "verify"]) {
     expect(
       (await app.inject({ method: "POST", url: root + "/" + suffix, headers, payload: {} }))
         .statusCode,

@@ -1,0 +1,15 @@
+{
+  "requested": "Inkling-2-Mini-UD-IQ4_XS.gguf",
+  "responseExactId": true,
+  "responseBasename": true,
+  "modelField": true,
+  "maxTokens": 16,
+  "reportedContext": 131072,
+  "messageLength": 18,
+  "returnsOK": false,
+  "contentChars": 166,
+  "reportedPrompt": 35087,
+  "reportedCompletion": 31,
+  "ms": 2877,
+  "finishReason": "stop"
+}

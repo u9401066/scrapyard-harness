@@ -33,6 +33,7 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 - `projects.manage` 核對群組、同步前確認、單庫失敗重試、版本固定、草稿與對話 ID。
 - `projects.setup` 在 360 px 寬的空目錄狀態檢查新增專案、複製用指令及環境指南。
 - `projects.plan` 將建置建議接在原稿後面，沒有自動執行或送出。
+- `environment.verify` 檢查 360 px 畫面的取消、離線失敗、單次下載許可及重試。`environment.runtime`、`environment.snapshot`、`environment.cache`、`environment.isolation` 涵蓋裝置撤銷、過期版本、快照、壞快取和容器限制。實際 Docker 驗證見[環境建置](project-workspaces.md#隔離驗證)。
 - 後端以暫存 Git 儲存庫驗證上游變更、工作樹隔離、權限與群組重啟。尚未涵蓋跨儲存庫的原子提交與硬體手機驗證。
 
 ## 跨專案任務中心

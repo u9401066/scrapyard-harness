@@ -19,6 +19,7 @@ export const clientFlows = [
 	"hub.web",
 	"hub.group",
 	"connect.web",
+	"environment.verify",
 	"environment.save",
 	"environment.plan",
 	"board.retry",

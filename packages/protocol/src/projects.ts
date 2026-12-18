@@ -69,9 +69,40 @@ export const projectOpenSchema = z
   })
   .strict();
 export type ProjectOpen = z.infer<typeof projectOpenSchema>;
+export const environmentRequestSchema = projectOpenSchema
+  .omit({ sessionId: true })
+  .extend({
+    approved: z.literal(true),
+    downloads: z.boolean(),
+  })
+  .strict();
+export const environmentCheckSchema = z
+  .object({
+    sha: revision,
+    stage: z.enum([
+      "snapshot",
+      "recipe",
+      "cache",
+      "runtime",
+      "install",
+      "build",
+      "test",
+      "timeout",
+      "passed",
+    ]),
+    image: z.string(),
+    lockHash: z.string().nullable(),
+    dependencies: z.number().int().nonnegative(),
+    downloads: z.boolean(),
+    at: z.number().int(),
+    ms: z.number().int().nonnegative(),
+  })
+  .strict();
+export type EnvironmentCheck = z.infer<typeof environmentCheckSchema>;
 export type ProjectSyncResult = { repoId: string; ok: boolean; message: string };
 export type ProjectSyncReceipt = { ok: boolean; message: string; at: number };
 export type ProjectStatus = {
+  checks?: EnvironmentCheck[];
   lastSync: ProjectSyncReceipt | null;
   repoId: string;
   head: string | null;
@@ -90,6 +121,7 @@ export type ProjectStatus = {
 export type ProjectCatalog = {
   environment: {
     node: string;
+    runtime: { image: string; available: boolean };
     git: string | null;
     npm: string | null;
     root: boolean;

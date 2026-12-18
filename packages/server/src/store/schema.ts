@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -23,6 +23,14 @@ CREATE TABLE IF NOT EXISTS project_groups (
   version INTEGER NOT NULL,
   selection TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS project_check_log (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo_id TEXT NOT NULL,
+  sha TEXT NOT NULL,
+  receipt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_check_target ON project_check_log(repo_id,sha,seq DESC);
 
 CREATE TABLE IF NOT EXISTS project_sync_log (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,

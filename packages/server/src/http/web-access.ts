@@ -14,7 +14,7 @@ const allowedRead = new RegExp(
   `^(?:/v1/(?:models|workspace/(?:updates|projects|tasks)|sessions)|${session}(?:/(?:messages|task-route|checkpoints|activity|review|workbench|diagnostics))?)$`,
 );
 const allowedWrite = new RegExp(
-  `^(?:/v1/workspace/(?:tasks|projects/(?:groups|sync|open))|/v1/sessions|${session}/(?:chat|repository|approval|act|pause|continue|stop|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|ultracode|queue|fork|git/land|node/sync|goals/revise|goals/verify|approvals/${item}|evolution/(?:propose|${item}/(?:replay|apply))))$`,
+  `^(?:/v1/workspace/(?:tasks|projects/(?:groups|sync|open|verify))|/v1/sessions|${session}/(?:chat|repository|approval|act|pause|continue|stop|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|ultracode|queue|fork|git/land|node/sync|goals/revise|goals/verify|approvals/${item}|evolution/(?:propose|${item}/(?:replay|apply))))$`,
 );
 const clearQueue = new RegExp(`^${session}/queue$`);
 

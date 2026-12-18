@@ -4,6 +4,8 @@
 
 **Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。**
 
+**v0.18.0 加入[隔離驗證](docs/project-workspaces.md#隔離驗證)與[程式練習實測](docs/agent-exercises.md)。** 在 Web 核對 commit，透過斷網容器安裝、建置與測試 npm 專案。六題 TypeScript 練習用同一模型對照直接作答和 Scrapyard ACT，另以原答案重播工具流程。
+
 **v0.17.1 修正[重複影子重播](docs/failure-evidence.md)。** 背景程序等到主工作樹有成功補丁才建立提案。證據和設定相同時，已驗證的提案不會每小時重跑。長任務超過 1,000 筆事件後仍可取證。
 
 **v0.17.0 加入[外掛與角色檢查](docs/agent-plugin-audit.md)。** VS Code 執行 **Scrapyard: Inspect Agent Plugins**，輸入任務預覽各角色能用、選中和受阻的工具。Explorer 可以搜尋 MCP 目錄，子目標遇到缺少或角色錯誤的驗證員會停止並留下紀錄。

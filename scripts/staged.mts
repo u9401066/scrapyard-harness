@@ -20,8 +20,8 @@ const webRules: [RegExp, string][] = [
   ],
   [/ScrapyardTask(Center|Form)|task-center/, "hub.web hub.group environment.plan"],
   [
-    /ScrapyardProjects|server\/src\/http\/projects|protocol\/src\/projects/,
-    "projects.manage projects.setup projects.plan environment.save environment.plan",
+    /ScrapyardProjects|server\/src\/environment|server\/src\/http\/projects|protocol\/src\/projects/,
+    "projects.manage projects.setup projects.plan environment.save environment.plan environment.verify",
   ],
   [
     /PortFlows\.svelte\.test/,
@@ -30,7 +30,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "chat.live chat.drafts chat.retry catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan",
+    "chat.live chat.drafts chat.retry catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
   ],
   [
     /Nav(Menu|ConversationItem)|MobileNav/,
@@ -52,6 +52,7 @@ const webRules: [RegExp, string][] = [
 ];
 
 const serverRules: [RegExp, string][] = [
+  [/environment\.ts|exercise-(set|score|replay)|live-exercises/, "environment"],
   [/(http|store)\/projects|repository-registry/, "projects"],
   [/mcp\/|mcp-server/, "mcp-hub"],
   [/\/lsp[-/]/, "lsp-provider"],
@@ -176,6 +177,15 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     )
   )
     tests.add("packages/server/tests/mcp-hub.test.ts");
+  if (
+    allPorts ||
+    paths.some((path) =>
+      /docs\/evidence\/exercises-|projects\.ts|web-access|store\/schema|workspace[s]?\/api\//.test(
+        path,
+      ),
+    )
+  )
+    tests.add("packages/server/tests/environment.test.ts");
   if (allPorts) {
     tests.add(ideBrowserTest);
     tests.add(sideChatTest);

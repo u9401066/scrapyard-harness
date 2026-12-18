@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { constants, promises as fs } from "node:fs";
 import {
+  environmentRequestSchema,
   groupRequestSchema,
   type ProjectCatalog,
   type ProjectOpen,
@@ -13,6 +14,7 @@ import { execa } from "execa";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import type { Settings } from "../config.js";
+import { committedFiles, nodeRuntime, verifyNodeProject } from "../environment.js";
 import { RepositoryError, WorkflowConflictError } from "../errors.js";
 import type { Services } from "../services.js";
 import { ProjectStore } from "../store/projects.js";
@@ -200,6 +202,7 @@ async function inspect(
       dirty: status.split("\n").some((line) => /^[12u?] /.test(line)),
       upstream: tracked?.upstream ?? null,
       lastSync: store.latest(repoId, branch, tracked?.upstream ?? null),
+      checks: store.checks(repoId, head, remoteHead),
       remoteHead,
       ahead: ahead ?? 0,
       behind: behind ?? 0,
@@ -224,11 +227,12 @@ export function registerProjectRoutes(
   const busy = new Set<string>();
   app.get(route, async (_req, reply): Promise<ProjectCatalog> => {
     reply.header("cache-control", "private, no-store");
-    const [gitVersion, npm, root, data] = await Promise.all([
+    const [gitVersion, npm, root, data, runtime] = await Promise.all([
       version("git"),
       version("npm"),
       accessible(settings.repositoryRoot, constants.R_OK | constants.X_OK),
       accessible(settings.dataDir, constants.W_OK | constants.X_OK),
+      nodeRuntime(),
     ]);
     const projects: ProjectStatus[] = [];
     const ids = root ? await services.registry.list() : [];
@@ -240,6 +244,7 @@ export function registerProjectRoutes(
     return {
       environment: {
         node: process.versions.node,
+        runtime,
         git: gitVersion,
         npm,
         root,
@@ -352,6 +357,24 @@ export function registerProjectRoutes(
         throw new WorkflowConflictError("環境範本已變更，請重新載入並核對版本。");
     }
   }
+  const checking = new Set<string>();
+  app.post(route + "/verify", { schema: { body: environmentRequestSchema } }, async (req) => {
+    const { repoId, sha, downloads } = req.body;
+    await validateBase(req.body);
+    if (checking.has(repoId) || checking.size >= 2)
+      throw new WorkflowConflictError("隔離建置進行中，請稍後再試。");
+    checking.add(repoId);
+    try {
+      const result = await verifyNodeProject(
+        async () => committedFiles(await services.registry.resolve(repoId), sha),
+        { sha, cacheDir: settings.dataDir, downloads },
+      );
+      store.recordCheck(repoId, result);
+      return result;
+    } finally {
+      checking.delete(repoId);
+    }
+  });
   registerTaskCenter(app, services, gateway, settings.maxConcurrentSessions, validateBase);
   app.post(route + "/open", { schema: { body: projectOpenSchema } }, async (req) => {
     const { repoId, sha, sessionId } = req.body;

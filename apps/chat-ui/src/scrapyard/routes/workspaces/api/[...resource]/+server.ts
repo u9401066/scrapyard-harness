@@ -29,7 +29,7 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 				? !new RegExp("^sessions/" + uuid + "/queue$").test(path)
 				: path !== "sessions" &&
 					path !== "workspace/tasks" &&
-					!/^workspace\/projects\/(groups|sync|open)$/.test(path) &&
+					!/^workspace\/projects\/(groups|sync|open|verify)$/.test(path) &&
 					!write.test(path)
 	)
 		error(404, "Unknown workspace operation");
