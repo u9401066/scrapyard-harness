@@ -217,3 +217,19 @@ it("[work.ui] saves a multi-repository work item without submitting a plan", asy
 	await expect.element(page.getByText("測試 · 90 秒", { exact: true })).toBeVisible();
 	expect(submissions).toEqual([]);
 });
+it("[work.order] waits for the lead before the other repository can be planned", async () => {
+	setup();
+	await button("任務中心").click();
+	await button("專案工作").click();
+	await page.getByLabelText("專案名稱").fill("交付");
+	for (const name of [/api/, /web/]) await page.getByRole("checkbox", { name }).click();
+	await button("建立專案").click();
+	await button("新增工作項目").click();
+	await page.getByLabelText("工作目標").fill("API v2");
+	await page.getByLabelText("驗收條件").fill("check");
+	await page.getByLabelText("交付順序").selectOptions("api");
+	await button("儲存工作").click();
+	await expect.element(page.getByText(/先交付 api/)).toBeVisible();
+	await expect.element(button("送出規劃").first()).toBeEnabled();
+	await expect.element(button("送出規劃").last()).toBeDisabled();
+});

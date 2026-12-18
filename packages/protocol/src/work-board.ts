@@ -26,7 +26,12 @@ export const workEnvironmentSchema = z.strictObject({
   receipt: environmentCheckSchema.nullable(),
 });
 export type WorkEnvironment = z.infer<typeof workEnvironmentSchema>;
-const member = source.extend({
+const revision = z.string().regex(/^[a-f0-9]{64}$/);
+const note = z.string().trim().min(1).max(500);
+export const workMemberSchema = source.extend({
+  review: z
+    .strictObject({ revision, checkpoint: source.shape.sha.nullable(), note: note.nullable() })
+    .nullable(),
   referenceOnly: z.boolean(),
   sessionId: id.nullable(),
   environments: z.array(workEnvironmentSchema),
@@ -36,7 +41,10 @@ export const workItemSchema = z.strictObject({
   projectId: id,
   objective,
   acceptance,
-  members: z.array(member),
+  members: z.array(workMemberSchema),
+  leadRepoId: source.shape.repoId.nullable(),
+  revision: revision.nullable(),
+  accepted: z.boolean(),
   createdAt: z.number(),
 });
 export const workBoardSchema = z.strictObject({
@@ -45,6 +53,15 @@ export const workBoardSchema = z.strictObject({
 });
 export const workRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("read") }),
+  z.strictObject({
+    action: z.literal("deliver"),
+    id,
+    repoId: source.shape.repoId,
+    revision,
+    note,
+    approved: z.literal(true),
+  }),
+  z.strictObject({ action: z.literal("accept"), id, revision, approved: z.literal(true) }),
   z.strictObject({
     action: z.literal("environment"),
     id,
@@ -69,6 +86,7 @@ export const workRequestSchema = z.discriminatedUnion("action", [
     objective,
     acceptance,
     members: sources,
+    leadRepoId: source.shape.repoId.optional(),
   }),
   z.strictObject({
     action: z.literal("start"),

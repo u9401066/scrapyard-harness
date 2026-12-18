@@ -185,3 +185,5 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 - v0.45.0 工作項目可按儲存庫保存多版驗證設定與結果。已用內建範例在兩個全新斷網容器實測兩種流程。 [操作與限制](project-model.md)。
 
 - v0.46.0 每庫可選擇僅供比對，並在 VS Code 直接對照本機檔案和 checkpoint。 [操作與限制](project-model.md)。
+
+- v0.47.0 可指定先交付的儲存庫。其餘庫在收到人工確認的摘要後各自規劃，最後按版本整體驗收。 [操作與限制](project-model.md)。

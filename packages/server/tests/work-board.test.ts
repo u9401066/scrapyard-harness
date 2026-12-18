@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApp } from "../src/http/app.js";
-import { FakePlanningModel, fixtureWorkspace } from "./helpers.js";
+import { FakePlanningModel, fixtureWorkspace, helloPatch } from "./helpers.js";
 
 let f: Awaited<ReturnType<typeof fixtureWorkspace>>, app: ReturnType<typeof createApp>;
 const model = new FakePlanningModel();
@@ -133,4 +133,48 @@ it("[work.access] enforces reference membership for planning and execution", asy
   await post({ ...member, action: "environment", version: 0, recipe: "test", seconds: 60 }, 409);
   await post({ ...member, action: "verify", version: 1, approved: true, downloads: false }, 409);
   expect(app.services.store.listSessions()).toHaveLength(0);
+});
+it("[work.handoff] gates dependent planning on signed delivery and invalidates acceptance on a later patch", async () => {
+  const { item, id } = await seed();
+  const { engine, store } = app.services;
+  const start = { action: "start", id, repoId: "web", approved: true };
+  await post({ ...item, leadRepoId: "other" }, 409);
+  await post({ ...item, leadRepoId: "demo" });
+  await post(start, 409);
+  const sign = {
+    action: "deliver",
+    id,
+    repoId: "demo",
+    note: "API v2",
+    approved: true,
+    revision: "0".repeat(64),
+  };
+  await post(sign, 409);
+  async function finish(repoId: string) {
+    const w = await post({ ...start, repoId });
+    const m = w.items[0].members.find((member: { repoId: string }) => member.repoId === repoId);
+    const sid = m.sessionId;
+    await vi.waitFor(() => expect(store.getSession(sid).status).toBe("WAITING_APPROVAL"));
+    await engine.resolveApproval(sid, true);
+    const run = store.getOrchestratorRunId(sid),
+      task = store.claimReadyTask(sid, run, 30000)!;
+    store.updateTask(task.id, sid, "DONE", run);
+    const b = await post({ action: "read" });
+    const review = b.items[0].members.find(
+      (member: { repoId: string }) => member.repoId === repoId,
+    ).review;
+    await post({ ...sign, repoId, revision: review.revision });
+    return sid;
+  }
+  const lead = await finish("demo");
+  const generation = vi.spyOn(model, "generatePlan");
+  const accept = { action: "accept", id, revision: sign.revision, approved: true };
+  await post(accept, 409);
+  await finish("web");
+  expect(generation.mock.calls[0]?.[0]).toContain("API v2");
+  const { revision } = (await post({ action: "read" })).items[0];
+  expect((await post({ ...accept, revision })).items[0].accepted).toBe(true);
+  expect((await engine.applyPatch(lead, helloPatch())).ok).toBe(true);
+  await post({ ...accept, revision }, 409);
+  expect((await post({ action: "read" })).items[0].accepted).toBe(false);
 });

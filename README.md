@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.46.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.46.0) · Web v0.43.0 · [VSIX v0.21.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.46.0/scrapyard-vscode-client-0.21.0.vsix)
+[Harness Server / Client v0.47.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.47.0) · Web v0.44.0 · [VSIX v0.22.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.47.0/scrapyard-vscode-client-0.22.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.47.0 · [跨庫交付與整體驗收](docs/project-model.md)**　可指定先交付的儲存庫。其餘庫在收到人工確認的摘要後各自規劃，最後按版本整體驗收。
 
 **v0.46.0 · [多庫工作範圍與本機比對](docs/project-model.md)**　每庫可選擇僅供比對，並在 VS Code 直接對照本機檔案和 checkpoint。
 

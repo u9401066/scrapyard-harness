@@ -29,8 +29,11 @@
 		acceptance = $state(""),
 		editing = $state(false),
 		adding = $state(false),
+		lead = $state(""),
+		notes = $state<Record<string, string>>({}),
 		refs = $state<string[]>([]),
 		selected = $state<string[]>([]);
+	const writable = $derived(selected.filter((id) => !refs.includes(id)));
 	let draftId = crypto.randomUUID();
 	let project = $derived(data?.projects.find((p) => p.id === projectId));
 	let items = $derived(data?.items.filter((w) => w.projectId === projectId) ?? []);
@@ -40,6 +43,7 @@
 		objective = acceptance = name = "";
 		selected = [];
 		refs = [];
+		lead = "";
 		draftId = crypto.randomUUID();
 	}
 	function head(repoId: string) {
@@ -131,6 +135,13 @@
 						/> 僅供比對，不執行</label
 					>{/if}
 			{:else}<small>請先在專案管理加入儲存庫。</small>{/each}
+			{#if adding && writable.length > 1}<label
+					>交付順序<select aria-label="交付順序" bind:value={lead}
+						><option value="">各庫獨立規劃</option>{#each writable as repo}<option value={repo}
+								>{repo} 先交付</option
+							>{/each}</select
+					></label
+				>{/if}
 			<small>儲存時不呼叫模型。每個儲存庫都需分別送出規劃和核准。</small>
 			<div class="row">
 				<button
@@ -146,6 +157,7 @@
 								? { action: "project", name, id: draftId, repoIds: selected }
 								: {
 										action: "create",
+										...(writable.length > 1 && writable.includes(lead) ? { leadRepoId: lead } : {}),
 										id: draftId,
 										projectId,
 										objective,
@@ -174,10 +186,16 @@
 			>
 		</div>
 		{#each items as item (item.id)}
+			{@const first = item.members.find((m) => m.repoId === item.leadRepoId)}
 			<article>
 				<h3>{item.objective}</h3>
 				<p>驗收　{item.acceptance}</p>
+
+				{#if first}<p>
+						先交付 {first.repoId} → {first.review?.note ? "可規劃後續工作" : "等待確認交付"}
+					</p>{/if}
 				{#each item.members as member}
+					{@const key = item.id + "/" + member.repoId}
 					{@const task = tasks.find((t) => t.id === member.sessionId)}
 					<div class="member">
 						<Branch /><span>{member.repoId}</span><code>{member.sha.slice(0, 8)}</code>
@@ -195,20 +213,57 @@
 								>差異</button
 							>
 						{:else}<button
-								disabled={busy || head(member.repoId) !== member.sha}
+								disabled={busy ||
+									head(member.repoId) !== member.sha ||
+									!!(first && first.repoId !== member.repoId && !first.review?.note)}
 								onclick={() =>
 									send({ action: "start", id: item.id, repoId: member.repoId, approved: true })}
 								>送出規劃</button
 							>{/if}
+						{#if member.review}
+							{@const review = member.review}
+							<div class="delivery">
+								{#if review.note}<p>已交付 · {review.note}</p>{:else}
+									<label
+										>交付摘要 · {review.checkpoint?.slice(0, 8) ?? "無 checkpoint"}<textarea
+											bind:value={notes[key]}
+											maxlength="500"
+											placeholder="寫下介面、測試與風險，前置庫摘要會交給後續規劃"
+										></textarea></label
+									>
+									<button
+										disabled={busy || !notes[key]?.trim()}
+										onclick={() =>
+											send({
+												action: "deliver",
+												id: item.id,
+												repoId: member.repoId,
+												revision: review.revision,
+												note: notes[key]!,
+												approved: true,
+											})}>確認交付</button
+									>
+								{/if}
+							</div>{/if}
 						{#if !member.referenceOnly}<WorkEnvironment id={item.id} {member} {busy} {send} />{/if}
 					</div>
 				{/each}
+				{#if item.accepted}<b>已人工驗收</b>{:else if item.revision}<button
+						class="primary"
+						disabled={busy}
+						onclick={() =>
+							send({ action: "accept", id: item.id, revision: item.revision!, approved: true })}
+						>確認整體驗收</button
+					>{/if}
 			</article>
 		{:else}<p>新增一項工作，記錄共同目標、驗收條件與儲存庫版本。</p>{/each}
 	{:else if busy}<p>正在取得工作資料…</p>{/if}
 </section>
 
 <style>
+	.delivery {
+		flex-basis: 100%;
+	}
 	.portfolio {
 		overflow: auto;
 		flex: 1;

@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto";
 import {
   type ProjectOpen,
   type TaskSubmission,
+  type WorkItem,
   type WorkRequest,
   workBoardSchema,
+  workMemberSchema,
   workProjectSchema,
   workRequestSchema,
 } from "@scrapyard/protocol";
@@ -13,6 +15,7 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { WorkflowConflictError } from "../errors.js";
 import type { Services } from "../services.js";
 import { WorkEnvironments } from "./work-environments.js";
+import { Handoffs } from "./work-handoffs.js";
 
 function conflict(message: string): never {
   throw new WorkflowConflictError(message);
@@ -26,6 +29,7 @@ export function registerWorkBoard(
   submit: (s: TaskSubmission) => Promise<{ id: string }>,
 ) {
   const db = services.store.database;
+  const handoffs = new Handoffs(services);
   const environments = new WorkEnvironments(db, services, dataDir, checking);
   const referenceOnly = (item: string, repo: string) =>
     !!db.prepare("SELECT 1 FROM work_references WHERE item_id=? AND repo_id=?").get(item, repo);
@@ -47,26 +51,42 @@ export function registerWorkBoard(
         "SELECT m.item_id,m.repo_id AS repoId,m.sha,m.base,s.session_id AS sessionId FROM work_members m LEFT JOIN workspace_submissions s USING(request_id) ORDER BY m.rowid",
       )
       .all();
-    const grouped = new Map<string, object[]>();
+    const grouped = new Map<string, WorkItem["members"]>();
     for (const { item_id, ...row } of links) {
       const key = String(item_id);
       const values = grouped.get(key) ?? [];
-      values.push({
-        ...row,
-        referenceOnly: referenceOnly(key, String(row.repoId)),
-        environments: environments.list(key, String(row.repoId)),
-      });
+      values.push(
+        workMemberSchema.parse({
+          review: handoffs.review(
+            key,
+            String(row.repoId),
+            row.sessionId ? String(row.sessionId) : null,
+          ),
+          ...row,
+          referenceOnly: referenceOnly(key, String(row.repoId)),
+          environments: environments.list(key, String(row.repoId)),
+        }),
+      );
       grouped.set(key, values);
     }
     return workBoardSchema.parse({
       projects: readProjects(),
-      items: items.map((row) => ({ ...row, members: grouped.get(String(row.id)) ?? [] })),
+      items: items.map((row) => {
+        const members = grouped.get(String(row.id)) ?? [];
+        return { ...row, members, ...handoffs.state(String(row.id), members) };
+      }),
     });
   }
   async function change(input: WorkRequest) {
     if (input.action === "read") return;
     if ("repoId" in input && referenceOnly(input.id, input.repoId))
       conflict("這個儲存庫僅供比對，不能在此工作執行。");
+    if (input.action === "deliver" || input.action === "accept")
+      return handoffs.sign(
+        read().items.find((i) => i.id === input.id),
+        input.revision,
+        input.action === "deliver" ? input : undefined,
+      );
     if (input.action === "environment" || input.action === "verify") return environments.run(input);
     if (input.action === "project") {
       const existing = readProjects().find((p) => p.id === input.id);
@@ -90,6 +110,7 @@ export function registerWorkBoard(
       const current = read().items.find((i) => i.id === id);
       if (current) {
         if (
+          current.leadRepoId !== (input.leadRepoId ?? null) ||
           current.objective !== objective ||
           current.acceptance !== acceptance ||
           projectId !== current.projectId ||
@@ -108,6 +129,12 @@ export function registerWorkBoard(
       const project = readProjects().find((p) => p.id === projectId);
       if (!project || members.some((m) => !project.repoIds.includes(m.repoId)))
         conflict("只能加入專案內的儲存庫。");
+      if (
+        input.leadRepoId &&
+        (!members.some((m) => !m.referenceOnly && m.repoId === input.leadRepoId) ||
+          members.filter((m) => !m.referenceOnly).length < 2)
+      )
+        conflict("請選擇有效的前置儲存庫及後續執行庫。");
       if (members.every((m) => m.referenceOnly)) conflict("至少需要一個可規劃的儲存庫。");
       for (const { sha, base, repoId } of members) await validate({ sha, base, repoId });
       db.exec("BEGIN IMMEDIATE");
@@ -123,6 +150,8 @@ export function registerWorkBoard(
           if (m.referenceOnly)
             db.prepare("INSERT INTO work_references VALUES(?,?)").run(id, m.repoId);
         }
+        if (input.leadRepoId)
+          db.prepare("INSERT INTO work_leads VALUES(?,?)").run(id, input.leadRepoId);
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");
@@ -136,12 +165,15 @@ export function registerWorkBoard(
       )
       .get(input.id, input.repoId);
     if (!row) return conflict("找不到這個工作項目的儲存庫。");
+    const work = read().items.find((i) => i.id === input.id)!;
+    if (work.members.find((m) => m.repoId === input.repoId)?.sessionId) return;
+    const guidance = handoffs.guidance(work, input.repoId);
     await submit({
       requestId: String(row.request_id),
       repoId: input.repoId,
       sha: String(row.sha),
       base: row.base === "head" ? "head" : "upstream",
-      objective: String(row.objective) + "\n\n驗收條件\n" + String(row.acceptance),
+      objective: String(row.objective) + "\n\n驗收條件\n" + String(row.acceptance) + guidance,
     });
   }
   instance
