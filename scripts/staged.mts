@@ -14,6 +14,11 @@ export const smokeTests = [
 ];
 
 const webRules: [RegExp, string][] = [
+  [
+    /WorkspaceAttachment|ChatAttachment|AttachmentsHost|\/attachments?(-images)?\.ts|chat-attachments/,
+    "attachments.pick attachments.paste attachments.delivery",
+  ],
+  [/SharedDraft|\/draft\.ts/, "drafts.web"],
   [/BranchConversation|ChatIme/, "branches.web branches.regenerate chat.ime"],
   [
     /ScrapyardSettings|IntegrationList|server\/src\/http\/integrations/,
@@ -21,10 +26,13 @@ const webRules: [RegExp, string][] = [
   ],
   [
     /ScrapyardAppearance|AppearanceHost|switchTheme|messageSize|ChatMessage/,
-    "settings.appearance chat.live chat.code branches.web branches.regenerate",
+    "settings.appearance chat.live chat.code branches.web branches.regenerate attachments.delivery",
   ],
   [/ScrapyardSideChat|server\/src\/http\/side-chat/, "side.web side.composer side.empty"],
-  [/workspaces\/api\//, "settings.plugins settings.integrations side.web side.composer side.empty"],
+  [
+    /workspaces\/api\//,
+    "settings.plugins settings.integrations side.web side.composer side.empty attachments.delivery drafts.web",
+  ],
   [
     /ScrapyardLinks|routes\/workspaces\/pair|routes\/\+layout.server|lib\/server\/scrapyard/,
     "connect.web",
@@ -36,12 +44,12 @@ const webRules: [RegExp, string][] = [
   ],
   [
     /PortFlows\.svelte\.test/,
-    "chat.drafts chat.delivery organize.web organize.mobile catalog.pending board.retry review.ranges review.batch review.limit",
+    "attachments.delivery chat.drafts chat.delivery organize.web organize.mobile catalog.pending board.retry review.ranges review.batch review.limit",
   ],
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
+    "attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
   ],
   [
     /Nav(Menu|ConversationItem)|MobileNav|OrganizeConversation|ConvSidebar/,
@@ -49,7 +57,7 @@ const webRules: [RegExp, string][] = [
   ],
   [
     /composerDrafts|ChatInput|ChatWindow/,
-    "branches.web branches.regenerate chat.ime chat.drafts chat.delivery chat.retry chat.live side.composer side.empty side.web",
+    "attachments.delivery attachments.paste branches.web branches.regenerate chat.ime chat.drafts chat.delivery chat.retry chat.live side.composer side.empty side.web",
   ],
   [/workspace-updates/, "catalog.pending chat.drafts mobile.shortcuts board.retry hub.web"],
   [/Operations/, "board.retry chat.diagnostics mobile.shortcuts"],
@@ -227,6 +235,24 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     )
   )
     tests.add("packages/server/tests/session-branch.test.ts");
+  if (
+    allPorts ||
+    paths.some((p) =>
+      /packages\/(server\/src\/(http\/(app|web-access|draft)|store\/(schema|event-store))|protocol\/src\/(index|draft))\.ts$|workspaces\/api\//.test(
+        p,
+      ),
+    )
+  )
+    tests.add("packages/server/tests/draft.test.ts");
+  if (
+    allPorts ||
+    paths.some((p) =>
+      /packages\/(server\/src\/(config|http\/(app|rpc|workspace|web-access|openai-gateway|attachments|attachment-images)|store\/(event-store|session-branch)|workflow\/engine)|protocol\/src\/(index|attachments))\.ts$|workspaces\/api\//.test(
+        p,
+      ),
+    )
+  )
+    tests.add("packages/server/tests/chat-attachments.test.ts");
   if (allPorts) {
     tests.add(ideBrowserTest);
     tests.add(sideChatTest);

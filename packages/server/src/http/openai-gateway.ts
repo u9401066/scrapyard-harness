@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { type ChatCompletionRequest, type Session, thinkingLevelSchema } from "@scrapyard/protocol";
+import {
+  type ChatAttachment,
+  type ChatCompletionRequest,
+  type Session,
+  thinkingLevelSchema,
+} from "@scrapyard/protocol";
 import type { MultiAgentScheduler } from "../agents/multi-agent.js";
 import type { SessionControlService } from "../control/service.js";
 import { WorkflowConflictError } from "../errors.js";
@@ -7,6 +12,7 @@ import type { LivingGoalService } from "../goals/service.js";
 import type { SkillRuntime } from "../skills/runtime.js";
 import { chatReplyText, type EventStore, steeringReceipt } from "../store/event-store.js";
 import type { WorkflowEngine } from "../workflow/engine.js";
+import { type ChatModelMessage, prepareAttachments } from "./attachments.js";
 
 export type ChatGatewayResult = {
   id: string;
@@ -22,9 +28,8 @@ export class OpenAiCompatibilityGateway {
     private readonly multiAgent?: MultiAgentScheduler,
     private readonly controls?: SessionControlService,
     private readonly goals?: LivingGoalService | null,
-    private readonly chatModel?: (
-      messages: { role: "system" | "user" | "assistant"; content: string }[],
-    ) => Promise<string>,
+    private readonly chatModel?: (messages: ChatModelMessage[]) => Promise<string>,
+    private readonly modelImages = false,
   ) {}
 
   async handle(request: ChatCompletionRequest, headerChatId?: string): Promise<ChatGatewayResult> {
@@ -64,11 +69,19 @@ export class OpenAiCompatibilityGateway {
     content: string,
     source: "WEB" | "VSCODE",
     messageId = randomUUID() as string,
+    attachments?: ChatAttachment[],
   ) {
+    const session = this.store.getConversation(sessionId);
+    const prepared = attachments?.length
+      ? prepareAttachments(session, content, attachments, this.modelImages)
+      : undefined;
     const run = this.store.getOrchestratorRunId(sessionId);
     const previous = this.store.findChatTurn(sessionId, messageId);
     if (previous.length) {
-      if (previous[0]?.payload.content !== content)
+      if (
+        previous[0]?.payload.content !== content ||
+        previous[0]?.payload.attachmentDigest !== prepared?.digest
+      )
         throw new WorkflowConflictError("Message ID already used");
       const answer = previous.find((e) => e.payload.role === "assistant");
       if (!answer)
@@ -82,12 +95,17 @@ export class OpenAiCompatibilityGateway {
       sessionId,
       run,
       "SESSION_CHAT",
-      { role: "user", content, messageId },
+      {
+        role: "user",
+        content,
+        messageId,
+        ...(prepared ? { attachments: prepared.summary, attachmentDigest: prepared.digest } : {}),
+      },
       { sourceClient: source },
     );
     try {
       let result: { content: string; presentation?: "activity" };
-      if (this.store.getConversation(sessionId).executionMode === "CHAT_ONLY") {
+      if (session.executionMode === "CHAT_ONLY") {
         if (!this.chatModel) throw new Error("Chat model is unavailable");
         const transcript = this.store
           .sessionMessages(sessionId)
@@ -95,16 +113,21 @@ export class OpenAiCompatibilityGateway {
             (e) =>
               !e.payload.failed && (e.payload.role === "user" || e.payload.role === "assistant"),
           );
-        const messages: { role: "user" | "assistant"; content: string }[] = [];
+        const messages: ChatModelMessage[] = [];
         let remaining = 64000;
         for (const event of transcript.reverse()) {
           if (remaining <= 0) break;
-          const text = String(event.payload.content).slice(0, remaining);
-          messages.unshift({
-            role: event.payload.role === "assistant" ? "assistant" : "user",
-            content: text,
-          });
-          remaining -= text.length;
+          if (prepared && event.payload.role === "user" && event.payload.messageId === messageId) {
+            messages.unshift({ role: "user", content: prepared.modelContent });
+            remaining -= prepared.text.length;
+          } else {
+            const text = String(event.payload.content).slice(0, remaining);
+            messages.unshift({
+              role: event.payload.role === "assistant" ? "assistant" : "user",
+              content: text,
+            });
+            remaining -= text.length;
+          }
         }
         result = {
           content: await this.chatModel([
@@ -117,9 +140,16 @@ export class OpenAiCompatibilityGateway {
           ]),
         };
       } else {
-        result = await this.executeCommand(sessionId, content, source);
+        // Attachment data never enters the slash-command dispatcher.
+        result = prepared
+          ? await this.projectMessage(sessionId, prepared.text, source, content)
+          : await this.executeCommand(sessionId, content, source);
       }
       result.content = chatReplyText(result.content);
+      for (const file of attachments ?? []) {
+        if (file.type !== "text/plain")
+          result.content = result.content.replaceAll(file.data, "[image omitted]");
+      }
       this.store.appendEvent(sessionId, run, "SESSION_CHAT", {
         role: "assistant",
         content: result.content,
@@ -132,7 +162,11 @@ export class OpenAiCompatibilityGateway {
         role: "assistant",
         messageId,
         failed: true,
-        content: error instanceof Error ? error.message : "Session request failed",
+        content: prepared
+          ? "Attachment request failed"
+          : error instanceof Error
+            ? error.message
+            : "Session request failed",
       });
       throw error;
     }
@@ -531,6 +565,15 @@ export class OpenAiCompatibilityGateway {
       };
     }
 
+    return this.projectMessage(sessionId, trimmed, sourceClient);
+  }
+
+  private async projectMessage(
+    sessionId: string,
+    trimmed: string,
+    sourceClient: "OPEN_WEBUI" | "WEB" | "VSCODE",
+    displayContent = trimmed,
+  ): Promise<{ session: Session; content: string; presentation?: "activity" }> {
     const session = this.workflow.getSession(sessionId);
     if (session.workflowMode === "PLAN" && !session.plan) {
       const plan = await this.workflow.generatePlan(sessionId, trimmed);
@@ -539,7 +582,7 @@ export class OpenAiCompatibilityGateway {
         content: details("Draft PlanSpec", `Session ID: \`${session.id}\`\n\n${plan.summary}`),
       };
     }
-    await this.workflow.steer(sessionId, trimmed, sourceClient);
+    await this.workflow.steer(sessionId, trimmed, sourceClient, displayContent);
     return {
       session: this.workflow.getSession(sessionId),
       content: steeringReceipt(session.id),

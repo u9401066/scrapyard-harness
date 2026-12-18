@@ -48,6 +48,8 @@ export function prepareBranch(store: EventStore, id: string, input: BranchSessio
     }
     if (!visible(user) || user.payload.role !== "user" || user.payload.content.length > 16_000)
       throw new WorkflowConflictError("請選擇有效的原始提問。");
+    if (action === "regenerate" && user.payload.attachments)
+      throw new WorkflowConflictError("無法自動重送含附件的提問，請編輯原訊息並重新選取檔案。");
     draft = user.payload.content;
     context = store.sessionMessages(id, user.seq).messages;
   }
@@ -66,7 +68,7 @@ export function prepareBranch(store: EventStore, id: string, input: BranchSessio
     const text = content.slice(0, remaining).replace(/[\uD800-\uDBFF]$/, "");
     if (!text) break;
     const copy: ChatMessage = { role, content: text };
-    if (typeof messageId === "string" && messageId) {
+    if (typeof messageId === "string" && messageId && !event.payload.attachments) {
       copy.messageId = ids.get(messageId) ?? randomUUID();
       ids.set(messageId, copy.messageId);
     }

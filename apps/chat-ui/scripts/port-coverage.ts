@@ -8,6 +8,10 @@ export const ideFlows = ["ide.side"];
 export const clientFlows = [
 	"chat.live",
 	"chat.ime",
+	"attachments.pick",
+	"attachments.paste",
+	"attachments.delivery",
+	"drafts.web",
 	"branches.web",
 	"branches.regenerate",
 	"settings.plugins",

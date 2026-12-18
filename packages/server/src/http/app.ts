@@ -98,6 +98,7 @@ import {
 import type { AgentModel, PlanningModel } from "../model/types.js";
 import { ContinuousRunner } from "../persistence/continuous-runner.js";
 import { createServices, type Services } from "../services.js";
+import { registerDraftRoutes } from "./draft.js";
 import { registerIntegrationRoutes } from "./integrations.js";
 import { createScrapyardMcpNodeHandler } from "./mcp-server.js";
 import { renderMonitorHtml } from "./monitor.js";
@@ -112,6 +113,7 @@ const errorSchema = z.object({ error: z.string(), kind: z.string() }).strict();
 const modelsSchema = z
   .object({
     object: z.literal("list"),
+    images: z.boolean(),
     data: z.array(
       z
         .object({
@@ -157,6 +159,7 @@ export function createApp(
           "content-type": "application/json",
           authorization: "Bearer " + settings.modelApiKey,
         },
+        redirect: "error",
         body: JSON.stringify({ model: settings.modelName, stream: false, messages }),
         signal: AbortSignal.timeout(settings.modelTimeoutSeconds * 1000),
       });
@@ -172,6 +175,7 @@ export function createApp(
       if (!choice) throw new Error("Chat model returned no answer");
       return choice.message.content;
     },
+    settings.modelImages === true,
   );
   const continuousRunner = settings.continuousEnabled
     ? new ContinuousRunner(services.store, services.multiAgent, {
@@ -287,6 +291,7 @@ export function createApp(
   });
   registerErrorHandler(app);
   registerWorkspaceRoutes(app, services, openAiGateway, rpc);
+  registerDraftRoutes(app, services);
   registerProjectRoutes(app, services, settings, openAiGateway);
   registerIntegrationRoutes(app, services, settings.worktreeRoot);
   app.get("/", async (_request, reply) => reply.redirect(settings.webUrl ?? "/monitor"));
@@ -436,6 +441,7 @@ export function createApp(
 
   app.get("/v1/models", { schema: { response: { 200: modelsSchema } } }, async () => ({
     object: "list" as const,
+    images: settings.modelImages === true,
     data: (await services.registry.list()).map((repoId) => ({
       id: `scrapyard/${repoId} (remote)`,
       object: "model" as const,

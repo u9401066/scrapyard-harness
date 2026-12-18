@@ -1,6 +1,8 @@
 <!-- Modified by Scrapyard Harness from Hugging Face Chat UI (Apache-2.0). -->
 <script module lang="ts">
 	export interface TurnActions {
+		attachments?: { name: string; size: number }[];
+		requiresFiles?: boolean;
 		edit?: () => void;
 		regenerate?: () => void;
 		branch?: () => void;
@@ -9,6 +11,7 @@
 </script>
 
 <script lang="ts">
+	import FileIcon from "~icons/lucide/file-text";
 	import type { Message } from "#lib/types/Message";
 	import { tick } from "svelte";
 	import { messageSize, messageSizes } from "#lib/stores/messageSize";
@@ -413,6 +416,7 @@
 			<Rotate /><span class="tool-label">重新生成</span>
 		</button>
 	{/if}
+	{#if actions.requiresFiles}<span class="text-xs">如需重新生成，請編輯提問並重新附檔。</span>{/if}
 	{#if actions.branch}
 		<button
 			type="button"
@@ -719,6 +723,28 @@
 		onkeydown={() => (isTapped = !isTapped)}
 	>
 		<div class="flex w-full flex-col gap-2">
+			{#if turnActions?.attachments?.length}
+				<ul
+					data-exclude-from-copy
+					aria-label="已傳送的附件"
+					class="flex max-w-full flex-wrap justify-end gap-1.5 text-xs"
+				>
+					{#each turnActions.attachments as file}
+						<li
+							class="flex min-w-0 items-center gap-1.5 rounded-xl border border-gray-200 px-2.5 py-2 dark:border-gray-700"
+						>
+							<FileIcon class="size-4 shrink-0" /><span title={file.name} class="truncate"
+								>{file.name}</span
+							>
+							<span class="shrink-0 text-gray-500 dark:text-gray-400"
+								>{file.size < 1024
+									? file.size + " B"
+									: (file.size / 1024).toFixed(1) + " KiB"}</span
+							>
+						</li>
+					{/each}
+				</ul>
+			{/if}
 			{#if message.files?.length}
 				<div class="flex w-fit gap-4 px-5">
 					{#each message.files as file}

@@ -384,8 +384,21 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       const message = sessionMessageRequestSchema.parse({
         content: params.content,
         messageId: params.messageId,
+        attachments: params.attachments,
+        chatOnly: params.chatOnly,
       });
-      return this.gateway.sessionChat(sessionId, message.content, "VSCODE", message.messageId);
+      if (
+        message.chatOnly &&
+        this.services.store.getConversation(sessionId).executionMode !== "CHAT_ONLY"
+      )
+        throw new Error("This conversation is no longer chat-only");
+      return this.gateway.sessionChat(
+        sessionId,
+        message.content,
+        "VSCODE",
+        message.messageId,
+        message.attachments,
+      );
     }
     if (method === "session.attach") {
       this.services.store.getConversation(sessionId);
@@ -637,6 +650,9 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
                 ? chatReplyText(String(payload.content))
                 : payload.content,
             failed: payload.failed,
+            ...(payload.role === "user" && payload.attachments
+              ? { attachments: payload.attachments }
+              : {}),
           }
         : eventType === "SESSION_REPOSITORY_ATTACHED"
           ? { repoId: payload.repoId }

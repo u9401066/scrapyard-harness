@@ -1,6 +1,6 @@
 import type { CheckpointNote } from "@scrapyard/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { createComposerDrafts } from "../stores/composerDrafts";
 import WorkspaceHost from "./__tests__/WorkspaceHost.svelte";
@@ -347,4 +347,55 @@ it("[organize.mobile] rejects a stale rename without losing input or switching c
 	await expect.element(link("登入提示")).toBeVisible();
 	expect(count).toBe(1);
 	await link("登入提示").click();
+});
+
+it("[attachments.delivery] keeps local files per conversation, safely retries and resizes a wrapped draft", async () => {
+	const turns: unknown[] = [];
+	mount((path, options) => {
+		if (path === catalog)
+			return Response.json([project, { ...project, id: "second", title: "重設密碼" }]);
+		if (path === "sessions/first/chat") {
+			turns.push(JSON.parse(String(options?.body)));
+			return turns.length === 1
+				? Response.json({ error: "稍後重試" }, { status: 503 })
+				: Response.json({});
+		}
+		throw new Error(path);
+	});
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	const content = "請根據附件補上所有訂單金額上限與小數精度的邊界測試，並且記錄結果。";
+	await userEvent.upload(
+		page.getByLabelText("選擇附件"),
+		new File(["const max = 100;"], "max.ts", { type: "text/plain" }),
+	);
+	await expect.element(button("預覽 max.ts")).toBeVisible();
+	await link("重設密碼").click();
+	await expect.element(button("預覽 max.ts")).not.toBeInTheDocument();
+	await link("登入提示").click();
+	await expect.element(button("預覽 max.ts")).toBeVisible();
+	await draft.fill("/btw 這是甚麼");
+	await button("送出").click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("斜線指令");
+	expect(turns).toHaveLength(0);
+	await draft.fill(content);
+	const textarea = draft.element() as HTMLTextAreaElement;
+	await page.viewport(360, 800);
+	await expect.poll(() => textarea.clientWidth).toBeLessThan(360);
+	await expect.poll(() => textarea.scrollHeight - textarea.clientHeight).toBeLessThan(2);
+	await page.viewport(1200, 800);
+	await button("送出").click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("稍後重試");
+	await link("重設密碼").click();
+	await expect.element(button("預覽 max.ts")).not.toBeInTheDocument();
+	await link("登入提示").click();
+	await expect.element(draft).toHaveValue(content);
+	await button("送出").click();
+	await expect.element(draft).toHaveValue("");
+	await expect.element(button("預覽 max.ts")).not.toBeInTheDocument();
+	expect(turns).toHaveLength(2);
+	expect(turns[0]).toMatchObject({
+		content,
+		attachments: [{ name: "max.ts", type: "text/plain", data: "const max = 100;" }],
+	});
+	expect(turns[1]).toEqual(turns[0]);
 });

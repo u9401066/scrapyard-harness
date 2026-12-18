@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -59,6 +59,12 @@ CREATE TABLE IF NOT EXISTS sessions (
   last_error TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS session_drafts (
+  session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL CHECK (version > 0),
+  content_json TEXT NOT NULL CHECK (json_valid(content_json) AND json_type(content_json) = 'text')
 );
 
 CREATE TABLE IF NOT EXISTS workspace_submissions (

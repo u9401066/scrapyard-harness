@@ -31,6 +31,12 @@
 	import ScrapyardReview, { type DraftNote } from "./ScrapyardReview.svelte";
 	import ChatLayout from "./ChatLayout.svelte";
 	import ChatWindow from "./chat/ChatWindow.svelte";
+	import type { ChatAttachment, ChatAttachmentSummary } from "@scrapyard/protocol";
+	import WorkspaceAttachments from "./WorkspaceAttachments.svelte";
+	import WorkspaceAttachmentList from "./WorkspaceAttachmentList.svelte";
+	import SharedDraft from "./SharedDraft.svelte";
+	import DraftIcon from "~icons/lucide/notebook-pen";
+	import AddProject from "~icons/lucide/folder-plus";
 	import OrganizeConversation from "./OrganizeConversation.svelte";
 	import type { OrganizeSessionRequest, SessionOrganization } from "@scrapyard/protocol";
 	import type { ConvSidebar } from "#lib/types/ConvSidebar";
@@ -69,6 +75,31 @@
 		sending = $state(false),
 		chatError = $state("");
 	let ready = $state(false);
+	let picker = $state<WorkspaceAttachments>();
+	let attachments = $state.raw<ChatAttachment[]>([]);
+	let images = $state(false);
+	let attachmentBusy = $state(false);
+	let attachmentError = $state("");
+	let sharing = $state(false);
+	function changeAttachments(files: ChatAttachment[]) {
+		attachments = files;
+		attachmentError = "";
+		retry = undefined;
+	}
+	async function shareDraft() {
+		const owner = sid || (await startSession(undefined, true));
+		if (sid === owner) sharing = true;
+	}
+	function closeDraft() {
+		sharing = false;
+		const owner = sid;
+		requestAnimationFrame(() => {
+			if (owner === sid && !sharing)
+				document
+					.querySelector<HTMLTextAreaElement>(".chat-pane textarea")
+					?.focus({ preventScroll: true });
+		});
+	}
 	let manageProjects = $state(false);
 	let settings = $state<SettingsSection>();
 	let organization = $state<{ conv: ConvSidebar; action: OrganizeSessionRequest["action"] }>();
@@ -195,6 +226,9 @@
 		});
 	}
 	let branch = $state<{ request: BranchSessionRequest; excerpt: string; parent: string }>();
+	const withFiles = $derived(
+		new Set(messages.filter((e) => e.payload.attachments?.length).map((e) => e.payload.messageId))
+	);
 	const byId = $derived(new Map(messages.map((entry) => [sid + "/" + entry.seq, entry])));
 	function turnActions(message: Message) {
 		const entry = byId.get(String(message.id));
@@ -209,10 +243,12 @@
 		};
 		const user = entry.payload.role === "user";
 		return {
-			disabled: !ready || working || sending,
+			disabled: !ready || working || sending || attachmentBusy,
+			attachments: entry.payload.attachments,
+			requiresFiles: !user && !!entry.payload.messageId && withFiles.has(entry.payload.messageId),
 			...(user
 				? { edit: selectAction("edit") }
-				: entry.payload.messageId
+				: entry.payload.messageId && !withFiles.has(entry.payload.messageId)
 					? { regenerate: selectAction("regenerate") }
 					: {}),
 			...(!entry.payload.failed ? { branch: selectAction("branch") } : {}),
@@ -286,7 +322,18 @@
 	}
 	async function send(text: string, forceChat = false) {
 		const content = text.trim();
-		if (!ready || !content) return;
+		if (!ready || !content || attachmentBusy) return;
+		const selected = attachments;
+		if (selected.length && content.startsWith("/")) {
+			chatError = "附件不能搭配斜線指令。請先移除附件，或改用一般訊息。";
+			return;
+		}
+		if (selected.some((file) => file.type !== "text/plain") && (!images || current?.repoId)) {
+			chatError = "圖片僅適用於支援圖片的一般對話。請先移除圖片。";
+			return;
+		}
+		const chatOnly =
+			forceChat || (!current?.repoId && (!!current?.branchFrom || selected.length > 0));
 		if (!forceChat && isWebSideQuestion(content)) {
 			openSide(webSideQuestion(content));
 			if (side && draft.trim() === content) draft = "";
@@ -299,17 +346,24 @@
 		try {
 			if (!id) id = await startSession(undefined, true);
 			const turn =
-				retry?.text === content && retry.session === id
+				retry?.text === content &&
+				retry.session === id &&
+				retry.files === selected &&
+				retry.chatOnly === chatOnly
 					? retry
-					: { id: crypto.randomUUID(), text: content, session: id };
+					: { id: crypto.randomUUID(), text: content, session: id, files: selected, chatOnly };
 			if (id === sid) retry = turn;
 			await api("sessions/" + id + "/chat", {
 				content,
 				messageId: turn.id,
-				...(forceChat || (!current?.repoId && !!current?.branchFrom) ? { chatOnly: true } : {}),
+				...(chatOnly ? { chatOnly: true } : {}),
+				...(selected.length ? { attachments: selected } : {}),
 			});
 			if (id === sid) {
-				if (draft.trim() === content) draft = "";
+				if (attachments === selected) {
+					if (draft.trim() === content) draft = "";
+					attachments = [];
+				}
 				retry = undefined;
 				await refresh();
 			} else drafts.delivered(turn);
@@ -363,6 +417,7 @@
 		eventType: string;
 		payload: {
 			messageId?: string;
+			attachments?: ChatAttachmentSummary[];
 			role?: string;
 			content?: string;
 			approved?: boolean;
@@ -482,9 +537,12 @@
 		messages = [];
 		older = false;
 		if (!keepDraft) {
-			drafts.saveComposerDraft(sid, { draft, retry });
-			({ draft, retry } = drafts.takeComposerDraft(id));
+			drafts.saveComposerDraft(sid, { draft, retry, files: attachments });
+			({ draft, retry, files: attachments = [] } = drafts.takeComposerDraft(id));
 		} else retry = undefined;
+		sharing = false;
+		attachmentBusy = false;
+		attachmentError = "";
 		chatError = "";
 		workbench = null;
 		sid = id;
@@ -738,6 +796,7 @@
 				const [list, models] = await Promise.all([api("sessions?approvals=counts"), api("models")]);
 				if (disposed) return;
 				sessions = list;
+				images = models.images === true;
 				repos = models.data.map((m: { id: string }) =>
 					m.id.replace(/^scrapyard\//, "").replace(/ \(remote\)$/, "")
 				);
@@ -782,10 +841,39 @@
 
 <svelte:head><title>{title} · Scrapyard</title></svelte:head>
 
+{#snippet attachmentsBar()}
+	<WorkspaceAttachmentList
+		files={attachments}
+		disabled={working || sending}
+		pending={attachmentBusy}
+		error={attachmentError}
+		onchange={changeAttachments}
+	/>
+	{#if attachments.length}
+		<p class="mx-3 mt-1 text-xs text-gray-600 dark:text-gray-300">
+			{current?.repoId
+				? "附件內容可能保留在專案計畫或後續指示中。"
+				: "只在本次提問傳送附件，歷史保留檔名與大小。"}
+		</p>
+	{/if}
+{/snippet}
 {#snippet composerTools()}
 	<div
-		class="flex h-10 min-w-0 items-center gap-1.5 px-3 pr-12 pb-2 text-xs text-gray-600 dark:text-gray-300"
+		class="flex h-10 min-w-0 items-center gap-0.5 pr-12 pb-2 pl-1.5 text-xs text-gray-600 sm:gap-1.5 sm:pl-3 dark:text-gray-300"
 	>
+		{#key sid}
+			<WorkspaceAttachments
+				bind:this={picker}
+				files={attachments}
+				images={images && !current?.repoId}
+				disabled={!ready || working || sending}
+				onchange={changeAttachments}
+				onstatus={(pending, error) => {
+					attachmentBusy = pending;
+					attachmentError = error;
+				}}
+			/>
+		{/key}
 		{#if current?.repoId}
 			<button
 				type="button"
@@ -795,7 +883,7 @@
 				title="開啟專案看板"><FolderIcon /> <span class="truncate">{current.repoId}</span></button
 			>
 		{:else if ready && repos.length}
-			<FolderIcon class="size-4 shrink-0" />
+			<FolderIcon class="hidden size-4 shrink-0 sm:block" />
 			<select
 				aria-label="專案"
 				bind:value={repo}
@@ -805,8 +893,15 @@
 			<button
 				type="button"
 				class="project-chip shrink-0"
-				disabled={working || sending || !repo}
-				onclick={() => action(bindProject)}>加入專案</button
+				aria-label="加入專案"
+				title="加入專案"
+				disabled={working ||
+					sending ||
+					!repo ||
+					attachmentBusy ||
+					attachments.some((f) => f.type !== "text/plain")}
+				onclick={() => action(bindProject)}
+				><AddProject class="sm:hidden" /><span class="hidden sm:inline">加入專案</span></button
 			>
 		{:else if !ready}<ChatIcon class="size-4" />一般對話{/if}
 		{#if ready}
@@ -822,6 +917,15 @@
 					>專案管理</span
 				>
 			</button>
+			<button
+				class="project-chip utility shrink-0"
+				type="button"
+				aria-label="跨裝置草稿"
+				title="跨裝置草稿"
+				disabled={working || sending || attachmentBusy}
+				onclick={() => action(shareDraft)}
+				><DraftIcon /><span class="hidden lg:inline">草稿</span></button
+			>
 			{#if sid}
 				<button
 					type="button"
@@ -846,16 +950,35 @@
 	<span class="ml-auto hidden sm:inline">Shift + Enter 換行</span>
 {/snippet}
 {#snippet introduction(fill: (prompt: string) => void)}
+	<p class="mx-auto -mt-5 max-w-sm px-3 text-sm leading-relaxed text-gray-600 dark:text-gray-300">
+		{#if current?.repoId}
+			已連結 {current.repoId}，描述想做的變更，先看計畫再執行。
+		{:else}
+			直接提問或加入附件。需要修改程式碼時，再從輸入區加入專案。
+		{/if}
+	</p>
 	<div class="flex flex-wrap justify-center gap-2">
-		<button class="suggestion" type="button" onclick={() => fill("請幫我規劃實作步驟：")}
+		<button class="suggestion" type="button" onclick={() => fill("請幫我規劃實作步驟：" + draft)}
 			><PlanIcon />規劃實作</button
 		>
-		<button class="suggestion" type="button" onclick={() => fill("請幫我解釋這段程式碼：")}
+		<button class="suggestion" type="button" onclick={() => fill("請幫我解釋這段程式碼：" + draft)}
 			><CodeIcon />解釋程式碼</button
 		>
 	</div>
 {/snippet}
 
+{#if sharing && sid}
+	<SharedDraft
+		{sid}
+		{title}
+		{draft}
+		{api}
+		onapply={(content) => {
+			draft = content;
+		}}
+		onclose={closeDraft}
+	/>
+{/if}
 {#if side && side.sid === sid}
 	<ScrapyardSideChat
 		{sid}
@@ -1047,7 +1170,13 @@
 				onmessage={send}
 				workspace={{
 					id: sid,
-					submitting: !ready || sending || working,
+					submitting: !ready || sending || working || attachmentBusy,
+					attachments: {
+						add: (files) => {
+							void picker?.add(files);
+						},
+					},
+					attachmentsBar,
 					sendLabel: chatLabels.send,
 					placeholder: current?.repoId ? "輸入開發需求或接續指令…" : "輸入訊息…",
 					loadEarlier: older ? () => action(loadOlder) : undefined,
@@ -1563,8 +1692,15 @@
 		min-height: 32px;
 		border-radius: 8px;
 	}
-	.chat-pane .utility span {
-		display: none;
+	@media (min-width: 1080px) {
+		.chat-pane .utility span {
+			display: inline;
+		}
+	}
+	@media (max-width: 400px) {
+		.chat-pane .project-chip {
+			padding-inline: 0.38rem;
+		}
 	}
 	.chat-pane .utility {
 		padding: 7px;

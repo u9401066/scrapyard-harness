@@ -5,7 +5,11 @@ import { createServer as createHttpsServer } from "node:https";
 import process from "node:process";
 import compression from "@polka/compression";
 import polka from "polka";
-import { handler } from "./build/handler.js";
+
+// Base64 expands a 512 KiB image batch beyond adapter-node's default limit.
+// Set it before loading the handler. Respect a stricter operator override.
+process.env.BODY_SIZE_LIMIT ??= "1048576";
+const { handler } = await import("./build/handler.js");
 
 // SvelteKit's adapter-node docs recommend @polka/compression over the more popular
 // `compression` package because SvelteKit streams responses and `compression`'s

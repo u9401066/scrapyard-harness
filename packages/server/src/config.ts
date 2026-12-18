@@ -24,6 +24,10 @@ const settingsSchema = z.object({
   reasoningCriticUrl: z.string().url().optional(),
   reasoningCriticModel: z.string().min(1).optional(),
   reasoningChecksJson: z.string().optional(),
+  modelImages: z
+    .union([z.boolean(), z.enum(["true", "false"])])
+    .transform((value) => value === true || value === "true")
+    .optional(),
   modelStreaming: z
     .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
     .transform((value) => value === true || value === "true" || value === "1")
@@ -106,6 +110,7 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     reasoningCriticUrl: environment.SCRAPYARD_REASONING_CRITIC_URL || undefined,
     reasoningCriticModel: environment.SCRAPYARD_REASONING_CRITIC_MODEL || undefined,
     reasoningChecksJson: environment.SCRAPYARD_REASONING_CHECKS_JSON || undefined,
+    modelImages: environment.SCRAPYARD_MODEL_IMAGES ?? "false",
     modelStreaming: environment.SCRAPYARD_MODEL_STREAMING,
     githubEnabled: environment.SCRAPYARD_GITHUB_ENABLED,
     apiToken: environment.SCRAPYARD_API_TOKEN || undefined,

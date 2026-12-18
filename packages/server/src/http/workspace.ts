@@ -365,8 +365,14 @@ export function registerWorkspaceRoutes(
         req.body.chatOnly &&
         services.store.getConversation(req.params.sessionId).executionMode !== "CHAT_ONLY"
       )
-        throw new WorkflowConflictError("此對話已加入專案，請重新確認操作。");
-      return gateway.sessionChat(req.params.sessionId, req.body.content, "WEB", req.body.messageId);
+        throw new WorkflowConflictError("此對話已加入專案，無法重送一般對話。");
+      return gateway.sessionChat(
+        req.params.sessionId,
+        req.body.content,
+        "WEB",
+        req.body.messageId,
+        req.body.attachments,
+      );
     },
   );
 }

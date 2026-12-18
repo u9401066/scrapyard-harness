@@ -19,7 +19,7 @@ web_client:
   extraction_scope:
     - 對話版面、導覽、編輯器、草稿、主題、側問指令、Markdown 渲染與相關資產，不含 MongoDB 與模型後端
   contract:
-    input: 對話 ID、使用者文字、設定範圍、確認動作、工具核准事件及程式碼區塊
+    input: 對話 ID、使用者文字、受限的檔案內容、草稿版本、設定範圍、確認動作、工具核准事件及程式碼區塊
     output: 同一份逐字稿、個別對話草稿、送出回條、受限的工具與技能目錄、獨立側問和依需求展開的診斷
     roles: 已配對的網頁使用者、Web adapter、Harness 伺服器
     permissions: 裝置授權限於 Web 操作，撤銷後拒絕存取，工作區執行仍需伺服器核准
@@ -28,6 +28,14 @@ web_client:
       upstream: 按對話保存編輯中的訊息
       retained: 切換對話取回文字與重試 ID，舊回條不清除新稿
       tests: [chat.drafts, chat.delivery, chat.retry]
+    hf.files:
+      upstream: HF 對話輸入區的選檔、貼上、拖放與預覽，另建 Harness 的有限附件傳輸
+      retained: 傳送前可移除，切換對話及重試會保留附件。文字可進入規劃或聊天，已啟用圖片的聊天模型接收內嵌圖片。歷史只提供附件摘要
+      tests: [attachments.pick, attachments.paste, attachments.delivery, attachments.server, attachments.images]
+    hf.shared:
+      upstream: 以對話為單位保存草稿，Scrapyard 另實作可選的跨瀏覽器文字分享
+      retained: 使用者選擇儲存、取代、附加或清除文字。伺服器比對版本，拒絕過期寫入與已撤銷裝置
+      tests: [drafts.sync, drafts.access, drafts.web]
     hf.render:
       upstream: 對話視窗、Markdown 與程式碼工具
       retained: 背景事件保留輸入焦點、草稿、摺疊狀態與程式原文
@@ -79,8 +87,12 @@ web_client:
       difference: 容器驗證限已提交的 npm v2 或 v3 鎖檔及公開套件，須預載固定映像。其餘工具鏈只提供建置計畫
       acceptance: 下一種工具鏈也須從同一範本在兩個全新隔離環境建置及測試，第二次關閉下載且來源目錄有未提交修改
     hf.attachments:
+      closed_by: hf.files
       difference: 文字快取限同頁最近 20 個對話，沒有附件與跨裝置草稿
       acceptance: 驗證附件大小、讀取權限、裝置撤銷及切換對話後的草稿隔離
+    hf.draftfiles:
+      difference: 草稿分享限文字，附件、圖表和引用無法跨裝置取回。圖片限已設定看圖能力的一般對話
+      acceptance: 明確指定檔案讀者、過期時間、撤銷和刪除規則，驗證權限與刪除證據後再開放檔案重取
 
 mobile_ui:
   name: Orca mobile

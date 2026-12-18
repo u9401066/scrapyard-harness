@@ -1,7 +1,10 @@
 import { z } from "zod";
+import { chatAttachmentsSchema } from "./attachments.js";
 import type { QueuedPrompt, SessionControlState } from "./tools/controls.js";
 import type { SubGoal } from "./tools/goals.js";
 
+export * from "./attachments.js";
+export * from "./draft.js";
 export * from "./projects.js";
 export * from "./task-center.js";
 export * from "./tools/code-search.js";
@@ -14,7 +17,7 @@ export * from "./tools/mutate.js";
 export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.21.0" as const;
+export const HARNESS_VERSION = "0.22.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -339,8 +342,9 @@ export type TaskRoute = z.infer<typeof taskRouteSchema>;
 export const sessionMessageRequestSchema = z
   .object({
     content: z.string().trim().min(1).max(16_000),
-    chatOnly: z.literal(true).optional(),
     messageId: z.string().uuid().optional(),
+    chatOnly: z.literal(true).optional(),
+    attachments: chatAttachmentsSchema.optional(),
   })
   .strict();
 

@@ -669,6 +669,10 @@ export class EventStore {
     return {
       messages: events.map((row) => {
         const event = this.eventFromRow(row);
+        if (event.payload.role === "user" && event.payload.attachmentDigest) {
+          const { attachmentDigest: _private, ...payload } = event.payload;
+          return { ...event, payload };
+        }
         if (event.payload.role === "assistant" && typeof event.payload.content === "string") {
           return {
             ...event,

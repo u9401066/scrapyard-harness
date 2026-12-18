@@ -138,6 +138,8 @@
 			placeholder: string;
 			sendLabel: string;
 			turnActions?: (message: Message) => TurnActions | undefined;
+			attachments?: { add: (files: File[]) => void };
+			attachmentsBar?: import("svelte").Snippet;
 			loadEarlier?: () => void;
 			tools: import("svelte").Snippet;
 			footer: import("svelte").Snippet;
@@ -301,8 +303,18 @@
 	let lastTarget: EventTarget | null = null;
 
 	let onDrag = $state(false);
+	let chatColumn: HTMLDivElement;
+	function fileDrag(e: DragEvent) {
+		return e.dataTransfer?.types.includes("Files") || !!e.dataTransfer?.files.length;
+	}
+	function inChat(e: DragEvent) {
+		return (
+			e.target instanceof Element && chatColumn.contains(e.target) && !e.target.closest("dialog")
+		);
+	}
 
 	const onDragEnter = (e: DragEvent) => {
+		if (workspace && (!workspace.attachments || !fileDrag(e) || !inChat(e))) return;
 		lastTarget = e.target;
 		onDrag = true;
 	};
@@ -313,6 +325,13 @@
 	};
 
 	const onPaste = (e: ClipboardEvent) => {
+		if (workspace) {
+			if (workspace.attachments && e.clipboardData?.files.length) {
+				e.preventDefault();
+				workspace.attachments.add(Array.from(e.clipboardData.files));
+			}
+			return;
+		}
 		const textContent = e.clipboardData?.getData("text");
 
 		if (!$settings.directPaste && textContent && textContent.length >= 3984) {
@@ -1144,11 +1163,15 @@
 	ondragenter={onDragEnter}
 	ondragleave={onDragLeave}
 	ondragover={(e) => {
-		e.preventDefault();
+		if (!workspace || fileDrag(e)) e.preventDefault();
 	}}
 	ondrop={(e) => {
-		e.preventDefault();
 		onDrag = false;
+		if (workspace && !fileDrag(e)) return;
+		e.preventDefault();
+		if (workspace?.attachments && e.dataTransfer?.files.length && inChat(e)) {
+			workspace.attachments.add(Array.from(e.dataTransfer.files));
+		}
 	}}
 />
 
@@ -1160,6 +1183,7 @@
 	     to the composer overlay's padding so its text stays aligned with the
 	     message column on classic-scrollbar platforms. -->
 	<div
+		bind:this={chatColumn}
 		class="pointer-events-auto relative z-[-1] min-h-0 min-w-0 flex-1"
 		style="--scrollbar-gutter: {chatScroll.gutterHalfPx}px"
 	>
@@ -1467,6 +1491,7 @@
 						}}
 						class={{
 							"relative flex w-full max-w-4xl flex-1 flex-col rounded-xl border bg-gray-100 dark:bg-gray-800": true,
+							"outline-2 outline-blue-500": !!workspace?.attachments && onDrag,
 							"transition-[border-color] duration-[350ms] ease-[ease]": ML_ASSISTANT_MODE,
 							"border-[#efc9ad] dark:border-[#5a3a22]": mlModeOn,
 							"dark:border-gray-700": !mlModeOn,
@@ -1492,6 +1517,7 @@
 								registry={mlRegistry.summary}
 							/>
 						{/if}
+						{@render workspace?.attachmentsBar?.()}
 						<!-- The composer box is a column so the ML Assistant strip can stack on
 					     top; this row is the composer proper and keeps its own layout. -->
 						<div class="flex w-full items-center">
@@ -1535,7 +1561,7 @@
 											bind:files
 											mimeTypes={activeMimeTypes}
 											onsubmit={handleSubmit}
-											onPaste={workspace ? undefined : onPaste}
+											{onPaste}
 											disabled={isReadOnly || lastIsError}
 											{modelIsMultimodal}
 											{modelSupportsTools}

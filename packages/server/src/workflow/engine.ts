@@ -228,13 +228,14 @@ export class WorkflowEngine {
     sessionId: string,
     content: string,
     sourceClient: "OPEN_WEBUI" | "WEB" | "VSCODE" | "SYSTEM" = "SYSTEM",
+    displayContent = content,
   ): Promise<SteeringMessage> {
     return this.withSessionLock(sessionId, async () => {
       const session = this.store.getSession(sessionId);
       if (session.status === "COMPLETED") {
         throw new WorkflowConflictError("completed sessions cannot accept steering");
       }
-      return this.store.appendSteering(sessionId, sourceClient, content);
+      return this.store.appendSteering(sessionId, sourceClient, content, displayContent);
     });
   }
 

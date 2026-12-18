@@ -34,3 +34,6 @@ Scrapyard adapted HF conversation menus for reversible archiving, the shared
 session catalog and persistent desktop and mobile navigation controls.
 Scrapyard adapted the HF message action row, input method handling and composer
 styling. Conversation branches use the Harness immutable transcript.
+Scrapyard extended HF ChatWindow, ChatInput, ChatMessage and composerDrafts
+for attachment previews, explicit delivery and responsive layout. Harness
+implements versioned text draft sharing separately from the local file cache.

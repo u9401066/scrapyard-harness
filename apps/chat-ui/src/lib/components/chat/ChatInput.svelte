@@ -370,6 +370,25 @@
 		adjustTextareaHeight();
 	});
 
+	// Reflow a wrapped draft when rotating a phone or opening the sidebar.
+	// Ignore height-only changes caused by adjustTextareaHeight itself.
+	$effect(() => {
+		if (!textareaElement) return;
+		let width = textareaElement.clientWidth;
+		let frame = 0;
+		const observer = new ResizeObserver(() => {
+			if (!textareaElement || width === textareaElement.clientWidth) return;
+			width = textareaElement.clientWidth;
+			cancelAnimationFrame(frame);
+			if (width) frame = requestAnimationFrame(adjustTextareaHeight);
+		});
+		observer.observe(textareaElement);
+		return () => {
+			cancelAnimationFrame(frame);
+			observer.disconnect();
+		};
+	});
+
 	function syncHubMentionFromTextarea() {
 		if (!textareaElement) return;
 		hub.update(textareaElement.value, textareaElement.selectionStart);
