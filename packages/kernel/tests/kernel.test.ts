@@ -48,6 +48,36 @@ describe("MicroKernel", () => {
     arguments: { text: "private input" },
   };
 
+  it("keeps the first write receipt and stops the rest of a cancelled batch", async () => {
+    const c = new AbortController();
+    const seen: string[] = [];
+    const kernel = new MicroKernel(
+      {
+        async next() {
+          return { type: "tool", call, calls: [call, { ...call, id: randomUUID() }] };
+        },
+      },
+      {
+        has: () => true,
+        async execute() {
+          seen.push("write");
+          return "ok";
+        },
+      },
+      {
+        signal: c.signal,
+        onToolSuccess: () => {
+          seen.push("receipt");
+          c.abort();
+        },
+        onFailure: (f) => {
+          seen.push(f.kind);
+        },
+      },
+    );
+    await expect(kernel.run(turn)).rejects.toThrow("aborted");
+    expect(seen).toEqual(["write", "receipt", "aborted"]);
+  });
   it("keeps each failed attempt even when the loop recovers and returns a final answer", async () => {
     const failures: KernelFailure[] = [];
     const tasks: KernelStep[] = [

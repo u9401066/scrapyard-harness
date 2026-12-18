@@ -521,7 +521,11 @@ it("[workflow.forkreview] holds forks for a fresh review across restart and neve
     (await app.inject({ url: "/v1/workspace/tasks" }))
       .json()
       .tasks.find((row: { id: string }) => row.id === id);
+  await expect(engine.resolveApproval(id, true)).rejects.toThrow("佇列");
+  controls.clearQueue(id);
   await engine.resolveApproval(id, true);
+  controls.enqueue(id, "after approval", "WEB");
+
   expect(await inbox()).toMatchObject({ step: "prepare", state: "PENDING" });
   const hold = {
     action: "gate" as const,

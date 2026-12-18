@@ -101,6 +101,9 @@
 	<details>
 		<summary>指示與佇列 · {bench.queue.length}</summary>
 		<fieldset disabled={busy}>
+			{#if mode === "PLAN"}<small
+					>核准前請先將佇列需求併入計畫或另存並清空。ACT 追加工作會在原步驟完成後執行。</small
+				>{/if}
 			<label>後續指示<textarea bind:value={followup} rows="2"></textarea></label>
 			<div class="row">
 				<button

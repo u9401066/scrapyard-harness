@@ -76,6 +76,7 @@ export class MicroKernel {
       const current: KernelTurn = { ...turn, observations, steering };
       const step = await this.nextStep(current, stepNumber);
       await this.options.onStep?.(step, current);
+      if (this.options.signal?.aborted) await this.abortStep(stepNumber);
       if (step.type === "final") {
         return {
           content: step.content,
@@ -98,6 +99,7 @@ export class MicroKernel {
           ),
         );
         observations.push(...batch);
+        if (this.options.signal?.aborted) await this.abortStep(stepNumber);
       } else {
         for (const call of calls) {
           const observation = await this.executeOne(
@@ -108,6 +110,7 @@ export class MicroKernel {
             doomLoopThreshold,
           );
           observations.push(observation);
+          if (this.options.signal?.aborted) await this.abortStep(stepNumber);
           if (!observation.ok && this.tools.isReadOnly?.(call.name) !== true) {
             break;
           }
@@ -118,6 +121,10 @@ export class MicroKernel {
     throw new Error(`kernel exceeded ${maxSteps} steps without a final response`);
   }
 
+  private async abortStep(step: number): Promise<never> {
+    await this.failure("aborted", step);
+    throw new Error("kernel execution was aborted");
+  }
   private failure(
     kind: KernelFailure["kind"],
     step: number,
@@ -154,6 +161,7 @@ export class MicroKernel {
       if (signal?.aborted) throw new Error("kernel execution was aborted");
       const incoming = await this.options.onBeforeStep?.(current);
       if (incoming?.length) current.steering?.push(...incoming);
+      if (signal?.aborted) throw new Error("kernel execution was aborted");
       phase = "model-error";
       const response = await this.model.next(current, signal);
       if (signal?.aborted) throw new Error("kernel execution was aborted");
@@ -172,6 +180,7 @@ export class MicroKernel {
     consecutiveFailures: Map<string, number>,
     doomLoopThreshold: number,
   ): Promise<ToolObservation> {
+    if (this.options.signal?.aborted) return this.abortStep(stepIndex);
     const callId = call.id || randomUUID();
     if (!this.tools.has(call.name)) {
       // An unregistered name is arbitrary model text.

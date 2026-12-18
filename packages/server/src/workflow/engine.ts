@@ -353,6 +353,10 @@ export class WorkflowEngine {
       if (session.status !== "WAITING_APPROVAL" || !session.plan) {
         throw new WorkflowConflictError("the session does not have a PlanSpec awaiting approval");
       }
+      if (approved && this.store.listQueuedPrompts(sessionId).length)
+        throw new WorkflowConflictError(
+          "請先檢視看板佇列。將追加要求納入計畫或另存後清空佇列，才能核准。",
+        );
       this.store.appendEvent(
         sessionId,
         this.store.getOrchestratorRunId(sessionId),
