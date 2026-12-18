@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { type ContextManagement, contextManagementSchema } from "@scrapyard/plugins";
 import {
   type ExecutionProfile,
   type Harness2Options,
@@ -15,6 +16,7 @@ export type RuntimeManifestOverrides = {
   explorerMaxParallel?: number;
   compactionTriggerRatio?: number;
   pruneAfter?: number;
+  contextManagement?: Partial<ContextManagement>;
   softRatio?: number;
   sweetSpotTokens?: number;
 };
@@ -41,6 +43,13 @@ export async function loadRuntimeManifestOverrides(
     return {};
   }
   const overrides: RuntimeManifestOverrides = {};
+  if (parsed.context_management !== undefined) {
+    const policy = contextManagementSchema.partial().parse(parsed.context_management);
+    overrides.contextManagement = {
+      ...(policy.mode ? { mode: policy.mode } : {}),
+      ...(policy.brief_min_chars ? { brief_min_chars: policy.brief_min_chars } : {}),
+    };
+  }
   const meta = parsed.meta_harness;
   if (isRecord(meta) && meta.harness2 !== undefined)
     overrides.harness2 = harness2OptionsSchema.parse(meta.harness2);

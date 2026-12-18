@@ -264,7 +264,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     allPorts ||
     paths.some((p) =>
-      /^(?:packages\/server\/tests\/live-context|plugins\/scrapyard-toon\/|packages\/(?:server\/src\/(?:context\/|model\/|agents\/multi-agent|store\/|http\/(?:web-access|app|openai-gateway)|plugins\/(?:agent-messages|integration-access|core-plugins)|manifest-runtime|config|services|errors)|plugins\/src\/agent-plugin|protocol\/src\/(?:index|context|tools\/git-workflow)))/.test(
+      /^(?:packages\/server\/tests\/live-context|plugins\/scrapyard-(?:toon|context)\/|packages\/(?:server\/src\/(?:context\/|model\/|agents\/multi-agent|store\/|http\/(?:web-access|app|openai-gateway)|plugins\/(?:agent-messages|integration-access|core-plugins)|manifest-runtime|config|services|errors)|plugins\/src\/agent-plugin|protocol\/src\/(?:index|context|tools\/git-workflow)))/.test(
         p,
       ),
     )

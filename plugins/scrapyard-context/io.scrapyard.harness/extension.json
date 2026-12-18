@@ -1,0 +1,5 @@
+{
+  "schemaVersion": "1",
+  "displayName": "Scrapyard Context",
+  "contextManagement": { "mode": "sliding", "brief_min_chars": 3200 }
+}

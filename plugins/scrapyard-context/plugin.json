@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "scrapyard-context",
+  "version": "1.0.0",
+  "description": "Bounded context views and scoped evidence recall for coding agents.",
+  "author": { "name": "Scrapyard Harness Contributors" },
+  "license": "Apache-2.0",
+  "extensions": { "io.scrapyard.harness": { "entrypoint": "io.scrapyard.harness/extension.json" } }
+}

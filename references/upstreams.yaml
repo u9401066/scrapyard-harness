@@ -164,6 +164,33 @@ runtime_dependencies:
         acceptance: 同模型同任務比較原始與壓縮資料的有效值、完成率和實測輸入 token
 
 references:
+  - name: CADOC
+    repository: https://arxiv.org/abs/2609.37012v1
+    revision: arXiv:2609.37012v1
+    license: CC-BY-4.0
+    source_policy: reference-only
+    extraction_scope: [以可展開的卡片代替大型觀察、維持後續前綴的設計]
+    current_adaptation:
+      - plugins/scrapyard-context/plugin.json
+      - packages/server/src/context/memory.ts
+      - packages/server/src/context/run-context.ts
+    contract:
+      input: 已核准的原始讀檔結果、工具權限及經過驗證的政策
+      output: TOON 標題、摘錄和有期限的原文索引
+      roles: 同一執行中有讀檔權的程式任務角色
+      permissions: 只能重讀已通過保存規則的片段，不能以回查重跑工具或覆寫工作樹
+    capabilities:
+      cadoc.cards:
+        upstream: 外置長物件並依識別碼取回原文
+        retained: 可選擇第一次讀長檔案即顯示卡片，沿用既有讀檔工具查詢原文，保留原生工具配對
+        tests: [dynamic.cards, dynamic.settings, context.isolation]
+    gaps:
+      cadoc.batch:
+        difference: 逐批縮減可能重寫先前前綴
+        acceptance: 比較相同軌跡的批次排程、前綴穩定度和模型所回報的快取計數
+      cadoc.economics:
+        difference: 未照搬論文的價格模型與最適批次公式
+        acceptance: 用核准推論端及實際計價比較成本、正確性與往返次數
   - name: Pi coding agent
     repository: https://github.com/earendil-works/pi
     revision: 2f5b9b232ba0e1fc7d0669979dd67c27c81acd02

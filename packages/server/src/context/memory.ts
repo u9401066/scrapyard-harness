@@ -121,6 +121,37 @@ export class ObservationMemory {
     };
   }
 
+  private readonly cards = new WeakMap<ToolObservation, ToolObservation>();
+  card(obs: ToolObservation, minimum: number) {
+    if (
+      !obs.ok ||
+      obs.name !== "filesystem.read_file" ||
+      typeof obs.output !== "string" ||
+      obs.output.length < minimum ||
+      typeof obs.arguments?.path !== "string" ||
+      Object.keys(obs.arguments).some((k) => k !== "path") ||
+      /^evidence:/i.test(obs.arguments.path)
+    )
+      return;
+    const previous = this.cards.get(obs);
+    if (previous) return previous;
+    const { ref, finding } = this.note(obs);
+    if (!("uri" in ref) || !finding) return;
+    const leaf = obs.arguments.path.split(/[\\/]/u).at(-1) ?? "";
+    const card = {
+      ...obs,
+      output: {
+        title: /^[\p{L}\p{N}._-]{1,96}$/u.test(leaf) ? leaf : "File",
+        brief: finding,
+        ...ref,
+        recall:
+          "Historical excerpt only. Use filesystem.read_file with path=uri and query or offset/limit for exact details. Re-read the current file before editing.",
+      },
+    };
+    this.cards.set(obs, card);
+    return card;
+  }
+
   // Reference the original result even for a single oversized tool before
   // the first full context checkpoint. Native call arguments are untouched.
   excerpt(obs: ToolObservation, clean: ToolObservation, brief: boolean): ToolObservation {

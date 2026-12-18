@@ -129,6 +129,10 @@ export function createServices(
     agentPlugins.loadLocation(resolvedLocation);
   }
   const messageCodec = loadAgentMessages(agentPlugins);
+  const contextPlugin = agentPlugins.get("scrapyard-context");
+  const contextManagement = contextPlugin?.harnessExtension?.contextManagement;
+  if (contextPlugin && !contextManagement)
+    throw new Error("Invalid scrapyard-context configuration");
   const store = new EventStore(settings.databasePath);
   store.initialize();
   // Tier 2 (User-Level Agent Plugins, e.g. ~/.scrapyard/plugins/{pubmed-search,nsforge-mcp,asset-aware-mcp}):
@@ -340,6 +344,7 @@ export function createServices(
       defaultProfile: settings.executionProfile,
       maxRepairRounds: settings.maxRepairRounds,
       compactionTriggerChars: settings.compactionTriggerChars,
+      ...(contextManagement ? { contextManagement } : {}),
       contextBudget: settings.contextBudget,
       contextReview: settings.contextReview === true,
       maxReasoningChars: settings.maxReasoningChars,

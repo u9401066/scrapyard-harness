@@ -528,3 +528,49 @@ it("[context.meter] uses route measurements to trigger compaction and keeps per-
   );
   expect(contextReport(store, id).meter?.estimated).toBeGreaterThan(0);
 });
+
+it("[dynamic.cards] sends a reversible title and brief on the first eligible read and appends the original page without rewriting previous messages", async () => {
+  const { work, history, execute, app } = await setup();
+  await writeFile(
+    path.join(work, "scrapyard.manifest.yaml"),
+    "context_management:\n  mode: brief\n",
+  );
+  const file = path.join(work, "ledger.txt");
+  const marker = "Ledger ceiling: 53218.";
+  await writeFile(
+    file,
+    "Constraint: keep EUR.\n" +
+      "line item\n".repeat(230) +
+      marker +
+      "\n" +
+      "more items\n".repeat(230),
+  );
+  const result = await execute(async (step, messages) => {
+    if (step === 1) return reads({ path: "ledger.txt" });
+    if (step === 2) {
+      const text = messages.at(-1)?.content ?? "";
+      const uri = text.match(/evidence:\/\/[a-f0-9]{32}/)?.[0];
+      if (!uri) return finish({});
+      await writeFile(file, "changed");
+      return reads({ path: uri, query: "Ledger ceiling:", limit: 80 });
+    }
+    return finish({ patch: helloPatch() });
+  });
+  expect(history[1]?.at(-1)?.content).toContain("title: ledger.txt");
+  expect(history[1]?.at(-1)?.content).toContain("keep EUR");
+  expect(history[1]?.at(-1)?.content).not.toContain(marker);
+  expect(history[2]?.at(-1)?.content).toContain(marker);
+  expect(history[2]?.slice(0, history[1]!.length)).toEqual(history[1]);
+  expect(result.completedTaskIds).toHaveLength(1);
+  expect(app.services.agentPlugins.get("scrapyard-context")?.skills).toHaveLength(1);
+});
+it("[dynamic.settings] rejects unknown strategies and invalid retention limits in worktrees", async () => {
+  const { work } = await setup();
+  for (const option of ["mode: unbounded", "brief_min_chars: 1", "allow_network: true"]) {
+    await writeFile(
+      path.join(work, "scrapyard.manifest.yaml"),
+      "context_management:\n  " + option + "\n",
+    );
+    await expect(loadRuntimeManifestOverrides(work)).rejects.toThrow();
+  }
+});

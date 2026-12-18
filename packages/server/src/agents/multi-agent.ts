@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { type KernelResult, MicroKernel, type StepModel } from "@scrapyard/kernel";
-import type { ToolScope } from "@scrapyard/plugins";
+import type { ContextManagement, ToolScope } from "@scrapyard/plugins";
 import type {
   ActRequest,
   AgentDefinition,
@@ -97,6 +97,7 @@ export type MultiAgentOptions = {
   compactionTriggerChars?: number;
   contextBudget?: ContextOptions | undefined;
   contextReview?: boolean;
+  contextManagement?: ContextManagement;
   maxReasoningChars?: number;
   githubEnabled?: boolean;
   hasMcpServers?: boolean;
@@ -124,6 +125,7 @@ export class MultiAgentScheduler {
   private readonly compactionTriggerChars: number;
   private readonly contextOptions: ContextOptions;
   private readonly contextReview: boolean;
+  private readonly contextManagement: ContextManagement | undefined;
   private readonly maxReasoningChars: number;
   private readonly maxTokensPerSession: number | undefined;
   private readonly githubEnabled: boolean;
@@ -150,6 +152,7 @@ export class MultiAgentScheduler {
     this.defaultProfile = options.defaultProfile ?? "adaptive";
     this.maxRepairRounds = options.maxRepairRounds ?? 2;
     this.compactionTriggerChars = options.compactionTriggerChars ?? 48_000;
+    this.contextManagement = options.contextManagement;
     this.contextOptions = options.contextBudget ?? {};
     this.contextReview = options.contextReview === true;
     contextBudget(this.contextOptions);
@@ -1512,7 +1515,12 @@ export class MultiAgentScheduler {
             routeProfile?.reviewModel,
           )
         : undefined;
+    if (!this.contextManagement && manifestOverrides.contextManagement)
+      throw new WorkflowConflictError("context_management requires the scrapyard-context plugin");
     const context = new RunContext(this.store, scope, definition, this.codec, {
+      ...(this.contextManagement
+        ? { management: { ...this.contextManagement, ...manifestOverrides.contextManagement } }
+        : {}),
       ...(selectedModel instanceof OpenAICompatibleAgentModel &&
       routeProfile?.tokenizer === "llama-cpp"
         ? {

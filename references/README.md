@@ -98,3 +98,5 @@ module for any future source distribution. Document its scope before integration
 Vibe Kanban informs task boards and checkpoint review. The VS Code approval
 indicator uses Orca as an interaction reference. Source reuse is limited to
 the mobile UI scope described above.
+
+純研究論文可用 `arXiv:編號v版本` 搭配完全相同的版本網址，僅限 reference-only。原始碼來源仍須固定 40 位 commit。

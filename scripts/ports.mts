@@ -67,6 +67,7 @@ const ledger = z.strictObject({
   ),
   references: z.array(
     source.extend({
+      revision: z.union([revision, z.string().regex(/^arXiv:\d{4}\.\d{4,5}v[1-9]\d*$/)]),
       source_policy: z.enum([
         "reference-only",
         "public-reference-only-no-copy",
@@ -92,6 +93,13 @@ export function parseLedger(raw: string) {
   const names = new Set<string>(),
     ids = new Set<string>();
   for (const item of entries(result.data)) {
+    if (
+      "revision" in item &&
+      item.revision.startsWith("arXiv:") &&
+      (item.repository !== "https://arxiv.org/abs/" + item.revision.slice(6) ||
+        item.source_policy !== "reference-only")
+    )
+      throw new Error("Paper pins require the exact versioned arXiv URL and reference-only policy");
     if (names.has(item.name)) throw new Error("Duplicate source " + item.name);
     names.add(item.name);
     if (!Object.keys(item.gaps).length && !item.gap_review)

@@ -149,11 +149,18 @@ export const agentMessageCodecSchema = z
   .strict();
 export type AgentMessageCodecConfig = z.infer<typeof agentMessageCodecSchema>;
 
+export const contextManagementSchema = z.strictObject({
+  mode: z.enum(["sliding", "brief"]),
+  brief_min_chars: z.number().int().min(1024).max(128000),
+});
+export type ContextManagement = z.infer<typeof contextManagementSchema>;
+
 const harnessExtensionSchema = z
   .object({
     schemaVersion: z.literal("1"),
     displayName: z.string().optional(),
     messageCodec: agentMessageCodecSchema.optional(),
+    contextManagement: contextManagementSchema.optional(),
     tools: z.array(harnessToolSchema).default([]),
     prompts: z.array(z.string().min(1)).default([]),
     agents: z.array(z.string().min(1)).default([]),
@@ -687,6 +694,10 @@ export class AgentPluginLoader {
       if (manifest.name === "scrapyard-toon" && !parsed.data.messageCodec) {
         throw new Error("scrapyard-toon requires a messageCodec declaration");
       }
+      if (Boolean(parsed.data.contextManagement) !== (manifest.name === "scrapyard-context"))
+        throw new Error(
+          "contextManagement belongs only to scrapyard-context and is required there",
+        );
       const extensionRoot = path.dirname(extensionPath);
       const promptPaths = parsed.data.prompts.map((relative) =>
         containedFile(extensionRoot, relative),

@@ -175,9 +175,11 @@ it("[projects.plan] appends detected setup to an editable draft without executin
 	await page.getByLabelText("每個任務的執行次數").selectOptions("2");
 	await button("帶入建置計畫").click();
 	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
-	await expect.element(draft).toBeVisible();
+	await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+	await expect
+		.poll(() => (draft.element() as HTMLTextAreaElement).value)
+		.toMatch(/^先讀 README\n\n[\s\S]+npm ci/);
 	const text = (draft.element() as HTMLTextAreaElement).value;
-	expect(text).toMatch(/^先讀 README\n\n[\s\S]+npm ci/);
 	expect(text).toContain("execution_profile: fast");
 	expect(text).toContain("    mode: parallel\n    k: 2");
 	expect(requests.map((r) => r.path)).toEqual(["workspace/projects/open"]);

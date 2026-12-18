@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { KernelTurn, ToolObservation } from "@scrapyard/kernel";
-import type { ToolScope } from "@scrapyard/plugins";
+import type { ContextManagement, ToolScope } from "@scrapyard/plugins";
 import type { AgentDefinition, ContextMeasure, ContextMeter } from "@scrapyard/protocol";
 import { ModelError } from "../errors.js";
 import { buildStableMessages } from "../model/openai-agent.js";
@@ -28,6 +28,7 @@ function batches(observations: ToolObservation[], start: number) {
 
 type Options = {
   budget: ContextBudget;
+  management?: ContextManagement;
   measure?: (
     messages: unknown[],
     tools: AgentToolDescriptor[],
@@ -135,9 +136,16 @@ export class RunContext {
     review?.prepare(raw, this.memory);
     const pruneAt = groups.at(-pruneAfter)?.start ?? this.cutoff;
     const normal = raw.map((obs, i) => (i < this.cutoff ? obs : this.view(obs, false)));
-    const observations = normal.map((obs, i) =>
-      i >= this.cutoff && i < pruneAt && canRead ? this.view(raw[i]!, true) : obs,
-    );
+    const management = this.options.management;
+    const observations = normal.map((obs, i) => {
+      if (i < this.cutoff || !canRead) return obs;
+      if (management?.mode === "brief" && policy.profile !== "preserve") {
+        const card = this.memory.card(raw[i]!, management.brief_min_chars);
+        if (card && this.codec.observation(card).length < this.codec.observation(obs).length)
+          return card;
+      }
+      return i < pruneAt ? this.view(raw[i]!, true) : obs;
+    });
     const view = (checkpoint: Record<string, unknown>): KernelTurn => {
       const candidate = { ...turn, observations, artifacts: { ...turn.artifacts, ...checkpoint } };
       const cut = checkpoint.midLoopProjectionCutoff;
