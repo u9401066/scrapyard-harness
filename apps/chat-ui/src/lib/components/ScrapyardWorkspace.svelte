@@ -7,12 +7,18 @@
 	import Close from "~icons/lucide/x";
 	import HistoryIcon from "~icons/lucide/history";
 	import TerminalIcon from "~icons/lucide/square-terminal";
-	import CircleAlert from "~icons/lucide/circle-alert";
+	import MoreTools from "~icons/lucide/ellipsis";
 	import Approve from "~icons/lucide/check";
 	import Return from "~icons/lucide/undo-2";
 	import ScrapyardWorkflow from "./ScrapyardWorkflow.svelte";
 	import FlowIcon from "~icons/lucide/workflow";
-	import { chatLabels, pendingDecisions, workflowState } from "@scrapyard/client/presentation";
+	import {
+		conversationHeading,
+		planEnvelope,
+		chatLabels,
+		pendingDecisions,
+		workflowState,
+	} from "@scrapyard/client/presentation";
 	import { createComposerDrafts, type PendingTurn } from "#lib/stores/composerDrafts";
 	import "@scrapyard/client/presentation.css";
 	import { onMount, tick } from "svelte";
@@ -841,7 +847,7 @@
 	const conversations = $derived(
 		sessions.map((s) => ({
 			id: s.id,
-			title: s.title || s.plan?.objective || s.repoId || "新對話",
+			title: conversationHeading(s.title || s.plan?.objective || s.repoId || "新對話"),
 			pendingDecisions: pendingDecisions(s),
 			archived: !!s.archived,
 			repoId: s.repoId,
@@ -945,7 +951,24 @@
 			disconnect();
 		};
 	});
-	let title = $derived(current?.title || current?.plan?.objective || current?.repoId || "新對話");
+	let title = $derived(
+		conversationHeading(current?.title || current?.plan?.objective || current?.repoId || "新對話")
+	);
+	const pendingPlan = $derived(route?.status === "WAITING_APPROVAL");
+	const planEchoId = $derived.by(() => {
+		if (!route || !pendingPlan) return;
+		const echo = planEnvelope(sid, route.steps);
+		return chatMessages.findLast((m) => m.from === "assistant" && m.content === echo)?.id;
+	});
+	let toolPopup: HTMLDivElement;
+	function closeTools() {
+		toolPopup.hidePopover();
+	}
+	function positionTools(e: MouseEvent) {
+		const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		toolPopup.style.left = Math.max(8, Math.min(window.innerWidth - 212, box.left)) + "px";
+		toolPopup.style.bottom = window.innerHeight - box.top + 6 + "px";
+	}
 	const syncLabel = $derived(
 		live === "online" ? "即時同步中" : live === "connecting" ? "正在連線" : "同步中斷，正在重新連線"
 	);
@@ -997,6 +1020,14 @@
 				}
 			);
 		}
+		if (ready && !working && !sending && !attachmentBusy)
+			items.push({
+				id: "draft",
+				group: "目前對話",
+				label: "跨裝置草稿",
+				icon: DraftIcon,
+				run: () => void action(shareDraft),
+			});
 		if (sid)
 			items.push({
 				id: "side",
@@ -1120,37 +1151,38 @@
 		{:else if !ready}<ChatIcon class="size-4" />一般對話{/if}
 		{#if ready}
 			<button
+				class="project-chip utility"
 				type="button"
-				class="project-chip utility shrink-0"
-				aria-label="儲存庫管理"
-				title="儲存庫管理、環境建置與多庫同步"
-				disabled={working || sending}
-				onclick={() => (manageProjects = true)}
+				aria-label="更多對話工具"
+				title="更多對話工具"
+				popovertarget="composer-tools"
+				onclick={positionTools}><MoreTools /></button
 			>
-				<SettingsIcon /><span class={current?.repoId || repos.length ? "hidden sm:inline" : ""}
-					>儲存庫管理</span
-				>
-			</button>
-			<button
-				class="project-chip utility shrink-0"
-				type="button"
-				aria-label="跨裝置草稿"
-				title="跨裝置草稿"
-				disabled={working || sending || attachmentBusy}
-				onclick={() => action(shareDraft)}
-				><DraftIcon /><span class="hidden lg:inline">草稿</span></button
-			>
-			{#if sid}
+			<div id="composer-tools" class="composer-menu" popover="auto" bind:this={toolPopup}>
 				<button
 					type="button"
-					class="project-chip utility shrink-0"
-					aria-label="側邊提問"
-					title="側邊提問 (/btw)"
-					onclick={() => openSide()}
-					><SideIcon /><span class="hidden lg:inline">側邊提問</span></button
+					disabled={working || sending}
+					onclick={() => {
+						closeTools();
+						manageProjects = true;
+					}}><SettingsIcon />{chatLabels.repositories}</button
 				>
-			{/if}
-		{/if}
+				<button
+					type="button"
+					disabled={working || sending || attachmentBusy}
+					onclick={() => {
+						closeTools();
+						action(shareDraft);
+					}}><DraftIcon />跨裝置草稿</button
+				>
+				{#if sid}<button
+						type="button"
+						onclick={() => {
+							closeTools();
+							openSide();
+						}}><SideIcon />側邊提問</button
+					>{/if}
+			</div>{/if}
 	</div>
 {/snippet}
 {#snippet footer()}
@@ -1162,6 +1194,43 @@
 			).label}</span
 		>{:else}一般對話{/if}
 	<span class="ml-auto hidden sm:inline">Shift + Enter 換行</span>
+{/snippet}
+{#snippet approval()}
+	{#if route && pendingPlan}
+		<section class="plan-card" aria-label={chatLabels.planApproval}>
+			<h2><span></span>{chatLabels.planApproval}</h2>
+			{#if !chatMessages.length}<p>{route.objective || title}</p>{/if}
+			{#snippet stepList()}
+				<ol>
+					{#each route?.steps ?? [] as step, i}<li>
+							<button type="button" onclick={() => jumpToStep(step.id)}
+								><span>{i + 1}</span>{step.title}</button
+							>
+							{#if step.verification}<p>驗證 · {step.verification}</p>{/if}
+						</li>{/each}
+				</ol>
+			{/snippet}
+			{#if route.steps.length > 3}<details>
+					<summary>查看計畫 · {route.steps.length} 項任務</summary>{@render stepList()}
+				</details>
+			{:else}{@render stepList()}{/if}
+			<div class="decide">
+				<button
+					class="approve"
+					disabled={working}
+					onclick={() => action(() => command("approval", { approved: true }))}
+					><Approve />{chatLabels.approvePlan}</button
+				>
+				<button
+					disabled={working}
+					onclick={() => action(() => command("approval", { approved: false }))}
+					><Return />{chatLabels.rejectPlan}</button
+				>
+				{#if tab !== "workflow"}<button class="guide" onclick={() => switchView("workflow")}
+						>在流程圖加指引</button
+					>{/if}
+			</div>
+		</section>{/if}
 {/snippet}
 {#snippet planPreview()}
 	{#if route}
@@ -1375,7 +1444,7 @@
 				{message || chatError}
 			</p>{/if}
 		<div class="deck">
-			{#if route && (route.status === "COMPLETED" || route.status === "FAILED" || route.status === "WAITING_APPROVAL" || workbench?.approvals.length || route.steps.some((step) => step.status === "BLOCKED"))}
+			{#if route && (route.status === "COMPLETED" || route.status === "FAILED" || workbench?.approvals.length || route.steps.some((step) => step.status === "BLOCKED"))}
 				<div class="decisions scrollbar-custom max-h-[28dvh] shrink-0 overflow-auto px-5 md:px-8">
 					{#if route.status === "COMPLETED" || route.status === "FAILED"}<div class="outcome">
 							<b>{route.status === "COMPLETED" ? "任務已完成" : "任務需要處理"}</b> · {route.steps.filter(
@@ -1383,33 +1452,6 @@
 							).length}/{route.steps.length} 個步驟完成
 							{#if route.steps.some((t) => t.status === "BLOCKED")}
 								· {route.steps.filter((t) => t.status === "BLOCKED").length} 個步驟受阻{/if}
-						</div>{/if}
-					{#if route.status === "WAITING_APPROVAL"}<div class="decision plan">
-							<strong><CircleAlert />{chatLabels.planApproval}</strong
-							>{#if tab !== "workflow"}<button onclick={() => switchView("workflow")}
-									>在流程圖加指引</button
-								>{/if}
-							{#if route.steps.length}<details>
-									<summary>查看計畫 · {route.steps.length} 項任務</summary>
-									<ol>
-										{#each route.steps as t}<li>
-												<button class="step-link" onclick={() => jumpToStep(t.id)}>{t.title}</button
-												>{#if t.verification}
-													· {t.verification}{/if}
-											</li>{/each}
-									</ol>
-								</details>{/if}
-							<button
-								class="approve"
-								disabled={working}
-								onclick={() => action(() => command("approval", { approved: true }))}
-								><Approve />{chatLabels.approvePlan}</button
-							>
-							<button
-								disabled={working}
-								onclick={() => action(() => command("approval", { approved: false }))}
-								><Return />{chatLabels.rejectPlan}</button
-							>
 						</div>{/if}
 					{#each workbench?.approvals ?? [] as a (a.id)}<div class="decision">
 							<strong>需要授權 · {a.tool}</strong>
@@ -1453,7 +1495,9 @@
 						tools: composerTools,
 						footer,
 						introduction,
-						planPreview: route?.steps.length ? planPreview : undefined,
+						planEchoId,
+						approval: pendingPlan ? approval : undefined,
+						planPreview: pendingPlan ? approval : route?.steps.length ? planPreview : undefined,
 					}}
 				/>
 			</div>
@@ -1812,12 +1856,10 @@
 		font-weight: 650;
 	}
 	.board h3,
-	.board summary,
-	.decisions summary {
+	.board summary {
 		font-weight: 600;
 	}
-	.board summary,
-	.decisions summary {
+	.board summary {
 		cursor: pointer;
 	}
 	.board details {
@@ -1987,9 +2029,6 @@
 		border-radius: 8px;
 	}
 	@media (min-width: 1080px) {
-		.chat-pane .utility span {
-			display: inline;
-		}
 	}
 	@media (max-width: 400px) {
 		.chat-pane .project-chip {
@@ -2048,8 +2087,6 @@
 	.panel-head,
 	.panel-head > div,
 	.command-trigger,
-	.decision.plan > strong,
-	.decision.plan > button,
 	.plan-line,
 	.plan-preview button {
 		display: flex;
@@ -2082,7 +2119,8 @@
 	.command-trigger :global(svg),
 	.plan-line :global(svg),
 	.plan-preview :global(svg),
-	.decision.plan :global(svg) {
+	.plan-card :global(svg),
+	.composer-menu :global(svg) {
 		width: 16px;
 		height: 16px;
 		flex-shrink: 0;
@@ -2158,43 +2196,116 @@
 		font-size: 14px;
 		overflow-wrap: anywhere;
 	}
-	.decision.plan {
-		display: flex;
-		align-items: center;
-		gap: 7px 10px;
-		flex-wrap: wrap;
-		padding: 11px 13px;
-		border: none;
-		border-radius: 10px;
-		margin-top: 16px;
+	.composer-menu {
+		position: fixed;
+		inset: auto;
+		margin: 0;
+		max-height: 45dvh;
+		overflow: auto;
+		width: min(204px, 95vw);
+		background: var(--sy-canvas);
+		color: inherit;
+		padding: 6px;
+		border: 1px solid var(--sy-border);
+		border-radius: 14px;
+		box-shadow: 0 8px 32px #0002;
 	}
-	.decision.plan strong {
+	.composer-menu button {
+		display: flex;
+		width: 100%;
+		gap: 10px;
+		align-items: center;
+		padding: 10px;
+		border-radius: 9px;
 		font-size: 14px;
 	}
-	.decision.plan strong :global(svg) {
-		color: var(--sy-attention);
+	.composer-menu button:hover,
+	.plan-card li button:hover {
+		background: var(--soft);
 	}
-	.decision.plan details {
-		margin-right: auto;
+	.plan-card {
+		border-radius: 16px;
+		border: 1px solid var(--sy-border);
+		background: color-mix(in srgb, var(--sy-border) 11%, var(--sy-canvas));
+		padding: clamp(14px, 2vw, 22px);
+		margin: 0 auto;
+		width: 100%;
+		overflow-wrap: anywhere;
+	}
+	.plan-card h2,
+	.plan-card button,
+	.decide {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.plan-card h2 {
+		font-size: 16px;
+		font-weight: 650;
+	}
+	.plan-card h2 span {
+		width: 9px;
+		height: 9px;
+		background: var(--sy-attention);
+		border-radius: 100%;
+	}
+	.plan-card li,
+	.plan-card details,
+	.plan-card > p {
+		margin-top: 14px;
+	}
+	.plan-card li button {
+		font-weight: 550;
+		text-align: left;
+		font-size: 15px;
+		align-items: baseline;
+	}
+	.plan-card li span {
+		display: inline-grid;
+		place-items: center;
+		background: var(--soft);
+		border-radius: 7px;
+		min-width: 23px;
+		height: 23px;
+		font-size: 12px;
 		color: var(--sy-muted);
 	}
-	.decision.plan details[open] {
-		flex-basis: 100%;
+	.plan-card li p {
+		font-size: 13px;
+		margin: 5px 0 0 31px;
+		color: var(--sy-muted);
 	}
-	.decision.plan li {
-		margin-block: 5px;
+	.plan-card summary {
+		cursor: pointer;
 	}
-	.decision.plan > button {
+	.decide {
+		margin-top: 18px;
+		flex-wrap: wrap;
+	}
+	.decide button {
 		font-weight: 550;
-		background: var(--sy-canvas);
-		border-color: var(--divider);
-		margin: 0;
-		min-height: 32px;
+		font-size: 14px;
+		border: 1px solid var(--sy-border);
+		border-radius: 10px;
+		padding: 9px 13px;
 	}
-	.decision.plan > button.approve {
+	.decide button:disabled {
+		opacity: 0.5;
+	}
+	.decide .approve {
 		background: var(--sy-accent);
-		border-color: var(--sy-accent);
 		color: var(--sy-canvas);
+		border-color: transparent;
+	}
+	.decide .guide {
+		color: var(--sy-muted);
+		border: 0;
+		margin-left: auto;
+		padding-inline: 0;
+	}
+	.decide button:hover {
+		filter: brightness(0.92);
+		text-decoration: underline;
 	}
 	main .step-link {
 		border: 0;
@@ -2260,9 +2371,6 @@
 		margin-top: 3px;
 	}
 	@container (max-width:615px) {
-		.chat-pane .utility span {
-			display: none;
-		}
 		.chat-pane .project-chip {
 			padding-inline: 6px;
 		}
@@ -2295,17 +2403,8 @@
 		.panel-head {
 			padding: 6px 14px;
 		}
-		.decision.plan {
-			margin-top: 6px;
-			padding: 8px;
-			gap: 6px;
-		}
 		.decisions {
 			padding-inline: 12px;
-		}
-		.decision.plan strong,
-		.decision.plan > button {
-			font-size: 12px;
 		}
 		.plan-preview {
 			padding-inline: 0;
@@ -2314,55 +2413,15 @@
 			font-size: 19px;
 		}
 	}
-	@media (max-width: 767px) {
-		.decision.plan {
-			display: grid;
-			grid-template-columns: minmax(0, 1fr) auto;
-			gap: 7px 10px;
-			align-items: center;
-		}
-		.decision.plan details {
-			grid-column: 1;
-			grid-row: 2;
-		}
-		.decision.plan > button {
-			justify-content: center;
-			padding: 4px 8px;
+	@media (max-width: 540px) {
+		.decide .guide {
 			margin: 0;
 		}
-		.decision.plan > .approve {
-			grid-column: 2;
-			grid-row: 1;
+		.decide button {
+			padding: 8px 10px;
 		}
-		.decision.plan > button:last-child {
-			grid-column: 2;
-			grid-row: 2;
-		}
-		.decision.plan > button:first-of-type:not(.approve) {
-			grid-column: 1/-1;
-			grid-row: 3;
-		}
-		.decision.plan details[open] {
-			grid-column: 1/-1;
-			grid-row: 4;
-		}
-		.decision.plan details[open] ol {
-			padding-left: 12px;
-		}
-		.decision.plan summary {
-			font-size: 12px;
-		}
-	}
-	@media (min-width: 1152px) and (max-width: 1250px) {
-		.split .decision.plan {
-			padding-inline: 10px;
-			gap: 6px;
-		}
-		.split .decision.plan > button {
-			padding-inline: 7px;
-		}
-		.split .decision.plan > button :global(svg) {
-			display: none;
+		.plan-card {
+			margin-top: 4px;
 		}
 	}
 </style>

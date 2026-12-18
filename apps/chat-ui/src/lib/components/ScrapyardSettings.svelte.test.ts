@@ -413,6 +413,7 @@ it("[side.composer] confines /btw to the last valid turn and inserts only on req
 	expect(actions).toMatchObject([{ sourceSeq: 8, content: "這是什麼？", previousTurns: 0 }]);
 	await button("插入主草稿").click();
 	await expect.element(draft).toHaveValue("側問答案");
+	await button("更多對話工具").click();
 	await button("側邊提問").click();
 	await button("關閉側邊對話").click();
 	await expect.element(draft).toHaveValue("側問答案");

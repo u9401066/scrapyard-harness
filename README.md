@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.51.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.51.0) · Web v0.48.0 · [VSIX v0.26.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.51.0/scrapyard-vscode-client-0.26.0.vsix)
+[Harness Server / Client v0.52.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.52.0) · Web v0.49.0 · [VSIX v0.27.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.52.0/scrapyard-vscode-client-0.27.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.52.0 · [在需求旁審閱計畫](docs/workspace-desk.md)**　計畫核准回到對話內，保留真實訊息、分支操作和個別工具授權。
 
 **v0.51.0 · [分開收件匣、專案與儲存庫](docs/workspace-desk.md)**　側欄直達跨庫專案與收件匣，來源管理另有入口。
 

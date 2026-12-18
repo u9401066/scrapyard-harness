@@ -15,6 +15,7 @@ export const clientFlows = [
 	"branches.web",
 	"branches.regenerate",
 	"desk.split",
+	"desk.approval",
 	"desk.mobile",
 	"desk.commands",
 	"desk.jump",

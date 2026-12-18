@@ -26,6 +26,34 @@ export const chatLabels = {
   rejectOnce: "拒絕這次操作",
 } as const;
 
+/** Compact only the title. Original turn content remains available to clients. */
+export function conversationHeading(value: string) {
+  return (
+    value
+      .replace(/^\/plan\s+/u, "")
+      .split(/\r?\n/u, 1)[0]
+      ?.trim() || "新對話"
+  );
+}
+
+/** Collapse the gateway echo only when the current session and every step match. */
+export function planEnvelope(
+  id: string,
+  steps: readonly { title: string; verification: string | null }[],
+) {
+  const lines = [
+    "Session ID: `" + id + "`",
+    ...steps.map((step) => "- " + step.title + "\n  Verify: " + step.verification),
+  ];
+  return (
+    "<details><summary>PlanSpec waiting for approval (Session " +
+    id.slice(0, 8) +
+    ")</summary>\n\n" +
+    lines.join("\n") +
+    "\n\n</details>"
+  );
+}
+
 export function pendingDecisions(session: {
   status: string;
   pendingToolApprovals?: number | undefined;

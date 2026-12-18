@@ -144,6 +144,8 @@
 			tools: import("svelte").Snippet;
 			footer: import("svelte").Snippet;
 			planPreview?: import("svelte").Snippet;
+			approval?: import("svelte").Snippet;
+			planEchoId?: string | undefined;
 			introduction: import("svelte").Snippet<[(prompt: string) => void]>;
 		};
 		messages?: Message[];
@@ -1260,29 +1262,35 @@
 									: null}
 							>
 								{#each turn.messages as message, msgIdx (message.id)}
-									<ChatMessage
-										{loading}
-										{message}
-										turnActions={workspace?.turnActions?.(message)}
-										alternatives={messagesAlternatives.find((a) => a.includes(message.id)) ?? []}
-										isAuthor={!shared && !workspace}
-										readOnly={isReadOnly || !!workspace}
-										slackManaged={!!slackThreadUrl}
-										isLast={turnIdx === turns.length - 1 && msgIdx === turn.messages.length - 1}
-										bind:editMsdgId
-										onretry={(payload) => {
-											// Edit-with-content mounts a fresh turn like a send; a
-											// plain regenerate needs nothing — the reservation
-											// absorbs the old reply's collapse either way.
-											if (payload.content !== undefined) chatScroll.notifySend();
-											onretry?.(payload);
-										}}
-										onshowAlternateMsg={(payload) => {
-											chatScroll.notifyBranchSwitch();
-											onshowAlternateMsg?.(payload);
-										}}
-									/>
+									{#snippet renderTurn()}<ChatMessage
+											{loading}
+											{message}
+											turnActions={workspace?.turnActions?.(message)}
+											alternatives={messagesAlternatives.find((a) => a.includes(message.id)) ?? []}
+											isAuthor={!shared && !workspace}
+											readOnly={isReadOnly || !!workspace}
+											slackManaged={!!slackThreadUrl}
+											isLast={turnIdx === turns.length - 1 && msgIdx === turn.messages.length - 1}
+											bind:editMsdgId
+											onretry={(payload) => {
+												// Edit-with-content mounts a fresh turn like a send; a
+												// plain regenerate needs nothing — the reservation
+												// absorbs the old reply's collapse either way.
+												if (payload.content !== undefined) chatScroll.notifySend();
+												onretry?.(payload);
+											}}
+											onshowAlternateMsg={(payload) => {
+												chatScroll.notifyBranchSwitch();
+												onshowAlternateMsg?.(payload);
+											}}
+										/>{/snippet}
+									{#if workspace?.planEchoId && workspace.planEchoId === message.id}
+										<details class="text-xs text-gray-500 dark:text-gray-400">
+											<summary class="cursor-pointer">原始規劃訊息</summary>{@render renderTurn()}
+										</details>
+									{:else}{@render renderTurn()}{/if}
 								{/each}
+								{#if turnIdx === turns.length - 1 && workspace?.approval}{@render workspace.approval()}{/if}
 								{#if turnIdx === turns.length - 1 && showPendingPlaceholder}
 									<ChatMessage
 										loading={true}

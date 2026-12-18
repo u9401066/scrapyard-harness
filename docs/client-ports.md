@@ -192,3 +192,5 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 | 0.50 | 依驗收搜尋工作，從對話返回所屬工作，區分步驟完成及封存 | `work.order`、`hub.archived`、`hub.archive` | 已封存的待決事項仍可見                     |
 
 - v0.51.0 側欄直達跨庫專案與收件匣，來源管理另有入口。 [操作與限制](workspace-desk.md)。
+
+- v0.52.0 計畫核准回到對話內，保留真實訊息、分支操作和個別工具授權。 [操作與限制](workspace-desk.md)。

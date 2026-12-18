@@ -69,3 +69,4 @@ Scrapyard 0.48 modifies ScrapyardWorkBoard and its tests. Adds WorkGitHub, exten
 Scrapyard 0.49 modifies ScrapyardWorkBoard and its tests. Adds WorkAgent and corrects WorkGitHub type checking.
 Scrapyard 0.50 modifies ScrapyardWorkBoard and its tests. Updates ScrapyardTaskCenter and browser flow coverage.
 Scrapyard 0.51 updates the workspace interface and browser regressions. Modified NavMenu, ScrapyardWorkspace, ScrapyardTaskCenter, ScrapyardWorkBoard, ScrapyardProjects, ScrapyardTaskForm and related tests for workspace navigation.
+Scrapyard 0.52 updates the workspace interface and browser regressions. Modified HF ChatWindow and the ScrapyardWorkspace adapter and browser tests. Preserve original gateway output and upstream message actions.

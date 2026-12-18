@@ -140,6 +140,7 @@ it("[projects.manage] confirms a group fetch, retries only failed repos and open
 	const requests = workspace();
 	const draft = page.getByPlaceholder("輸入訊息…");
 	await draft.fill("保留工作");
+	await button("更多對話工具").click();
 	await button("儲存庫管理").click();
 	await page.getByLabelText("選取 web").click();
 	await page.getByLabelText("開工版本").selectOptions("upstream");
@@ -180,6 +181,7 @@ it("[projects.manage] confirms a group fetch, retries only failed repos and open
 it("[projects.setup] shows safe bootstrap instructions even before the first repository exists", async () => {
 	await page.viewport(360, 740);
 	const requests = workspace(true);
+	await button("更多對話工具").click();
 	await button("儲存庫管理").click();
 	await button("GitHub").click();
 	const name = page.getByPlaceholder("owner/repository");
@@ -201,6 +203,7 @@ it("[projects.setup] shows safe bootstrap instructions even before the first rep
 it("[projects.plan] appends detected setup to an editable draft without executing code", async () => {
 	const requests = workspace();
 	await page.getByPlaceholder("輸入訊息…").fill("先讀 README");
+	await button("更多對話工具").click();
 	await button("儲存庫管理").click();
 	await button("api 建置設定").click();
 	await page.getByText("專案設定 · scrapyard.manifest.yaml").click();
@@ -221,6 +224,7 @@ it("[projects.plan] appends detected setup to an editable draft without executin
 
 it("[environment.save] freezes a group and blocks opening a changed base until the user reviews it", async () => {
 	const requests = workspace();
+	await button("更多對話工具").click();
 	await button("儲存庫管理").click();
 	await page.getByLabelText("選取 web").click();
 	await button("儲存群組").click();
@@ -245,6 +249,7 @@ it("[environment.save] freezes a group and blocks opening a changed base until t
 it("[environment.verify] confirms the exact version and requires separate consent for missing packages", async () => {
 	await page.viewport(360, 710);
 	const requests = workspace();
+	await button("更多對話工具").click();
 	await button("儲存庫管理").click();
 	await button("api 建置設定").click();
 	await button("驗證此版本").click();
@@ -277,6 +282,7 @@ it("[environment.verify] confirms the exact version and requires separate consen
 it("[sources.add] creates a demo, then filters local files before any upload", async () => {
 	await page.viewport(360, 740);
 	const requests = workspace();
+	await button("更多對話工具").click();
 	await button("儲存庫管理").click();
 	await button("新增儲存庫").click();
 	await button("建立測試專案").click();
@@ -313,6 +319,7 @@ it("[sources.add] creates a demo, then filters local files before any upload", a
 });
 it("[sources.github] imports a selected private repository and reviews a public snapshot separately", async () => {
 	const requests = workspace();
+	await button("更多對話工具").click();
 	await button("儲存庫管理").click();
 	await button("新增儲存庫").click();
 	await button("GitHub").click();

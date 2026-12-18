@@ -156,3 +156,68 @@ it("[chat.retry] starts the first Harness session in the upstream composer and r
 	expect(turns[1]).toEqual(turns[0]);
 	expect(turns[0].messageId).toBeTruthy();
 });
+
+it("[desk.approval] shows the actual request and a single in-flow decision, with the original gateway message on demand", async () => {
+	const size = [innerWidth, innerHeight] as const;
+	await page.viewport(390, 844);
+	try {
+		const decisions: unknown[] = [];
+		const raw =
+			"<details><summary>PlanSpec waiting for approval (Session test)</summary>\n\nSession ID: `test`\n- 更新規則\n  Verify: npm test\n\n</details>";
+		vi.stubGlobal(
+			"EventSource",
+			class {
+				close = vi.fn();
+			},
+		);
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input).split("/workspaces/api/")[1]!;
+			if (path === "sessions?approvals=counts")
+				return Response.json([
+					{ id: "test", repoId: "api", title: "/plan 修正逾時\n驗收說明", updatedAt: Date.now() },
+				]);
+			if (path === "models") return Response.json({ data: [] });
+			if (path.endsWith("/task-route"))
+				return Response.json({
+					status: "WAITING_APPROVAL",
+					workflowMode: "PLAN",
+					steps: [{ id: "fix", title: "更新規則", verification: "npm test", status: "PENDING" }],
+					agentRuns: [],
+				});
+			if (path.endsWith("/checkpoints")) return Response.json([]);
+			if (path.endsWith("/workbench"))
+				return Response.json({ approvals: [], controls: { paused: false } });
+			if (path.endsWith("/approval")) {
+				decisions.push(JSON.parse(String(init?.body)));
+				return Response.json({});
+			}
+			if (path.includes("/messages"))
+				return Response.json({
+					messages: path.includes("?")
+						? []
+						: [
+								{ seq: 1, payload: { role: "user", content: "/plan 修正逾時" } },
+								{ seq: 2, payload: { role: "assistant", content: raw } },
+							],
+					more: false,
+				});
+			throw Error(path);
+		});
+		render(WorkspaceHost);
+		const log = page.getByLabelText("專案對話紀錄");
+		await expect.element(log.getByText("/plan 修正逾時")).toBeVisible();
+		await expect.element(log.getByText("驗證 · npm test")).toBeVisible();
+		const original = log.getByText("原始規劃訊息");
+		await expect.element(original).toBeVisible();
+		expect(original.element().closest("details")?.open).toBe(false);
+		const composer = page.getByPlaceholder("輸入開發需求或接續指令…");
+		await composer.fill("保留意見");
+		await expect.element(log.getByRole("button", { name: "核准計畫" })).toBeVisible();
+		expect(decisions).toEqual([]);
+		await log.getByRole("button", { name: "退回計畫" }).click();
+		await vi.waitFor(() => expect(decisions).toEqual([{ approved: false }]));
+		await expect.element(composer).toHaveValue("保留意見");
+	} finally {
+		await page.viewport(...size);
+	}
+});

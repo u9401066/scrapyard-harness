@@ -31,7 +31,7 @@ const webRules: [RegExp, string][] = [
   [/WorkspaceCommands/, "desk.commands desk.jump desk.mobile"],
   [
     /ScrapyardWorkflow|planned-guidance|src\/http\/workflow|protocol\/src\/workflow/,
-    "desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review",
+    "desk.split desk.approval desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review",
   ],
   [
     /ScrapyardRecipes|(?:protocol\/src|server\/src\/http)\/(?:recipes|integration-guard)/,
@@ -55,7 +55,7 @@ const webRules: [RegExp, string][] = [
   [/BranchConversation|ChatIme/, "branches.web branches.regenerate chat.ime"],
   [
     /ScrapyardSettings|IntegrationList|server\/src\/http\/integrations/,
-    "desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale assembly.graph assembly.compare lab.compare settings.plugins settings.integrations settings.roles settings.appearance side.composer side.empty",
+    "desk.split desk.approval desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale assembly.graph assembly.compare lab.compare settings.plugins settings.integrations settings.roles settings.appearance side.composer side.empty",
   ],
   [
     /ScrapyardAppearance|AppearanceHost|switchTheme|messageSize|ChatMessage/,
@@ -64,7 +64,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardSideChat|server\/src\/http\/side-chat/, "side.web side.composer side.empty"],
   [
     /workspaces\/api\//,
-    "sources.add sources.github desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale context.web context.tree context.inherit settings.plugins settings.integrations side.web side.composer side.empty attachments.delivery drafts.web",
+    "sources.add sources.github desk.split desk.approval desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale context.web context.tree context.inherit settings.plugins settings.integrations side.web side.composer side.empty attachments.delivery drafts.web",
   ],
   [
     /ScrapyardLinks|routes\/workspaces\/pair|routes\/\+layout.server|lib\/server\/scrapyard/,
@@ -82,7 +82,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale assembly.graph assembly.compare lab.compare context.web context.tree context.inherit attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore sources.add sources.github projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
+    "desk.split desk.approval desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale assembly.graph assembly.compare lab.compare context.web context.tree context.inherit attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore sources.add sources.github projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
   ],
   [
     /Nav(Menu|ConversationItem)|MobileNav|OrganizeConversation|ConvSidebar/,
@@ -90,7 +90,7 @@ const webRules: [RegExp, string][] = [
   ],
   [
     /composerDrafts|ChatInput|ChatWindow/,
-    "desk.split desk.jump desk.reuse attachments.delivery attachments.paste branches.web branches.regenerate chat.ime chat.drafts chat.delivery chat.retry chat.live side.composer side.empty side.web",
+    "desk.split desk.approval desk.jump desk.reuse attachments.delivery attachments.paste branches.web branches.regenerate chat.ime chat.drafts chat.delivery chat.retry chat.live side.composer side.empty side.web",
   ],
   [/workspace-updates/, "catalog.pending chat.drafts mobile.shortcuts board.retry hub.web"],
   [
@@ -108,7 +108,7 @@ const webRules: [RegExp, string][] = [
   [/orca-mobile\//, "mobile.shortcuts"],
   [
     /client\/src\/presentation\.ts/,
-    "desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale chat.code chat.live",
+    "desk.split desk.approval desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale chat.code chat.live",
   ],
   [/presentation\.|CodeBlock|Markdown/, "chat.code chat.live"],
 ];
