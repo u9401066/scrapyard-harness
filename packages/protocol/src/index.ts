@@ -65,6 +65,7 @@ export const eventTypeSchema = z.enum([
   "GOAL_REVISED",
   "GOAL_REVISION_PROPOSED",
   "GOAL_VERIFIED",
+  "GOAL_VERIFICATION_BLOCKED",
   "GOAL_SUPERSEDED",
   "GOAL_OPTIONS_PROPOSED",
   "GOAL_OPTIONS_APPLIED",
@@ -747,6 +748,7 @@ export const rpcMethodSchema = z.enum([
   "session.chat",
   "session.catalog",
   "workspace.tasks",
+  "plugins.inspect",
   "session.sideChat.get",
   "session.sideChat.ask",
   "web.pair.approve",
@@ -772,6 +774,47 @@ export const pluginDiagnosticSchema = z
     message: z.string(),
   })
   .strict();
+
+// Public capabilities only. Do not return filesystem locations, prompts, or tool payloads.
+export const pluginInspectionRequestSchema = z
+  .object({ objective: z.string().max(2000).optional() })
+  .strict();
+export const pluginInspectionSchema = z
+  .object({
+    plugins: z.array(
+      z.object({
+        name: z.string(),
+        version: z.string().nullable(),
+        skills: z.number().int().nonnegative(),
+        mcp: z.number().int().nonnegative(),
+      }),
+    ),
+    tools: z.array(
+      z.object({
+        name: z.string(),
+        owners: z.array(z.string()),
+        registered: z.boolean(),
+        group: toolGroupSchema.nullable(),
+        readOnly: z.boolean().nullable(),
+      }),
+    ),
+    agents: z.array(
+      z.object({
+        name: z.string(),
+        role: agentRoleSchema,
+        eligible: z.array(z.string()),
+        selected: z.array(z.string()),
+        blocked: z.array(
+          z.object({ name: z.string(), reason: z.enum(["group", "role", "missing"]) }),
+        ),
+      }),
+    ),
+    issues: z.array(
+      z.object({ code: z.string(), target: z.string(), owner: z.string().nullable() }),
+    ),
+  })
+  .strict();
+export type PluginInspection = z.infer<typeof pluginInspectionSchema>;
 
 export const installedPluginSchema = z
   .object({

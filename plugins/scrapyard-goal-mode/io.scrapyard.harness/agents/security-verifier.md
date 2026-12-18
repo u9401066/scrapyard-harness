@@ -12,7 +12,6 @@ toolNames:
   - git.show
   - filesystem.read_file
   - code_search.search
-  - code_hygiene
   - goals.inspect
   - skills.activate
 modelRoute: verifier

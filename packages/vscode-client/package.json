@@ -2,7 +2,7 @@
   "name": "@scrapyard/vscode-client",
   "displayName": "Scrapyard Harness",
   "description": "Native VS Code node for scrapyard-harness sessions",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "private": true,
   "license": "Apache-2.0",
   "publisher": "scrapyard",
@@ -15,6 +15,7 @@
   "activationEvents": [
     "onCommand:scrapyard.attachSession",
     "onCommand:scrapyard.taskCenter",
+    "onCommand:scrapyard.inspectPlugins",
     "onCommand:scrapyard.openSideChat",
     "onCommand:scrapyard.createSession",
     "onCommand:scrapyard.planSession",
@@ -51,6 +52,10 @@
       {
         "command": "scrapyard.askSideChat",
         "title": "在側邊對話中提問 (Ask in Side Chat)"
+      },
+      {
+        "command": "scrapyard.inspectPlugins",
+        "title": "Scrapyard: Inspect Agent Plugins (檢查外掛與工具權限)"
       },
       {
         "command": "scrapyard.taskCenter",

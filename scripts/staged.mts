@@ -153,6 +153,29 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     )
   )
     tests.add("packages/server/tests/task-center.test.ts");
+  if (
+    allPorts ||
+    paths.some((path) =>
+      /^(?:plugins\/|packages\/plugins\/src\/|packages\/server\/src\/(?:plugins\/|agents\/(?:definitions|tool-router)|goals\/service|mcp\/hub|services|http\/(?:app|rpc))|packages\/protocol\/src\/index)/.test(
+        path,
+      ),
+    )
+  )
+    tests.add("packages/server/tests/plugin-capabilities.test.ts");
+  if (
+    paths.some((path) =>
+      /^(?:plugins\/scrapyard-goal-mode\/|packages\/server\/src\/goals\/service\.ts)/.test(path),
+    )
+  )
+    tests.add("packages/server/tests/v07-living-goals-and-acp.test.ts");
+  if (
+    paths.some((path) =>
+      /^(?:plugins\/scrapyard-core\/|packages\/server\/src\/(?:mcp\/hub|plugins\/core-plugins)\.ts)/.test(
+        path,
+      ),
+    )
+  )
+    tests.add("packages/server/tests/mcp-hub.test.ts");
   if (allPorts) {
     tests.add(ideBrowserTest);
     tests.add(sideChatTest);

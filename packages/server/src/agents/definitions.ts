@@ -9,7 +9,7 @@ const DEFAULT_DEFINITIONS: AgentDefinition[] = [
     role: "explorer",
     description:
       "Read-only OpenCode-style reconnaissance: map dependencies, risks, and verification surfaces.",
-    toolGroups: ["filesystem", "git", "search", "lsp"],
+    toolGroups: ["filesystem", "git", "search", "lsp", "mcp"],
     toolNames: [
       "code_search.repo_map",
       "code_search.search",

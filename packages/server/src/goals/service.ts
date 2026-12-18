@@ -620,6 +620,29 @@ export class LivingGoalService {
       return [];
     }
 
+    // Resolve the entire batch before taking a checkpoint or starting any model.
+    const projectDefinitions = await this.definitions.loadProjectDefinitions(session.worktreePath);
+    const available = new Map(this.definitions.list(projectDefinitions).map((d) => [d.name, d]));
+    const parentRunId = this.store.getOrchestratorRunId(sessionId);
+    const dispatch = candidates.map((goal) => {
+      const definition = available.get(goal.verifierAgent);
+      if (!definition || definition.role !== "verifier") {
+        const reason = definition ? "wrong-role" : "missing-definition";
+        this.store.appendEvent(sessionId, parentRunId, "GOAL_VERIFICATION_BLOCKED", {
+          goalId: goal.id,
+          verifierAgent: goal.verifierAgent,
+          reason,
+        });
+        throw new WorkflowConflictError(
+          "無法驗證子目標，請指定已安裝且角色為 verifier 的驗證員。" +
+            goal.verifierAgent +
+            " (" +
+            reason +
+            ")",
+        );
+      }
+      return { goal, definition };
+    });
     const baseSha = await this.backend.headSha(session.repoPath);
     const checkpoint = await this.backend.createCheckpoint(
       session.worktreePath,
@@ -637,11 +660,8 @@ export class LivingGoalService {
     const structuralDiff = this.structuralDiff
       ? await this.structuralDiff.compareWorktree(session.worktreePath, baseSha, checkpoint.sha)
       : null;
-    const projectDefinitions = await this.definitions.loadProjectDefinitions(session.worktreePath);
-    const parentRunId = this.store.getOrchestratorRunId(sessionId);
-
     return Promise.all(
-      candidates.map((goal) =>
+      dispatch.map(({ goal, definition }) =>
         this.verifySingleSubGoal(
           session.id,
           session.worktreePath,
@@ -649,7 +669,7 @@ export class LivingGoalService {
           goal,
           diffStat,
           structuralDiff,
-          projectDefinitions,
+          definition,
           signal,
         ),
       ),
@@ -663,15 +683,9 @@ export class LivingGoalService {
     goal: SubGoal,
     diffStat: string,
     structuralDiff: unknown,
-    projectDefinitions: readonly AgentDefinition[],
+    definition: AgentDefinition,
     signal?: AbortSignal,
   ): Promise<SubGoalVerificationResult> {
-    let definition: AgentDefinition;
-    try {
-      definition = this.definitions.get(goal.verifierAgent, projectDefinitions);
-    } catch {
-      definition = this.definitions.forRole("verifier", projectDefinitions);
-    }
     const runId = this.store.createAgentRun({
       sessionId,
       role: "verifier",

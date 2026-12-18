@@ -229,6 +229,7 @@ export class AgentPluginLoadError extends Error {
 export class AgentPluginRegistry {
   private readonly plugins = new Map<string, LoadedAgentPlugin>();
   private readonly skillOwners = new Map<string, string>();
+  private readonly runtimeDiagnostics: AgentPluginDiagnostic[] = [];
   private readonly loadFailures: {
     path: string;
     diagnostics: AgentPluginDiagnostic[];
@@ -344,10 +345,15 @@ export class AgentPluginRegistry {
     return [
       ...this.list().flatMap((plugin) => plugin.diagnostics),
       ...this.loadFailures.flatMap((failure) => failure.diagnostics),
+      ...this.runtimeDiagnostics,
     ];
   }
 
-  addDiagnostic(pluginName: string, diagnostic: AgentPluginDiagnostic): void {
+  addDiagnostic(pluginName: string | undefined, diagnostic: AgentPluginDiagnostic): void {
+    if (pluginName === undefined) {
+      this.runtimeDiagnostics.push(diagnostic);
+      return;
+    }
     const plugin = this.plugins.get(pluginName);
     if (!plugin) {
       throw new Error(`plugin ${JSON.stringify(pluginName)} is not loaded`);

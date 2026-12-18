@@ -27,6 +27,7 @@ import {
   type PlanSpec,
   type PromptCatalogEntry,
   planSpecSchema,
+  pluginInspectionSchema,
   promptCatalogEntrySchema,
   type QueuedPrompt,
   queuedPromptSchema,
@@ -420,6 +421,10 @@ export class ScrapyardRpcClient {
 
   registerMethod(method: string, handler: RpcMethodHandler): void {
     this.methods.set(method, handler);
+  }
+
+  async inspectPlugins(objective: string) {
+    return pluginInspectionSchema.parse(await this.call("plugins.inspect", { objective }));
   }
 
   async taskCenter() {

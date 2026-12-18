@@ -53,7 +53,14 @@
       "implementation": "scrapyard.lsp.call"
     },
     {
+      "name": "mcp.search_tools",
+      "group": "mcp",
+      "readOnly": true,
+      "implementation": "scrapyard.mcp.search_tools"
+    },
+    {
       "name": "mcp.call",
+      "roles": ["coder", "custom"],
       "group": "mcp",
       "readOnly": false,
       "implementation": "scrapyard.mcp.call"

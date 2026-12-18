@@ -32,6 +32,7 @@ import { OpenAICompatibleAgentModel } from "./model/openai-agent.js";
 import { RoutedAgentModel } from "./model/router.js";
 import type { AgentModel, PlanningModel } from "./model/types.js";
 import { type AgentMessageCodec, loadAgentMessages } from "./plugins/agent-messages.js";
+import { inspectPlugins } from "./plugins/capabilities.js";
 import { registerCodeHygienePlugin } from "./plugins/code-hygiene.js";
 import { registerCodeMutationPlugin } from "./plugins/code-mutate.js";
 import { CapabilityRouter, registerCorePlugins } from "./plugins/core-plugins.js";
@@ -62,6 +63,7 @@ export type Services = {
   agentDefinitions: AgentDefinitionRegistry;
   pluginBus: PluginBus;
   agentPlugins: AgentPluginRegistry;
+  inspectPlugins: (objective?: string) => ReturnType<typeof inspectPlugins>;
   messageCodec: AgentMessageCodec;
   capabilityRouter: CapabilityRouter;
   multiAgent: MultiAgentScheduler;
@@ -290,10 +292,25 @@ export function createServices(
   if (codeMutation) {
     registerCodeMutationPlugin(pluginBus, codeMutation);
   }
-  validateClientExtensions(agentPlugins, pluginBus);
   const hasMcpServers =
     agentPlugins.list().some((plugin) => plugin.mcpServers.length > 0) ||
     (settings.mcpServersJson.trim() !== "" && settings.mcpServersJson.trim() !== "[]");
+  const inspect = (objective?: string) =>
+    inspectPlugins(
+      agentPlugins,
+      pluginBus,
+      agentDefinitions,
+      { githubEnabled: settings.githubEnabled, hasMcpServers },
+      objective,
+    );
+  for (const issue of inspect().issues) {
+    agentPlugins.addDiagnostic(issue.owner ?? undefined, {
+      severity: issue.owner ? "error" : "warning",
+      component: "extension",
+      code: issue.code,
+      message: issue.code + " " + issue.target,
+    });
+  }
   const multiAgent = new MultiAgentScheduler(
     store,
     backend,
@@ -332,6 +349,7 @@ export function createServices(
     pluginBus,
     capabilityRouter,
     agentPlugins,
+    inspectPlugins: inspect,
     messageCodec,
     multiAgent,
     metaHarness,
@@ -354,36 +372,4 @@ export function createServices(
     gitWorkflow,
     github,
   };
-}
-
-function validateClientExtensions(plugins: AgentPluginRegistry, bus: PluginBus): void {
-  const available = new Map(bus.list().map((tool) => [tool.name, tool] as const));
-  for (const plugin of plugins.list()) {
-    for (const declared of plugin.harnessExtension?.tools ?? []) {
-      const runtime = available.get(declared.name);
-      if (!runtime) {
-        plugins.addDiagnostic(plugin.manifest.name, {
-          severity: "error",
-          component: "extension",
-          code: "missing-runtime-tool",
-          ...(plugin.harnessExtension?.root ? { path: plugin.harnessExtension.root } : {}),
-          message: `declared tool ${declared.name} has no registered DSH implementation`,
-        });
-        continue;
-      }
-      if (
-        runtime.group !== declared.group ||
-        runtime.readOnly !== declared.readOnly ||
-        runtime.implementation !== declared.implementation
-      ) {
-        plugins.addDiagnostic(plugin.manifest.name, {
-          severity: "error",
-          component: "extension",
-          code: "runtime-tool-mismatch",
-          ...(plugin.harnessExtension?.root ? { path: plugin.harnessExtension.root } : {}),
-          message: `declared tool ${declared.name} differs from its DSH runtime contract`,
-        });
-      }
-    }
-  }
 }

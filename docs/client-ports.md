@@ -16,6 +16,10 @@
 | [Orca 行內審查](https://orca.dev/docs/review/annotate-ai-diff)                                                                                                    | 同一份差異可選連續多行，切換檔案後回到草稿。可勾選同一 checkpoint 中不同檔案的評論，一次傳給目前對話的 agent | `review.ranges`、`review.batch`                      |
 | Harness 指示長度與失敗處理                                                                                                                                        | 顯示超過上限的字元數，阻擋送出。失敗時保留選取。其他人新加的評論須另行勾選                                   | `review.limit`、`review.batch`                       |
 
+## 在編輯器檢查外掛
+
+VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect` 取得伺服器角色與一般任務路由。以 `plugins.ide` 測試取消、角色權限與不建立對話。以 `plugins.audit`、`plugins.verify`、`plugins.scope` 和 `mcp.filtered` 驗證宣告比對、整批拒絕、搜尋和執行權限。參見[外掛審查](agent-plugin-audit.md)。
+
 ## 首次連線
 
 [配對前的安裝流程](connect.md) 由 `connect.web` 驗證下載位置、來源、一般版與 Insiders 的連結和複製網址。`connect.link` 拒絕夾帶權杖或其他參數的連結，使用者取消確認時保留原設定。`connect.tls` 以臨時憑證和實際 WSS 檢查指紋確認、授權與重新連線。`connect.ide` 確認共用入口開啟正確的 Web 網址。

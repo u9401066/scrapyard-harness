@@ -19,6 +19,8 @@ const host = vi.hoisted(() => ({
   registerTree: vi.fn(),
   quickPick: vi.fn(),
   info: vi.fn(),
+  input: vi.fn(),
+  report: vi.fn(),
 }));
 vi.mock("vscode", () => {
   const disposable = () => ({ dispose() {} });
@@ -41,7 +43,13 @@ vi.mock("vscode", () => {
       showQuickPick: host.quickPick,
       showInformationMessage: host.info,
       registerUriHandler: disposable,
-      createOutputChannel: () => ({ ...disposable(), appendLine: vi.fn() }),
+      showInputBox: host.input,
+      createOutputChannel: () => ({
+        ...disposable(),
+        appendLine: vi.fn(),
+        replace: host.report,
+        show: vi.fn(),
+      }),
       createStatusBarItem: () => ({ ...disposable(), show: vi.fn() }),
       registerTreeDataProvider: host.registerTree,
       registerWebviewViewProvider: host.registerView,
@@ -318,5 +326,39 @@ it("[hub.ide] opens the same pending conversation from the task center without a
     deactivate();
     await app.close();
     await fixture.cleanup();
+  }
+});
+
+it("[plugins.ide] previews routed tools over WebSocket without creating a session or returning the objective", async () => {
+  const f = await fixtureWorkspace(),
+    app = createApp(f.settings, new FakePlanningModel());
+  const subscriptions: { dispose(): void }[] = [];
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update: vi.fn() },
+    } as unknown as ExtensionContext);
+    const inspect = host.commands.get("scrapyard.inspectPlugins")!;
+    host.input.mockResolvedValueOnce(undefined);
+    await inspect();
+    expect(host.report).not.toHaveBeenCalled();
+    host.input.mockResolvedValueOnce("使用 MCP 查詢 fixture-only");
+    await inspect();
+    const text = host.report.mock.calls.at(-1)?.[0];
+    expect(text).toContain("0 項契約問題");
+    expect(text).toContain("scrapyard-toon");
+    expect(text).not.toContain("fixture-only");
+    const explorer = text.split("[explorer]")[1].split("[coder]")[0];
+    expect(explorer).toContain("mcp.search_tools");
+    expect(explorer).not.toContain("mcp.call");
+    expect(app.services.engine.listSessions()).toHaveLength(0);
+  } finally {
+    for (const s of subscriptions) s?.dispose();
+    deactivate();
+    await app.close();
+    await f.cleanup();
   }
 });

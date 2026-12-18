@@ -246,6 +246,7 @@ references:
       - path containment and client conformance
     current_adaptation:
       - packages/plugins/src/agent-plugin.ts
+      - packages/server/src/plugins/capabilities.ts
       - plugins/
     adaptation_decision: normative-interface-reference
     source_policy: public-reference-only-no-copy
@@ -259,6 +260,10 @@ references:
         upstream: 1.0.0 可攜套件探索與路徑限制
         retained: 分別載入技能和 MCP，拒絕越界 manifest
         tests: [plugin.discovery, plugin.containment]
+      plugin.inspection:
+        upstream: 外掛宣告和客戶端專屬擴充各自描述可用的元件
+        retained: Scrapyard 雙向盤點 DSH 註冊與角色，從 IDE 預覽工具路由，子目標拒絕缺少或角色錯誤的驗證員
+        tests: [plugins.audit, plugins.verify, plugins.ide]
     gaps:
       plugin.version:
         difference: 執行目標固定 1.0.0，尚未宣告相容 1.1.0
@@ -346,10 +351,18 @@ references:
         upstream: stdio 與 Streamable HTTP 客戶端及工具註冊
         retained: 載入 stdio 外掛、提供 HTTP 工具並經 DSH 呼叫指定工具
         tests: [mcp.stdio, mcp.http, mcp.scope]
+      mcp.discovery:
+        upstream: 透過工具目錄探索可呼叫的工具
+        retained: Explorer 僅可檢索。配置工具允許清單時只索引已授權項目，呼叫時再驗證
+        tests: [plugins.scope, mcp.filtered]
     gaps:
       mcp.roles:
         difference: SDK 連線可用不保證每個角色的路由都能選到工具
         acceptance: 依角色測試可呼叫與拒絕案例，核對路由後的實際工具清單
+        closed_by: mcp.discovery
+      mcp.refresh:
+        difference: 伺服器執行期間變更工具清單時，連線快取和新目錄可能不同步
+        acceptance: 在同一連線新增和撤回工具，重查、呼叫與拒絕結果必須一致
 
   - name: difftastic
     repository: https://github.com/Wilfred/difftastic

@@ -23,11 +23,28 @@ test("staged server and plugin files select deduplicated, bounded checks", () =>
   ]);
   assert.deepEqual(plan.tests, [
     ...smokeTests,
+    "packages/server/tests/plugin-capabilities.test.ts",
     "packages/server/tests/mcp-hub.test.ts",
     "packages/plugins/tests/agent-plugin.test.ts",
   ]);
   assert.deepEqual(plan.plugins, ["plugins/scrapyard-core"]);
   assert.deepEqual(plan.flows, []);
+});
+
+test("plugin declarations, role routing, registration and dispatch select capability evidence", () => {
+  for (const path of [
+    "plugins/scrapyard-goal-mode/io.scrapyard.harness/agents/security-verifier.md",
+    "plugins/scrapyard-core/io.scrapyard.harness/extension.json",
+    "packages/plugins/src/index.ts",
+    "packages/server/src/services.ts",
+    "packages/server/src/agents/tool-router.ts",
+    "packages/server/src/goals/service.ts",
+    "releases/v0.17.0.md",
+  ])
+    assert.ok(
+      selectChecks([path]).tests.includes("packages/server/tests/plugin-capabilities.test.ts"),
+      path,
+    );
 });
 
 test("standalone smoke runs without staged files and code changes cannot drop the baseline", () => {

@@ -45,6 +45,7 @@ import {
   nodeExecRequestSchema,
   planSpecSchema,
   pluginDiagnosticSchema,
+  pluginInspectionSchema,
   promptCatalogEntrySchema,
   proposeGoalOptionsInputSchema,
   queuedPromptSchema,
@@ -667,6 +668,12 @@ export function createApp(
           })) ?? [],
         diagnostics: plugin.diagnostics,
       })),
+  );
+
+  app.get(
+    "/v1/plugins/capabilities",
+    { schema: { response: { 200: pluginInspectionSchema } } },
+    async () => services.inspectPlugins(),
   );
 
   app.get(

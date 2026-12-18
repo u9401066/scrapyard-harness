@@ -14,6 +14,7 @@ import {
   type JsonRpcResponse,
   jsonRpcRequestSchema,
   jsonRpcResponseSchema,
+  pluginInspectionRequestSchema,
   reviseGoalsRequestSchema,
   sessionMessageRequestSchema,
   sessionParamsSchema,
@@ -257,6 +258,8 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       return { approved: true };
     }
     if (method === "workspace.tasks") return taskCenter(this.services);
+    if (method === "plugins.inspect")
+      return this.services.inspectPlugins(pluginInspectionRequestSchema.parse(params).objective);
     if (method === "session.catalog") {
       if (!state.unsubscribers.has("catalog")) {
         state.unsubscribers.set(

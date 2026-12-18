@@ -1,5 +1,60 @@
 # Agent Plugin 設計盤點與修補計畫
 
+## v0.17.0 外掛與角色檢查
+
+在 VS Code 0.13.0 執行 **Scrapyard: Inspect Agent Plugins**。輸入「用 MCP 搜尋工具」或直接按 Enter。輸出面板會列出安裝版本、Skills、MCP 宣告數、工具擁有者、可用與選中的工具，以及遭角色或群組擋下的項目。範例文字會傳給目前連線的 Harness，預覽不呼叫模型、不執行工具，也不儲存為對話。伺服器管理員可在受保護的 API 查詢 `GET /v1/plugins/capabilities`，檢查空白任務的預設路由。
+
+| 驗收       | v0.16.0 實測                                                                    | v0.17.0 目標與回歸                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 宣告與註冊 | 35 個宣告、36 個實作，沒有診斷                                                  | 36 對 36。檢查重複、漏登、角色、群組、唯讀性與實作識別碼。見 `plugins.audit`                                                         |
+| Explorer   | 21 個名稱，20 個通過權限，MCP 搜尋被擋                                          | 21 個均通過角色篩選。可選到搜尋，`mcp.call` 仍被拒絕。見 `plugins.scope`、`plugins.ide`                                              |
+| 安全驗證員 | 宣告 7 個，實際 6 個                                                            | 保留 6 個唯讀工具。移除無效的 `code_hygiene` 宣告，沒有授予 shell。見 `plugins.scope`                                                |
+| 驗證員解析 | 不存在的名稱會改用一般驗證員，從 6 個工具變成 19 個。填 Explorer 時也能進入派工 | 在整批開始前核對角色，錯誤回 409，寫入 `GOAL_VERIFICATION_BLOCKED`。不建 checkpoint，不派工，不變更目標完成狀態。見 `plugins.verify` |
+| MCP 清單   | 暫存服務列出 8 個工具，只允許 1 個，搜尋可見其餘工具                            | 只索引允許的 1 個。直接呼叫未授權工具仍被拒絕。見 `mcp.filtered`                                                                     |
+
+工具清單是一般任務的確定性預覽。角色可用表示通過名稱、角色與群組檢查。選中表示此工作敘述觸發路由。真正執行時還有專案定義、服務狀態、Plan/Act 與人工核准。子目標直接使用驗證員定義，Harness² 試驗還會縮小清單。`mcp.call` 的內建角色上限為 Coder 與 custom，兩者仍須具備適用的群組與工具權限。檢查不授予新權限。
+
+本版保留外掛 1.0.0 格式。下方歷史盤點中關於工具漏登、MCP 搜尋篩選、安全驗證員與指定角色的問題已由上表覆蓋。接下來優先處理工作區隔離、工具目錄動態刷新、建置重現與跨庫復原。
+
+## v0.16.0 實測與判斷
+
+2026-12-18 在 `6eceea1` 重做下方盤點，限內建套件、合成專案及暫存 MCP 伺服器。外部模型成本引用有版本的歷史證據。同一個伺服器上，VSIX 0.9.4 拒絕帶有核准數的清單，0.12.1 正常讀取。主線直接更新擴充套件。
+
+**定位為可供同一信任範圍內日常使用的工程預覽版。** 已能從瀏覽器與 IDE 接手同一任務，將核准、工作樹、checkpoint 和回歸證據串接。新舊版用戶端混用曾讓已有六筆資料的視窗整份清單打不開。驗收產品時要從既有安裝升級，不能只測一組同步編譯的前後端。
+
+- **工作區邊界**　[裝置授權](../packages/server/src/http/web-access.ts)依有效裝置、HTTP 方法與路徑判斷。[任務中心](../packages/server/src/http/task-center.ts)查詢共用資料庫的開發工作階段。兩者未提供各帳號對每個 repo 的隔離。工作樹能分離 Git 變更，[終端機](../packages/server/src/terminal/exec-runner.ts)仍會用主機程序跑命令。讓互不信任的團隊共用之前，先實測跨使用者讀取、核准、工具執行、網路和資源限制。
+- **重啟恢復**　任務中心持久化收件紀錄，同一識別碼重送可避免重複受理。進行中的規劃靠記憶體追蹤，中斷後顯示狀態，尚無跨庫批次續跑。驗收時在受理後、模型回覆前及第二庫失敗時中止服務。重啟後應能看到每庫結果，只有人確認的未完成項目可重試。
+- **模型品質**　[改名實測](failure-evidence.md)修補後兩組都正確完成 12/12，LSP 組總 tokens 少 7.5%，仍有 17 則含未知工具的回覆。[Harness²](harness2.md)的七筆紀錄重跑同一題，未證明可泛化。下一輪以跨檔重構、診斷修補、MCP 查證、拒絕越權、失敗恢復及跨庫相依各五題做起，凍結基準和種子。只將未重試前的獨立首次成功算入首次成功率，另外列出重試成功、錯改檔案、拒絕、耗時、tokens 與每題退步。涉及越權或遺失資料的退步單獨阻擋採用。
+
+### 先讓權限和實際工具一致
+
+12 個套件、17 個 Skills、6 個 agent、14 份提示檔、1 個 MCP 宣告。35 個工具有 22 個標記唯讀。兩個套件沒有模型工具，分別提供結構審查及 TOON 編碼。相同名稱的 35 組角色欄位一致，沒有重複名稱。執行期有 36 個工具，診斷清單卻是空的。
+
+| 優先序與證據                                                                                       | 目前觀察                                                                                                                      | 建議的完成條件                                                                                                   |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| P0　[子目標驗證](../packages/server/src/goals/service.ts)                                          | 隔離專案用模擬模型確認，找不到指定驗證員會改用一般驗證員，選到 Explorer 也能進入驗證。實驗只觀察工具描述，沒有實際執行工具    | 缺少、拼錯或角色不符時留下明確阻擋事件，不能自動擴大權限。一般排程及子目標各測允許和拒絕                         |
+| P1　[宣告核對](../packages/server/src/services.ts)與 [PluginBus](../packages/plugins/src/index.ts) | 執行期多出 `mcp.search_tools`。Explorer 明列 21 個工具，通過群組與角色篩選剩 20 個。輸入「用 MCP 搜尋工具」路由選中後仍不可用 | 啟動與 precommit 雙向比對擁有者、名稱、角色、群組、實作與唯讀性。Explorer 能查目錄，直接要求 `mcp.call` 仍被拒絕 |
+| P1　[安全驗證員](../plugins/scrapyard-goal-mode/io.scrapyard.harness/agents/security-verifier.md)  | 宣告 7 個工具，有效 6 個。缺少的 `code_hygiene` 同時有檢查與修復能力                                                          | 讓安全驗證員讀取既有檢查結果，移除不合適的工具宣告，保持無 shell、無修復權限                                     |
+| P1　[MCP 搜尋](../packages/server/src/mcp/hub.ts)                                                  | 暫存服務提供 8 個工具，只允許 1 個。搜尋仍找到未允許的 `scrapyard_list_skills`，實際呼叫已正確拒絕                            | 先按權限篩選再建立供模型搜尋的索引，驗證無權工具的名稱、描述和 schema 不出現在搜尋結果，呼叫時再次驗證           |
+| P2　[Skills 載入器](../packages/plugins/src/agent-plugin.ts)                                       | 目錄向模型提供摘要，但探索階段已從磁碟讀完整個檔案                                                                            | 限制前言讀取量，啟用時再檢查路徑與讀取正文，測試大檔與載入後更換檔案                                             |
+
+額外把 [ToolRouter](../packages/server/src/agents/tool-router.ts) 的八組內建工具全部選上，以角色上限跟可路由結果比較。Coder 仍未取得 `code_search.repo_map`、`lsp_check`、`code_hygiene`，一般 Verifier 未取得 `filesystem.list_dir`、`code_search.symbol_nav`。這只描述該路由，部分檢查會在補丁流程自動執行，子目標驗證也有另一條路徑。應逐項標示為系統自動執行、模型可選或刻意保留，避免為了縮小差額一次開放所有工具。
+
+### 外掛翻新與候選專案
+
+保留 Agent Plugins 1.0.0、固定工具清單與現有套件名稱。先在 `io.scrapyard.harness/` 和伺服器整合執行期資訊。核心持有授權、Plan/Act、事件、工作樹與 checkpoint。外掛提出能力或證據，不能核准自己的動作。
+
+| 建議順序      | 可以聚合的現有零件                                         | 第一次驗收                                                                                                                                                                                                       |
+| ------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1　外掛診斷   | Registry、PluginBus、AgentDefinition、ToolRouter、MCP 搜尋 | 從角色與任務重建工具清單，逐項解釋排除原因。加一項漏登、角色矛盾或重複註冊就會被本機選測攔下。以 [MCP Inspector](https://modelcontextprotocol.io/docs/tools/inspector) 另驗傳輸與工具清單                        |
+| 2　建置與驗證 | 專案範本、Smart Terminal、hygiene、LSP、結構差異           | 以 [Dev Container CLI](https://containers.dev/supporting#devcontainer-cli) 作可選供應者，兩個乾淨工作區用同一基準、鎖檔和工具版本各自通過建置。先預覽掛載及網路權限，未核准不得執行                              |
+| 3　任務證據   | Goal Mode、Harness²、TOON、失敗重播、事件摘要              | 用 [Harbor](https://docs.harborframework.com/) 做外部對照，讓本機與外部評分器獨立評分同一補丁。用 [OpenTelemetry JS](https://opentelemetry.io/docs/languages/js/) 匯出耗時、重試和成本，預設排除原文、權杖及路徑 |
+| 4　跨庫交付   | 任務中心、Git Workflow、GitHub、結構審查                   | API 成功而 Web 失敗時保留兩份收件紀錄與依賴順序，能單獨重試。推送及 PR 仍需明確核准                                                                                                                              |
+
+候選專案目前只列為評估對象。導入時逐一補來源、契約、能力、缺口、測試並檢查授權。建議先證明第一批修正能減少無效工具呼叫，再增加供應者。下一節保留早期盤點，以便比對。
+
+## 歷史基準
+
 基準為 [Harness v0.12.0](https://github.com/u9401066/scrapyard-harness/tree/v0.12.0)，盤點日期為 2026-12-17。這份表分開記錄套件宣告、伺服器實際註冊、角色可以使用的能力，以及還要驗證的行為。下方排程為建議順序，未標示完成的項目都還待實作。
 
 **先修正能力對照，再擴充外掛。** 12 個內建套件都通過本機驗證。實際載入後，外掛目錄能列出 35 個工具，DSH 註冊了 36 個。還有兩個角色在定義裡列了工具，套用群組限制後卻看不到。現有診斷沒有報告這三項差異。
@@ -93,12 +148,17 @@ try {
     console.log({ declared: listed.length, registered: registered.length,
       onlyDeclared: missing(listed, registered), onlyRegistered: missing(registered, listed),
       diagnostics: agentPlugins.diagnostics().map(d => d.code) })
+    const all = ["rename", "refactor", "git-forensics", "github", "goals", "reasoning", "interactive-shell", "mcp"]
+    const maximum = new ToolRouter({classify: async () => ({activatedBundles: all})})
     for (const d of agentDefinitions.list()) {
       const scope = toolNames => pluginBus.scoped({ sessionId: "audit", agentRunId: "audit",
         role: d.role, groups: d.toolGroups, toolNames })
       const allowed = scope(d.toolNames)
       console.log(d.name, "excluded", d.toolNames.filter(name => !allowed.has(name)))
-      if (!["coder", "explorer"].includes(d.name)) continue
+      if (!["coder", "explorer", "verifier"].includes(d.name)) continue
+      const possible = await maximum.route({definition: d, objective: "audit", taskTitle: "audit",
+        githubEnabled: true, hasMcpServers: true})
+      console.log(d.name, "outside router", d.toolNames.filter(n => !possible.toolNames.includes(n)))
       for (const taskTitle of ["用 MCP 搜尋工具", "重新命名函式並更新所有呼叫端",
         "rename function and update call sites"]) {
         const route = await new ToolRouter().route({ definition: d, objective: taskTitle,
@@ -115,3 +175,27 @@ NODE
 這段檢查只列出差異，沒有改動權限。角色清單檢查使用明確指定的名稱，未模擬空清單在排程器裡的轉換。路由示例列出篩選後與 MCP 和重構有關的工具，未呼叫這些工具。
 
 每次增刪外掛、替換上游版本或調整角色時，更新對應列，附上可重現案例、預期允許和拒絕的操作，以及通過測試的版本。保留舊版盤點作為比較基準。
+
+### 重現 MCP 搜尋與呼叫的差異
+
+沿用上方前置條件。暫存服務只允許列出外掛。預期搜尋不會揭露其他工具，直接要求列出 Skills 也會被拒絕。在 v0.16.0，搜尋仍找到該工具，呼叫正確拒絕。
+
+```sh
+node --import tsx --input-type=module <<'NODE'
+import {fixtureWorkspace,FakePlanningModel} from "./packages/server/tests/helpers.ts"
+import {createApp} from "./packages/server/src/http/app.ts"
+import {McpHub} from "./packages/server/src/mcp/hub.ts"
+const f=await fixtureWorkspace()
+try {
+ const app=createApp(f.settings,new FakePlanningModel())
+ const url=await app.listen({host:'127.0.0.1',port:0})
+ const hub=new McpHub(JSON.stringify([{name:"self",url:url+"/mcp",tools:["scrapyard_list_plugins"]}]))
+ try{
+ const cat=await hub.catalog();
+ const search=await hub.searchTools({query:"scrapyard_list_skills"})
+ console.log({advertised:cat[0]?.tools.length,allowed:1,searchShowsDenied:search.matches.some(r=>r.name==="scrapyard_list_skills")})
+ try{await hub.call("mcp","scrapyard_list_skills",{server:"self"},{sessionId:"test",agentRunId:"test",role:"coder",groups:["mcp"]});throw new Error("unexpected success")}catch(e){if(!/not allowlisted/.test(e.message))throw e;console.log("call denied")}
+ }finally{await hub.close();await app.close()}
+}finally{await f.cleanup()}
+NODE
+```

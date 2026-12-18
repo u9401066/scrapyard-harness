@@ -4,6 +4,8 @@
 
 **Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。**
 
+**v0.17.0 加入[外掛與角色檢查](docs/agent-plugin-audit.md)。** VS Code 執行 **Scrapyard: Inspect Agent Plugins**，輸入任務預覽各角色能用、選中和受阻的工具。Explorer 可以搜尋 MCP 目錄，子目標遇到缺少或角色錯誤的驗證員會停止並留下紀錄。
+
 **v0.16.0 支援[從 Web 安裝 VS Code 用戶端](docs/connect.md)。** 打開配對頁即可下載擴充套件，安裝後按「用 VS Code 連線」，再核准自己的瀏覽器。多 repo 群組可以[固定開工版本](docs/project-workspaces.md#固定環境範本)，任務中心可逐庫帶入建置與驗證步驟。
 
 **v0.15.0 加入 [跨專案任務中心](docs/platform.md)。** 在 HF 聊天側欄開啟「任務中心」，一次對多個 repo 提出目標。關閉分頁後，Server 繼續規劃。回到 Web 或 VS Code，先處理等待核准和受阻的工作。

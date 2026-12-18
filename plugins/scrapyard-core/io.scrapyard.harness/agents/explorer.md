@@ -7,6 +7,7 @@ toolGroups:
   - git
   - search
   - lsp
+  - mcp
 toolNames:
   - code_search.repo_map
   - code_search.search

@@ -100,11 +100,13 @@ export class McpHub implements ExternalCapabilityProvider {
         catalog.push({
           server: server.id,
           transport: server.configuration.type,
-          tools: tools.map((tool) => ({
-            name: tool.name,
-            ...(tool.description ? { description: tool.description } : {}),
-            inputSchema: tool.inputSchema,
-          })),
+          tools: tools
+            .filter((t) => !server.allowedTools || server.allowedTools.includes(t.name))
+            .map((tool) => ({
+              name: tool.name,
+              ...(tool.description ? { description: tool.description } : {}),
+              inputSchema: tool.inputSchema,
+            })),
         });
         this.failures.delete(server.id);
       } catch (error) {
@@ -141,7 +143,9 @@ export class McpHub implements ExternalCapabilityProvider {
       if (input.server && entry.server !== input.server) {
         continue;
       }
+      const allowed = this.servers.get(entry.server)?.allowedTools;
       for (const tool of entry.tools) {
+        if (allowed && !allowed.includes(tool.name)) continue;
         const schemaKeys = extractSchemaKeys(tool.inputSchema);
         const text = `${entry.server} ${tool.name} ${tool.description ?? ""} ${schemaKeys.join(" ")}`;
         docs.push({

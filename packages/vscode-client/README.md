@@ -11,6 +11,16 @@ default, including a Remote SSH host. To select a different server, run
 **Scrapyard: Connect to Harness** once. It requests a token if the server
 requires one and saves it in VS Code SecretStorage for that endpoint.
 
+## Inspect agent plugins
+
+Run **Scrapyard: Inspect Agent Plugins** with Harness 0.17.0 or later. Enter a
+sample objective or press Enter for the default route. The extension sends the
+sample to the connected Harness server. It opens the Scrapyard Agent Plugins
+output channel with installed plugins, contract errors, role permissions and
+the tools selected for each role. The preview does not call a model, start an
+MCP process, run a tool or approve a request. Project-specific overrides,
+subgoal verifiers and Harness² trials can have different tool sets.
+
 ## First connection from the Web
 
 Download the VSIX from the pairing screen. Run **Extensions: Install from VSIX…**

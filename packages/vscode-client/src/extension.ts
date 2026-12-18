@@ -35,6 +35,7 @@ const baseDocuments = new Map<string, string>();
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Scrapyard Harness");
+  const pluginReport = vscode.window.createOutputChannel("Scrapyard Agent Plugins");
   const connection = new HarnessConnection(context.secrets);
   let connecting: Promise<ScrapyardRpcClient> | undefined;
   let catalogRequested = false;
@@ -476,6 +477,66 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     sessions,
     panels,
+    pluginReport,
+    vscode.commands.registerCommand("scrapyard.inspectPlugins", async () => {
+      const objective = await vscode.window.showInputBox({
+        title: "檢查外掛與工具權限",
+        prompt:
+          "輸入要預覽的任務，或直接按 Enter 查看預設路由。內容只送至 Harness 伺服器，不呼叫模型或執行工具。",
+        placeHolder: "例如，用 MCP 搜尋工具",
+        validateInput: (value) => (value.length > 2000 ? "最多 2,000 字" : undefined),
+      });
+      if (objective === undefined) return;
+      const client = await ensureConnected();
+      const report = await client.inspectPlugins(objective);
+      if (client !== rpc) return;
+      const lines = [
+        "伺服器外掛與工具權限",
+        report.plugins.length +
+          " 個外掛 · " +
+          report.tools.filter((t) => t.registered).length +
+          " 個已註冊工具 · " +
+          report.issues.length +
+          " 項契約問題",
+        "預覽採用伺服器角色與一般任務路由。專案覆寫、子目標、試驗與實際執行核准另行判斷。",
+        ...report.issues.map(
+          (issue) => "! " + issue.code + "  " + issue.target + "  " + (issue.owner ?? ""),
+        ),
+      ];
+      for (const a of report.agents) {
+        lines.push(
+          "",
+          "[" +
+            a.name +
+            "] " +
+            a.role +
+            " · 本次選中 " +
+            a.selected.length +
+            " / 角色可用 " +
+            a.eligible.length,
+          "  選中  " + (a.selected.join(", ") || "無"),
+          "  未選  " + (a.eligible.filter((n) => !a.selected.includes(n)).join(", ") || "無"),
+          ...a.blocked.map((b) => "  阻擋  " + b.name + " (" + b.reason + ")"),
+        );
+      }
+      lines.push("", "已安裝外掛");
+      for (const p of report.plugins) {
+        lines.push(
+          p.name + " " + (p.version ?? "") + " · " + p.skills + " Skills · " + p.mcp + " MCP",
+          ...report.tools
+            .filter((t) => t.owners.includes(p.name))
+            .map(
+              (t) =>
+                "  " +
+                t.name +
+                " · " +
+                (t.registered ? (t.readOnly ? "唯讀" : "可變更") : "未註冊"),
+            ),
+        );
+      }
+      pluginReport.replace(lines.join("\n"));
+      pluginReport.show(true);
+    }),
     vscode.commands.registerCommand("scrapyard.newSideChat", () => startLatestSide()),
     vscode.commands.registerCommand("scrapyard.askSideChat", () => chat.askSelection()),
     vscode.commands.registerCommand(
