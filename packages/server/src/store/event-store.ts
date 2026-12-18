@@ -666,7 +666,12 @@ export class EventStore {
       const next =
         change.action === "reset"
           ? { version, profile: "balanced", inherit: true }
-          : { version, profile: change.profile, inherit: change.inherit };
+          : {
+              version,
+              profile: change.profile,
+              inherit: change.inherit,
+              ...(change.review !== undefined ? { review: change.review } : {}),
+            };
       return this.appendEventLocked(
         sessionId,
         run,

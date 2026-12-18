@@ -24,6 +24,15 @@ it("[context.web] requests public measures on demand, handles actual compact rec
 	const report: ContextReport = {
 		sessionId: first.id,
 		pending: false,
+		reviewAvailable: true,
+		review: {
+			state: "accepted",
+			calls: 2,
+			used: 1,
+			promptTokens: 390,
+			completionTokens: 40,
+			chargedTokens: 430,
+		},
 		policy: { profile: "balanced", inherit: true, version: 0 },
 		totals: { auto: 7, manual: 2, overflow: 1, repair: 3 },
 		latest: {
@@ -73,6 +82,11 @@ it("[context.web] requests public measures on demand, handles actual compact rec
 		if (path.endsWith("/checkpoints")) return Response.json([]);
 		if (path === `sessions/${first.id}/context-policy` && init?.method === "POST") {
 			const body = JSON.parse(String(init.body));
+			if (body.action === "set" && body.review === true && body.version === 1)
+				return Response.json({
+					...report,
+					policy: { version: 2, profile: "preserve", inherit: true, review: true },
+				});
 			if (body.action === "cancel" && body.requestSeq === 890)
 				return Response.json({ ...report, skipped: "cancelled", pending: false });
 			if (body.action === "set" && body.version === 0 && body.profile === "preserve")
@@ -167,6 +181,9 @@ it("[context.web] requests public measures on demand, handles actual compact rec
 	await button("保留細節").click();
 	await expect.element(button("保留細節")).toHaveAttribute("aria-pressed", "true");
 	await expect.element(region).toHaveTextContent("近期回合預算加倍");
+	await expect.element(region).toHaveTextContent("採用 1 次");
+	await button("開啟背景覆核").click();
+	await expect.element(button("關閉背景覆核")).toHaveAttribute("aria-pressed", "true");
 	await button("還原預設").click();
 	await expect.element(region).toHaveTextContent("設定或要求可能已變更");
 	await refresh.click();

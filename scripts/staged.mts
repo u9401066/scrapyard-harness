@@ -265,6 +265,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     for (const suite of [
       "context-compaction",
       "context-policy",
+      "summary-worker",
       "context-evidence",
       "chat-memory",
       "v06-autonomous-24x7",

@@ -23,6 +23,8 @@ import type {
 } from "../code-review/structural-diff.js";
 import { type ContextOptions, contextBudget, defaultContextBudget } from "../context/budget.js";
 import { projectWorkingState } from "../context/projection.js";
+import { reviewUsage } from "../context/report.js";
+import { RunReview } from "../context/review.js";
 import { RunContext } from "../context/run-context.js";
 import type { SessionControlService } from "../control/service.js";
 import { ContextOverflowError, WorkflowConflictError } from "../errors.js";
@@ -30,6 +32,7 @@ import type { HookRunner } from "../hooks.js";
 import { InstructionLoader } from "../instructions.js";
 import type { DiagnosticVerifier } from "../lsp-verify/diagnostic-diff.js";
 import { loadRuntimeManifestOverrides } from "../manifest-runtime.js";
+import { OpenAICompatibleAgentModel } from "../model/openai-agent.js";
 import { RoutedAgentModel } from "../model/router.js";
 import type { AgentModel, AgentStepGeneration } from "../model/types.js";
 import type { AgentMessageCodec } from "../plugins/agent-messages.js";
@@ -93,6 +96,7 @@ export type MultiAgentOptions = {
   maxRepairRounds?: number;
   compactionTriggerChars?: number;
   contextBudget?: ContextOptions | undefined;
+  contextReview?: boolean;
   maxReasoningChars?: number;
   githubEnabled?: boolean;
   hasMcpServers?: boolean;
@@ -119,6 +123,7 @@ export class MultiAgentScheduler {
   private readonly maxRepairRounds: number;
   private readonly compactionTriggerChars: number;
   private readonly contextOptions: ContextOptions;
+  private readonly contextReview: boolean;
   private readonly maxReasoningChars: number;
   private readonly maxTokensPerSession: number | undefined;
   private readonly githubEnabled: boolean;
@@ -146,6 +151,7 @@ export class MultiAgentScheduler {
     this.maxRepairRounds = options.maxRepairRounds ?? 2;
     this.compactionTriggerChars = options.compactionTriggerChars ?? 48_000;
     this.contextOptions = options.contextBudget ?? {};
+    this.contextReview = options.contextReview === true;
     contextBudget(this.contextOptions);
     this.maxReasoningChars = options.maxReasoningChars ?? 12_000;
     this.githubEnabled = options.githubEnabled ?? false;
@@ -1479,7 +1485,35 @@ export class MultiAgentScheduler {
         this.contextOptions.triggerRatio ??
         defaultContextBudget.triggerRatio,
     });
+    const usage = { promptTokens: 0, cachedTokens: 0, completionTokens: 0 };
+    const spent = () =>
+      this.store
+        .listAgentRuns(session.id)
+        .reduce((sum, run) => sum + run.promptTokens + run.completionTokens, 0) +
+      usage.promptTokens +
+      usage.completionTokens +
+      Number(reviewUsage(this.store, session.id)?.chargedTokens ?? 0);
+    const selectedModel =
+      this.model instanceof RoutedAgentModel
+        ? this.model.modelForRoute(definition.modelRoute)
+        : this.model;
+    const review =
+      this.contextReview &&
+      this.store.contextPolicy(session.id).review &&
+      selectedModel instanceof OpenAICompatibleAgentModel
+        ? new RunReview(
+            this.store,
+            scope,
+            selectedModel,
+            (amount) =>
+              this.maxTokensPerSession === undefined ||
+              spent() + amount <= this.maxTokensPerSession,
+            signal,
+            routeProfile?.reviewModel,
+          )
+        : undefined;
     const context = new RunContext(this.store, scope, definition, this.codec, {
+      ...(review ? { review } : {}),
       budget,
       softLimit: Math.min(
         manifestOverrides.sweetSpotTokens ?? budget.contextWindow,
@@ -1494,16 +1528,13 @@ export class MultiAgentScheduler {
           verification: typeof artifacts.verification === "string" ? artifacts.verification : null,
         }),
     });
-    const usage = { promptTokens: 0, cachedTokens: 0, completionTokens: 0 };
+
     const seenSteeringIds = new Set<string>();
 
     const stepModel: StepModel = {
       next: async (turn, stepSignal) => {
         if (this.maxTokensPerSession !== undefined) {
-          const priorTokens = this.store
-            .listAgentRuns(session.id)
-            .reduce((sum, run) => sum + run.promptTokens + run.completionTokens, 0);
-          const currentTokens = priorTokens + usage.promptTokens + usage.completionTokens;
+          const currentTokens = spent();
           if (currentTokens >= this.maxTokensPerSession) {
             this.store.appendEvent(session.id, runId, "BUDGET_EXCEEDED", {
               usedTokens: currentTokens,
@@ -1545,6 +1576,7 @@ export class MultiAgentScheduler {
         const generate = async (emergency: boolean) => {
           const candidate = await context.prepare(input, selected, emergency);
           stepSignal?.throwIfAborted();
+          context.delivered(candidate);
           return this.model.step(
             definition,
             candidate,
@@ -1595,46 +1627,50 @@ export class MultiAgentScheduler {
         return generation.step;
       },
     };
-    const result = await new MicroKernel(stepModel, tools, {
-      maxSteps: 16,
-      signal,
-      onFailure: (failure) => {
-        this.store.appendEvent(session.id, runId, "KERNEL_FAILURE", {
-          ...failure,
-          role: definition.role,
-          bundles: routeDecision.activatedBundles,
-          promptTokens: usage.promptTokens,
-          completionTokens: usage.completionTokens,
-        });
-      },
-      onBeforeStep: async () => {
-        await this.controls?.waitIfPaused(session.id, signal);
-        // Broadcast-safe steering: track seen IDs per run instead of destructively
-        // consuming steering while parallel candidates may still be active.
-        const pendingSteering = this.store
-          .listSteering(session.id, true)
-          .filter((item) => !seenSteeringIds.has(item.id));
-        if (pendingSteering.length === 0) {
-          return undefined;
-        }
-        for (const item of pendingSteering) {
-          seenSteeringIds.add(item.id);
-        }
-        return pendingSteering.map((item) => item.content);
-      },
-    }).run({
-      sessionId: session.id,
-      agentRunId: runId,
-      objective: taskTitle,
-      systemPrompt: definition.systemPrompt,
-      artifacts: {
-        ...artifacts,
-        ...(definition.role === "coder" ? { requiresWorkspaceEdit: true } : {}),
-        skillsCatalog: this.skills.catalog(worktreePath),
-        projectInstructions: this.instructions.load(worktreePath).content,
-      },
-    });
-    return { result, usage };
+    try {
+      const result = await new MicroKernel(stepModel, tools, {
+        maxSteps: 16,
+        signal,
+        onFailure: (failure) => {
+          this.store.appendEvent(session.id, runId, "KERNEL_FAILURE", {
+            ...failure,
+            role: definition.role,
+            bundles: routeDecision.activatedBundles,
+            promptTokens: usage.promptTokens,
+            completionTokens: usage.completionTokens,
+          });
+        },
+        onBeforeStep: async () => {
+          await this.controls?.waitIfPaused(session.id, signal);
+          // Broadcast-safe steering: track seen IDs per run instead of destructively
+          // consuming steering while parallel candidates may still be active.
+          const pendingSteering = this.store
+            .listSteering(session.id, true)
+            .filter((item) => !seenSteeringIds.has(item.id));
+          if (pendingSteering.length === 0) {
+            return undefined;
+          }
+          for (const item of pendingSteering) {
+            seenSteeringIds.add(item.id);
+          }
+          return pendingSteering.map((item) => item.content);
+        },
+      }).run({
+        sessionId: session.id,
+        agentRunId: runId,
+        objective: taskTitle,
+        systemPrompt: definition.systemPrompt,
+        artifacts: {
+          ...artifacts,
+          ...(definition.role === "coder" ? { requiresWorkspaceEdit: true } : {}),
+          skillsCatalog: this.skills.catalog(worktreePath),
+          projectInstructions: this.instructions.load(worktreePath).content,
+        },
+      });
+      return { result, usage };
+    } finally {
+      review?.close();
+    }
   }
 }
 

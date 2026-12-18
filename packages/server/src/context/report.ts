@@ -3,9 +3,26 @@ import { type ContextReport, contextReportSchema } from "@scrapyard/protocol";
 import type { EventStore } from "../store/event-store.js";
 import { inheritedMemory } from "./chat-memory.js";
 
-export function contextReport(store: EventStore, sessionId: string): ContextReport {
+export function reviewUsage(store: EventStore, sessionId: string) {
+  const row = store.database
+    .prepare(`WITH ranked AS (
+   SELECT payload_json,seq,row_number() over(partition by agent_run_id order by seq desc) as pos
+   FROM events WHERE session_id=? AND event_type='CONTEXT_SUMMARY_STATUS')
+   SELECT (select json_extract(payload_json,'$.state') from ranked order by seq desc limit 1) state,
+   SUM(json_extract(payload_json,'$.calls')) calls, SUM(json_extract(payload_json,'$.chargedTokens')) chargedTokens,
+   SUM(json_extract(payload_json,'$.promptTokens')) promptTokens,SUM(json_extract(payload_json,'$.completionTokens')) completionTokens,
+   SUM(json_extract(payload_json,'$.used')) used FROM ranked WHERE pos=1`)
+    .get(sessionId);
+  return row?.state ? row : undefined;
+}
+export function contextReport(
+  store: EventStore,
+  sessionId: string,
+  available = false,
+): ContextReport {
   const conversation = store.getConversation(sessionId);
   const policy = store.contextPolicy(sessionId);
+  const review = reviewUsage(store, sessionId);
   const pendingRequest = store.pendingCompact(sessionId);
   const branch =
     policy.inherit && conversation.branchFrom ? inheritedMemory(store, sessionId) : undefined;
@@ -31,6 +48,8 @@ export function contextReport(store: EventStore, sessionId: string): ContextRepo
     .get(sessionId);
   return contextReportSchema.parse({
     sessionId,
+    reviewAvailable: available && conversation.executionMode !== "CHAT_ONLY",
+    ...(review ? { review } : {}),
     ...(branch ? { branch } : {}),
     totals,
     ...(outcome?.event_type === "CONTEXT_COMPACT_SKIPPED" ? { skipped: outcome.reason } : {}),

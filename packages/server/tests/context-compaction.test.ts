@@ -33,10 +33,16 @@ afterEach(async () => {
   for (const close of cleanups.splice(0)) await close();
 });
 
-async function setup(compactionTriggerChars = 48000) {
+async function setup(compactionTriggerChars = 48000, contextReview = false) {
   const f = await fixtureWorkspace();
   const app = createApp(
-    { ...f.settings, compactionTriggerChars, executionProfile: "fast", maxRepairRounds: 0 },
+    {
+      ...f.settings,
+      contextReview,
+      compactionTriggerChars,
+      executionProfile: "fast",
+      maxRepairRounds: 0,
+    },
     new FakePlanningModel(),
   );
   cleanups.push(async () => {
@@ -54,9 +60,12 @@ async function setup(compactionTriggerChars = 48000) {
   const lengths: number[] = [];
   const execute = async (
     respond: (step: number, messages: Msg[]) => Response | Promise<Response>,
+    review?: (body: string) => Response | Promise<Response>,
   ) => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
       const { messages } = JSON.parse(String(init?.body)) as { messages: Msg[] };
+      if (review && messages[0]?.content?.includes("TOON sources"))
+        return review(String(init?.body));
       const { role } = decode(messages[1]!.content!) as { role: string };
       if (role !== "coder") return finish({ approved: true, reason: "verified" });
       history.push(messages);
@@ -327,4 +336,114 @@ it("[context.hooks] protects complete recent batches and invalidates a live run'
     policy: { profile: "preserve" },
     totals: { auto: 1 },
   });
+});
+
+it("[summary.integration] dispatches verified, scoped excerpts only after independent review and never exposes model data in the report", async () => {
+  const { work, app, base, store, id, history, execute } = await setup(4000, true);
+  const config = await app.inject({
+    method: "POST",
+    url: base + "/context-policy",
+    payload: { action: "set", version: 0, profile: "balanced", inherit: true, review: true },
+  });
+  expect(config.statusCode).toBe(200);
+  const line = "Ledger ceiling: 307 EUR";
+  await writeFile(
+    path.join(work, "review.txt"),
+    "must support EUR\n" + "a".repeat(2900) + "\n" + line + "\n" + "b".repeat(2700),
+  );
+  const requests: string[] = [];
+  const result = await execute(
+    async (step, messages) => {
+      if (step === 1) return reads({ path: "review.txt" });
+      if (step === 2) {
+        await vi.waitFor(() => expect(contextReport(store, id).review?.state).toBe("accepted"), {
+          timeout: 2000,
+          interval: 10,
+        });
+        return reads({ path: "hello.txt" });
+      }
+      if (step === 3 && JSON.stringify(messages).includes(line))
+        return finish({ patch: helloPatch() });
+      return finish({});
+    },
+    (body) => {
+      requests.push(body);
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify(
+                requests.length === 1
+                  ? { selections: [{ index: 1, quote: line }] }
+                  : { decision: "accept" },
+              ),
+            },
+          },
+        ],
+        usage: { prompt_tokens: 210, completion_tokens: 20 },
+      });
+    },
+  );
+  expect(requests).toHaveLength(2);
+  expect(requests.join("")).not.toMatch(
+    /evidence:\/\/|review\.txt|Check records and update|hello\.txt|aaaaaa/,
+  );
+  expect(requests[0]).toContain(line);
+  expect(JSON.stringify(history[2])).toContain("reviewedExcerpts");
+  expect(JSON.stringify(history[2])).toContain("must support EUR");
+  expect(result.completedTaskIds).toHaveLength(1);
+  const response = await app.inject({ method: "GET", url: base + "/context" });
+  expect(response.json().review).toMatchObject({
+    state: "accepted",
+    used: 1,
+    calls: 2,
+    chargedTokens: 460,
+  });
+  expect(response.body).not.toContain("Ledger");
+  expect(
+    JSON.stringify(store.listEvents(id).filter((e) => e.eventType === "CONTEXT_SUMMARY_STATUS")),
+  ).not.toContain(line);
+});
+it("[summary.consent] disallows bypassing operator opt-in and drops a delayed result when preferences are revoked", async () => {
+  const first = await setup();
+  const body = { action: "set", version: 0, profile: "balanced", inherit: true, review: true };
+  expect(
+    (await first.app.inject({ method: "POST", url: first.base + "/context-policy", payload: body }))
+      .statusCode,
+  ).toBe(409);
+  const { work, app, base, store, id, execute } = await setup(4000, true);
+  await app.inject({ method: "POST", url: base + "/context-policy", payload: body });
+  await writeFile(
+    path.join(work, "delayed.txt"),
+    "must support EUR\n" + "a".repeat(3100) + "\nLimit: 221\n" + "b".repeat(3700),
+  );
+  let resolve!: (value: Response) => void;
+  const waiting = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  let calls = 0;
+  const result = await execute(
+    async (step) => {
+      if (step === 1) return reads({ path: "delayed.txt" });
+      if (step === 2) {
+        await app.inject({
+          method: "POST",
+          url: base + "/context-policy",
+          payload: { action: "reset", version: 1 },
+        });
+        resolve(
+          answer({ content: JSON.stringify({ selections: [{ index: 1, quote: "Limit: 221" }] }) }),
+        );
+        return reads({ path: "hello.txt" });
+      }
+      return finish({ patch: helloPatch() });
+    },
+    () => {
+      calls++;
+      return waiting;
+    },
+  );
+  expect(result.completedTaskIds).toHaveLength(1);
+  expect(calls).toBe(1);
+  expect(contextReport(store, id).review).toMatchObject({ state: "cancelled", calls: 1, used: 0 });
 });

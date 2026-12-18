@@ -11,6 +11,10 @@ export const REPO_DEFAULT_PLUGINS_DIR = path.resolve(MODULE_DIR, "../../../plugi
 
 const settingsSchema = z.object({
   contextBudget: contextBudgetSchema.optional(),
+  contextReview: z
+    .enum(["true", "false"])
+    .transform((v) => v === "true")
+    .optional(),
   repositoryRoot: z.string().min(1).default("/repos"),
   dataDir: z.string().min(1).default("/data"),
   modelProvider: z.enum(["auto", "openai", "llama-cpp"]).default("auto"),
@@ -97,6 +101,7 @@ export type Settings = z.infer<typeof settingsSchema> & {
 
 export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Settings {
   const parsed = settingsSchema.parse({
+    contextReview: environment.SCRAPYARD_CONTEXT_REVIEW,
     contextBudget: {
       contextWindow: environment.SCRAPYARD_CONTEXT_WINDOW,
       reserveTokens: environment.SCRAPYARD_CONTEXT_RESERVE_TOKENS,

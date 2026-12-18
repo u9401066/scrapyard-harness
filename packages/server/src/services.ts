@@ -341,6 +341,7 @@ export function createServices(
       maxRepairRounds: settings.maxRepairRounds,
       compactionTriggerChars: settings.compactionTriggerChars,
       contextBudget: settings.contextBudget,
+      contextReview: settings.contextReview === true,
       maxReasoningChars: settings.maxReasoningChars,
       githubEnabled: settings.githubEnabled,
       hasMcpServers,

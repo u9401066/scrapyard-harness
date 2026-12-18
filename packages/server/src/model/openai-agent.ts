@@ -3,10 +3,15 @@ import type { KernelTurn, ToolObservation } from "@scrapyard/kernel";
 import { type AgentDefinition, type KernelStep, kernelStepSchema } from "@scrapyard/protocol";
 import { z } from "zod";
 import type { ILlamaContextEngine } from "../context/llama.js";
+import { SummaryWorker, type SummaryWorkerOptions } from "../context/summary-worker.js";
 import type { SessionControlService } from "../control/service.js";
 import { checkContextOverflow, ModelError } from "../errors.js";
 import type { DeltaBus } from "../http/delta-bus.js";
-import { type AgentMessageCodec, createToonCodec } from "../plugins/agent-messages.js";
+import {
+  type AgentMessageCodec,
+  createToonCodec,
+  encodeContext,
+} from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
 import type {
   AgentModel,
@@ -115,6 +120,21 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     private readonly codec: AgentMessageCodec = createToonCodec(),
   ) {
     this.modelId = modelId;
+  }
+
+  // Background requests use this route's endpoint and authentication. No
+  // project, plugin or model response can supply a new destination.
+  createReviewWorker(
+    options: Pick<SummaryWorkerOptions, "onStatus" | "authorize" | "reviewModel">,
+  ) {
+    return new SummaryWorker({
+      ...options,
+      enabled: true,
+      baseUrl: this.baseUrl,
+      model: this.modelId,
+      apiKey: this.apiKey,
+      encodeContext,
+    });
   }
 
   async step(

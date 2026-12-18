@@ -211,6 +211,8 @@ references:
     current_adaptation:
       - packages/server/src/context/memory.ts
       - packages/server/src/context/evidence.ts
+      - packages/server/src/context/review.ts
+      - packages/server/src/context/summary-worker.ts
       - packages/server/src/plugins/core-plugins.ts
     contract:
       input: 允許保存的工具輸出、原工具權限、工作樹身分與查詢範圍
@@ -218,6 +220,10 @@ references:
       roles: 本次執行且仍有原工具與讀檔權限的角色
       permissions: 無法跨工作樹、執行或角色，不得藉由原文回查重跑工具
     capabilities:
+      opencode.prepare:
+        upstream: 在主模型工作時預先整理舊內容，來源變動時捨棄舊版本
+        retained: 對話主動選用後在同一路由背景整理限權檔案片段，限制費用與有效期，撤銷或失敗時維持既有上下文
+        tests: [summary.worker, summary.lifecycle, summary.cancellation, summary.consent]
       opencode.history:
         upstream: 依預算縮減較早的工具訊息並保留近期交換
         retained: 移除顯示雜訊，舊結果附摘錄，自行加入不受提示長度限制的限權搜尋和原文分頁
@@ -226,6 +232,7 @@ references:
       opencode.background:
         difference: 未預先產生背景模型摘要。原文索引只保留同一執行的安全輸出
         acceptance: 驗證額外請求成本、歷史變動後的失效、權限撤銷及摘要失敗時的回復
+        closed_by: opencode.prepare
   - name: Gemini CLI context
     repository: https://github.com/google-gemini/gemini-cli
     revision: d2cc59adf56107c77deb2bf633a1d4e4886e954a
@@ -235,13 +242,18 @@ references:
     current_adaptation:
       - packages/server/src/context/chat-memory.ts
       - packages/server/src/context/report.ts
+      - packages/server/src/context/summary-worker.ts
       - packages/server/src/http/openai-gateway.ts
     contract:
-      input: 目前訊息、先前完成的問答、壓縮界線與模型預算
+      input: 目前訊息、先前完成的問答、壓縮界線、模型預算與可選用的檔案摘錄
       output: 來源事件序號、舊需求與決定引文、近期問答及縮減結果
-      roles: 同一對話使用者與一般聊天模型
-      permissions: 不帶入工作區工具，不重傳歷史附件，不改寫逐字稿
+      roles: 同一對話使用者、一般聊天模型及可選用的程式任務背景覆核器
+      permissions: 不帶入工作區工具，不重傳歷史附件，不改寫逐字稿。僅同平台同路由可覆核具權限的來源
     capabilities:
+      gemini.review:
+        upstream: 先產生摘要，再透過第二次模型請求檢查
+        retained: 對程式任務的舊檔案以兩次 TOON 請求選取及覆核原文，捏造、更換來源、超額與失敗均不採納
+        tests: [summary.review, summary.integration]
       gemini.history:
         upstream: 選擇可壓縮的區段，保留近期回合並確認壓縮效果
         retained: 一般聊天依來源抽取引文並保留整組問答，執行期間拒用變大的投影

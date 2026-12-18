@@ -11,6 +11,7 @@ import { type ContextBudget, estimateTokens, policyBudget, triggerTokens } from 
 import { retainEvidence } from "./evidence.js";
 import { cleanObservation, ObservationMemory, reasoningNotes } from "./memory.js";
 import type { WorkingStateProjection } from "./projection.js";
+import type { RunReview } from "./review.js";
 
 type Batch = { start: number; end: number };
 function batches(observations: ToolObservation[], start: number) {
@@ -27,6 +28,7 @@ function batches(observations: ToolObservation[], start: number) {
 
 type Options = {
   budget: ContextBudget;
+  review?: RunReview;
   pruneAfter: number;
   triggerChars: number;
   softLimit: number;
@@ -84,6 +86,11 @@ export class RunContext {
     return stored.brief;
   }
 
+  private readonly reviewed = new WeakSet<KernelTurn>();
+  delivered(turn: KernelTurn) {
+    if (this.reviewed.has(turn)) this.options.review?.delivered();
+  }
+
   async prepare(
     turn: KernelTurn,
     tools: AgentToolDescriptor[],
@@ -110,19 +117,26 @@ export class RunContext {
     const { sessionId, agentRunId, observations: raw } = turn;
     const groups = batches(raw, this.cutoff);
     const canRead = tools.some((tool) => tool.name === "filesystem.read_file");
+    const review = canRead && !emergency ? this.options.review : undefined;
+    review?.prepare(raw, this.memory);
     const pruneAt = groups.at(-pruneAfter)?.start ?? this.cutoff;
     const normal = raw.map((obs, i) => (i < this.cutoff ? obs : this.view(obs, false)));
     const observations = normal.map((obs, i) =>
       i >= this.cutoff && i < pruneAt && canRead ? this.view(raw[i]!, true) : obs,
     );
-    const view = (
-      checkpoint: Record<string, unknown>,
-      results: ToolObservation[] = observations,
-    ): KernelTurn => ({
-      ...turn,
-      observations: results,
-      artifacts: { ...turn.artifacts, ...checkpoint },
-    });
+    const view = (checkpoint: Record<string, unknown>): KernelTurn => {
+      const candidate = { ...turn, observations, artifacts: { ...turn.artifacts, ...checkpoint } };
+      const cut = checkpoint.midLoopProjectionCutoff;
+      const memory = checkpoint.midLoopMemory;
+      if (review && typeof cut === "number" && memory && typeof memory === "object") {
+        const quotes = review.quotes(cut);
+        if (quotes.length) {
+          candidate.artifacts.midLoopMemory = { ...memory, reviewedExcerpts: quotes };
+          this.reviewed.add(candidate);
+        }
+      }
+      return candidate;
+    };
     const fixed = estimateTokens(tools) + 64;
     const cost = (candidate: KernelTurn) =>
       fixed + estimateTokens(buildStableMessages(this.definition, candidate, this.codec, true));

@@ -39,3 +39,4 @@ for attachment previews, explicit delivery and responsive layout. Harness
 implements versioned text draft sharing separately from the local file cache.
 Scrapyard implemented the task board's on-demand context statistics, compact request and scoped response filtering in this repository.
 Scrapyard added per-conversation compaction preferences and versioned cancellation to the context panel.
+Scrapyard implemented the optional background review switch and aggregate model usage counters.

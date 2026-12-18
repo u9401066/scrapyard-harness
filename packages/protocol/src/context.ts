@@ -35,6 +35,7 @@ export const contextPolicySchema = z.strictObject({
   version: count,
   profile: z.enum(["balanced", "compact", "preserve"]),
   inherit: z.boolean(),
+  review: z.boolean().optional(),
 });
 export type ContextPolicy = z.infer<typeof contextPolicySchema>;
 export const contextChangeSchema = z.discriminatedUnion("action", [
@@ -43,7 +44,32 @@ export const contextChangeSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("cancel"), requestSeq: count.positive() }),
 ]);
 export type ContextChange = z.infer<typeof contextChangeSchema>;
+export const contextReviewSchema = z.strictObject({
+  state: z.enum([
+    "disabled",
+    "idle",
+    "selecting",
+    "reviewing",
+    "accepted",
+    "rewritten",
+    "rejected",
+    "invalid",
+    "failed",
+    "timeout",
+    "cancelled",
+    "stale",
+    "expired",
+    "limit",
+  ]),
+  calls: count,
+  promptTokens: count,
+  completionTokens: count,
+  chargedTokens: count,
+  used: count,
+});
 export const contextReportSchema = z.strictObject({
+  reviewAvailable: z.boolean().optional(),
+  review: contextReviewSchema.optional(),
   branch: branchMemorySchema.optional(),
   policy: contextPolicySchema.optional(),
   pendingRequest: count.positive().optional(),

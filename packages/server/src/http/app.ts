@@ -1460,8 +1460,15 @@ export function createApp(
     },
     (request, reply) => {
       reply.header("cache-control", "private, no-store");
+      if (
+        request.body.action === "set" &&
+        request.body.review &&
+        (!settings.contextReview ||
+          services.store.getConversation(request.params.sessionId).executionMode === "CHAT_ONLY")
+      )
+        throw new WorkflowConflictError("此對話未開放背景覆核。");
       services.store.changeContext(request.params.sessionId, request.body);
-      return contextReport(services.store, request.params.sessionId);
+      return contextReport(services.store, request.params.sessionId, settings.contextReview);
     },
   );
 
@@ -1476,7 +1483,7 @@ export function createApp(
     },
     (request, reply) => {
       reply.header("cache-control", "private, no-store");
-      return contextReport(services.store, request.params.sessionId);
+      return contextReport(services.store, request.params.sessionId, settings.contextReview);
     },
   );
 

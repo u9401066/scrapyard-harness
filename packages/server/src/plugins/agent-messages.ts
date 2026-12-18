@@ -98,7 +98,7 @@ export function createToonCodec(
   };
 }
 
-function encodeContext(value: Record<string, unknown>): string {
+export function encodeContext(value: Record<string, unknown>): string {
   // Preserve JSON semantics for optional fields, arrays, toJSON and non-finite
   // numbers. Only the TOON string crosses the model context boundary.
   return encode(JSON.parse(JSON.stringify(value)));

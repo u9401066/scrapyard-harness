@@ -18,7 +18,7 @@ export * from "./tools/mutate.js";
 export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.25.0" as const;
+export const HARNESS_VERSION = "0.26.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -101,6 +101,7 @@ export const eventTypeSchema = z.enum([
   "ESCALATED",
   "CONTEXT_PROJECTED",
   "CONTEXT_POLICY_CHANGED",
+  "CONTEXT_SUMMARY_STATUS",
   "CONTEXT_COMPACT_REQUESTED",
   "CONTEXT_COMPACT_SKIPPED",
   "WORKTREE_GC",

@@ -11,6 +11,22 @@
 	const root = base + "/workspaces/api/sessions/" + encodeURIComponent(owner) + "/";
 	const lifetime = new AbortController();
 	const labels = { auto: "自動壓縮", manual: "手動壓縮", overflow: "溢位壓縮", repair: "修復" };
+	const reviewLabels = {
+		disabled: "未開啟",
+		idle: "等待資料",
+		selecting: "選取引文中",
+		reviewing: "第二次覆核中",
+		accepted: "已通過",
+		rewritten: "縮短後通過",
+		rejected: "已拒絕",
+		invalid: "格式或引文不符",
+		failed: "服務失敗",
+		timeout: "已逾時",
+		cancelled: "已取消",
+		stale: "來源已更新",
+		expired: "結果已過期",
+		limit: "已達預算",
+	};
 	const profiles = ["compact", "balanced", "preserve"] as const;
 	const modes = ["auto", "manual", "overflow", "repair"] as const;
 	const number = new Intl.NumberFormat("zh-TW");
@@ -179,7 +195,40 @@
 								? "近期回合預算加倍，空間足夠時至少保留兩批工具結果。"
 								: "使用模型預算與專案設定。"}
 					</p>
+					{#if report.reviewAvailable || policy.review}
+						<div class="actions">
+							<button
+								type="button"
+								aria-pressed={!!policy.review}
+								onclick={() =>
+									request("context-policy", { ...policy, action: "set", review: !policy.review })}
+								>{policy.review ? "關閉背景覆核" : "開啟背景覆核"}</button
+							>
+							<p>
+								開啟後，新的程式任務會將篩選過的檔案片段交給同一模型端點選取與覆核，每個 Agent
+								最多增加 4 次請求。
+							</p>
+						</div>
+					{/if}
 				</fieldset>
+			{/if}
+			{#if report.review}
+				{@const review = report.review}
+				<div class="sample">
+					<div class="line">
+						<h4>背景覆核</h4>
+						<span>{reviewLabels[review.state]}</span>
+					</div>
+					<p>
+						累計 {number.format(review.calls)} 次請求，採用 {number.format(review.used)} 次，計入預算
+						{number.format(review.chargedTokens)} tokens
+					</p>
+					<p>
+						模型回報輸入 {number.format(review.promptTokens)}、輸出 {number.format(
+							review.completionTokens
+						)} tokens。缺少用量時保留預扣額。
+					</p>
+				</div>
 			{/if}
 			{#if report.latest}
 				{@const item = report.latest}

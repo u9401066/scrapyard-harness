@@ -36,11 +36,14 @@ function setup() {
 		const path = url.replace("/workspaces/api/", "");
 		if (path === "models") return Response.json({ data: [] });
 		if (path === "sessions?approvals=counts") return Response.json(sessions);
-		if (path.includes("/messages"))
+		if (path.includes("/messages")) {
+			if (path !== "sessions/" + parent + "/messages")
+				await new Promise<void>((done) => requestAnimationFrame(() => done()));
 			return Response.json({
 				messages: path === "sessions/" + parent + "/messages" ? messages : [],
 				more: false,
 			});
+		}
 		const payload = JSON.parse(String(options?.body));
 		if (path === "sessions/" + parent + "/branch") {
 			requests.push(payload);
@@ -100,6 +103,8 @@ it("[branches.regenerate] asks only in the new conversation after confirmation a
 	await button("重試建立分支").click();
 	await expect.element(button(/返回原對話/)).toBeVisible();
 	expect(requests[1]).toMatchObject({ action: "regenerate", sourceSeq: 9 });
+	// The destination renders before its initial message load and send finish.
+	await vi.waitFor(() => expect(sends).toHaveLength(1));
 	expect(sends).toMatchObject([
 		{ path: "sessions/" + sessions[0].id + "/chat", chatOnly: true, content: "這段程式安全嗎？" },
 	]);

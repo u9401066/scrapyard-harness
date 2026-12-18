@@ -17,6 +17,7 @@ import type {
 
 const harnessProfileSchema = z
   .object({
+    reviewModel: z.string().trim().min(1).max(200).optional(),
     maxTools: z.number().int().min(4).max(24).optional(),
     patchStyle: z.enum(["auto", "search-replace", "unified"]).optional(),
     maxRepairRounds: z.number().int().min(0).max(5).optional(),
