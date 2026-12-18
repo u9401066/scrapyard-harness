@@ -200,28 +200,20 @@ export class MultiAgentScheduler {
         execution: null,
       };
     }
-    let dequeuedPrompts = 0;
-    if (this.controls) {
-      while (true) {
-        const queued = this.controls.dequeueNext(sessionId);
-        if (!queued) {
-          break;
-        }
-        this.store.appendFollowUpTask(sessionId, queued.content);
-        dequeuedPrompts += 1;
-      }
-    }
+    const queued = new Set(this.store.listQueuedPrompts(sessionId).map((p) => p.id));
     if (session.workflowMode !== "ACT") {
       return {
         resumedFromPause: resumeResult?.wasPaused ?? false,
-        dequeuedPrompts,
+        dequeuedPrompts: 0,
         execution: null,
       };
     }
     const execution = await this.executeReadyTasks(sessionId, requestOptions);
     return {
       resumedFromPause: resumeResult?.wasPaused ?? false,
-      dequeuedPrompts,
+      dequeuedPrompts: this.store
+        .listQueuedPrompts(sessionId, false)
+        .filter((p) => queued.has(p.id) && p.status === "dispatched").length,
       execution,
     };
   }
@@ -320,14 +312,12 @@ export class MultiAgentScheduler {
           worktreePath: session.worktreePath,
           leaseDurationMs: LEASE_DURATION_MS,
         });
-        let task = this.store.claimReadyTask(sessionId, orchestratorRunId, LEASE_DURATION_MS);
-        if (!task && this.controls) {
-          const queued = this.controls.dequeueNext(sessionId);
-          if (queued) {
-            this.store.appendFollowUpTask(sessionId, queued.content);
-            task = this.store.claimReadyTask(sessionId, orchestratorRunId, LEASE_DURATION_MS);
-          }
-        }
+        const task = this.store.claimReadyTask(
+          sessionId,
+          orchestratorRunId,
+          LEASE_DURATION_MS,
+          !!this.controls,
+        );
         if (!task) {
           this.store.finishAgentRun(orchestratorRunId, {
             status: "completed",

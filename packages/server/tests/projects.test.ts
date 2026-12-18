@@ -266,6 +266,10 @@ it("[sources.import] creates working examples and safe folder snapshots without 
   const { repoId, sha } = created.json();
   const dir = path.join(f.settings.repositoryRoot, repoId);
   expect(await git(dir, "rev-parse", "HEAD")).toBe(sha);
+  expect(
+    (await catalog()).projects.find((item: { repoId: string }) => item.repoId === repoId).setup,
+  ).toEqual(expect.arrayContaining(["npm ci", "npm run build", "npm run test"]));
+  expect((await execa("npm", ["run", "build"], { cwd: dir })).exitCode).toBe(0);
   expect((await execa(process.execPath, ["--test"], { cwd: dir })).exitCode).toBe(0);
   expect((await source(sample)).statusCode).toBe(409);
   const session = await post("open", { repoId, sha, base: "head" });

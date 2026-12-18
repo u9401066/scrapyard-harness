@@ -183,6 +183,9 @@ it("[board.retry] follows a blocked task from Plan to Act and refreshes after on
 	await expect.element(page.getByText("缺少測試資料")).not.toBeInTheDocument();
 	await expect.element(retry).toBeDisabled();
 	expect(retries).toEqual([{ bumpThinking: true, execute: true }]);
+	await page.getByText(/工作區與同步/).click();
+	await expect.element(button("複製工作樹與計畫")).toBeVisible();
+	await expect.element(page.getByText(/副本需重新核准/)).toBeVisible();
 });
 
 function reviewFixture(notes: CheckpointNote[]) {

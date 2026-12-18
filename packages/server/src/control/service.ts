@@ -279,11 +279,6 @@ export class SessionControlService {
     return this.store.listQueuedPrompts(sessionId, onlyQueued);
   }
 
-  dequeueNext(sessionId: string): QueuedPrompt | null {
-    this.store.getSession(sessionId);
-    return this.store.dequeueNextPrompt(sessionId);
-  }
-
   clearQueue(sessionId: string): { cleared: number } {
     this.store.getSession(sessionId);
     return { cleared: this.store.clearQueuedPrompts(sessionId) };

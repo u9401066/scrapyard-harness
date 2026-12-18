@@ -160,7 +160,8 @@
 	<details>
 		<summary>工作區與同步 · {bench.nodes} 個 IDE 節點</summary>
 		<fieldset class="row" disabled={busy}>
-			<button onclick={() => run("fork")}>分支對話</button>
+			<button onclick={() => run("fork")}>複製工作樹與計畫</button>
+			<small>副本需重新核准。原有指引與暫緩只留在來源對話。</small>
 			<button disabled={!bench.nodes || mode !== "ACT"} onclick={() => run("node/sync")}
 				>同步變更至 VS Code</button
 			>

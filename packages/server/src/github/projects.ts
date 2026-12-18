@@ -163,7 +163,7 @@ const demo = () =>
             name: "temperature-lab",
             version: "1.0.0",
             private: true,
-            scripts: { test: "node --test" },
+            scripts: { build: "node --check temperature.mjs", test: "node --test" },
           },
           null,
           2,

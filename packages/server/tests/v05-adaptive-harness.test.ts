@@ -472,7 +472,8 @@ describe("v0.5 adaptive reflex harness, KV-cache purity, self-repair, and atomic
     expect(forkRes.statusCode).toBe(201);
     const child = forkRes.json() as { id: string; worktreePath: string; workflowMode: string };
     expect(child.id).not.toBe(parent.id);
-    expect(child.workflowMode).toBe("ACT");
+    expect(child.workflowMode).toBe("PLAN");
+    expect(app.services.store.getSession(child.id).status).toBe("WAITING_APPROVAL");
     expect(await fs.readFile(path.join(child.worktreePath, "hello.txt"), "utf8")).toBe(
       "hello\nparent-v1\n",
     );

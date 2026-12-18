@@ -57,6 +57,24 @@ import { plannedInbox, prepareChange } from "./planned-guidance.js";
 import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema.js";
 import { prepareBranch } from "./session-branch.js";
 
+// Keep the task center and dispatcher on one dependency and hold predicate.
+export function readyTaskSql(key: "?" | "s.id") {
+  return `SELECT t.id FROM tasks t
+       WHERE t.session_id=${key} AND t.status='PENDING'
+         AND NOT EXISTS (
+           SELECT 1 FROM task_dependencies td JOIN tasks dependency ON dependency.id=td.depends_on
+           WHERE td.task_id=t.id AND dependency.status!='DONE'
+         )
+         AND COALESCE((
+            SELECT json_extract(e.payload_json,'$.held') FROM events e
+            WHERE e.session_id=t.session_id AND e.event_type='WORKFLOW_GATE'
+              AND e.seq>COALESCE((SELECT MAX(seq) FROM events WHERE session_id=t.session_id AND event_type='PLAN_CREATED'),0)
+              AND json_extract(e.payload_json,'$.taskId')=t.id
+            ORDER BY seq DESC LIMIT 1
+         ),0)=0
+       ORDER BY t.updated_at,t.id LIMIT 1`;
+}
+
 // The model gateway's archive belongs to its own session namespace.
 export function chatReplyText(content: string): string {
   // A few compatible models prefix their final answer with a reasoning block.
@@ -1378,30 +1396,33 @@ export class EventStore {
   }
 
   nextReadyTaskId(sessionId: string): string | undefined {
-    const row = this.database
-      .prepare(
-        `SELECT t.id FROM tasks t
-       WHERE t.session_id=? AND t.status='PENDING'
-         AND NOT EXISTS (
-           SELECT 1 FROM task_dependencies td JOIN tasks dependency ON dependency.id=td.depends_on
-           WHERE td.task_id=t.id AND dependency.status!='DONE'
-         )
-         AND COALESCE((
-            SELECT json_extract(e.payload_json,'$.held') FROM events e
-            WHERE e.session_id=t.session_id AND e.event_type='WORKFLOW_GATE'
-              AND e.seq>COALESCE((SELECT MAX(seq) FROM events WHERE session_id=t.session_id AND event_type='PLAN_CREATED'),0)
-              AND json_extract(e.payload_json,'$.taskId')=t.id
-            ORDER BY seq DESC LIMIT 1
-         ),0)=0
-       ORDER BY t.updated_at,t.id LIMIT 1`,
-      )
-      .get(sessionId);
+    const row = this.database.prepare(readyTaskSql("?")).get(sessionId);
     return row ? String(row.id) : undefined;
   }
 
-  claimReadyTask(sessionId: string, runId: string, leaseDurationMs: number): TaskRecord | null {
+  claimReadyTask(
+    sessionId: string,
+    runId: string,
+    leaseDurationMs: number,
+    followUps = false,
+  ): TaskRecord | null {
     return this.transaction(() => {
-      const id = this.nextReadyTaskId(sessionId);
+      const session = this.getSession(sessionId);
+      if (session.workflowMode !== "ACT" || session.status !== "RUNNING" || !session.plan)
+        return null;
+      let id = this.nextReadyTaskId(sessionId);
+      // A hold or blocked prerequisite must not dispatch queued work. Consume the
+      // prompt, materialize the step and lease it in this same transaction.
+      if (
+        !id &&
+        followUps &&
+        !this.database
+          .prepare("SELECT 1 FROM tasks WHERE session_id=? AND status<>'DONE' LIMIT 1")
+          .get(sessionId)
+      ) {
+        const queued = this.dequeueLocked(sessionId);
+        if (queued) id = this.appendFollowUpLocked(sessionId, queued.content);
+      }
       if (!id) return null;
       this.database
         .prepare(
@@ -1996,29 +2017,27 @@ export class EventStore {
     );
   }
 
-  dequeueNextPrompt(sessionId: string): QueuedPrompt | null {
-    return this.transaction(() => {
-      const next = this.listQueuedPrompts(sessionId, true)[0];
-      if (!next) {
-        return null;
-      }
-      const dispatchedAt = Date.now();
-      this.database
-        .prepare("UPDATE queued_prompts SET status = 'dispatched', dispatched_at = ? WHERE id = ?")
-        .run(dispatchedAt, next.id);
-      this.appendEventLocked(
-        sessionId,
-        this.getOrchestratorRunId(sessionId),
-        "PROMPT_DEQUEUED",
-        { promptId: next.id, content: next.content },
-        { sourceClient: next.sourceClient },
-      );
-      return {
-        ...next,
-        status: "dispatched",
-        dispatchedAt,
-      };
-    });
+  private dequeueLocked(sessionId: string): QueuedPrompt | null {
+    const next = this.listQueuedPrompts(sessionId, true)[0];
+    if (!next) {
+      return null;
+    }
+    const dispatchedAt = Date.now();
+    this.database
+      .prepare("UPDATE queued_prompts SET status = 'dispatched', dispatched_at = ? WHERE id = ?")
+      .run(dispatchedAt, next.id);
+    this.appendEventLocked(
+      sessionId,
+      this.getOrchestratorRunId(sessionId),
+      "PROMPT_DEQUEUED",
+      { promptId: next.id, content: next.content },
+      { sourceClient: next.sourceClient },
+    );
+    return {
+      ...next,
+      status: "dispatched",
+      dispatchedAt,
+    };
   }
 
   clearQueuedPrompts(sessionId: string): number {
@@ -2039,33 +2058,27 @@ export class EventStore {
     });
   }
 
-  appendFollowUpTask(
+  private appendFollowUpLocked(
     sessionId: string,
     title: string,
     verification = "Verify queued follow-up",
-  ): TaskRecord {
+  ): string {
     const taskId = randomUUID();
     const now = Date.now();
-    return this.transaction(() => {
-      this.database
-        .prepare(
-          `INSERT INTO tasks (
+    this.database
+      .prepare(
+        `INSERT INTO tasks (
             id, session_id, assigned_run_id, title, status,
             artifact_json, attempt, error, updated_at
           ) VALUES (?, ?, NULL, ?, 'PENDING', ?, 0, NULL, ?)`,
-        )
-        .run(taskId, sessionId, title, canonicalJson({ verification, queuedFollowUp: true }), now);
-      this.appendEventLocked(sessionId, this.getOrchestratorRunId(sessionId), "TASK_UPDATED", {
-        taskId,
-        status: "PENDING",
-        queuedFollowUp: true,
-      });
-      const created = this.listTasks(sessionId).find((t) => t.id === taskId);
-      if (!created) {
-        throw new StoreError("failed to persist follow-up task");
-      }
-      return created;
+      )
+      .run(taskId, sessionId, title, canonicalJson({ verification, queuedFollowUp: true }), now);
+    this.appendEventLocked(sessionId, this.getOrchestratorRunId(sessionId), "TASK_UPDATED", {
+      taskId,
+      status: "PENDING",
+      queuedFollowUp: true,
     });
+    return taskId;
   }
 
   resetBlockedTasks(sessionId: string, taskId?: string): TaskRecord[] {

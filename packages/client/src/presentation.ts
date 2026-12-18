@@ -45,6 +45,7 @@ const statuses: Record<string, { label: string; tone: Tone }> = {
   DONE: { label: "完成", tone: "success" },
   COMPLETED: { label: "已完成", tone: "success" },
   FAILED: { label: "失敗", tone: "error" },
+  HELD: { label: "步驟暫緩", tone: "attention" },
   PAUSED: { label: "已暫停", tone: "attention" },
 };
 export function workflowState(value: string): { label: string; tone: Tone } {

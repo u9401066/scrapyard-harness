@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.43.0) · Web v0.40.0 · [VSIX v0.18.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.43.0/scrapyard-vscode-client-0.18.0.vsix)
+[Harness Server / Client v0.43.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.43.1) · Web v0.40.1 · [VSIX v0.18.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.43.1/scrapyard-vscode-client-0.18.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.43.1 · [複製與派工核准](../../docs/workspace-desk.md)**　看板複製工作樹後，副本需重新核准。任務中心依相依與暫緩顯示可執行步驟。新建的溫度練習含建置檢查。
 
 Install the VSIX in the extension host running Scrapyard. In a Remote SSH window, check the remote installation separately. Reload the window if prompted. Compare the installed version with **安裝與連線** on the Web pairing page. The packaged manifest records the target Harness and shared Client under `scrapyardBuild`.
 

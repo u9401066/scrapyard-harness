@@ -173,3 +173,7 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 | Web     | `recipes.web` 核對取消、確認、刪除、窄螢幕和草稿。 `recipes.stale` 拒絕過期寫入。 `recipes.proxy` 檢查同源、對話與欄位。                    |
 | VS Code | `recipes.ide` 用模擬的 VS Code API 和真實 Harness WebSocket 載入從 HTTP 儲存的配方，取消不寫入，核准後同步。                                |
 | 伺服器  | `recipes.atomic` 注入寫入失敗、重啟並核對私有記憶設定。 `recipes.scope` 隔離專案，拒絕額外權限。 `recipes.catalog` 核對目錄更動與名稱限制。 |
+
+### 核准與複製工作樹
+
+看板的「複製工作樹與計畫」保留檔案快照與計畫，重新核准才執行。成對測試為 `board.retry`、`workflow.forkreview`。訊息分支只複製對話脈絡，重用流程另從目前版本建立。

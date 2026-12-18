@@ -22,6 +22,7 @@ export const smokeTests = [
 ];
 
 const webRules: [RegExp, string][] = [
+  [/ScrapyardOperations/, "board.retry"],
   [/WorkspaceCommands/, "desk.commands desk.jump desk.mobile"],
   [
     /ScrapyardWorkflow|planned-guidance|src\/http\/workflow|protocol\/src\/workflow/,

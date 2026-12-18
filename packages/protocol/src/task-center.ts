@@ -26,6 +26,7 @@ export const taskCenterSchema = z
             "WAITING_APPROVAL",
             "BLOCKED",
             "FAILED",
+            "HELD",
             "PAUSED",
             "INTERRUPTED",
             "PLANNING",

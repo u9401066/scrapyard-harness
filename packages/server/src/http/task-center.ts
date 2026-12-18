@@ -10,6 +10,7 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { WorkflowConflictError } from "../errors.js";
 import type { Services } from "../services.js";
+import { readyTaskSql } from "../store/event-store.js";
 import { ProjectStore } from "../store/projects.js";
 import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
 import { pendingApprovalCounts } from "./workspace-updates.js";
@@ -37,6 +38,7 @@ function classify(row: Row, decisions: number, services: Services): WorkspaceTas
   if (row.outcome === "PLAN_REJECTED") return "REJECTED";
   if (row.blocked !== null || row.outcome === "ESCALATED") return "BLOCKED";
   if (row.active !== null) return "IN_PROGRESS";
+  if (row.mode === "ACT" && !row.next && row.done < row.total) return "HELD";
   if (row.mode === "ACT") return "PENDING";
   if (row.outcome === "MODEL_REQUESTED" || (row.submitted && !row.outcome)) return "INTERRUPTED";
   return "IDLE";
@@ -47,6 +49,7 @@ const order: Record<WorkspaceTask["state"], number> = {
   BLOCKED: 1,
   FAILED: 1,
   INTERRUPTED: 1,
+  HELD: 2,
   PAUSED: 2,
   REJECTED: 2,
   IN_PROGRESS: 3,
@@ -70,7 +73,7 @@ export function taskCenter(services: Services): TaskCenter {
  )
  SELECT s.id, s.repo_id AS repoId, s.status, s.workflow_mode AS mode, s.updated_at AS updatedAt,
    coalesce(p.total,0) AS total, coalesce(p.done,0) AS done, p.active, p.blocked,
-   (SELECT substr(title,1,140) FROM tasks WHERE session_id=s.id AND status='PENDING' ORDER BY updated_at,id LIMIT 1) AS next,
+   (SELECT substr(title,1,140) FROM tasks WHERE id=(${readyTaskSql("s.id")})) AS next,
    (SELECT count(*) FROM checkpoints WHERE session_id=s.id) AS checkpoints,
    EXISTS(SELECT 1 FROM workspace_submissions WHERE session_id=s.id) AS submitted,
    (SELECT event_type FROM events WHERE session_id=s.id AND event_type IN

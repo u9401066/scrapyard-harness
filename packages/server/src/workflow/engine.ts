@@ -148,20 +148,24 @@ export class WorkflowEngine {
       );
       try {
         await this.backend.restoreCheckpoint(worktreePath, sourceSha);
-        this.store.createSession({
-          id: forkedId,
-          repoId: parent.repoId,
-          repoPath: parent.repoPath,
-          worktreePath,
-        });
-        const forkedOrchestratorRunId = this.store.getOrchestratorRunId(forkedId);
-        if (parent.plan) {
-          const clonedPlan = remapPlan(parent.plan);
-          await this.submitPlan(forkedId, clonedPlan);
-          if (parent.workflowMode === "ACT") {
-            await this.resolveApproval(forkedId, true);
-          }
-        }
+        // The snapshot contains files, not permission to run. Require a new review
+        // even if the source was already in ACT or all of its steps were held.
+        const { event } = this.store.createSession(
+          {
+            id: forkedId,
+            repoId: parent.repoId,
+            repoPath: parent.repoPath,
+            worktreePath,
+          },
+          parent.plan
+            ? {
+                sourceId: parent.id,
+                planSeq: this.store.workflowInbox(parent.id).planSeq,
+                plan: remapPlan(parent.plan),
+              }
+            : undefined,
+        );
+        const forkedOrchestratorRunId = event.agentRunId;
         this.store.appendEvent(
           parent.id,
           this.store.getOrchestratorRunId(parent.id),

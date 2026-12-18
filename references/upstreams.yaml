@@ -293,7 +293,7 @@ references:
       recovery.lifecycle:
         upstream: 追蹤任務狀態和生命週期
         retained: 自建持久化節點暫緩與相依路線，手動和背景派工共用判斷，重啟及其他分支不會解除暫緩
-        tests: [workflow.gate, workflow.review]
+        tests: [workflow.gate, workflow.review, workflow.forkreview]
       recovery.attempt:
         upstream: 區分恢復嘗試並留下證據
         retained: 可明確指向下一次重試，保留原本錯誤與收件紀錄，過期指引不再傳入

@@ -508,3 +508,87 @@ it("[workflow.reuse] reuses only a pinned plan on the registered project head, o
   app = make();
   expect((await create()).json().id).toBe(next.id);
 });
+
+it("[workflow.forkreview] holds forks for a fresh review across restart and never drains prompts past a gate", async () => {
+  const { engine, store, controls, multiAgent } = app.services;
+  const { id } = await engine.createSession("demo");
+  const plan = graph();
+  await engine.submitPlan(id, plan);
+  controls.enqueue(id, "queued work", "WEB");
+  expect((await multiAgent.continueExecution(id)).dequeuedPrompts).toBe(0);
+  expect(store.listTasks(id)).toHaveLength(2);
+  const inbox = async () =>
+    (await app.inject({ url: "/v1/workspace/tasks" }))
+      .json()
+      .tasks.find((row: { id: string }) => row.id === id);
+  await engine.resolveApproval(id, true);
+  expect(await inbox()).toMatchObject({ step: "prepare", state: "PENDING" });
+  const hold = {
+    action: "gate" as const,
+    sessionId: id,
+    planSeq: store.workflowInbox(id).planSeq,
+    taskId: plan.tasks[1]!.id,
+    attempt: 0,
+    held: true,
+    version: 0,
+  };
+  expect((await send(hold)).statusCode).toBe(200);
+  expect(await inbox()).toMatchObject({ step: null, state: "HELD" });
+  expect((await multiAgent.continueExecution(id)).dequeuedPrompts).toBe(0);
+  expect(controls.listQueue(id)).toHaveLength(1);
+  const response = await app.inject({
+    url: "/v1/sessions/" + id + "/fork",
+    method: "POST",
+    payload: {},
+  });
+  expect(response.statusCode).toBe(201);
+  const copy = response.json();
+  expect(copy).toMatchObject({ workflowMode: "PLAN", status: "WAITING_APPROVAL" });
+  await app.close();
+  app = make();
+  const current = app.services;
+  expect(current.store.listEvents(copy.id).some((e) => e.eventType === "PLAN_APPROVED")).toBe(
+    false,
+  );
+  const dispatch = vi
+    .spyOn(current.multiAgent, "executeReadyTasks")
+    .mockRejectedValue(new Error("unapproved"));
+  const runner = new ContinuousRunner(current.store, current.multiAgent, {
+    intervalMs: 5000,
+    onError: (e) => {
+      throw e;
+    },
+  });
+  await runner.tick();
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(
+    current.store.claimReadyTask(copy.id, current.store.getOrchestratorRunId(copy.id), 60000, true),
+  ).toBeNull();
+  await current.engine.resolveApproval(copy.id, true);
+  expect(
+    current.store.claimReadyTask(copy.id, current.store.getOrchestratorRunId(copy.id), 60000)
+      ?.title,
+  ).toBe("prepare");
+  expect(current.store.nextReadyTaskId(id)).toBeUndefined();
+  expect(current.controls.listQueue(id)).toHaveLength(1);
+});
+
+it("rolls back the prompt receipt and new step together on a failed lease", async () => {
+  const { engine, store, controls } = app.services;
+  const { id } = await engine.createSession("demo");
+  await engine.submitPlan(id, graph());
+  await engine.resolveApproval(id, true);
+  const run = store.getOrchestratorRunId(id);
+  for (const title of ["prepare", "verify"]) {
+    const task = store.claimReadyTask(id, run, 30000)!;
+    expect(task.title).toBe(title);
+    store.updateTask(task.id, id, "DONE", run);
+  }
+  const prompt = controls.enqueue(id, "additional check", "WEB");
+  expect(() => store.claimReadyTask(id, randomUUID(), 30000, true)).toThrow();
+  expect(controls.listQueue(id)).toEqual([prompt]);
+  expect(store.listTasks(id)).toHaveLength(2);
+  expect(store.listEvents(id).some((e) => e.eventType === "PROMPT_DEQUEUED")).toBe(false);
+  expect(store.claimReadyTask(id, run, 30000, true)?.title).toBe("additional check");
+  expect(controls.listQueue(id)).toHaveLength(0);
+});
