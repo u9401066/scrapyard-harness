@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { EventRecord } from "@scrapyard/protocol";
+import { type BranchMemory, branchMemorySchema, type EventRecord } from "@scrapyard/protocol";
 import { WorkflowConflictError } from "../errors.js";
 import type { ChatModelMessage } from "../http/attachments.js";
 import type { EventStore } from "../store/event-store.js";
 import { type ContextBudget, estimateTokens, triggerTokens } from "./budget.js";
 
 type Note = {
+  sourceSessionId?: string;
   kind: "request" | "decision" | "fact";
   seq: number;
   role: "user" | "assistant";
@@ -46,7 +47,9 @@ function updateNotes(
   event: EventRecord,
   role: Note["role"],
   archived: boolean,
+  source = false,
 ) {
+  const origin = source ? { sourceSessionId: event.sessionId } : {};
   const content = String(event.payload.content);
   for (const line of content.split(/\n|(?<=[。！？；])|(?<=[.!?;])\s+/u)) {
     const text = line
@@ -58,19 +61,81 @@ function updateNotes(
     const kind = classify(text, role, field);
     if (!kind) {
       if (archived && role === "user" && notes.size === 0)
-        notes.set("opening", { kind: "request", seq: event.seq, role, text });
+        notes.set("opening", { kind: "request", seq: event.seq, role, text, ...origin });
       continue;
     }
-    // New values for named fields supersede their older values. Generic
-    // headings such as "Decision:" may describe unrelated decisions.
-    const named = field && !/^(decision|requirement|fact|決定|要求|事實)$/.test(field);
-    const key = `${role}:${named ? field : text.toLowerCase()}`;
+    const key = noteKey(role, text);
     notes.delete(key);
     if (!archived) continue;
-    notes.set(key, { kind, seq: event.seq, role, text });
+    notes.set(key, { kind, seq: event.seq, role, text, ...origin });
     const same = [...notes].filter(([, item]) => item.kind === kind);
     if (same.length > 4) notes.delete(same[0]![0]);
   }
+}
+
+function noteKey(role: Note["role"], text: string) {
+  const field = /^([^:=：]{1,30})\s*[:=：]/u.exec(text)?.[1]?.trim().toLowerCase();
+  return (
+    role +
+    ":" +
+    (field && !/^(decision|requirement|fact|決定|要求|事實)$/.test(field)
+      ? field
+      : text.toLowerCase())
+  );
+}
+
+export function inheritedMemory(store: EventStore, id: string): BranchMemory | undefined {
+  const created = store.listEvents(id, 0, 1)[0];
+  if (
+    created?.eventType !== "SESSION_CREATED" ||
+    !created.payload.branchFrom ||
+    !created.payload.branchMemory
+  )
+    return;
+  return branchMemorySchema.parse(created.payload.branchMemory);
+}
+
+function initialNotes(memory: BranchMemory | undefined) {
+  const notes = new Map<string, Note>();
+  for (const note of memory?.notes ?? []) notes.set(noteKey(note.role, note.text), note);
+  return notes;
+}
+
+// A branch stores only old completed exchanges. Later changes to a parent or
+// sibling cannot change this immutable prompt prefix, even on restart.
+export function prepareBranchMemory(
+  store: EventStore,
+  id: string,
+  firstCopied: number,
+  endExclusive: number,
+) {
+  const previous = inheritedMemory(store, id);
+  const notes = initialNotes(previous);
+  const pending = new Map<string, EventRecord>();
+  let inherited = previous?.inherited ?? 0;
+  for (const event of history(store, id, endExclusive)) {
+    const { role, messageId, content, failed, attachments, presentation, chatCompaction } =
+      event.payload;
+    if (typeof content !== "string" || (presentation && presentation !== "chat")) continue;
+    const key = String(messageId ?? "");
+    if (role === "user") {
+      pending.delete(key);
+      if (!failed && !attachments && content.trim() && !content.trimStart().startsWith("/"))
+        pending.set(key, event);
+      if (pending.size > 128) pending.delete(pending.keys().next().value!);
+      continue;
+    }
+    if (role !== "assistant") continue;
+    const user = pending.get(key);
+    pending.delete(key);
+    if (!user || failed || chatCompaction || !content.trim()) continue;
+    const archived = event.seq < firstCopied;
+    if (archived) inherited++;
+    updateNotes(notes, user, "user", archived, true);
+    updateNotes(notes, event, "assistant", archived, true);
+  }
+  if (!notes.size) return;
+  return branchMemorySchema.parse({ inherited, notes: [...notes.values()] });
 }
 
 function* history(store: EventStore, id: string, before: number) {
@@ -118,7 +183,7 @@ export function chatContext(
     ? Math.max(0, Math.floor(retryAfterTokens * 0.6) - base)
     : limit - base;
   const keep = Math.min(budget.keepRecentTokens, room - Math.min(384, Math.floor(room / 4)));
-  const notes = new Map<string, Note>();
+  const notes = initialNotes(inheritedMemory(store, sessionId));
   const pending = new Map<string, EventRecord>();
   const recent: Turn[] = [];
   let used = 0;

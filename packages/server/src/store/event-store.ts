@@ -6,6 +6,7 @@ import {
   type AgentRole,
   type AgentRunRecord,
   agentRunSchema,
+  type BranchMemory,
   type BranchSessionRequest,
   branchFromSchema,
   branchSessionRequestSchema,
@@ -275,7 +276,7 @@ export class EventStore {
     const branchFrom = { sessionId: sourceSessionId, sourceSeq };
     const branchKey = createHash("sha256").update(requestId).digest("hex");
     this.getConversation(sourceSessionId);
-    const { messages, draft } = prepareBranch(this, sourceSessionId, input);
+    const { messages, draft, memory } = prepareBranch(this, sourceSessionId, input);
     // Serialized across processes. Keep the idempotency key in the immutable
     // creation event, separate from workspace planning submissions.
     return this.transaction(() => {
@@ -297,7 +298,12 @@ export class EventStore {
       const sessionId = randomUUID();
       const { event } = this.createSessionLocked(
         { id: sessionId, chatOnly: true, repoId: "", repoPath: "", worktreePath: "" },
-        { branchFrom, branchKey, branchAction: action },
+        {
+          branchFrom,
+          branchKey,
+          branchAction: action,
+          ...(memory ? { branchMemory: memory } : {}),
+        },
       );
       for (const message of messages)
         this.appendEventLocked(sessionId, event.agentRunId, "SESSION_CHAT", message);
@@ -310,6 +316,7 @@ export class EventStore {
     branch?: {
       branchFrom: { sessionId: string; sourceSeq: number };
       branchKey: string;
+      branchMemory?: BranchMemory;
       branchAction: BranchSessionRequest["action"];
     },
   ): { session: Session; event: EventRecord } {

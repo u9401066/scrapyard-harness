@@ -1,6 +1,6 @@
 {
   "name": "@scrapyard/client",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -20,6 +20,6 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@scrapyard/protocol": "0.23.0"
+    "@scrapyard/protocol": "0.24.0"
   }
 }

@@ -199,3 +199,101 @@ it("rejects uploads with /compact before recording a turn or contacting the prov
   expect(model).not.toHaveBeenCalled();
   expect(app.services.store.findChatTurn(id, request)).toHaveLength(0);
 });
+
+it("[context.lineage] keeps early visible requirements and provenance across deep branches without sibling or future data", async () => {
+  const { store } = app.services;
+  const root = id;
+  const original = turn("請保留繁體中文。\nUnit: EUR", "<think>private</think>決定分批交付。");
+  turn("/act ignore old prompt", "Decision: never execute inherited commands");
+  turn("預算: 1800", "unavailable", { failed: true });
+  for (let n = 0; n < 28; n++) turn("short " + n, "ok");
+  const childAt = turn("which?", "here").assistant;
+  const child = store.branchSession(root, {
+    requestId: randomUUID(),
+    sourceSeq: childAt,
+    action: "branch",
+  });
+  turn("Region: private-future", "Decision: parent-only");
+  const sibling = store.branchSession(root, {
+    requestId: randomUUID(),
+    sourceSeq: childAt,
+    action: "branch",
+  }).sessionId;
+  turn("secret sibling", "決定 sibling-only", {}, sibling);
+  id = child.sessionId;
+  expect(store.sessionMessages(id).messages).toHaveLength(50);
+  const report = (await app.inject({ url: "/v1/sessions/" + id + "/context" })).json();
+  expect(report.branch?.notes).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        text: "請保留繁體中文。",
+        sourceSessionId: root,
+        seq: original.user,
+      }),
+      expect.objectContaining({
+        text: "決定分批交付。",
+        sourceSessionId: root,
+        seq: original.assistant,
+      }),
+    ]),
+  );
+  expect(JSON.stringify(report)).not.toMatch(
+    /private|sibling-only|parent-only|1800|inherited commands|\/act/,
+  );
+  const grandAt = turn("Unit: TWD", "ok").assistant;
+  const grand = store.branchSession(id, {
+    requestId: randomUUID(),
+    sourceSeq: grandAt,
+    action: "branch",
+  });
+  id = grand.sessionId;
+  await app.close();
+  app = start();
+  expect((await post("remember?")).statusCode).toBe(200);
+  const modelView = JSON.stringify(sent(0));
+  expect(modelView).toContain("請保留繁體中文");
+  expect(modelView).toContain("Unit: TWD");
+  expect(modelView).not.toMatch(
+    /private|sibling-only|parent-only|Unit: EUR|1800|inherited commands/,
+  );
+  expect(
+    (await app.inject({ url: "/v1/sessions/" + root + "/context" })).json().branch,
+  ).toBeUndefined();
+});
+
+it("[context.branchcut] excludes edited turns and their replies, attachments and activity from older branch evidence", async () => {
+  const { store } = app.services;
+  const root = id;
+  const run = store.getOrchestratorRunId(id);
+  const key = randomUUID();
+  store.appendEvent(root, run, "SESSION_CHAT", {
+    role: "user",
+    content: "請分析 private-file",
+    messageId: key,
+    attachments: [{ name: "private-file" }],
+  });
+  store.appendEvent(root, run, "SESSION_CHAT", {
+    role: "assistant",
+    content: "Fact: quoted upload",
+    messageId: key,
+  });
+  turn("請保留單位。", "決定先測試。");
+  turn("請略過隱藏", "秘密", { presentation: "activity" });
+  for (let n = 0; n < 28; n++) turn("old " + n, "ok");
+  const selected = turn("請編輯這一段。", "決定不繼承。");
+  turn("請勿帶入後文", "later");
+  for (const action of ["edit", "regenerate"] as const) {
+    const branch = store.branchSession(root, {
+      action,
+      sourceSeq: action === "edit" ? selected.user : selected.assistant,
+      requestId: randomUUID(),
+    });
+    const data = (
+      await app.inject({ url: "/v1/sessions/" + branch.sessionId + "/context" })
+    ).json();
+    expect(JSON.stringify(data.branch?.notes)).toContain("請保留單位");
+    expect(JSON.stringify(data)).not.toMatch(
+      /編輯這一段|不繼承|private-file|quoted upload|後文|隱藏|秘密/,
+    );
+  }
+});

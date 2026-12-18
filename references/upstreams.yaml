@@ -172,6 +172,8 @@ references:
     extraction_scope: [上下文預留、自動與手動壓縮、連續摘要及溢位恢復的行為]
     current_adaptation:
       - packages/server/src/context/budget.ts
+      - packages/server/src/context/chat-memory.ts
+      - packages/server/src/store/session-branch.ts
       - packages/server/src/context/run-context.ts
       - packages/server/src/agents/multi-agent.ts
     contract:
@@ -180,6 +182,10 @@ references:
       roles: 排程器、同一次執行中的 Agent、已配對使用者
       permissions: 不變更原始事件、核准、工具清單或可寫範圍
     capabilities:
+      pi.branchmemory:
+        upstream: 工作階段分支摘要與歷史出處
+        retained: 分支複製上限以外的完整舊問答留下有來源的原句，跨代保留，編輯與重答嚴守各自界線
+        tests: [context.lineage, context.branchcut]
       pi.window:
         upstream: 依視窗預算保留近期回合，支持自動和手動壓縮
         retained: 各路由可配置預算，套用指令時保留整批工具與呼叫配對，重複壓縮回到原始觀察

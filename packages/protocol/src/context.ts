@@ -15,7 +15,24 @@ export const contextMeasureSchema = z.strictObject({
   createdAt: count,
 });
 export type ContextMeasure = z.infer<typeof contextMeasureSchema>;
+export const branchMemorySchema = z.strictObject({
+  inherited: count,
+  notes: z
+    .array(
+      z.strictObject({
+        kind: z.enum(["request", "decision", "fact"]),
+        role: z.enum(["user", "assistant"]),
+        sourceSessionId: z.string().uuid(),
+        seq: count.positive(),
+        text: z.string().min(1).max(200),
+      }),
+    )
+    .min(1)
+    .max(12),
+});
+export type BranchMemory = z.infer<typeof branchMemorySchema>;
 export const contextReportSchema = z.strictObject({
+  branch: branchMemorySchema.optional(),
   sessionId: z.string().uuid(),
   totals: z.strictObject({ auto: count, manual: count, overflow: count, repair: count }),
   latest: contextMeasureSchema.optional(),

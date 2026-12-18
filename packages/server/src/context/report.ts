@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { type ContextReport, contextReportSchema } from "@scrapyard/protocol";
 import type { EventStore } from "../store/event-store.js";
+import { inheritedMemory } from "./chat-memory.js";
 
 // An append-only manual request is acknowledged only by the model boundary.
 // A later request can supersede one that is still waiting for an observation.
@@ -19,7 +20,8 @@ export function pendingCompact(store: EventStore, id: string): number | undefine
   return acknowledged ? undefined : Number(requested.seq);
 }
 export function contextReport(store: EventStore, sessionId: string): ContextReport {
-  store.getConversation(sessionId);
+  const conversation = store.getConversation(sessionId);
+  const branch = conversation.branchFrom ? inheritedMemory(store, sessionId) : undefined;
   const totals = store.database
     .prepare(`WITH projections AS (
     SELECT json_extract(payload_json,'$.mode') kind, json_type(payload_json,'$.round') round,
@@ -42,6 +44,7 @@ export function contextReport(store: EventStore, sessionId: string): ContextRepo
     .get(sessionId);
   return contextReportSchema.parse({
     sessionId,
+    ...(branch ? { branch } : {}),
     totals,
     ...(outcome?.event_type === "CONTEXT_COMPACT_SKIPPED" ? { skipped: outcome.reason } : {}),
     pending: pendingCompact(store, sessionId) !== undefined,

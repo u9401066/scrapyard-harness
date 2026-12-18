@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { randomUUID } from "node:crypto";
 import type { BranchSessionRequest, EventRecord } from "@scrapyard/protocol";
+import { prepareBranchMemory } from "../context/chat-memory.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { EventStore } from "./event-store.js";
 
@@ -36,6 +37,7 @@ export function prepareBranch(store: EventStore, id: string, input: BranchSessio
 
   let draft = "";
   let context = page;
+  let boundary = sourceSeq + 1;
   if (action !== "branch") {
     let user: EventRecord | undefined = action === "edit" ? anchor : undefined;
     if (action === "regenerate") {
@@ -51,6 +53,7 @@ export function prepareBranch(store: EventStore, id: string, input: BranchSessio
     if (action === "regenerate" && user.payload.attachments)
       throw new WorkflowConflictError("無法自動重送含附件的提問，請編輯原訊息並重新選取檔案。");
     draft = user.payload.content;
+    boundary = user.seq;
     context = store.sessionMessages(id, user.seq).messages;
   }
 
@@ -59,6 +62,7 @@ export function prepareBranch(store: EventStore, id: string, input: BranchSessio
   const messages: ChatMessage[] = [];
   const ids = new Map<string, string>();
   let remaining = 64_000;
+  let firstCopied = boundary;
   for (const event of context.reverse()) {
     if (!remaining) break;
     if (!visible(event)) continue;
@@ -73,7 +77,9 @@ export function prepareBranch(store: EventStore, id: string, input: BranchSessio
       ids.set(messageId, copy.messageId);
     }
     messages.unshift(copy);
+    firstCopied = event.seq;
     remaining -= text.length;
   }
-  return { messages, draft };
+  const memory = prepareBranchMemory(store, id, firstCopied, boundary);
+  return { messages, draft, memory };
 }
