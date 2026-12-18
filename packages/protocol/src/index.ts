@@ -4,6 +4,7 @@ import type { QueuedPrompt, SessionControlState } from "./tools/controls.js";
 import type { SubGoal } from "./tools/goals.js";
 
 export * from "./attachments.js";
+export * from "./context.js";
 export * from "./draft.js";
 export * from "./projects.js";
 export * from "./task-center.js";
@@ -17,7 +18,7 @@ export * from "./tools/mutate.js";
 export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.22.0" as const;
+export const HARNESS_VERSION = "0.23.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -99,6 +100,8 @@ export const eventTypeSchema = z.enum([
   "REPAIR_ATTEMPTED",
   "ESCALATED",
   "CONTEXT_PROJECTED",
+  "CONTEXT_COMPACT_REQUESTED",
+  "CONTEXT_COMPACT_SKIPPED",
   "WORKTREE_GC",
   "LEASE_RENEWED",
   "AGENT_RECOVERED",

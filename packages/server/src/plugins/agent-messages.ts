@@ -22,6 +22,7 @@ export interface AgentMessageCodec {
     skip: number;
   };
   observation(value: ToolObservation): string;
+  truncated(value: ToolObservation): boolean;
 }
 
 /** Select a built-in implementation by validated data. Never execute a
@@ -45,11 +46,13 @@ export function createToonCodec(
   // The kernel appends observations. Keep only the model-visible text for
   // this codec so compaction and repeated steps share an identical prefix.
   const observations = new WeakMap<ToolObservation, string>();
+  const clipped = new WeakSet<ToolObservation>();
   return {
     config,
     inputHint: "TOON inputs use [N]{fields} for N rows in field order.",
     handoff(agent, turn) {
-      const { midLoopProjection, midLoopProjectionCutoff, ...artifacts } = turn.artifacts;
+      const { midLoopProjection, midLoopProjectionCutoff, midLoopMemory, ...artifacts } =
+        turn.artifacts;
       const task = encodeContext({
         agent: agent.name,
         role: agent.role,
@@ -71,14 +74,20 @@ export function createToonCodec(
       const projection = encodeContext({
         workingStateProjection: midLoopProjection,
         compactedObservations: midLoopProjectionCutoff,
+        ...(midLoopMemory ? { memory: midLoopMemory } : {}),
       });
       return { task, projection, skip: midLoopProjectionCutoff };
+    },
+    truncated(value) {
+      this.observation(value);
+      return clipped.has(value);
     },
     observation(value) {
       const prior = observations.get(value);
       if (prior !== undefined) return prior;
       const { ok, output, error } = value;
       const full = encodeContext({ ok, output, ...(error ? { error } : {}) });
+      if (full.length > config.maxObservationChars) clipped.add(value);
       const text =
         full.length <= config.maxObservationChars
           ? full

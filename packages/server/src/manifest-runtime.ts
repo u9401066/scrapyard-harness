@@ -14,6 +14,9 @@ export type RuntimeManifestOverrides = {
   maxRepairRounds?: number;
   explorerMaxParallel?: number;
   compactionTriggerRatio?: number;
+  pruneAfter?: number;
+  softRatio?: number;
+  sweetSpotTokens?: number;
 };
 
 /**
@@ -68,6 +71,18 @@ export async function loadRuntimeManifestOverrides(
         overrides.explorerMaxParallel = maxParallel;
       }
     }
+  }
+  const watermarks =
+    isRecord(parsed.llama_cpp) && isRecord(parsed.llama_cpp.watermarks)
+      ? parsed.llama_cpp.watermarks
+      : null;
+  if (watermarks) {
+    const prune = boundedInt(watermarks.prune_tool_output_after_turns, 1, 64);
+    const sweet = boundedInt(watermarks.sweet_spot_tokens, 1024, 4_194_304);
+    const soft = watermarks.soft_compaction_ratio;
+    if (prune !== undefined) overrides.pruneAfter = prune;
+    if (sweet !== undefined) overrides.sweetSpotTokens = sweet;
+    if (typeof soft === "number" && soft >= 0.3 && soft <= 0.95) overrides.softRatio = soft;
   }
   const cachePolicy = isRecord(parsed.kv_cache_policy) ? parsed.kv_cache_policy : null;
   if (cachePolicy && typeof cachePolicy.compaction_trigger_ratio === "number") {

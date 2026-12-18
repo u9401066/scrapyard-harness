@@ -21,9 +21,11 @@ import type {
   StructuralDiffReport,
   StructuralDiffService,
 } from "../code-review/structural-diff.js";
+import { type ContextOptions, contextBudget, defaultContextBudget } from "../context/budget.js";
 import { projectWorkingState } from "../context/projection.js";
+import { RunContext } from "../context/run-context.js";
 import type { SessionControlService } from "../control/service.js";
-import { WorkflowConflictError } from "../errors.js";
+import { ContextOverflowError, WorkflowConflictError } from "../errors.js";
 import type { HookRunner } from "../hooks.js";
 import { InstructionLoader } from "../instructions.js";
 import type { DiagnosticVerifier } from "../lsp-verify/diagnostic-diff.js";
@@ -90,6 +92,7 @@ export type MultiAgentOptions = {
   defaultProfile?: ExecutionProfile;
   maxRepairRounds?: number;
   compactionTriggerChars?: number;
+  contextBudget?: ContextOptions | undefined;
   maxReasoningChars?: number;
   githubEnabled?: boolean;
   hasMcpServers?: boolean;
@@ -115,6 +118,7 @@ export class MultiAgentScheduler {
   private readonly defaultProfile: ExecutionProfile;
   private readonly maxRepairRounds: number;
   private readonly compactionTriggerChars: number;
+  private readonly contextOptions: ContextOptions;
   private readonly maxReasoningChars: number;
   private readonly maxTokensPerSession: number | undefined;
   private readonly githubEnabled: boolean;
@@ -141,6 +145,8 @@ export class MultiAgentScheduler {
     this.defaultProfile = options.defaultProfile ?? "adaptive";
     this.maxRepairRounds = options.maxRepairRounds ?? 2;
     this.compactionTriggerChars = options.compactionTriggerChars ?? 48_000;
+    this.contextOptions = options.contextBudget ?? {};
+    contextBudget(this.contextOptions);
     this.maxReasoningChars = options.maxReasoningChars ?? 12_000;
     this.githubEnabled = options.githubEnabled ?? false;
     this.hasMcpServers = options.hasMcpServers ?? false;
@@ -233,6 +239,7 @@ export class MultiAgentScheduler {
     sessionId: string;
     changedFiles: string[];
     rendered: string;
+    queued: boolean;
   }> {
     const session = this.store.getSession(sessionId);
     const runId = this.store.getOrchestratorRunId(sessionId);
@@ -246,7 +253,7 @@ export class MultiAgentScheduler {
         steering: this.store.listSteering(sessionId, true).map((item) => item.content),
       },
     );
-    this.store.appendEvent(sessionId, runId, "CONTEXT_PROJECTED", {
+    this.store.appendEvent(sessionId, runId, "CONTEXT_COMPACT_REQUESTED", {
       mode: "manual",
       changedFiles: projection.changedFiles,
       renderedChars: projection.rendered.length,
@@ -255,6 +262,7 @@ export class MultiAgentScheduler {
       sessionId,
       changedFiles: projection.changedFiles,
       rendered: projection.rendered,
+      queued: true,
     };
   }
 
@@ -583,6 +591,7 @@ export class MultiAgentScheduler {
           },
         );
         this.store.appendEvent(session.id, parentRunId, "CONTEXT_PROJECTED", {
+          mode: "repair",
           taskId: task.id,
           round,
           changedFiles: projection.changedFiles,
@@ -1458,16 +1467,33 @@ export class MultiAgentScheduler {
       this.model instanceof RoutedAgentModel
         ? this.model.profileForRoute(definition.modelRoute)
         : undefined;
-    const effectiveCompactionRatio =
-      manifestOverrides.compactionTriggerRatio ?? routeProfile?.compactionTriggerRatio ?? 0.75;
-    const effectiveCompactionChars = Math.max(
-      4_000,
-      Math.round(this.compactionTriggerChars * (effectiveCompactionRatio / 0.75)),
-    );
+    const budget = contextBudget({
+      contextWindow: routeProfile?.contextWindow ?? this.contextOptions.contextWindow,
+      reserveTokens: routeProfile?.reserveTokens ?? this.contextOptions.reserveTokens,
+      keepRecentTokens: routeProfile?.keepRecentTokens ?? this.contextOptions.keepRecentTokens,
+      triggerRatio:
+        manifestOverrides.compactionTriggerRatio ??
+        routeProfile?.compactionTriggerRatio ??
+        this.contextOptions.triggerRatio ??
+        defaultContextBudget.triggerRatio,
+    });
+    const context = new RunContext(this.store, scope, definition, this.codec, {
+      budget,
+      softLimit: Math.min(
+        manifestOverrides.sweetSpotTokens ?? budget.contextWindow,
+        Math.floor(budget.contextWindow * (manifestOverrides.softRatio ?? 1)),
+      ),
+      pruneAfter:
+        manifestOverrides.pruneAfter ?? this.codec.config.workingMemory?.pruneAfterTurns ?? 3,
+      triggerChars: this.compactionTriggerChars,
+      project: () =>
+        projectWorkingState(worktreePath, this.backend, this.structuralDiff, {
+          taskTitle,
+          verification: typeof artifacts.verification === "string" ? artifacts.verification : null,
+        }),
+    });
     const usage = { promptTokens: 0, cachedTokens: 0, completionTokens: 0 };
     const seenSteeringIds = new Set<string>();
-    let projectedCutoff = 0;
-    let projectedText: string | null = null;
 
     const stepModel: StepModel = {
       next: async (turn, stepSignal) => {
@@ -1486,36 +1512,12 @@ export class MultiAgentScheduler {
             );
           }
         }
-        // Measure the exact bounded text the next agent will see.
-        if (turn.observations.length - projectedCutoff > 2) {
-          const uncompactedChars = turn.observations
-            .slice(projectedCutoff)
-            .reduce((sum, obs) => sum + this.codec.observation(obs).length, 0);
-          if (uncompactedChars >= effectiveCompactionChars) {
-            const projection = await projectWorkingState(
-              worktreePath,
-              this.backend,
-              this.structuralDiff,
-              {
-                taskTitle,
-                verification:
-                  typeof artifacts.verification === "string" ? artifacts.verification : null,
-                steering: turn.steering ?? [],
-              },
-            );
-            projectedCutoff = turn.observations.length - 2;
-            projectedText = projection.rendered;
-            this.store.appendEvent(session.id, runId, "CONTEXT_PROJECTED", {
-              mode: "mid-loop",
-              compactedObservations: projectedCutoff,
-              uncompactedChars,
-              changedFiles: projection.changedFiles,
-            });
-          }
-        }
         const controlState = this.controls?.getState(session.id);
         const answerNow = this.controls?.consumeAnswerNow(session.id);
         const controlArtifacts: Record<string, unknown> = {
+          ...(routeProfile?.patchStyle && routeProfile.patchStyle !== "auto"
+            ? { preferredPatchStyle: routeProfile.patchStyle }
+            : {}),
           ...(controlState
             ? {
                 thinkingLevel: controlState.thinkingLevel,
@@ -1533,36 +1535,39 @@ export class MultiAgentScheduler {
               }
             : {}),
         };
-        const turnForModel = {
-          ...turn,
-          artifacts: {
-            ...turn.artifacts,
-            ...controlArtifacts,
-            ...(projectedText && projectedCutoff > 0
-              ? {
-                  midLoopProjection: projectedText,
-                  midLoopProjectionCutoff: projectedCutoff,
-                }
-              : {}),
-          },
-        };
+        const input = { ...turn, artifacts: { ...turn.artifacts, ...controlArtifacts } };
         this.store.renewAgentRunLease(runId, LEASE_DURATION_MS);
         const descriptors = tools.descriptors();
         const visible = trial ? trialTools(trial, descriptors, turn.observations) : descriptors;
-        const generation = (await this.model.step(
-          definition,
-          turnForModel,
-          visible,
-          stepSignal,
-          ({ kind, attempt, limit }) => {
-            this.store.appendEvent(session.id, runId, "MODEL_RESPONSE_REJECTED", {
-              role: definition.role,
-              kind,
-              attempt,
-              limit,
-            });
-          },
-        )) as AgentStepGeneration;
+        const selected = routeProfile?.maxTools ? visible.slice(0, routeProfile.maxTools) : visible;
+        const generate = async (emergency: boolean) => {
+          const candidate = await context.prepare(input, selected, emergency);
+          stepSignal?.throwIfAborted();
+          return this.model.step(
+            definition,
+            candidate,
+            visible,
+            stepSignal,
+            ({ kind, attempt, limit }) => {
+              this.store.appendEvent(session.id, runId, "MODEL_RESPONSE_REJECTED", {
+                role: definition.role,
+                kind,
+                attempt,
+                limit,
+              });
+            },
+          );
+        };
+        let generation: AgentStepGeneration;
+        try {
+          generation = await generate(false);
+        } catch (error) {
+          if (!(error instanceof ContextOverflowError) || stepSignal?.aborted) throw error;
+          // Retry only the rejected model request. Never replay the tools or
+          // consume controls/approvals a second time.
+          generation = await generate(true);
+        }
+        context.observeUsage(generation.promptTokens);
         usage.promptTokens += generation.promptTokens;
         usage.cachedTokens += generation.cachedTokens;
         usage.completionTokens += generation.completionTokens;

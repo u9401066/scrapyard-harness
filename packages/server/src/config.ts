@@ -4,11 +4,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { executionProfileSchema } from "@scrapyard/protocol";
 import { z } from "zod";
+import { contextBudgetSchema } from "./context/budget.js";
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_DEFAULT_PLUGINS_DIR = path.resolve(MODULE_DIR, "../../../plugins");
 
 const settingsSchema = z.object({
+  contextBudget: contextBudgetSchema.optional(),
   repositoryRoot: z.string().min(1).default("/repos"),
   dataDir: z.string().min(1).default("/data"),
   modelProvider: z.enum(["auto", "openai", "llama-cpp"]).default("auto"),
@@ -95,6 +97,12 @@ export type Settings = z.infer<typeof settingsSchema> & {
 
 export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Settings {
   const parsed = settingsSchema.parse({
+    contextBudget: {
+      contextWindow: environment.SCRAPYARD_CONTEXT_WINDOW,
+      reserveTokens: environment.SCRAPYARD_CONTEXT_RESERVE_TOKENS,
+      keepRecentTokens: environment.SCRAPYARD_CONTEXT_KEEP_TOKENS,
+      triggerRatio: environment.SCRAPYARD_CONTEXT_TRIGGER_RATIO,
+    },
     repositoryRoot: environment.SCRAPYARD_REPOSITORY_ROOT,
     dataDir: environment.SCRAPYARD_DATA_DIR,
     modelProvider: environment.SCRAPYARD_MODEL_PROVIDER,

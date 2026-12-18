@@ -193,6 +193,7 @@ if (!webOnly) {
     check("Web device grants", process.execPath, [
       "--test",
       "apps/chat-ui/tests/scrapyard-device.test.mjs",
+      "apps/chat-ui/tests/context-proxy.test.mjs",
     ]);
 }
 if (webOnly || selected.flows.length) {

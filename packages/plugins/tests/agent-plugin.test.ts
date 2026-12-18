@@ -23,6 +23,7 @@ describe("AgentPluginLoader", () => {
     expect(plugin.harnessExtension?.messageCodec).toEqual({
       kind: "toon",
       maxObservationChars: 8000,
+      workingMemory: { pruneAfterTurns: 3, maxIndexChars: 16000 },
     });
     expect(plugin.skills.map((skill) => skill.name)).toEqual(["toon"]);
     expect(plugin.harnessExtension?.tools).toEqual([]);
@@ -32,6 +33,22 @@ describe("AgentPluginLoader", () => {
   it.each([
     ["unrelated", { kind: "toon", maxObservationChars: 8000 }],
     ["scrapyard-toon", undefined],
+    [
+      "scrapyard-toon",
+      {
+        kind: "toon",
+        maxObservationChars: 8000,
+        workingMemory: { pruneAfterTurns: 0, maxIndexChars: 16000 },
+      },
+    ],
+    [
+      "scrapyard-toon",
+      {
+        kind: "toon",
+        maxObservationChars: 8000,
+        workingMemory: { pruneAfterTurns: 3, maxIndexChars: 17000 },
+      },
+    ],
     ["scrapyard-toon", { kind: "json", maxObservationChars: 8000 }],
     ["scrapyard-toon", { kind: "toon", maxObservationChars: 9000 }],
     ["scrapyard-toon", { kind: "toon", maxObservationChars: 8000, executable: "custom" }],

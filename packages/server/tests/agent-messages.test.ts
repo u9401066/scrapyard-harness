@@ -154,7 +154,11 @@ it("[toon.handoff] routes real Explorer, Coder and Verifier handoffs through the
       tools: [],
       mcpServers: [],
     });
-    expect(messageCodec.config).toEqual({ kind: "toon", maxObservationChars: 8000 });
+    expect(messageCodec.config).toEqual({
+      kind: "toon",
+      maxObservationChars: 8000,
+      workingMemory: { pruneAfterTurns: 3, maxIndexChars: 16000 },
+    });
     expect(pluginBus.list().some((t) => t.name.includes("toon"))).toBe(false);
     const session = await engine.createSession("demo");
     await engine.generatePlan(session.id, "Update the greeting");

@@ -470,7 +470,7 @@ export class EventStore {
       .prepare(
         `SELECT count(*) FILTER (WHERE event_type='REPAIR_ATTEMPTED') AS repairAttempts,
                 count(*) FILTER (WHERE event_type='ESCALATED') AS escalations,
-                count(*) FILTER (WHERE event_type='CONTEXT_PROJECTED') AS compactions
+                count(*) FILTER (WHERE event_type='CONTEXT_PROJECTED' AND json_extract(payload_json,'$.mode') IN ('mid-loop','overflow')) AS compactions
          FROM events WHERE session_id=? AND event_type IN ('REPAIR_ATTEMPTED','ESCALATED','CONTEXT_PROJECTED')`,
       )
       .get(sessionId) as { repairAttempts: number; escalations: number; compactions: number };

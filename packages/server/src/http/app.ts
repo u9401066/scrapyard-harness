@@ -17,6 +17,7 @@ import {
   branchSessionRequestSchema,
   chatCompletionRequestSchema,
   checkpointSchema,
+  contextReportSchema,
   createSessionRequestSchema,
   enqueuePromptRequestSchema,
   eventQuerySchema,
@@ -85,8 +86,11 @@ import {
 } from "fastify-type-provider-zod";
 import { z } from "zod";
 import type { Settings } from "../config.js";
+import { contextBudget } from "../context/budget.js";
+import { contextReport } from "../context/report.js";
 import {
   CheckpointError,
+  checkContextOverflow,
   HookError,
   ModelError,
   PolicyViolationError,
@@ -163,7 +167,10 @@ export function createApp(
         body: JSON.stringify({ model: settings.modelName, stream: false, messages }),
         signal: AbortSignal.timeout(settings.modelTimeoutSeconds * 1000),
       });
-      if (!response.ok) throw new Error(`Chat model returned HTTP ${response.status}`);
+      if (!response.ok) {
+        checkContextOverflow(response.status, await response.text());
+        throw new Error(`Chat model returned HTTP ${response.status}`);
+      }
       const data = z
         .object({
           choices: z
@@ -176,6 +183,7 @@ export function createApp(
       return choice.message.content;
     },
     settings.modelImages === true,
+    contextBudget(settings.contextBudget),
   );
   const continuousRunner = settings.continuousEnabled
     ? new ContinuousRunner(services.store, services.multiAgent, {
@@ -1439,6 +1447,21 @@ export function createApp(
     async (request) => services.controls.clearQueue(request.params.sessionId),
   );
 
+  app.get(
+    "/v1/sessions/:sessionId/context",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        querystring: z.strictObject({}),
+        response: { 200: contextReportSchema },
+      },
+    },
+    (request, reply) => {
+      reply.header("cache-control", "private, no-store");
+      return contextReport(services.store, request.params.sessionId);
+    },
+  );
+
   app.post(
     "/v1/sessions/:sessionId/compact",
     {
@@ -1446,7 +1469,14 @@ export function createApp(
         params: sessionParamsSchema,
       },
     },
-    async (request) => services.multiAgent.compactNow(request.params.sessionId),
+    async (request) => {
+      const { sessionId } = request.params;
+      if (services.store.getConversation(sessionId).executionMode === "CHAT_ONLY") {
+        const { content } = await openAiGateway.sessionChat(sessionId, "/compact", "WEB");
+        return { sessionId, rendered: content, changedFiles: [], queued: false };
+      }
+      return services.multiAgent.compactNow(sessionId);
+    },
   );
 
   app.get("/v1/meta/metrics", { schema: { response: { 200: evolutionMetricSchema } } }, async () =>

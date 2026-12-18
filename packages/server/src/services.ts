@@ -340,6 +340,7 @@ export function createServices(
       defaultProfile: settings.executionProfile,
       maxRepairRounds: settings.maxRepairRounds,
       compactionTriggerChars: settings.compactionTriggerChars,
+      contextBudget: settings.contextBudget,
       maxReasoningChars: settings.maxReasoningChars,
       githubEnabled: settings.githubEnabled,
       hasMcpServers,

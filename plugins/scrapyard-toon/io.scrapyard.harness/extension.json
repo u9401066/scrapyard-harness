@@ -3,6 +3,7 @@
   "displayName": "Scrapyard TOON",
   "messageCodec": {
     "kind": "toon",
-    "maxObservationChars": 8000
+    "maxObservationChars": 8000,
+    "workingMemory": { "pruneAfterTurns": 3, "maxIndexChars": 16000 }
   }
 }

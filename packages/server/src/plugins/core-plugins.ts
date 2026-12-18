@@ -5,6 +5,7 @@ import { listDirInputSchema, moveFileInputSchema, readFileInputSchema } from "@s
 import fg from "fast-glob";
 import { z } from "zod";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
+import { readEvidence, scheduleEvidenceExpiry } from "../context/evidence.js";
 import type { HookRunner } from "../hooks.js";
 import type { SkillRuntime } from "../skills/runtime.js";
 import type { EventStore } from "../store/event-store.js";
@@ -59,6 +60,7 @@ export function registerCorePlugins(
   skills: SkillRuntime,
   capabilityProvider?: ExternalCapabilityProvider,
 ): void {
+  scheduleEvidenceExpiry(store.database);
   bus.register(filesystemPlugin(backend, store));
   bus.register(searchPlugin(backend, store));
   bus.register(gitPlugin(backend, store));
@@ -78,12 +80,15 @@ function filesystemPlugin(backend: GitWorktreeBackend, store: EventStore): DshPl
         implementation: "scrapyard.filesystem.read_file",
         group: "filesystem",
         description:
-          "Read one UTF-8 file (or a bounded line range with line numbers) inside the isolated session worktree",
+          "Read a worktree UTF-8 file using startLine/endLine, or revisit an evidence:// reference from this run using offset/limit or a literal query. Search evidence://index by literal query for matching URIs and offsets. Continue at nextOffset.",
         readOnly: true,
         inputSchema: z.toJSONSchema(readFileInputSchema) as Record<string, unknown>,
         execute: async (arguments_, scope) => {
-          const worktreePath = scopeWorktree(store, scope);
           const input = readFileInputSchema.parse(arguments_);
+          if (/(?:^|[\\/])evidence:/i.test(input.path)) return readEvidence(store, scope, input);
+          if (input.query !== undefined || input.offset !== undefined || input.limit !== undefined)
+            throw new Error("query, offset and limit are for evidence:// reads only");
+          const worktreePath = scopeWorktree(store, scope);
           if (isSensitivePath(input.path)) {
             throw new Error(
               `sensitive path ${JSON.stringify(input.path)} is not readable by agents`,
@@ -434,9 +439,11 @@ async function safeWorktreePath(worktreePath: string, relativePath: string): Pro
   const root = await fs.realpath(worktreePath);
   const resolved = await fs.realpath(path.resolve(worktreePath, relativePath));
   const relative = path.relative(root, resolved);
-  if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+  if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
     throw new Error("path escapes the worktree");
   }
+  if (isSensitivePath(relative.split(path.sep).join("/")))
+    throw new Error("Resolved sensitive path is not readable by agents");
   return resolved;
 }
 

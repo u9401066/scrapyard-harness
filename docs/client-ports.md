@@ -16,6 +16,10 @@
 | [Orca 行內審查](https://orca.dev/docs/review/annotate-ai-diff)                                                                                                    | 同一份差異可選連續多行，切換檔案後回到草稿。可勾選同一 checkpoint 中不同檔案的評論，一次傳給目前對話的 agent | `review.ranges`、`review.batch`                      |
 | Harness 指示長度與失敗處理                                                                                                                                        | 顯示超過上限的字元數，阻擋送出。失敗時保留選取。其他人新加的評論須另行勾選                                   | `review.limit`、`review.batch`                       |
 
+## 上下文與工具證據
+
+在專案「任務看板 → 上下文」按需讀取數據，手動壓縮後重新整理狀態。瀏覽器測試 `context.web` 核對窄螢幕、錯誤、焦點與跨對話延遲回應，代理測試 `context.proxy` 檢查同源存取和允許回傳的欄位。詳見[桌面與手機圖解、證據期限和設定](context-compaction.md)。
+
 ## 附件與跨裝置草稿
 
 ![桌面對話與檔案預覽入口](images/chat-attachments.png)

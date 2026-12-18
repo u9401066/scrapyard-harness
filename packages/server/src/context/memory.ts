@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: Apache-2.0
+import { stripVTControlCharacters } from "node:util";
+import type { ToolObservation } from "@scrapyard/kernel";
+import type { EventStore } from "../store/event-store.js";
+import { projectEvidenceOutput } from "./evidence.js";
+
+export type Reference = { uri: string; chars: number; digest: string } | { unavailable: string };
+export type Note = { tool: string; ok: boolean; ref: Reference; finding: string; priority: number };
+export type Retain = (observation: ToolObservation) => Reference;
+
+function clip(value: string, size: number) {
+  return value.slice(0, size).replace(/[\uD800-\uDBFF]$/, "");
+}
+
+// Only fold cosmetic terminal framing. Do not normalize source whitespace,
+// numeric output, source locations, tool arguments or typed kernel history.
+function cleanLog(text: string): string {
+  return stripVTControlCharacters(text)
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .filter(
+      (line) =>
+        !/^(\s*[-=_─━•*]{10,}\s*|\s*[[({]?[#=█░▓>. -]{10,}[\])}]?\s*\d{1,3}%\s*)$/.test(line),
+    )
+    .join("\n")
+    .replace(/\n{4,}/g, "\n\n");
+}
+export function cleanObservation(obs: ToolObservation): ToolObservation {
+  if (obs.name !== "terminal.exec" || !obs.ok) return obs;
+  const original = obs.output;
+  if (typeof original === "string") {
+    const text = cleanLog(original);
+    return text === original ? obs : { ...obs, output: text };
+  }
+  if (!original || typeof original !== "object" || Array.isArray(original)) return obs;
+  const record: Record<string, unknown> = { ...original };
+  let changed = false;
+  for (const key of ["stdout", "stderr"]) {
+    const val = record[key];
+    if (typeof val === "string") {
+      const cleaned = cleanLog(val);
+      if (cleaned !== val) {
+        record[key] = cleaned;
+        changed = true;
+      }
+    }
+  }
+  return changed ? { ...obs, output: record } : obs;
+}
+
+const strong =
+  /\b(?:must(?:n't)?|never|required|constraint|invariant|decision|preserve|do not|regression|failed|failure|error|expected|actual|todo|blocked)\b|必須|不可|不得|保留|限制|決定|失敗|錯誤|待辦|禁止|驗收/i;
+function finding(text: string) {
+  const fragments: string[] = [];
+  let end = 0;
+  // Keep several separate facts when intervening logs are long. The
+  // fragments are contiguous quotations of retained output.
+  for (const match of text.matchAll(new RegExp(strong, "gi"))) {
+    const at = match.index;
+    if (at < end) continue;
+    const start = Math.max(text.lastIndexOf("\n", at) + 1, at - 48, end);
+    const lineEnd = text.indexOf("\n", at);
+    end = Math.min(lineEnd < 0 ? text.length : lineEnd, start + 150);
+    fragments.push(clip(text.slice(start, end), 150).trim());
+    if (fragments.length === 3) break;
+  }
+  return fragments.length
+    ? { finding: fragments.join(" … "), priority: 2 }
+    : { finding: clip(text, 130).trim(), priority: 1 };
+}
+
+export class ObservationMemory {
+  private readonly entries = new WeakMap<ToolObservation, Note>();
+  constructor(private readonly retain: Retain) {}
+  // Build a note incrementally, once per result. A rejected archive never
+  // becomes a second data path through summarization.
+  note(obs: ToolObservation): Note {
+    const found = this.entries.get(obs);
+    if (found) return found;
+    const ref = this.retain(obs);
+    const source = "uri" in ref ? projectEvidenceOutput(obs) : undefined;
+    const snippet =
+      "uri" in ref
+        ? finding(typeof source === "string" ? source : (JSON.stringify(source) ?? ""))
+        : obs.ok
+          ? { finding: "", priority: 0 }
+          : {
+              finding: "Failed tool; inspect the current verification state before retrying.",
+              priority: 3,
+            };
+    const note = { tool: obs.name, ok: obs.ok, ref, ...snippet };
+    this.entries.set(obs, note);
+    return note;
+  }
+
+  // Preserve source order in the model's evidence directory. Prioritize
+  // constraints over routine results when there is very little space.
+  index(entries: ToolObservation[], maxChars: number) {
+    const rows = entries.map((obs, index) => ({ index: index + 1, ...this.note(obs) }));
+    let left = maxChars;
+    const selected = [];
+    for (const row of rows.toSorted((a, b) => b.priority - a.priority || b.index - a.index)) {
+      const { ref, tool, ok, index, finding } = row;
+      const item = {
+        index,
+        tool,
+        ok,
+        ...("uri" in ref ? { uri: ref.uri, chars: ref.chars } : { unavailable: ref.unavailable }),
+        ...(finding ? { finding } : {}),
+      };
+      const length = JSON.stringify(item).length;
+      if (length <= left) {
+        left -= length;
+        selected.push(item);
+      }
+    }
+    return {
+      sources: selected.sort((a, b) => a.index - b.index),
+      omitted: rows.length - selected.length,
+      available: rows.filter((row) => "uri" in row.ref).length,
+    };
+  }
+
+  // Reference the original result even for a single oversized tool before
+  // the first full context checkpoint. Native call arguments are untouched.
+  excerpt(obs: ToolObservation, clean: ToolObservation, brief: boolean): ToolObservation {
+    const { ref, finding } = this.note(obs);
+    if (brief && "uri" in ref) return { ...clean, output: { ...ref, excerpt: finding } };
+    return { ...clean, output: { ...ref, value: clean.output } };
+  }
+}
+
+export function reasoningNotes(store: EventStore, sessionId: string, agentRunId: string) {
+  return store.database
+    .prepare(
+      "SELECT payload_json FROM events WHERE session_id=? AND agent_run_id=? AND event_type='REASONING_CHECKPOINT' ORDER BY session_seq DESC LIMIT 3",
+    )
+    .all(sessionId, agentRunId)
+    .reverse()
+    .map((row) => {
+      const data = JSON.parse(String(row.payload_json));
+      return {
+        hypothesis: clip(String(data.hypothesis ?? ""), 280),
+        evidence: clip(JSON.stringify(data.evidence ?? []), 440),
+        nextCheck: clip(String(data.nextCheck ?? ""), 280),
+        assumptions: clip(JSON.stringify(data.assumptions ?? []), 240),
+      };
+    });
+}

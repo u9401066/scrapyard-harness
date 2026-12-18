@@ -4,6 +4,10 @@
 
 **Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。**
 
+**v0.23.0 加入[分層壓縮與證據回查](docs/context-compaction.md)。** 工具回應太長時，Agent 可以從同一次執行的安全索引查回當時的原文，即使檔案已經改過。到「任務看板 → 上下文」查看估計用量，或輸入 `/compact`。七次讀檔的[離線對照](docs/failure-evidence.md#v0220-壓縮後遺失早期限制)保留了第一份檔案的要求，送出的請求字元數減少 68.41%。
+
+![上下文看板的範例用量與證據筆數](docs/images/context-panel.png)
+
 **v0.22.0 加入[附件與跨裝置草稿](docs/client-ports.md#附件與跨裝置草稿)。** 拖入程式碼、預覽內容，再連同提問送出。在輸入區按「草稿」，可以手動把文字存到同一台 Harness，換裝置後再接著寫。已配對的瀏覽器都能讀取已存草稿。圖片要先啟用相容模型。
 
 ![Scrapyard 工作區，左邊整理對話，頂端切換看板與變更，輸入區可預覽附件及開啟草稿](docs/images/chat-attachments.png)
@@ -245,7 +249,7 @@ keep their existing contracts. See [format and limits](docs/agent-plugin-compati
   - **`retry` & `ultracode` & `compact` & `undo`**: reset and re-run blocked
     tasks (`POST /retry`, `/retry`), full-power **UltraCode** mode
     (`POST /ultracode`, `/ultracode` → `thorough` + Best-of-N + `max` thinking +
-    4 repair rounds), manual context projection (`POST /compact`, `/compact`),
+    4 repair rounds), manual compaction (`POST /v1/sessions/:id/compact`, `/compact`),
     and one-command latest Shadow Git restore (`/undo`).
 - **Real-Time Reasoning & Terminal Delta Streaming (`DeltaBus`):** incremental
   Web Streams SSE parsing extracts `delta.reasoning_content` / `delta.reasoning`
@@ -309,13 +313,11 @@ keep their existing contracts. See [format and limits](docs/agent-plugin-compati
   worktrees & terminal logs (`WORKTREE_GC`), retries transient HTTP 429/5xx
   model errors with abortable exponential backoff, and continues independent
   ready tasks even if one task becomes `BLOCKED`.
-- **Pi-grade KV-cache purity & mid-loop deterministic projection:** immutable
-  head+tail observation formatting, parallel read-only tool batches, SSE
-  streaming (`SCRAPYARD_MODEL_STREAMING=true`), broadcast-safe mid-loop
-  steering, `AbortSignal` cancellation (`POST /v1/sessions/:id/cancel`),
-  deterministic doom-loop protection, and mid-loop Git/AST working-state
-  projection compaction (`CONTEXT_PROJECTED`) when observation volume crosses
-  `SCRAPYARD_COMPACTION_TRIGGER_CHARS`.
+- **[Layered context compaction](docs/context-compaction.md)** preserves the stable task prefix,
+  complete tool batches and active steering. It folds terminal formatting,
+  indexes eligible evidence within the current run, and projects Git and verification
+  state under a per-route budget. A confirmed context overflow can retry one
+  smaller model request. Streaming, cancellation and tool approvals remain independent.
 - **Pre-loop progressive ToolRouter & optional Reflex classifier:** keeps Coder
   to ≤8 core tools by default to protect small-model attention and KV-cache
   prefixes, activating `refactor`, `git-forensics`, `github`, `interactive-shell`,
@@ -500,7 +502,8 @@ POST /v1/sessions/:id/ultracode                        {"enabled":true} # Thorou
 GET  /v1/sessions/:id/queue                            # List non-interrupting follow-up prompt queue
 POST /v1/sessions/:id/queue                            {"content":"...","sourceClient":"VSCODE"}
 DELETE /v1/sessions/:id/queue                          # Clear queued prompts
-POST /v1/sessions/:id/compact                          # Manual deterministic working-state projection
+POST /v1/sessions/:id/compact                          # Queue agent compaction or set a chat cutoff
+GET  /v1/sessions/:id/context                          # Session counts and latest estimated usage
 POST /v1/sessions/:id/fork                             {"checkpointSha":"..."} # Atomic state + worktree fork
 POST /v1/sessions/:id/steer                            {"content":"..."}
 GET  /v1/sessions/:id/goals                            # Inspect living sub-goals

@@ -42,12 +42,18 @@ it("[drafts.sync] migrates existing sessions, rejects competing writes and prese
   // Simulate an existing v7 workspace with paired devices and no drafts table.
   await app.close();
   const old = new DatabaseSync(fixture.settings.databasePath);
-  old.exec(`DROP TABLE session_drafts;
+  old.exec(`DROP TRIGGER clear_run_evidence;
+    DROP TRIGGER clear_session_evidence;
+    DROP TABLE context_evidence;
+    DROP TABLE session_drafts;
     DELETE FROM schema_migrations WHERE version > 7;
     INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (7, 0)`);
   old.close();
   app = open();
   expect(SCHEMA_VERSION).toBeGreaterThan(7);
+  expect(
+    app.services.store.database.prepare("SELECT count(*) AS n FROM context_evidence").get()?.n,
+  ).toBe(0);
   expect(
     app.services.store.database.prepare("SELECT max(version) AS v FROM schema_migrations").get()?.v,
   ).toBe(SCHEMA_VERSION);

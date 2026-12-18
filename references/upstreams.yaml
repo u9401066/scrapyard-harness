@@ -24,6 +24,10 @@ web_client:
     roles: 已配對的網頁使用者、Web adapter、Harness 伺服器
     permissions: 裝置授權限於 Web 操作，撤銷後拒絕存取，工作區執行仍需伺服器核准
   capabilities:
+    hf.context:
+      upstream: 在對話中檢視狀態，壓縮操作與數據由 Harness 實作
+      retained: 看板按需載入估計用量及原文可查筆數，顯示排隊、跳過及授權錯誤，切換對話保留草稿
+      tests: [context.web]
     hf.drafts:
       upstream: 按對話保存編輯中的訊息
       retained: 切換對話取回文字與重試 ID，舊回條不清除新稿
@@ -160,6 +164,82 @@ runtime_dependencies:
         acceptance: 同模型同任務比較原始與壓縮資料的有效值、完成率和實測輸入 token
 
 references:
+  - name: Pi coding agent
+    repository: https://github.com/earendil-works/pi
+    revision: 2f5b9b232ba0e1fc7d0669979dd67c27c81acd02
+    license: MIT
+    source_policy: reference-only
+    extraction_scope: [上下文預留、自動與手動壓縮、連續摘要及溢位恢復的行為]
+    current_adaptation:
+      - packages/server/src/context/budget.ts
+      - packages/server/src/context/run-context.ts
+      - packages/server/src/agents/multi-agent.ts
+    contract:
+      input: 角色的模型上限、原始工具批次、使用者指示和前次用量
+      output: 帶工作樹狀態與原句的模型請求、用量統計及壓縮結果
+      roles: 排程器、同一次執行中的 Agent、已配對使用者
+      permissions: 不變更原始事件、核准、工具清單或可寫範圍
+    capabilities:
+      pi.window:
+        upstream: 依視窗預算保留近期回合，支持自動和手動壓縮
+        retained: 各路由可配置預算，套用指令時保留整批工具與呼叫配對，重複壓縮回到原始觀察
+        tests: [context.budget, context.manual, context.repeated]
+      pi.recovery:
+        upstream: 模型明確拒絕超長上下文時縮短並重試
+        retained: 寫程式時最多重送一次模型請求，既有工具和核准不重跑
+        tests: [context.overflow]
+    gaps:
+      pi.navigation:
+        difference: 未實作 Pi 的工作階段樹切換摘要及外部壓縮掛鉤
+        acceptance: 切換分支後能依來源重建摘要，驗證來源可見性、取消、回滾及耗用上限
+  - name: OpenCode context
+    repository: https://github.com/anomalyco/opencode
+    revision: ce279199f8c63c2717e5c9b88089935b88d37b9a
+    license: MIT
+    source_policy: reference-only
+    extraction_scope: [工具歷史縮減、近期交換與摘要的取捨]
+    current_adaptation:
+      - packages/server/src/context/memory.ts
+      - packages/server/src/context/evidence.ts
+      - packages/server/src/plugins/core-plugins.ts
+    contract:
+      input: 允許保存的工具輸出、原工具權限、工作樹身分與查詢範圍
+      output: 具出處的摘錄、短效識別碼及可分頁讀取的舊結果
+      roles: 本次執行且仍有原工具與讀檔權限的角色
+      permissions: 無法跨工作樹、執行或角色，不得藉由原文回查重跑工具
+    capabilities:
+      opencode.history:
+        upstream: 依預算縮減較早的工具訊息並保留近期交換
+        retained: 移除顯示雜訊，舊結果附摘錄，自行加入不受提示長度限制的限權搜尋和原文分頁
+        tests: [context.recall, context.cost, context.index, context.evidence, context.isolation]
+    gaps:
+      opencode.background:
+        difference: 未預先產生背景模型摘要。原文索引只保留同一執行的安全輸出
+        acceptance: 驗證額外請求成本、歷史變動後的失效、權限撤銷及摘要失敗時的回復
+  - name: Gemini CLI context
+    repository: https://github.com/google-gemini/gemini-cli
+    revision: d2cc59adf56107c77deb2bf633a1d4e4886e954a
+    license: Apache-2.0
+    source_policy: reference-only
+    extraction_scope: [近期完整對話、摘要膨脹檢查及失敗處理]
+    current_adaptation:
+      - packages/server/src/context/chat-memory.ts
+      - packages/server/src/context/report.ts
+      - packages/server/src/http/openai-gateway.ts
+    contract:
+      input: 目前訊息、先前完成的問答、壓縮界線與模型預算
+      output: 來源事件序號、舊需求與決定引文、近期問答及縮減結果
+      roles: 同一對話使用者與一般聊天模型
+      permissions: 不帶入工作區工具，不重傳歷史附件，不改寫逐字稿
+    capabilities:
+      gemini.history:
+        upstream: 選擇可壓縮的區段，保留近期回合並確認壓縮效果
+        retained: 一般聊天依來源抽取引文並保留整組問答，執行期間拒用變大的投影
+        tests: [context.chat, context.chatmanual, context.chatoverflow, context.nogain]
+    gaps:
+      gemini.verification:
+        difference: 以來源引文及長度檢查取代額外的生成與覆核模型，尚無跨模型精確 tokenizer 校準
+        acceptance: 同任務比較原文、摘要及再覆核的事實召回、過時資訊、完成率和實際用量
   - name: Orca desktop workflows
     repository: https://github.com/stablyai/orca
     revision: b13072bb1f51c581a1ce4540c1769e2968bc6054

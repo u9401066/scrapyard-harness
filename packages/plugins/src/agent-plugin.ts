@@ -135,6 +135,12 @@ export const agentMessageCodecSchema = z
   .object({
     kind: z.literal("toon"),
     maxObservationChars: z.number().int().min(512).max(8_000),
+    workingMemory: z
+      .strictObject({
+        pruneAfterTurns: z.number().int().min(1).max(64),
+        maxIndexChars: z.number().int().min(512).max(16000),
+      })
+      .optional(),
   })
   .strict();
 export type AgentMessageCodecConfig = z.infer<typeof agentMessageCodecSchema>;

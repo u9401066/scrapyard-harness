@@ -6,6 +6,27 @@ export const readFileInputSchema = z
     startLine: z.number().int().min(1).optional(),
     endLine: z.number().int().min(1).optional(),
     withLineNumbers: z.boolean().optional(),
+    query: z
+      .string()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe("Literal search within evidence:// output only"),
+    offset: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe(
+        "Zero-based UTF-16 offset in evidence:// output, or result offset in evidence://index",
+      ),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(4096)
+      .optional()
+      .describe("Maximum characters for evidence:// reads"),
   })
   .strict();
 export type ReadFileInput = z.infer<typeof readFileInputSchema>;

@@ -4,7 +4,7 @@ import { type AgentDefinition, type KernelStep, kernelStepSchema } from "@scrapy
 import { z } from "zod";
 import type { ILlamaContextEngine } from "../context/llama.js";
 import type { SessionControlService } from "../control/service.js";
-import { ModelError } from "../errors.js";
+import { checkContextOverflow, ModelError } from "../errors.js";
 import type { DeltaBus } from "../http/delta-bus.js";
 import { type AgentMessageCodec, createToonCodec } from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
@@ -342,6 +342,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       if (!response.ok) {
         unregisterAbort?.();
         const bodyText = await response.text();
+        checkContextOverflow(response.status, bodyText);
         lastError = new ModelError(
           `agent model request failed with HTTP ${response.status}: ${bodyText}`,
         );
@@ -735,11 +736,21 @@ function trailingTagPrefixIndex(text: string, tag: string): number {
   return -1;
 }
 
-function buildStableMessages(
+// A budget preview is private to one freshly allocated model view. Consume
+// it once at dispatch so the selected provider never double-encodes a turn.
+const previews = new WeakMap<
+  KernelTurn,
+  { definition: AgentDefinition; codec: AgentMessageCodec; messages: ChatMessage[] }
+>();
+export function buildStableMessages(
   definition: AgentDefinition,
   turn: KernelTurn,
   codec: AgentMessageCodec,
+  preview = false,
 ): ChatMessage[] {
+  const prior = previews.get(turn);
+  previews.delete(turn);
+  if (!preview && prior?.definition === definition && prior.codec === codec) return prior.messages;
   const handoff = codec.handoff(definition, turn);
   const messages: ChatMessage[] = [
     {
@@ -789,6 +800,7 @@ function buildStableMessages(
       content: `Live user steering instructions:\n${turn.steering.map((item) => `- ${item}`).join("\n")}`,
     });
   }
+  if (preview) previews.set(turn, { definition, codec, messages });
   return messages;
 }
 

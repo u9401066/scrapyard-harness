@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: Apache-2.0
+import { chatLabels } from "@scrapyard/client/presentation";
+import type { ContextReport } from "@scrapyard/protocol";
+import { afterEach, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
+import { render } from "vitest-browser-svelte";
+import WorkspaceHost from "./__tests__/WorkspaceHost.svelte";
+
+const viewport = [innerWidth, innerHeight] as const;
+afterEach(async () => {
+	vi.unstubAllGlobals();
+	await page.viewport(...viewport);
+});
+
+it("[context.web] requests public measures on demand, handles actual compact receipts, and isolates sessions", async () => {
+	await page.viewport(1280, 840);
+	const sessions = ["原始工作區", "另一個專案"].map((title) => ({
+		id: crypto.randomUUID(),
+		title,
+		repoId: "demo",
+		updatedAt: Date.now(),
+	}));
+	const [first, second] = sessions;
+	const report: ContextReport = {
+		sessionId: first.id,
+		pending: false,
+		totals: { auto: 7, manual: 2, overflow: 1, repair: 3 },
+		latest: {
+			mode: "auto",
+			beforeTokens: 12500,
+			afterTokens: 4000,
+			windowTokens: 16000,
+			reserveTokens: 1500,
+			kept: 13,
+			compacted: 9,
+			evidence: 8,
+			unavailable: 1,
+			createdAt: Date.now(),
+		},
+	};
+	const late = Promise.withResolvers<Response>();
+	let delayed: AbortSignal | null | undefined;
+	const reads: string[] = [];
+	const writes: object[] = [];
+	vi.stubGlobal(
+		"EventSource",
+		class {
+			close() {}
+		},
+	);
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "sessions?approvals=counts") return Response.json(sessions);
+		if (path === "models") return Response.json({ data: [] });
+		if (path.endsWith("/messages")) return Response.json({ messages: [], more: false });
+		if (path.endsWith("/workbench"))
+			return Response.json({
+				controls: { paused: false },
+				queue: [],
+				approvals: [],
+				nodes: 0,
+				goals: [],
+				proposals: [],
+			});
+		if (path.endsWith("/task-route"))
+			return Response.json({
+				status: "RUNNING",
+				workflowMode: "ACT",
+				steps: [],
+				agentRuns: [],
+			});
+		if (path.endsWith("/checkpoints")) return Response.json([]);
+		if (path === `sessions/${first.id}/compact` && init?.method === "POST") {
+			writes.push(JSON.parse(String(init.body)));
+			const queued = writes.length === 1 ? false : writes.length === 2 ? undefined : true;
+			return Response.json({ sessionId: first.id, queued, rendered: "PRIVATE_PROJECTION" });
+		}
+		if (path.endsWith("/context")) {
+			reads.push(path);
+			if (path === `sessions/${second.id}/context`)
+				return Response.json({
+					sessionId: second.id,
+					pending: false,
+					totals: { auto: 0, manual: 0, overflow: 0, repair: 0 },
+				});
+			if (path !== `sessions/${first.id}/context`) throw Error("Unexpected context target");
+			if (reads.length === 1)
+				return Response.json({ error: "PRIVATE_DIAGNOSTIC" }, { status: 401 });
+			if (reads.length === 2) return Response.json({ ...report, sessionId: second.id });
+			if (reads.length === 3) return Response.json({ ...report, rawEvidence: "PRIVATE_EVIDENCE" });
+			if (reads.length === 5) return Response.json({ ...report, skipped: "no-gain" });
+			if (reads.length === 6) return Response.json({ ...report, pending: true });
+			if (reads.length === 7) {
+				delayed = init?.signal;
+				return late.promise;
+			}
+			return Response.json(report);
+		}
+		throw Error("Unexpected operation");
+	});
+	await render(WorkspaceHost);
+	const button = (name: string) => page.getByRole("button", { name, exact: true });
+	const open = page.getByText("上下文", { exact: true });
+	const region = page.getByRole("region", { name: "上下文用量" });
+	const refresh = button("重新整理上下文");
+	const compact = button("壓縮上下文");
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill("尚未送出的主對話");
+	await button(chatLabels.board).click();
+	await expect.element(open).toBeVisible();
+	expect(reads).toEqual([]);
+	await open.click();
+	await expect.element(region).toHaveTextContent("沒有讀取或操作此對話的權限");
+	await expect
+		.element(region.getByRole("link", { name: "重新連線" }))
+		.toHaveAttribute("href", `/workspaces/pair?session=${first.id}`);
+	expect(region.element().textContent).not.toContain("PRIVATE_DIAGNOSTIC");
+	await refresh.click();
+	await expect.element(region).toHaveTextContent("無法讀取上下文");
+	await refresh.click();
+	await expect.element(region).toHaveTextContent("無法讀取上下文");
+	expect(region.element().textContent).not.toContain("PRIVATE_EVIDENCE");
+	await refresh.click();
+	await expect.element(region).toHaveTextContent("12,500 → 4,000 tokens");
+	await expect.element(region).toHaveTextContent("壓縮後占 25%");
+	await expect.element(region).toHaveTextContent("預留 1,500 tokens");
+	await expect.element(region.getByRole("progressbar")).toHaveAttribute("max", "16000");
+	await expect.element(region.getByRole("progressbar")).toHaveAttribute("value", "4000");
+	await expect.element(region).toHaveTextContent("8 筆");
+	await expect.element(region).toHaveTextContent("7 次");
+	await expect.element(refresh).toHaveFocus();
+	await compact.click();
+	await expect.element(region).toHaveTextContent("未排入壓縮");
+	expect(region.element().textContent).not.toContain("PRIVATE_PROJECTION");
+	await compact.click();
+	await expect.element(region).toHaveTextContent("無法確認壓縮是否排入");
+	await expect.element(compact).toHaveAttribute("aria-disabled", "true");
+	await refresh.click();
+	await expect.element(region).toHaveTextContent("已保留原內容");
+	await compact.click();
+	await expect.element(region).toHaveTextContent("已排入壓縮");
+	await expect.element(region).toHaveTextContent("下次執行");
+	await expect.element(compact).toHaveFocus();
+	await page.viewport(360, 740);
+	await expect.element(region.getByRole("progressbar")).toBeVisible();
+	expect(region.element().scrollWidth).toBeLessThanOrEqual(region.element().clientWidth);
+	expect(compact.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+	await page.viewport(1280, 840);
+	await refresh.click();
+	await expect.element(compact).toHaveAttribute("aria-disabled", "true");
+	expect(writes).toEqual([{}, {}, {}]);
+	await refresh.click();
+	await vi.waitFor(() => expect(delayed).toBeTruthy());
+	await page.getByRole("link", { name: second.title }).click();
+	await vi.waitFor(() => expect(delayed?.aborted).toBe(true));
+	await button(chatLabels.board).click();
+	await expect.element(open).toBeVisible();
+	expect(reads).toHaveLength(7);
+	await open.click();
+	await expect.element(region).toHaveTextContent("尚無壓縮前後的用量紀錄");
+	late.resolve(Response.json(report));
+	await page.viewport(360, 740);
+	await expect.element(region).toHaveTextContent("尚無壓縮前後的用量紀錄");
+	expect(region.element().textContent).not.toContain("12,500");
+	expect(region.element().scrollWidth).toBeLessThanOrEqual(region.element().clientWidth);
+	await page.viewport(1280, 840);
+	await page.getByRole("link", { name: first.title }).click();
+	await expect.element(draft).toHaveValue("尚未送出的主對話");
+});

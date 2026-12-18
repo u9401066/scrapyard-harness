@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -122,6 +122,37 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT,
   FOREIGN KEY (parent_run_id) REFERENCES agent_runs (id) ON DELETE RESTRICT
 );
+
+-- Private, expiring tool output, deliberately outside the immutable event stream.
+CREATE TABLE IF NOT EXISTS context_evidence (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  agent_run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  worktree_hash TEXT NOT NULL,
+  call_hash TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  encoding TEXT NOT NULL CHECK (encoding IN ('text','json')),
+  digest TEXT NOT NULL,
+  content TEXT NOT NULL CHECK (length(CAST(content AS BLOB)) BETWEEN 1 AND 131072),
+  bytes INTEGER NOT NULL CHECK (bytes = length(CAST(content AS BLOB))),
+  expires_at INTEGER NOT NULL,
+  UNIQUE(agent_run_id, call_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_evidence_expiry ON context_evidence(expires_at);
+CREATE TRIGGER IF NOT EXISTS clear_run_evidence
+AFTER UPDATE OF status, worktree_path ON agent_runs
+WHEN NEW.status != 'running' OR NEW.worktree_path IS NOT OLD.worktree_path
+BEGIN
+  DELETE FROM context_evidence WHERE agent_run_id=NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS clear_session_evidence
+AFTER UPDATE OF status, worktree_path ON sessions
+WHEN NEW.status IN ('COMPLETED','FAILED') OR NEW.worktree_path IS NOT OLD.worktree_path
+BEGIN
+  DELETE FROM context_evidence WHERE session_id=NEW.id;
+END;
+DELETE FROM context_evidence WHERE expires_at <= CAST(unixepoch('subsec')*1000 AS INTEGER);
 
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY,

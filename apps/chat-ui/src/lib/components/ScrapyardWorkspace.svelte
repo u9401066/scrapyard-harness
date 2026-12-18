@@ -1223,6 +1223,7 @@
 						</details>
 						{#key sid}
 							{#if workbench}<ScrapyardOperations
+									{sid}
 									state={workbench}
 									mode={route.workflowMode}
 									status={route.status}

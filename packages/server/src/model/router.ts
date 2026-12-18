@@ -20,6 +20,9 @@ const harnessProfileSchema = z
     maxTools: z.number().int().min(4).max(24).optional(),
     patchStyle: z.enum(["auto", "search-replace", "unified"]).optional(),
     maxRepairRounds: z.number().int().min(0).max(5).optional(),
+    contextWindow: z.number().int().min(1024).max(4_194_304).optional(),
+    reserveTokens: z.number().int().positive().max(1_048_576).optional(),
+    keepRecentTokens: z.number().int().nonnegative().max(2_097_152).optional(),
     compactionTriggerRatio: z.number().min(0.3).max(0.95).optional(),
   })
   .strict();
@@ -113,7 +116,9 @@ export class RoutedAgentModel implements AgentModel {
         ? tools.slice(0, profile.maxTools)
         : tools;
     const enrichedTurn =
-      profile?.patchStyle && profile.patchStyle !== "auto"
+      profile?.patchStyle &&
+      profile.patchStyle !== "auto" &&
+      turn.artifacts.preferredPatchStyle !== profile.patchStyle
         ? {
             ...turn,
             artifacts: {

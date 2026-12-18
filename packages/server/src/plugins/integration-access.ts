@@ -26,6 +26,24 @@ const change = z.strictObject({
   name: z.string(),
   enabled: z.boolean(),
 });
+export function integrationOptOuts(store: EventStore, sessionId?: string) {
+  const plugin = new Set<string>(),
+    mcp = new Set<string>();
+  if (sessionId) {
+    const rows = store.database
+      .prepare(
+        "SELECT payload_json FROM events WHERE session_id=? AND event_type='INTEGRATION_ACCESS_CHANGED' ORDER BY session_seq",
+      )
+      .all(sessionId);
+    for (const row of rows) {
+      const item = change.parse(JSON.parse(String(row.payload_json)));
+      const denied = item.kind === "plugin" ? plugin : mcp;
+      if (item.enabled) denied.delete(item.name);
+      else denied.add(item.name);
+    }
+  }
+  return { plugin, mcp };
+}
 export class IntegrationAccess {
   private readonly plugins = new Map<string, string[]>();
   constructor(
@@ -46,21 +64,7 @@ export class IntegrationAccess {
   // Read the immutable event log by type. Never truncate the projection at a
   // transcript page boundary, even for sessions that outlive a server restart.
   state(sessionId?: string) {
-    const plugin = new Set<string>(),
-      mcp = new Set<string>();
-    if (sessionId) {
-      const rows = this.store.database
-        .prepare(
-          "SELECT payload_json FROM events WHERE session_id=? AND event_type='INTEGRATION_ACCESS_CHANGED' ORDER BY session_seq",
-        )
-        .all(sessionId);
-      for (const row of rows) {
-        const item = change.parse(JSON.parse(String(row.payload_json)));
-        const denied = item.kind === "plugin" ? plugin : mcp;
-        if (item.enabled) denied.delete(item.name);
-        else denied.add(item.name);
-      }
-    }
+    const { plugin, mcp } = integrationOptOuts(this.store, sessionId);
     const tools = new Set<string>();
     for (const name of plugin) for (const tool of this.plugins.get(name) ?? []) tools.add(tool);
     if (this.servers.length && this.servers.every((id) => mcp.has(id))) {

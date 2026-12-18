@@ -80,7 +80,7 @@ hooks: {}
       expect(store.latestEventSequence(session.id)).toBe(before);
       expect(store.listEvolutionProposals(session.id)).toHaveLength(0);
       for (let i = 0; i < 1_005; i++) {
-        store.appendEvent(session.id, runId, "CONTEXT_PROJECTED", {});
+        store.appendEvent(session.id, runId, "CONTEXT_PROJECTED", { mode: "mid-loop" });
       }
       expect(metaHarness.metrics(session.id).compactions).toBe(1_005);
       expect((await engine.applyPatch(session.id, helloPatch())).ok).toBe(true);

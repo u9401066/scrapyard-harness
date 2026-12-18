@@ -39,6 +39,7 @@ export const clientFlows = [
 	"environment.save",
 	"environment.plan",
 	"board.retry",
+	"context.web",
 	"mobile.shortcuts",
 	"mobile.restore",
 	"mobile.files",

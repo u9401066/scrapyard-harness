@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: Apache-2.0
+import { randomUUID } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { decode } from "@toon-format/toon";
+import { afterEach, expect, it, vi } from "vitest";
+import { contextBudget, estimateTokens, triggerTokens } from "../src/context/budget.js";
+import { cleanObservation } from "../src/context/memory.js";
+import { contextReport } from "../src/context/report.js";
+import { ContextOverflowError, checkContextOverflow } from "../src/errors.js";
+import { createApp } from "../src/http/app.js";
+import { loadRuntimeManifestOverrides } from "../src/manifest-runtime.js";
+import { FakePlanningModel, fixtureWorkspace, helloPatch } from "./helpers.js";
+
+type Msg = {
+  role: string;
+  content: string | null;
+  tool_calls?: { id: string }[];
+  tool_call_id?: string;
+};
+const answer = (message: object) => Response.json({ choices: [{ message }] });
+const finish = (artifact: object) =>
+  answer({ content: JSON.stringify({ type: "final", content: "ok", artifact }) });
+const call = (args: object) => ({
+  id: randomUUID(),
+  type: "function",
+  function: { name: "filesystem.read_file", arguments: JSON.stringify(args) },
+});
+const reads = (...args: object[]) => answer({ content: null, tool_calls: args.map(call) });
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const close of cleanups.splice(0)) await close();
+});
+
+async function setup(compactionTriggerChars = 48000) {
+  const f = await fixtureWorkspace();
+  const app = createApp(
+    { ...f.settings, compactionTriggerChars, executionProfile: "fast", maxRepairRounds: 0 },
+    new FakePlanningModel(),
+  );
+  cleanups.push(async () => {
+    await app.close();
+    await f.cleanup();
+  });
+  const { engine, store, multiAgent } = app.services;
+  const session = await engine.createSession("demo");
+  const id = session.id;
+  const work = session.worktreePath;
+  await engine.generatePlan(id, "Check records and update hello.txt");
+  await engine.resolveApproval(id, true);
+  const base = "/v1/sessions/" + id;
+  const history: Msg[][] = [];
+  const lengths: number[] = [];
+  const execute = async (
+    respond: (step: number, messages: Msg[]) => Response | Promise<Response>,
+  ) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body)) as { messages: Msg[] };
+      const { role } = decode(messages[1]!.content!) as { role: string };
+      if (role !== "coder") return finish({ approved: true, reason: "verified" });
+      history.push(messages);
+      lengths.push(String(init?.body).length);
+      return respond(history.length, messages);
+    });
+    return multiAgent.executeReadyTasks(id);
+  };
+  return { app, base, work, store, id, history, lengths, execute };
+}
+
+it("[context.recall] keeps an early constraint through automatic compaction, reads hidden middle data by reference and never reopens a modified file", async () => {
+  const { app, base, work, store, id, history, execute } = await setup();
+  const first = path.join(work, "first.txt");
+  const marker = "EUR ceiling is 307";
+  await writeFile(
+    first,
+    "EARLY_FACT_XF91: preserve EUR.\n" +
+      "x".repeat(3400) +
+      "\nLocator: " +
+      marker +
+      "\n" +
+      "z".repeat(3700),
+  );
+  for (let i = 1; i <= 7; i++)
+    await writeFile(path.join(work, i + ".txt"), String(i) + "x".repeat(7100));
+  let reference = "";
+  const result = await execute(async (step, messages) => {
+    if (step === 1) return reads({ path: "first.txt" });
+    if (step <= 7) return reads({ path: step - 1 + ".txt" });
+    if (step === 8) {
+      const projection = messages.find((m) => m.content?.includes("workingStateProjection:"));
+      if (!projection?.content) return finish({});
+      const { memory } = decode(projection.content) as {
+        memory: { sources: { uri: string; finding: string }[] };
+      };
+      reference = memory.sources.find((r) => r.finding?.includes("EARLY_FACT_XF91"))?.uri ?? "";
+      await writeFile(first, "replacement text");
+      return reads({ path: reference, query: "Locator:", limit: 40 });
+    }
+    if (step === 9 && JSON.stringify(messages).includes(marker))
+      return finish({ patch: helloPatch() });
+    return finish({});
+  });
+  const compacted = JSON.stringify(history[7]);
+  expect(compacted).toContain("EARLY_FACT_XF91");
+  expect(compacted).not.toContain(marker);
+  expect(reference).toMatch(/^evidence:\/\//);
+  expect(JSON.stringify(history[8])).toContain(marker);
+  expect(await readFile(first, "utf8")).toBe("replacement text");
+  expect(result.completedTaskIds).toHaveLength(1);
+  const report = await app.inject({ method: "GET", url: base + "/context" });
+  expect(report.headers["cache-control"]).toContain("no-store");
+  expect(report.json()).toMatchObject({
+    pending: false,
+    totals: { auto: 1, manual: 0, repair: 0 },
+    latest: { mode: "auto" },
+  });
+  expect(report.body).not.toContain(reference);
+  expect(report.body).not.toContain("EARLY_FACT");
+  expect(report.json().latest.afterTokens).toBeLessThan(report.json().latest.beforeTokens);
+  expect(store.evolutionEventCounts(id).compactions).toBe(1);
+  expect(store.database.prepare("SELECT count(*) n FROM context_evidence").get()?.n).toBe(0);
+});
+
+it("[context.manual] applies a queued projection to the running kernel and preserves the newest complete parallel batch", async () => {
+  const { app, base, work, id, store, execute, history } = await setup();
+  await writeFile(path.join(work, "first.txt"), "must retain decimal totals\n" + "q".repeat(5200));
+  const status: number[] = [];
+  const result = await execute(async (step) => {
+    if (step === 1) return reads({ path: "first.txt" });
+    if (step === 2) {
+      const response = await app.inject({ method: "POST", url: base + "/compact" });
+      status.push(
+        response.statusCode,
+        Number(response.json().queued),
+        Number(contextReport(store, id).pending),
+      );
+      return reads({ path: "hello.txt" }, { path: "hello.txt", startLine: 1 });
+    }
+    return finish({ patch: helloPatch() });
+  });
+  expect(status).toEqual([200, 1, 1]);
+  expect(result.completedTaskIds).toHaveLength(1);
+  expect(JSON.stringify(history[2])).toContain("must retain decimal totals");
+  expect(JSON.stringify(history[2])).not.toContain("q".repeat(220));
+  const batch = history[2]!.flatMap((m) => m.tool_calls ?? []);
+  expect(batch).toHaveLength(2);
+  expect(history[2]!.filter((m) => m.role === "tool").map((m) => m.tool_call_id)).toEqual(
+    batch.map((c) => c.id),
+  );
+  expect(contextReport(store, id)).toMatchObject({
+    pending: false,
+    totals: { manual: 1 },
+    latest: { kept: 2, compacted: 1 },
+  });
+  store.appendEvent(id, store.getOrchestratorRunId(id), "CONTEXT_PROJECTED", {
+    round: 1,
+    taskId: "prior",
+  });
+  expect(contextReport(store, id).totals.repair).toBe(1);
+  expect(store.evolutionEventCounts(id).compactions).toBe(0);
+});
+
+it("[context.overflow] recovers a rejected request once without replaying tools or duplicating the patch", async () => {
+  const { work, store, id, history, execute } = await setup();
+  await writeFile(path.join(work, "big.txt"), "must preserve EUR\n" + "y".repeat(12000));
+  const result = await execute((step) => {
+    if (step === 1) return reads({ path: "big.txt" });
+    if (step === 2)
+      return Response.json({ error: { code: "context_length_exceeded" } }, { status: 400 });
+    return finish({ patch: helloPatch() });
+  });
+  expect(result.completedTaskIds).toHaveLength(1);
+  expect(history).toHaveLength(3);
+  expect(JSON.stringify(history[1])).toContain("evidence://");
+  expect(JSON.stringify(history[2])).toContain("must preserve EUR");
+  expect(JSON.stringify(history[2]).length).toBeLessThan(JSON.stringify(history[1]).length);
+  expect(contextReport(store, id).totals.overflow).toBe(1);
+  expect(await readFile(path.join(work, "hello.txt"), "utf8")).toBe("hello\nscrapyard\n");
+});
+
+it("[context.budget] prices Chinese separately, caps reserve and activates runtime watermarks with safe error classification", async () => {
+  expect(estimateTokens("保留歐元")).toBeGreaterThan(estimateTokens("euro"));
+  expect(
+    triggerTokens(contextBudget({ contextWindow: 16000, triggerRatio: 0.9, reserveTokens: 3000 })),
+  ).toBe(13000);
+  expect(() => contextBudget({ contextWindow: 4096, reserveTokens: 4096 })).toThrow(/reserve/);
+  expect(() => checkContextOverflow(400, "bad tool arguments")).not.toThrow();
+  expect(() =>
+    checkContextOverflow(
+      400,
+      JSON.stringify({
+        error: { message: "bad tool arguments", input: "maximum context length exceeded" },
+      }),
+    ),
+  ).not.toThrow();
+  expect(() => checkContextOverflow(400, "maximum context length exceeded")).toThrow(
+    ContextOverflowError,
+  );
+  const f = await fixtureWorkspace();
+  cleanups.push(f.cleanup);
+  await writeFile(
+    path.join(f.repoPath, "scrapyard.manifest.yaml"),
+    "llama_cpp:\n  watermarks:\n    soft_compaction_ratio: 0.66\n    sweet_spot_tokens: 12345\n    prune_tool_output_after_turns: 4\n",
+  );
+  expect(await loadRuntimeManifestOverrides(f.repoPath)).toMatchObject({
+    softRatio: 0.66,
+    sweetSpotTokens: 12345,
+    pruneAfter: 4,
+  });
+  const term = {
+    name: "terminal.exec",
+    callId: "1",
+    ok: true,
+    output: { stdout: "\x1b[32mPASS\x1b[0m\r\n============\n0 errors", stderr: "" },
+  };
+  expect(cleanObservation(term).output).toMatchObject({ stdout: "PASS\n0 errors" });
+  expect(term.output.stdout).toContain("============");
+  const file = { ...term, name: "filesystem.read_file" };
+  expect(cleanObservation(file)).toBe(file);
+});
+
+it("[context.repeated] keeps distinct early and later quotations across two projections and delivers the newest retrieved page even over the trigger", async () => {
+  const { work, store, id, history, execute } = await setup(4000);
+  await writeFile(
+    path.join(work, "first.txt"),
+    "must support EUR\n" +
+      "a".repeat(3000) +
+      "\nLocator: 307\n" +
+      "b".repeat(5200) +
+      "\n決定保留折扣",
+  );
+  await writeFile(path.join(work, "second.txt"), "修正限制為每單一次\n" + "c".repeat(5000));
+  const result = await execute((step, messages) => {
+    if (step === 1) return reads({ path: "first.txt" });
+    if (step === 2) return reads({ path: "second.txt" });
+    if (step === 3) return reads({ path: "evidence://index", query: "Locator:" });
+    if (step === 4) {
+      const page = messages.filter((m) => m.role === "tool").at(-1);
+      if (!page?.content) return finish({});
+      const response = decode(page.content) as {
+        output: { matches: { uri: string; offset: number }[] };
+      };
+      const match = response.output.matches[0]!;
+      return reads({ path: match.uri, offset: match.offset, limit: 4096 });
+    }
+    if (JSON.stringify(messages).includes("Locator: 307")) return finish({ patch: helloPatch() });
+    return finish({});
+  });
+  expect(contextReport(store, id).totals.auto).toBeGreaterThanOrEqual(2);
+  const view = JSON.stringify(history[2]);
+  expect(view).toContain("must support EUR");
+  expect(view).toContain("決定保留折扣");
+  expect(view).toContain("修正限制為每單一次");
+  expect(view).not.toContain("Locator: 307");
+  expect(JSON.stringify(history[4])).toContain("Locator: 307");
+  expect(result.completedTaskIds).toHaveLength(1);
+});
+
+it("[context.nogain] keeps the original messages and acknowledges an unhelpful manual request without counting a saving", async () => {
+  const { app, base, store, id, execute, history } = await setup();
+  await app.inject({ method: "POST", url: base + "/compact" });
+  const result = await execute((step) =>
+    step === 1 ? reads({ path: "hello.txt" }) : finish({ patch: helloPatch() }),
+  );
+  expect(result.completedTaskIds).toHaveLength(1);
+  expect(history[1]?.filter((m) => m.role === "tool")).toHaveLength(1);
+  expect(contextReport(store, id)).toMatchObject({
+    pending: false,
+    skipped: "no-gain",
+    totals: { manual: 0 },
+  });
+});
+
+it("[context.cost] compares full request sizes for identical seven-read tasks with real worktrees, TOON and model adapter", async () => {
+  async function trial(compact: boolean) {
+    const { work, history, lengths, execute } = await setup(compact ? 48000 : 500000);
+    await writeFile(
+      path.join(work, "scrapyard.manifest.yaml"),
+      "llama_cpp:\n  watermarks:\n    prune_tool_output_after_turns: " + (compact ? 3 : 64) + "\n",
+    );
+    for (let i = 1; i <= 7; i++)
+      await writeFile(
+        path.join(work, i + ".txt"),
+        (i === 1 ? "EARLY_FACT_XF91: preserve EUR." : "Line " + i + " ") + "x".repeat(7100) + "\n",
+      );
+    const result = await execute((step) =>
+      step <= 7 ? reads({ path: step + ".txt" }) : finish({ patch: helloPatch() }),
+    );
+    expect(result.completedTaskIds).toHaveLength(1);
+    const last = history[7]!;
+    expect(JSON.stringify(last)).toContain("EARLY_FACT_XF91");
+    expect(last.filter((m) => m.role === "tool")).toHaveLength(compact ? 1 : 7);
+    vi.restoreAllMocks();
+    return lengths[7]!;
+  }
+  const full = await trial(false);
+  const reduced = await trial(true);
+  expect(reduced).toBeLessThan(full * 0.6);
+  console.info("Synthetic model request characters", { full, reduced });
+});

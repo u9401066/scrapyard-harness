@@ -1,19 +1,23 @@
 <!-- Scrapyard session controls. Apache-2.0. -->
 <script lang="ts">
 	import type { WorkspaceWorkbench } from "@scrapyard/protocol";
+	import ScrapyardContext from "./ScrapyardContext.svelte";
 	let {
+		sid,
 		state: bench,
 		mode,
 		status,
 		blocked,
 		operate,
 	}: {
+		sid: string;
 		state: WorkspaceWorkbench;
 		mode: string;
 		status: string;
 		blocked: boolean;
 		operate: (path: string, body?: object, method?: "POST" | "DELETE") => Promise<unknown>;
 	} = $props();
+	let contextOpen = $state(false);
 	let followup = $state(""),
 		goal = $state(""),
 		verifier = $state("verifier"),
@@ -69,7 +73,6 @@
 					>
 				{/if}
 				<button onclick={() => run("answer-now")}>立即回覆</button>
-				<button onclick={() => run("compact")}>壓縮上下文</button>
 			</div>
 			<div class="row">
 				<label
@@ -88,6 +91,12 @@
 				>
 			</div>
 		</fieldset>
+	</details>
+	<details data-workspace-section="context" bind:open={contextOpen}>
+		<summary>上下文</summary>
+		{#if contextOpen}
+			<ScrapyardContext {sid} disabled={busy} />
+		{/if}
 	</details>
 	<details>
 		<summary>指示與佇列 · {bench.queue.length}</summary>

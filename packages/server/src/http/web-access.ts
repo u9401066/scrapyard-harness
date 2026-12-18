@@ -11,7 +11,7 @@ const digest = (value: string) => createHash("sha256").update(value).digest("hex
 const session = "/v1/sessions/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
 const item = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
 const allowedRead = new RegExp(
-  `^(?:/v1/(?:models|workspace/(?:updates|projects|tasks|integrations)|sessions)|${session}(?:/(?:messages|task-route|checkpoints|activity|review|workbench|diagnostics|draft|side-chats(?:/${item})?))?)$`,
+  `^(?:/v1/(?:models|workspace/(?:updates|projects|tasks|integrations)|sessions)|${session}(?:/(?:messages|task-route|checkpoints|activity|review|workbench|diagnostics|context|draft|side-chats(?:/${item})?))?)$`,
 );
 const allowedWrite = new RegExp(
   `^(?:/v1/workspace/(?:tasks|integrations|projects/(?:groups|sync|open|verify))|/v1/sessions|${session}/(?:chat|side-chats|organize|branch|draft|repository|approval|act|pause|continue|stop|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|ultracode|queue|fork|git/land|node/sync|goals/revise|goals/verify|approvals/${item}|evolution/(?:propose|${item}/(?:replay|apply))))$`,

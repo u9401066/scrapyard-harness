@@ -18,6 +18,7 @@ const webRules: [RegExp, string][] = [
     /WorkspaceAttachment|ChatAttachment|AttachmentsHost|\/attachments?(-images)?\.ts|chat-attachments/,
     "attachments.pick attachments.paste attachments.delivery",
   ],
+  [/ScrapyardContext|protocol\/src\/context/, "context.web board.retry mobile.shortcuts"],
   [/SharedDraft|\/draft\.ts/, "drafts.web"],
   [/BranchConversation|ChatIme/, "branches.web branches.regenerate chat.ime"],
   [
@@ -31,7 +32,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardSideChat|server\/src\/http\/side-chat/, "side.web side.composer side.empty"],
   [
     /workspaces\/api\//,
-    "settings.plugins settings.integrations side.web side.composer side.empty attachments.delivery drafts.web",
+    "context.web settings.plugins settings.integrations side.web side.composer side.empty attachments.delivery drafts.web",
   ],
   [
     /ScrapyardLinks|routes\/workspaces\/pair|routes\/\+layout.server|lib\/server\/scrapyard/,
@@ -49,7 +50,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
+    "context.web attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
   ],
   [
     /Nav(Menu|ConversationItem)|MobileNav|OrganizeConversation|ConvSidebar/,
@@ -60,7 +61,7 @@ const webRules: [RegExp, string][] = [
     "attachments.delivery attachments.paste branches.web branches.regenerate chat.ime chat.drafts chat.delivery chat.retry chat.live side.composer side.empty side.web",
   ],
   [/workspace-updates/, "catalog.pending chat.drafts mobile.shortcuts board.retry hub.web"],
-  [/Operations/, "board.retry chat.diagnostics mobile.shortcuts"],
+  [/Operations/, "context.web board.retry chat.diagnostics mobile.shortcuts"],
   [/Diagnostics/, "chat.diagnostics mobile.shortcuts"],
   [/orca-mobile\/.*(tree|search|FilesSheet)/, "mobile.files"],
   [/orca-mobile\/.*keyboard/, "mobile.keyboard"],
@@ -253,6 +254,26 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     )
   )
     tests.add("packages/server/tests/chat-attachments.test.ts");
+  if (
+    allPorts ||
+    paths.some((p) =>
+      /^(?:plugins\/scrapyard-toon\/|packages\/(?:server\/src\/(?:context\/|model\/|agents\/multi-agent|store\/|http\/(?:web-access|app|openai-gateway)|plugins\/(?:agent-messages|integration-access|core-plugins)|manifest-runtime|config|services|errors)|plugins\/src\/agent-plugin|protocol\/src\/(?:index|context|tools\/git-workflow)))/.test(
+        p,
+      ),
+    )
+  ) {
+    for (const suite of [
+      "context-compaction",
+      "context-evidence",
+      "chat-memory",
+      "v06-autonomous-24x7",
+      "v09-user-controls",
+      "llama-context",
+      "meta-harness",
+      "agent-messages",
+    ])
+      tests.add(`packages/server/tests/${suite}.test.ts`);
+  }
   if (allPorts) {
     tests.add(ideBrowserTest);
     tests.add(sideChatTest);

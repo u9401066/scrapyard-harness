@@ -34,13 +34,11 @@ export async function projectWorkingState(
   },
 ): Promise<WorkingStateProjection> {
   const status = await backend.runCommand(worktreePath, ["git", "status", "--porcelain"]);
-  const changedFiles =
-    status.exitCode === 0
-      ? status.stdout
-          .split("\n")
-          .filter(Boolean)
-          .map((line) => line.slice(3).trim())
-      : [];
+  if (status.exitCode !== 0) throw new Error("Cannot inspect working tree for context projection");
+  const changedFiles = status.stdout
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => line.slice(3).trim());
 
   const diffStatResult = await backend.runCommand(
     worktreePath,
@@ -48,8 +46,8 @@ export async function projectWorkingState(
       ? ["git", "diff", "--stat", options.baseSha]
       : ["git", "diff", "--stat", "HEAD"],
   );
-  const diffStat =
-    diffStatResult.exitCode === 0 ? diffStatResult.stdout.trim().slice(0, 2_000) : "";
+  if (diffStatResult.exitCode !== 0) throw new Error("Cannot inspect diff for context projection");
+  const diffStat = diffStatResult.stdout.trim().slice(0, 2_000);
 
   let structuralSummary: WorkingStateProjection["structuralSummary"] = null;
   if (structuralDiff && options.baseSha && changedFiles.length > 0) {
@@ -59,8 +57,8 @@ export async function projectWorkingState(
         const report = await structuralDiff.compareWorktree(worktreePath, options.baseSha, head);
         structuralSummary = report.summary;
       }
-    } catch {
-      structuralSummary = null;
+    } catch (cause) {
+      throw new Error("Cannot compare structural changes for context projection", { cause });
     }
   }
 

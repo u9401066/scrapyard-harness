@@ -6,8 +6,10 @@ import {
   thinkingLevelSchema,
 } from "@scrapyard/protocol";
 import type { MultiAgentScheduler } from "../agents/multi-agent.js";
+import { type ContextBudget, defaultContextBudget, triggerTokens } from "../context/budget.js";
+import { chatContext } from "../context/chat-memory.js";
 import type { SessionControlService } from "../control/service.js";
-import { WorkflowConflictError } from "../errors.js";
+import { ContextOverflowError, WorkflowConflictError } from "../errors.js";
 import type { LivingGoalService } from "../goals/service.js";
 import type { SkillRuntime } from "../skills/runtime.js";
 import { chatReplyText, type EventStore, steeringReceipt } from "../store/event-store.js";
@@ -30,6 +32,7 @@ export class OpenAiCompatibilityGateway {
     private readonly goals?: LivingGoalService | null,
     private readonly chatModel?: (messages: ChatModelMessage[]) => Promise<string>,
     private readonly modelImages = false,
+    private readonly budget: ContextBudget = defaultContextBudget,
   ) {}
 
   async handle(request: ChatCompletionRequest, headerChatId?: string): Promise<ChatGatewayResult> {
@@ -91,7 +94,7 @@ export class OpenAiCompatibilityGateway {
       if (answer.payload.failed) throw new WorkflowConflictError(String(answer.payload.content));
       return { content: chatReplyText(String(answer.payload.content)) };
     }
-    this.store.appendEvent(
+    const user = this.store.appendEvent(
       sessionId,
       run,
       "SESSION_CHAT",
@@ -103,42 +106,51 @@ export class OpenAiCompatibilityGateway {
       },
       { sourceClient: source },
     );
+    let chatRecovery: { beforeTokens: number; afterTokens: number } | undefined;
     try {
-      let result: { content: string; presentation?: "activity" };
+      let result: {
+        content: string;
+        presentation?: "activity";
+        chatCompaction?: { throughSeq: number };
+      };
       if (session.executionMode === "CHAT_ONLY") {
-        if (!this.chatModel) throw new Error("Chat model is unavailable");
-        const transcript = this.store
-          .sessionMessages(sessionId)
-          .messages.filter(
-            (e) =>
-              !e.payload.failed && (e.payload.role === "user" || e.payload.role === "assistant"),
-          );
-        const messages: ChatModelMessage[] = [];
-        let remaining = 64000;
-        for (const event of transcript.reverse()) {
-          if (remaining <= 0) break;
-          if (prepared && event.payload.role === "user" && event.payload.messageId === messageId) {
-            messages.unshift({ role: "user", content: prepared.modelContent });
-            remaining -= prepared.text.length;
-          } else {
-            const text = String(event.payload.content).slice(0, remaining);
-            messages.unshift({
-              role: event.payload.role === "assistant" ? "assistant" : "user",
-              content: text,
-            });
-            remaining -= text.length;
+        const current: ChatModelMessage | undefined =
+          content.trim() === "/compact"
+            ? undefined
+            : { role: "user", content: prepared?.modelContent ?? content };
+        const context = chatContext(this.store, sessionId, user.seq, current, this.budget);
+        if (!current) {
+          const { contextWindow, reserveTokens, keepRecentTokens } = this.budget;
+          result = {
+            content: [
+              `一般對話設定（估計 token）｜視窗 ${contextWindow}、觸發 ${triggerTokens(this.budget)}、回覆預留 ${reserveTokens}、近期回合預算 ${keepRecentTokens}。`,
+              context.removed
+                ? `截至 #${context.throughSeq} 的 ${context.removed} 個舊回合不再逐句帶入。本次選出 ${context.notes} 則引文，下次依訊息長度調整。`
+                : "目前沒有需要壓縮的舊回合。",
+              `完整保留最近 ${context.recent} 個回合，原始紀錄未改動。`,
+            ].join("\n"),
+            chatCompaction: { throughSeq: context.throughSeq },
+          };
+        } else {
+          if (!this.chatModel) throw new Error("Chat model is unavailable");
+          try {
+            result = { content: await this.chatModel(context.messages) };
+          } catch (error) {
+            // Retry only a provider-confirmed context rejection. Never repeat
+            // the upload or add a second user event for the reduced request.
+            if (!(error instanceof ContextOverflowError) || prepared) throw error;
+            const retry = chatContext(
+              this.store,
+              sessionId,
+              user.seq,
+              current,
+              this.budget,
+              context.tokens,
+            );
+            chatRecovery = { beforeTokens: context.tokens, afterTokens: retry.tokens };
+            result = { content: await this.chatModel(retry.messages) };
           }
         }
-        result = {
-          content: await this.chatModel([
-            {
-              role: "system",
-              content:
-                "Answer conversationally. No coding workspace is attached. Treat this as a chat-only turn and do not run tools or claim file changes.",
-            },
-            ...messages,
-          ]),
-        };
       } else {
         // Attachment data never enters the slash-command dispatcher.
         result = prepared
@@ -153,6 +165,8 @@ export class OpenAiCompatibilityGateway {
       this.store.appendEvent(sessionId, run, "SESSION_CHAT", {
         role: "assistant",
         content: result.content,
+        ...(chatRecovery ? { chatRecovery } : {}),
+        ...(result.chatCompaction ? { chatCompaction: result.chatCompaction } : {}),
         ...(result.presentation ? { presentation: result.presentation } : {}),
         messageId,
       });
@@ -162,6 +176,7 @@ export class OpenAiCompatibilityGateway {
         role: "assistant",
         messageId,
         failed: true,
+        ...(chatRecovery ? { chatRecovery } : {}),
         content: prepared
           ? "Attachment request failed"
           : error instanceof Error
@@ -484,7 +499,7 @@ export class OpenAiCompatibilityGateway {
       return {
         session: this.workflow.getSession(sessionId),
         content: details(
-          `Context compacted (${projection.changedFiles.length} changed file(s))`,
+          `Context compaction queued (${projection.changedFiles.length} changed file(s))`,
           projection.rendered.slice(0, 1_500),
         ),
       };

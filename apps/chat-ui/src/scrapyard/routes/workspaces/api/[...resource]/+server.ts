@@ -1,13 +1,15 @@
 // Scrapyard integration, Apache-2.0.
+
+import { contextReportSchema } from "@scrapyard/protocol";
 import { error } from "@sveltejs/kit";
-import { harness } from "#lib/server/scrapyard";
+import { harness } from "#lib/server/scrapyard.ts";
 import type { RequestHandler } from "./$types";
 
 const uuid = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
 const read = new RegExp(
 	"^sessions/" +
 		uuid +
-		`(?:/(?:task-route|checkpoints|review|activity|messages|workbench|diagnostics|draft|side-chats(?:/${uuid})?))?$`,
+		`(?:/(?:task-route|checkpoints|review|activity|messages|workbench|context|diagnostics|draft|side-chats(?:/${uuid})?))?$`,
 );
 const write = new RegExp(
 	"^sessions/" +
@@ -44,6 +46,22 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 			: {}),
 		body: request.method === "POST" ? await request.text() : undefined,
 	});
+	if (path.endsWith("/compact") || path.endsWith("/context")) {
+		// Keep worktree paths, rendered projections and backend error payloads off the wire.
+		const headers = { "cache-control": "private, no-store, no-transform" };
+		const failure = (status: number) =>
+			Response.json({ error: "無法取得上下文狀態" }, { status, headers });
+		if (!response.ok) return failure(response.status >= 400 ? response.status : 502);
+		const data = await response.json().catch(() => null);
+		if (data?.sessionId !== path.split("/")[1]) return failure(502);
+		if (path.endsWith("/compact")) {
+			return typeof data.queued === "boolean"
+				? Response.json({ sessionId: data.sessionId, queued: data.queued }, { headers })
+				: failure(502);
+		}
+		const report = contextReportSchema.safeParse(data);
+		return report.success ? Response.json(report.data, { headers }) : failure(502);
+	}
 	return new Response(response.body, {
 		status: response.status,
 		headers: {

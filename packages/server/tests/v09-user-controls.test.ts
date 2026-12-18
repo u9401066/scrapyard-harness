@@ -174,7 +174,7 @@ describe("v0.9 complete user control plane (steer, queue, pause, continue, stop,
     expect(
       app.services.store
         .listEvents(session.id)
-        .some((e) => e.eventType === "CONTEXT_PROJECTED" && e.payload.mode === "manual"),
+        .some((e) => e.eventType === "CONTEXT_COMPACT_REQUESTED" && e.payload.mode === "manual"),
     ).toBe(true);
   });
 
@@ -405,7 +405,7 @@ describe("v0.9 complete user control plane (steer, queue, pause, continue, stop,
     expect(await sendChat("/now")).toContain("Immediate answer requested");
     expect(await sendChat("/ultracode")).toContain("UltraCode enabled");
     expect(await sendChat("/stop")).toContain("pause state cleared");
-    expect(await sendChat("/compact")).toContain("Context compacted");
+    expect(await sendChat("/compact")).toContain("Context compaction queued");
 
     // Verify /monitor renders every user control button
     const monitorRes = await app.inject({ method: "GET", url: "/monitor" });
