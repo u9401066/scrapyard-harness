@@ -8,6 +8,7 @@ import type {
   TaskRoute,
   ToolResult,
 } from "@scrapyard/protocol";
+import { maxSteeringLength } from "@scrapyard/protocol";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import type { RepositoryRegistry } from "../backends/repository-registry.js";
 import { buildRepoMap } from "../code-search/repo-map.js";
@@ -187,6 +188,40 @@ export class WorkflowEngine {
       agentRuns: this.store.listAgentRuns(sessionId),
       updatedAt: session.updatedAt,
     };
+  }
+
+  pendingSkills(sessionId: string) {
+    const pending = new Set<string>();
+    for (const message of this.store.listSteering(sessionId, true)) {
+      const match = /^<activated-skill name="([^"]+)" source="([^"]+)">\n/.exec(message.content);
+      if (match) pending.add(match[2] + "/" + match[1]);
+    }
+    return pending;
+  }
+
+  async steerSkill(
+    sessionId: string,
+    skill: { name: string; source: string; instructions: string },
+    sourceClient: "WEB" | "OPEN_WEBUI" | "VSCODE" | "SYSTEM",
+  ) {
+    const label = skill.source + "/" + skill.name;
+    const content =
+      '<activated-skill name="' +
+      skill.name +
+      '" source="' +
+      skill.source +
+      '">\n' +
+      skill.instructions +
+      "\n</activated-skill>";
+    if (!skill.instructions.trim() || content.length > maxSteeringLength)
+      throw new WorkflowConflictError("技能內容為空或過長。");
+    return this.withSessionLock(sessionId, async () => {
+      if (this.store.getSession(sessionId).status === "COMPLETED")
+        throw new WorkflowConflictError("completed sessions cannot accept steering");
+      // A lost reply or a second client must not queue the same pending skill twice.
+      if (this.pendingSkills(sessionId).has(label)) return;
+      this.store.appendSteering(sessionId, sourceClient, content, "已啟用技能 " + label);
+    });
   }
 
   async steer(

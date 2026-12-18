@@ -7,6 +7,13 @@ export const ideFlows = ["ide.side"];
 // The staged selector passes only the IDs affected by this change.
 export const clientFlows = [
 	"chat.live",
+	"settings.plugins",
+	"settings.integrations",
+	"settings.roles",
+	"settings.appearance",
+	"side.web",
+	"side.composer",
+	"side.empty",
 	"chat.diagnostics",
 	"chat.code",
 	"chat.retry",

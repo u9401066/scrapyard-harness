@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import {
   type AgentPluginDiagnostic,
@@ -59,6 +59,17 @@ export class SkillRuntime {
         };
       }
     }
+    const selected = this.installed.skillCatalog().find((item) => item.name === name);
+    if (selected) {
+      const owner = this.installed.get(selected.plugin);
+      if (
+        !owner ||
+        !lstatSync(selected.location).isFile() ||
+        realpathSync(selected.location) !== selected.location ||
+        selected.location !== path.join(owner.root, "skills", selected.name, "SKILL.md")
+      )
+        throw new Error("Unsafe installed skill path");
+    }
     const skill = this.installed.activateSkill(name);
     return {
       name: skill.name,
@@ -81,7 +92,39 @@ export class SkillRuntime {
   ): { skills: LoadedSkill[]; diagnostics: AgentPluginDiagnostic[] }[] {
     return [path.join(worktreePath, ".agents"), path.join(worktreePath, ".scrapyard")]
       .filter(existsSync)
-      .map((root) => this.loader.discoverSkills(root));
+      .map((root) => {
+        if (
+          !lstatSync(root).isDirectory() ||
+          realpathSync(root) !== path.join(realpathSync(worktreePath), path.basename(root))
+        )
+          return {
+            skills: [],
+            diagnostics: [
+              {
+                severity: "error" as const,
+                component: "skills" as const,
+                code: "invalid-skills-location",
+                message: "The project skills root must be a regular directory",
+              },
+            ],
+          };
+        const result = this.loader.discoverSkills(root);
+        // The general plugin loader allows links contained in the plugin.
+        // Untrusted worktrees may never alias a different file as a skill.
+        const canonicalRoot = realpathSync(root);
+        result.skills = result.skills.filter((skill) => {
+          if (skill.skillPath === path.join(canonicalRoot, "skills", skill.name, "SKILL.md"))
+            return true;
+          result.diagnostics.push({
+            severity: "error",
+            component: "skills",
+            code: "invalid-skill-location",
+            message: "Project skills must use their declared SKILL.md file",
+          });
+          return false;
+        });
+        return result;
+      });
   }
 }
 

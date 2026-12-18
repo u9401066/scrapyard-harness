@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { type KernelResult, MicroKernel, type StepModel } from "@scrapyard/kernel";
-import type { PluginBus, ToolScope } from "@scrapyard/plugins";
+import type { ToolScope } from "@scrapyard/plugins";
 import type {
   ActRequest,
   AgentDefinition,
@@ -29,8 +29,9 @@ import { InstructionLoader } from "../instructions.js";
 import type { DiagnosticVerifier } from "../lsp-verify/diagnostic-diff.js";
 import { loadRuntimeManifestOverrides } from "../manifest-runtime.js";
 import { RoutedAgentModel } from "../model/router.js";
-import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "../model/types.js";
+import type { AgentModel, AgentStepGeneration } from "../model/types.js";
 import type { AgentMessageCodec } from "../plugins/agent-messages.js";
+import type { ScopeAgentTools } from "../plugins/integration-access.js";
 import type { ToolPolicy } from "../policy.js";
 import type { SkillRuntime } from "../skills/runtime.js";
 import type { EventStore } from "../store/event-store.js";
@@ -125,7 +126,7 @@ export class MultiAgentScheduler {
     private readonly backend: GitWorktreeBackend,
     private readonly hookRunner: HookRunner,
     private readonly definitions: AgentDefinitionRegistry,
-    private readonly plugins: PluginBus,
+    private readonly scopeAgentTools: ScopeAgentTools,
     private readonly policy: ToolPolicy,
     private readonly workflow: WorkflowEngine,
     private readonly model: AgentModel,
@@ -878,6 +879,18 @@ export class MultiAgentScheduler {
     return definition;
   }
 
+  // Report installed definitions without exposing a provider object or dispatching a model call.
+  modelRoutes() {
+    return this.definitions.list().map((definition) => ({
+      agent: definition.name,
+      route: definition.modelRoute,
+      model: this.modelIdFor(definition),
+      fallback: !(
+        this.model instanceof RoutedAgentModel && this.model.hasRoute(definition.modelRoute)
+      ),
+    }));
+  }
+
   private modelIdFor(definition: AgentDefinition): string {
     if (this.model instanceof RoutedAgentModel) {
       return this.model.modelForRoute(definition.modelRoute).modelId;
@@ -1439,14 +1452,7 @@ export class MultiAgentScheduler {
       groups: definition.toolGroups,
       toolNames: routedToolNames,
     };
-    const tools = this.plugins.scoped(scope);
-    const descriptors: AgentToolDescriptor[] = tools.list().map((tool) => ({
-      name: tool.name,
-      group: tool.group,
-      description: tool.description,
-      readOnly: tool.readOnly,
-      ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
-    }));
+    const tools = this.scopeAgentTools(scope);
     const manifestOverrides = await loadRuntimeManifestOverrides(worktreePath);
     const routeProfile =
       this.model instanceof RoutedAgentModel
@@ -1541,6 +1547,7 @@ export class MultiAgentScheduler {
           },
         };
         this.store.renewAgentRunLease(runId, LEASE_DURATION_MS);
+        const descriptors = tools.descriptors();
         const visible = trial ? trialTools(trial, descriptors, turn.observations) : descriptors;
         const generation = (await this.model.step(
           definition,

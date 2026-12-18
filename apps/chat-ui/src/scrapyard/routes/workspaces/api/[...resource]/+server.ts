@@ -7,12 +7,12 @@ const uuid = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
 const read = new RegExp(
 	"^sessions/" +
 		uuid +
-		"(?:/(?:task-route|checkpoints|review|activity|messages|workbench|diagnostics))?$",
+		`(?:/(?:task-route|checkpoints|review|activity|messages|workbench|diagnostics|side-chats(?:/${uuid})?))?$`,
 );
 const write = new RegExp(
 	"^sessions/" +
 		uuid +
-		`/(?:approval|act|pause|continue|stop|chat|repository|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|ultracode|queue|fork|git/land|node/sync|goals/revise|goals/verify|approvals/${uuid}|evolution/(?:propose|${uuid}/(?:replay|apply)))$`,
+		`/(?:approval|act|pause|continue|stop|chat|side-chats|repository|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|ultracode|queue|fork|git/land|node/sync|goals/revise|goals/verify|approvals/${uuid}|evolution/(?:propose|${uuid}/(?:replay|apply)))$`,
 );
 const route: RequestHandler = async ({ request, params, url, locals }) => {
 	const path = params.resource;
@@ -24,11 +24,13 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 					"workspace/updates",
 					"workspace/projects",
 					"workspace/tasks",
+					"workspace/integrations",
 				].includes(path) && !read.test(path)
 			: request.method === "DELETE"
 				? !new RegExp("^sessions/" + uuid + "/queue$").test(path)
 				: path !== "sessions" &&
 					path !== "workspace/tasks" &&
+					path !== "workspace/integrations" &&
 					!/^workspace\/projects\/(groups|sync|open|verify)$/.test(path) &&
 					!write.test(path)
 	)

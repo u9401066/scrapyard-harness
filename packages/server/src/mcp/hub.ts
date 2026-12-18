@@ -8,7 +8,7 @@ import type {
   PortableMcpServer,
   ToolScope,
 } from "@scrapyard/plugins";
-import { HARNESS_VERSION } from "@scrapyard/protocol";
+import { HARNESS_VERSION, type WorkspaceIntegrations } from "@scrapyard/protocol";
 import { z } from "zod";
 import type { ExternalCapabilityProvider } from "../plugins/core-plugins.js";
 
@@ -49,6 +49,39 @@ export class McpHub implements ExternalCapabilityProvider {
   private readonly servers = new Map<string, RegisteredMcpServer>();
   private readonly connections = new Map<string, Connection>();
   private readonly failures = new Map<string, string>();
+  private readonly connecting = new Map<string, Promise<Connection>>();
+  private restrictions: (sessionId: string) => ReadonlySet<string> = () => new Set();
+  setSessionRestrictions(restrictions: (sessionId: string) => ReadonlySet<string>) {
+    this.restrictions = restrictions;
+  }
+
+  // The browser reads the current hub state without starting any process or making network calls.
+  overview(disabled: ReadonlySet<string>): WorkspaceIntegrations["mcp"] {
+    return [...this.servers.values()].map(({ id, pluginName, configuration, allowedTools }) => {
+      const connection = this.connections.get(id);
+      const status =
+        configuration.type === "sse"
+          ? "unsupported"
+          : this.failures.has(id)
+            ? "failed"
+            : connection
+              ? "connected"
+              : "idle";
+      return {
+        id,
+        plugin: pluginName,
+        transport: configuration.type,
+        enabled: !disabled.has(id),
+        status,
+        tools:
+          status === "connected" && !disabled.has(id)
+            ? [...(connection?.tools ?? [])]
+                .filter((name) => !allowedTools || allowedTools.includes(name))
+                .sort()
+            : [],
+      };
+    });
+  }
 
   constructor(
     configJson: string,
@@ -87,9 +120,12 @@ export class McpHub implements ExternalCapabilityProvider {
     return [...this.servers.keys()].sort();
   }
 
-  async catalog(): Promise<McpToolCatalogEntry[]> {
+  async catalog(
+    select: (serverId: string) => boolean = () => true,
+  ): Promise<McpToolCatalogEntry[]> {
     const catalog: McpToolCatalogEntry[] = [];
     for (const server of this.servers.values()) {
+      if (!select(server.id)) continue;
       if (server.configuration.type === "sse") {
         this.failures.set(server.id, "legacy SSE transport is configured but unsupported");
         continue;
@@ -97,6 +133,8 @@ export class McpHub implements ExternalCapabilityProvider {
       try {
         const connection = await this.connect(server);
         const { tools } = await connection.client.listTools();
+        connection.tools = new Set(tools.map((tool) => tool.name));
+        if (!select(server.id)) continue;
         catalog.push({
           server: server.id,
           transport: server.configuration.type,
@@ -217,21 +255,27 @@ export class McpHub implements ExternalCapabilityProvider {
     capability: "lsp" | "mcp",
     method: string,
     parameters: Record<string, unknown>,
-    _scope: ToolScope,
+    scope: ToolScope,
   ): Promise<unknown> {
     if (capability !== "mcp") {
       throw new Error("MCP hub cannot execute non-MCP capabilities");
     }
+    const blocked = (id: string) => this.restrictions(scope.sessionId).has(id);
     if (method === "__search_tools__") {
       const query = typeof parameters.query === "string" ? parameters.query : "";
       const server = typeof parameters.server === "string" ? parameters.server : undefined;
       const limit = typeof parameters.limit === "number" ? parameters.limit : 5;
-      return this.searchTools({ query, ...(server ? { server } : {}), limit });
+      const catalog = await this.catalog((id) => (!server || id === server) && !blocked(id));
+      return this.searchTools(
+        { query, ...(server ? { server } : {}), limit },
+        catalog.filter((entry) => !blocked(entry.server)),
+      );
     }
     const serverName = parameters.server;
     if (typeof serverName !== "string" || !serverName) {
       throw new Error("MCP call requires a server name");
     }
+    if (blocked(serverName)) throw new Error("MCP server disabled in this session");
     const server = this.servers.get(serverName);
     if (!server) {
       throw new Error(`MCP server ${JSON.stringify(serverName)} is not installed`);
@@ -242,6 +286,7 @@ export class McpHub implements ExternalCapabilityProvider {
       );
     }
     const connection = await this.connect(server);
+    if (blocked(serverName)) throw new Error("MCP server disabled in this session");
     if (!connection.tools.has(method)) {
       throw new Error(
         `MCP server ${JSON.stringify(serverName)} does not advertise tool ${JSON.stringify(method)}`,
@@ -272,6 +317,7 @@ export class McpHub implements ExternalCapabilityProvider {
   }
 
   async close(): Promise<void> {
+    await Promise.allSettled([...this.connecting.values()]);
     const connections = [...this.connections.entries()];
     this.connections.clear();
     await Promise.all(
@@ -313,12 +359,26 @@ export class McpHub implements ExternalCapabilityProvider {
     if (existing) {
       return existing;
     }
+    const pending = this.connecting.get(server.id);
+    if (pending) return pending;
+    const opening = this.open(server);
+    this.connecting.set(server.id, opening);
+    try {
+      return await opening;
+    } finally {
+      this.connecting.delete(server.id);
+    }
+  }
+  private async open(server: RegisteredMcpServer): Promise<Connection> {
     const transport = await this.transport(server);
     const client = new Client({
       name: "scrapyard-harness",
       version: HARNESS_VERSION,
     });
     try {
+      client.onclose = () => {
+        if (this.connections.get(server.id)?.client === client) this.connections.delete(server.id);
+      };
       await client.connect(transport);
       const { tools } = await client.listTools();
       const connection = {
@@ -348,7 +408,10 @@ export class McpHub implements ExternalCapabilityProvider {
     const configuration = server.configuration;
     if (configuration.type === "streamable-http") {
       return new StreamableHTTPClientTransport(new URL(configuration.url), {
-        ...(configuration.headers ? { requestInit: { headers: configuration.headers } } : {}),
+        requestInit: {
+          redirect: "error",
+          ...(configuration.headers ? { headers: configuration.headers } : {}),
+        },
       });
     }
     if (configuration.type === "sse") {

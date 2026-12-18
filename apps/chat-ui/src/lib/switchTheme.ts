@@ -1,18 +1,22 @@
+// Modified by Scrapyard Harness from Hugging Face Chat UI (Apache-2.0).
 export type ThemePreference = "light" | "dark" | "system";
 
 type ThemeState = {
 	preference: ThemePreference;
 	isDark: boolean;
+	saved: boolean;
 };
 
 type ThemeSubscriber = (state: ThemeState) => void;
 
 let currentPreference: ThemePreference = "system";
+let stopFollowingSystem: (() => void) | undefined;
+let pendingSave = false;
 const subscribers = new Set<ThemeSubscriber>();
 
 function notify(preference: ThemePreference, isDark: boolean) {
 	for (const subscriber of subscribers) {
-		subscriber({ preference, isDark });
+		subscriber({ preference, isDark, saved: !pendingSave });
 	}
 }
 
@@ -22,9 +26,9 @@ export function subscribeToTheme(subscriber: ThemeSubscriber) {
 	if (typeof document !== "undefined") {
 		const preference = getThemePreference();
 		const isDark = document.documentElement.classList.contains("dark");
-		subscriber({ preference, isDark });
+		subscriber({ preference, isDark, saved: !pendingSave });
 	} else {
-		subscriber({ preference: "system", isDark: false });
+		subscriber({ preference: "system", isDark: false, saved: true });
 	}
 
 	return () => {
@@ -47,13 +51,14 @@ function applyDarkClass(isDark: boolean) {
 }
 
 export function getThemePreference(): ThemePreference {
-	const raw = typeof localStorage !== "undefined" ? localStorage.getItem("theme") : null;
-	if (raw === "light" || raw === "dark" || raw === "system") {
-		currentPreference = raw;
-		return raw;
+	if (pendingSave) return currentPreference;
+	try {
+		const raw = typeof window === "undefined" ? null : localStorage.getItem("theme");
+		currentPreference = raw === "light" || raw === "dark" ? raw : "system";
+	} catch {
+		// A browser can block storage while still supporting theme changes.
 	}
-	currentPreference = "system";
-	return "system";
+	return currentPreference;
 }
 
 /**
@@ -64,54 +69,30 @@ export function getThemePreference(): ThemePreference {
  */
 export function setTheme(preference: ThemePreference) {
 	try {
-		localStorage.theme = preference;
-	} catch (_err) {
-		void 0; // ignore write errors
+		localStorage.setItem("theme", preference);
+		pendingSave = false;
+	} catch {
+		pendingSave = true;
 	}
 
+	// Each matchMedia call may return a different object. Detach from the
+	// previous query before switching to an explicit theme.
+	stopFollowingSystem?.();
+	stopFollowingSystem = undefined;
 	const mql = window.matchMedia("(prefers-color-scheme: dark)");
 	currentPreference = preference;
 	const resolve = () =>
 		applyDarkClass(preference === "dark" || (preference === "system" && mql.matches));
-
-	// Apply now
 	resolve();
-
-	// If following system, listen for changes; otherwise remove listener
-	const listener = () => resolve();
-	// Store on window to allow replacing listener later
-	const key = "__theme_mql_listener" as const;
-	const w = window as unknown as {
-		[key: string]: ((this: MediaQueryList, ev: MediaQueryListEvent) => void) | undefined;
-	};
-	const existing = w[key];
-	if (existing) {
-		try {
-			mql.removeEventListener("change", existing);
-		} catch (_err) {
-			// older Safari compatibility
-			const legacy = (
-				mql as unknown as {
-					removeListener?: (l: (this: MediaQueryList, ev: MediaQueryListEvent) => void) => void;
-				}
-			).removeListener;
-			legacy?.(existing);
-		}
-		w[key] = undefined;
-	}
 	if (preference === "system") {
-		try {
-			mql.addEventListener("change", listener);
-		} catch (_err) {
-			// older Safari compatibility
-			const legacy = (
-				mql as unknown as {
-					addListener?: (l: (this: MediaQueryList, ev: MediaQueryListEvent) => void) => void;
-				}
-			).addListener;
-			legacy?.(listener);
+		if (typeof mql.addEventListener === "function") {
+			mql.addEventListener("change", resolve);
+			stopFollowingSystem = () => mql.removeEventListener("change", resolve);
+		} else {
+			// Preserve the HF fallback for older WebKit.
+			mql.addListener(resolve);
+			stopFollowingSystem = () => mql.removeListener(resolve);
 		}
-		w[key] = listener;
 	}
 }
 

@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: Apache-2.0
+import { lstatSync, realpathSync } from "node:fs";
+import path from "node:path";
+import {
+  integrationActionSchema,
+  integrationQuerySchema,
+  type Session,
+  type WorkspaceIntegrations,
+  workspaceIntegrationsSchema,
+} from "@scrapyard/protocol";
+import type { FastifyInstance } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { WorkflowConflictError } from "../errors.js";
+import type { Services } from "../services.js";
+
+const route = "/v1/workspace/integrations";
+const identifier = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/;
+const label = (name: string) => (publicId(name) ? name : "(hidden)");
+const visibleServer = (name: string) =>
+  name.split("/").length <= 2 && name.split("/").every(publicId);
+function projectRoot(session: Session | undefined, root: string) {
+  if (!session || session.executionMode === "CHAT_ONLY") return;
+  const dir = session.worktreePath;
+  try {
+    if (
+      dir === path.resolve(root, session.id) &&
+      lstatSync(dir).isDirectory() &&
+      realpathSync(dir) === path.join(realpathSync(root), session.id)
+    )
+      return dir;
+  } catch {
+    throw new WorkflowConflictError("找不到這個對話的隔離工作樹。");
+  }
+  throw new WorkflowConflictError("對話工作樹不在允許的範圍內。");
+}
+
+// Never present an endpoint, absolute file path or key-shaped value as a model.
+const secretLike =
+  /(?:^|[._-])(?:sk|pk|rk|gh[pousr]|github[_-]pat|glpat|xox[baprs]|(?:api[_-]?)?key|secret|token|bearer|password|passphrase|credentials?|oauth|auth)(?:$|[._-])|^AKIA|^eyJ|[a-f0-9]{20,}|[a-z0-9]{32,}/i;
+const endpointLike =
+  /\b(?:localhost|(?:\d+\.){3}\d+|[a-z0-9-]+\.(?:localhost|local|internal|invalid|example|test|com|net|org|io|ai|lan))\b/i;
+function publicId(name: string) {
+  return (
+    identifier.test(name) &&
+    !name.includes("..") &&
+    !secretLike.test(name) &&
+    !endpointLike.test(name)
+  );
+}
+function modelLabel(raw: string) {
+  const parts = raw.split("/");
+  if (parts.length > 4 || !parts.every(publicId)) return null;
+  const name = parts.at(-1)!;
+  return name.length <= 80 ? name : null;
+}
+function publicDescription(text: string) {
+  // User-provided metadata can contain host paths, links, settings or token examples.
+  if (
+    endpointLike.test(text) ||
+    text.split(/\s+/).some((s) => secretLike.test(s)) ||
+    /[/\\]|\b(?:https?|bearer|token|secret|password|api[_-]?key|authorization|cookie)\b|[\w-]{40,}|[=@]/i.test(
+      text,
+    )
+  )
+    return "";
+  return text.slice(0, 360);
+}
+export function registerIntegrationRoutes(
+  instance: FastifyInstance,
+  services: Services,
+  worktreeRoot: string,
+) {
+  const app = instance.withTypeProvider<ZodTypeProvider>();
+  const { store, integrations, mcpHub, skills } = services;
+  const context = (sessionId?: string) => {
+    const session = sessionId ? store.getConversation(sessionId) : undefined;
+    const dir = projectRoot(session, worktreeRoot);
+    return { dir, canActivate: !!dir && session?.status !== "COMPLETED" };
+  };
+  async function project(sessionId?: string, objective?: string): Promise<WorkspaceIntegrations> {
+    const { dir, canActivate } = context(sessionId);
+    const report = services.inspectPlugins(objective);
+    const disabled = integrations.state(sessionId);
+    const allowed = (tools: string[]) => tools.filter((t) => !disabled.tools.has(t) && publicId(t));
+    let hooks: WorkspaceIntegrations["hooks"] = [];
+    let hookStatus: WorkspaceIntegrations["hookStatus"] = "no-project";
+    if (dir) {
+      try {
+        const matchers = new Set(["*", "on_stop", ...report.tools.map((tool) => tool.name)]);
+        hooks = (await services.hookRunner.inspect(dir)).map((h) => ({
+          ...h,
+          matcher:
+            h.matcher === "*" ? "*" : matchers.has(h.matcher) ? label(h.matcher) : "(hidden)",
+        }));
+        hookStatus = "ready";
+      } catch {
+        hookStatus = "invalid";
+      }
+    }
+    const allSkills = skills.catalog(dir);
+    const pending = sessionId ? services.engine.pendingSkills(sessionId) : new Set<string>();
+    const catalog = allSkills.filter(
+      (s) =>
+        publicId(s.name) &&
+        publicId(s.source) &&
+        !(s.source === "project" && s.location.startsWith("agent-plugin://")),
+    );
+    return {
+      sessionId: sessionId ?? null,
+      canActivate,
+      plugins: report.plugins.map((p) => ({
+        ...p,
+        name: label(p.name),
+        version:
+          p.version &&
+          !secretLike.test(p.version) &&
+          /^\d+\.\d+\.\d+(?:[-+][a-z0-9.-]+)?$/i.test(p.version)
+            ? p.version
+            : null,
+      })),
+      tools: report.tools.map((t) => ({ ...t, name: label(t.name), owners: t.owners.map(label) })),
+      agents: report.agents.map((a) => ({
+        ...a,
+        name: label(a.name),
+        eligible: allowed(a.eligible),
+        selected: allowed(a.selected),
+        blocked: [
+          ...a.blocked.map((b) => ({ ...b, name: label(b.name) })),
+          ...a.eligible
+            .filter((t) => disabled.tools.has(t) && publicId(t))
+            .map((name) => ({ name, reason: "session" as const })),
+        ],
+      })),
+      issues: report.issues.map((issue) => ({
+        ...issue,
+        owner: issue.owner === null ? null : label(issue.owner),
+        target: visibleServer(issue.target) ? issue.target : "(hidden)",
+      })),
+      modelRoutes: services.multiAgent.modelRoutes().map(({ agent, route, model, fallback }) => ({
+        agent: label(agent),
+        route: label(route),
+        model: modelLabel(model),
+        fallback,
+      })),
+      pluginControls: integrations.controls(disabled.plugin),
+      skills: catalog.map(({ name, source, description }) => ({
+        name,
+        source,
+        description: publicDescription(description),
+        pending: pending.has(source + "/" + name),
+      })),
+      mcp: mcpHub
+        .overview(disabled.mcp)
+        .filter((s) => visibleServer(s.id))
+        .map((server) => ({ ...server, tools: server.tools.filter(publicId) })),
+      hooks,
+      hookStatus,
+    };
+  }
+  app.get(
+    route,
+    {
+      schema: {
+        querystring: integrationQuerySchema,
+        response: { 200: workspaceIntegrationsSchema },
+      },
+    },
+    async (req, reply) => {
+      reply.header("cache-control", "private, no-store");
+      return project(req.query.sessionId);
+    },
+  );
+  app.post(
+    route,
+    { schema: { body: integrationActionSchema, response: { 200: workspaceIntegrationsSchema } } },
+    async (req, reply) => {
+      reply.header("cache-control", "private, no-store");
+      const input = req.body;
+      if (input.action === "preview") return project(input.sessionId, input.objective);
+      const { dir, canActivate } = context(input.sessionId);
+      if ("id" in input && !visibleServer(input.id))
+        throw new WorkflowConflictError("這個 MCP 伺服器不在可管理的清單。");
+      if (input.action === "check-mcp") {
+        const server = mcpHub
+          .overview(integrations.state(input.sessionId).mcp)
+          .find((s) => s.id === input.id);
+        if (!server?.enabled || server.status === "unsupported")
+          throw new WorkflowConflictError("這個 MCP 伺服器不在可檢查的清單。");
+        await mcpHub.catalog((id) => id === input.id);
+        return project(input.sessionId);
+      }
+      if (!canActivate || !dir)
+        throw new WorkflowConflictError("請選擇尚未完成且已加入專案的對話。");
+      if (input.action === "activate-skill") {
+        const entry = skills.catalog(dir).find((s) => s.name === input.name);
+        if (
+          !entry ||
+          !publicId(entry.name) ||
+          !publicId(entry.source) ||
+          entry.source !== input.source ||
+          (entry.source === "project" && entry.location.startsWith("agent-plugin://"))
+        )
+          throw new WorkflowConflictError("技能或來源已變更，請重新整理。");
+        let selected: ReturnType<typeof skills.activate>;
+        try {
+          selected = skills.activate(input.name, dir);
+        } catch {
+          throw new WorkflowConflictError("無法載入此技能。");
+        }
+        if (selected.source !== input.source) throw new WorkflowConflictError("技能來源已變更。");
+        await services.engine.steerSkill(input.sessionId, selected, "WEB");
+      } else if (input.action === "set-plugin")
+        integrations.set(input.sessionId, "plugin", input.name, input.enabled);
+      else integrations.set(input.sessionId, "mcp", input.id, input.enabled);
+      return project(input.sessionId);
+    },
+  );
+}

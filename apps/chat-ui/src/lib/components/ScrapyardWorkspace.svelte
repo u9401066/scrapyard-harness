@@ -16,6 +16,13 @@
 	import { base } from "#lib/base";
 	import { replaceState } from "$app/navigation";
 	import { page } from "$app/state";
+	import ScrapyardSettings, {
+		settingsSection,
+		type SettingsSection,
+	} from "./ScrapyardSettings.svelte";
+	import ScrapyardSideChat from "./ScrapyardSideChat.svelte";
+	import SideIcon from "~icons/lucide/messages-square";
+	import { isWebSideQuestion, webSideQuestion } from "#lib/utils/sideQuestion";
 	import ScrapyardProjects from "./ScrapyardProjects.svelte";
 	import ScrapyardTaskCenter from "./ScrapyardTaskCenter.svelte";
 	import SettingsIcon from "~icons/lucide/settings-2";
@@ -57,6 +64,25 @@
 		chatError = $state("");
 	let ready = $state(false);
 	let manageProjects = $state(false);
+	let settings = $state<SettingsSection>();
+	function settingsUrl(next: SettingsSection | undefined) {
+		const q = new URLSearchParams();
+		if (sid) q.set("session", sid);
+		if (next) {
+			q.set("view", "settings");
+			q.set("section", next);
+		}
+		return q.size ? "?" + q : "";
+	}
+	function changeSettings(next?: SettingsSection) {
+		settings = next;
+		replaceState(base + "/workspaces" + settingsUrl(next), page.state);
+	}
+	async function openSettings(next: SettingsSection = "plugins") {
+		closeMobileNav();
+		await tick();
+		changeSettings(next);
+	}
 	let taskCenter = $state(false),
 		taskRevision = $state(0);
 	async function openCenter() {
@@ -125,9 +151,40 @@
 			older = batch.more;
 		}
 	}
+	let side = $state<{ sid: string; sourceSeq: number | undefined; initial: string }>();
+	const sourceSeq = $derived(
+		messages.findLast(
+			(e) => !e.payload.failed && (e.payload.role === "assistant" || e.payload.role === "user")
+		)?.seq
+	);
+	function openSide(initial = "") {
+		if (!sid || (initial && !sourceSeq)) {
+			chatError = "請先在主對話傳送一則訊息，再使用側邊提問。";
+			return;
+		}
+		chatError = "";
+		side = { sid, sourceSeq, initial };
+	}
+	function insertSide(answer: string) {
+		if (side?.sid !== sid) return;
+		draft = [draft, answer].filter(Boolean).join("\n\n");
+		const parent = sid;
+		requestAnimationFrame(() => {
+			if (sid === parent && !side)
+				document
+					.querySelector<HTMLTextAreaElement>(".chat-pane textarea")
+					?.focus({ preventScroll: true });
+		});
+	}
 	async function send(text: string) {
 		const content = text.trim();
-		if (!ready || working || sending || !content) return;
+		if (!ready || !content) return;
+		if (isWebSideQuestion(content)) {
+			openSide(webSideQuestion(content));
+			if (side && draft.trim() === content) draft = "";
+			return;
+		}
+		if (working || sending) return;
 		let id = sid;
 		sending = true;
 		chatError = "";
@@ -192,7 +249,7 @@
 		seq: number;
 		sourceClient: string;
 		eventType: string;
-		payload: { role?: string; content?: string; approved?: boolean };
+		payload: { role?: string; content?: string; approved?: boolean; failed?: boolean };
 	};
 	let boardRequest = 0,
 		opsRequest = 0;
@@ -268,9 +325,7 @@
 	let retryFeed: ReturnType<typeof setTimeout> | undefined;
 	async function result(res: Response) {
 		if (res.status === 401) {
-			window.location.replace(
-				base + "/workspaces/pair" + (sid ? "?session=" + encodeURIComponent(sid) : "")
-			);
+			window.location.replace(base + "/workspaces/pair" + settingsUrl(settings));
 			throw new Error("請重新連線");
 		}
 		const data = await res.json().catch(() => null);
@@ -297,6 +352,7 @@
 		return "sessions/" + sid + "/" + suffix;
 	}
 	async function select(id: string, keepDraft = false) {
+		side = undefined;
 		rememberReviewDraft();
 		generation++;
 		closeMobileNav();
@@ -569,10 +625,12 @@
 				const id = q.get("session");
 				if (!disposed) {
 					const selected = sessions.find((s) => s.id === id);
-					await select(selected?.id ?? sessions[0]?.id ?? "");
+					const wantsSettings = q.get("view") === "settings";
+					await select(selected?.id ?? (wantsSettings && id ? "" : (sessions[0]?.id ?? "")));
 					ready = true;
 					if (q.get("view") === "changes" && route) await showChanges();
 					if (q.get("view") === "tasks") await openCenter();
+					if (wantsSettings) await openSettings(settingsSection(q.get("section")));
 				}
 			} catch (e) {
 				message = String(e);
@@ -640,6 +698,16 @@
 					>專案管理</span
 				>
 			</button>
+			{#if sid}
+				<button
+					type="button"
+					class="project-chip shrink-0"
+					aria-label="側邊提問"
+					title="側邊提問 (/btw)"
+					onclick={() => openSide()}
+					><SideIcon /><span class="hidden lg:inline">側邊提問</span></button
+				>
+			{/if}
 		{/if}
 	</div>
 {/snippet}
@@ -664,6 +732,26 @@
 	</div>
 {/snippet}
 
+{#if side && side.sid === sid}
+	<ScrapyardSideChat
+		{sid}
+		{api}
+		initial={side.initial}
+		sourceSeq={side.sourceSeq}
+		oninsert={insertSide}
+		onclose={() => (side = undefined)}
+	/>
+{/if}
+{#if settings}
+	<ScrapyardSettings
+		{api}
+		{sessions}
+		{sid}
+		section={settings}
+		onsection={changeSettings}
+		onclose={() => changeSettings()}
+	/>
+{/if}
 {#if taskCenter}
 	<ScrapyardTaskCenter
 		{api}
@@ -709,6 +797,7 @@
 				id: sid,
 				newChat: () => action(create),
 				tasks: openCenter,
+				settings: () => openSettings(),
 				select: (id) => action(() => select(id)),
 			}}
 		/>

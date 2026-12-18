@@ -511,11 +511,7 @@ export class OpenAiCompatibilityGateway {
       }
       const current = this.workflow.getSession(sessionId);
       const skill = this.skills.activate(name, current.worktreePath);
-      await this.workflow.steer(
-        sessionId,
-        `<activated-skill name="${skill.name}" source="${skill.source}">\n${skill.instructions}\n</activated-skill>`,
-        sourceClient,
-      );
+      await this.workflow.steerSkill(sessionId, skill, sourceClient);
       return {
         session: this.workflow.getSession(sessionId),
         content: details(`Activated skill: ${skill.source}/${skill.name}`, skill.description),

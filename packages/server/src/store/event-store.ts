@@ -917,6 +917,7 @@ export class EventStore {
     sessionId: string,
     sourceClient: "OPEN_WEBUI" | "WEB" | "VSCODE" | "SYSTEM",
     content: string,
+    displayContent = content,
   ): SteeringMessage {
     const id = randomUUID();
     const createdAt = Date.now();
@@ -932,7 +933,7 @@ export class EventStore {
         sessionId,
         this.getOrchestratorRunId(sessionId),
         "USER_STEERED",
-        { steeringId: id, sourceClient, content },
+        { steeringId: id, sourceClient, content: displayContent },
         { sourceClient },
       );
       return steeringMessageSchema.parse({

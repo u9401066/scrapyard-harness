@@ -7,13 +7,17 @@ import {
   reviewRangeEnds,
   sessionMessageRequestSchema,
   sessionParamsSchema,
+  sideChatKeySchema,
+  sideChatRequestSchema,
+  sideChatSchema,
+  sideChatSummarySchema,
   type WorkspaceWorkbench,
 } from "@scrapyard/protocol";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { isSensitiveFile } from "../code-search/workspace.js";
-import { WorkflowConflictError } from "../errors.js";
+import { ModelError, StoreError, WorkflowConflictError } from "../errors.js";
 import type { Services } from "../services.js";
 import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
 import type { JsonRpcHost } from "./rpc.js";
@@ -172,6 +176,49 @@ export function registerWorkspaceRoutes(
     "/v1/sessions/:sessionId/repository",
     { schema: { params: sessionParamsSchema, body: attachRepositorySchema } },
     (req) => services.engine.attachRepository(req.params.sessionId, req.body.repoId),
+  );
+  const sideChatPath = "/v1/sessions/:sessionId/side-chats";
+  const sideChatParams = { params: sessionParamsSchema, querystring: z.strictObject({}) };
+  app.get(
+    sideChatPath,
+    { schema: { ...sideChatParams, response: { 200: sideChatSummarySchema.array() } } },
+    (req, reply) => {
+      reply.header("cache-control", "private, no-store");
+      services.store.getConversation(req.params.sessionId);
+      return rpc.sideChats.list(req.params.sessionId);
+    },
+  );
+  app.get(
+    `${sideChatPath}/:sideId`,
+    { schema: { ...sideChatParams, params: sideChatKeySchema, response: { 200: sideChatSchema } } },
+    (req, reply) => {
+      reply.header("cache-control", "private, no-store");
+      const { sessionId, sideId } = req.params;
+      services.store.getConversation(sessionId);
+      const thread = rpc.sideChats.get(sessionId, sideId);
+      if (!thread) throw new StoreError("Side chat was not found");
+      return thread;
+    },
+  );
+  app.post(
+    sideChatPath,
+    {
+      schema: {
+        ...sideChatParams,
+        body: sideChatRequestSchema.omit({ sessionId: true }).strict(),
+        response: { 200: sideChatSchema },
+      },
+    },
+    async (req, reply) => {
+      reply.header("cache-control", "private, no-store");
+      services.store.getConversation(req.params.sessionId);
+      try {
+        return await rpc.askSideChat({ ...req.body, sessionId: req.params.sessionId });
+      } catch (error) {
+        if (error instanceof ModelError) throw new ModelError("Side chat answer unavailable");
+        throw error;
+      }
+    },
   );
   app.get(
     "/v1/workspace/updates",

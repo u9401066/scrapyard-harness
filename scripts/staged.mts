@@ -15,6 +15,16 @@ export const smokeTests = [
 
 const webRules: [RegExp, string][] = [
   [
+    /ScrapyardSettings|IntegrationList|server\/src\/http\/integrations/,
+    "settings.plugins settings.integrations settings.roles settings.appearance side.composer side.empty",
+  ],
+  [
+    /ScrapyardAppearance|AppearanceHost|switchTheme|messageSize|ChatMessage/,
+    "settings.appearance chat.live chat.code",
+  ],
+  [/ScrapyardSideChat|server\/src\/http\/side-chat/, "side.web side.composer side.empty"],
+  [/workspaces\/api\//, "settings.plugins settings.integrations side.web side.composer side.empty"],
+  [
     /ScrapyardLinks|routes\/workspaces\/pair|routes\/\+layout.server|lib\/server\/scrapyard/,
     "connect.web",
   ],
@@ -30,13 +40,16 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "chat.live chat.drafts chat.retry catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
+    "settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
   ],
   [
     /Nav(Menu|ConversationItem)|MobileNav/,
-    "catalog.pending chat.drafts mobile.shortcuts hub.web connect.web",
+    "catalog.pending chat.drafts mobile.shortcuts hub.web connect.web settings.plugins settings.integrations",
   ],
-  [/composerDrafts|ChatInput|ChatWindow/, "chat.drafts chat.delivery chat.retry chat.live"],
+  [
+    /composerDrafts|ChatInput|ChatWindow/,
+    "chat.drafts chat.delivery chat.retry chat.live side.composer side.empty side.web",
+  ],
   [/workspace-updates/, "catalog.pending chat.drafts mobile.shortcuts board.retry hub.web"],
   [/Operations/, "board.retry chat.diagnostics mobile.shortcuts"],
   [/Diagnostics/, "chat.diagnostics mobile.shortcuts"],
@@ -186,6 +199,15 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     )
   )
     tests.add("packages/server/tests/environment.test.ts");
+  if (
+    allPorts ||
+    paths.some((path) =>
+      /packages\/(server\/src\/(http\/(integrations|web-access|app|openai-gateway)|services|plugins\/(integration-access|capabilities)|agents\/multi-agent|goals\/service|mcp\/hub|skills\/runtime|hooks|store\/event-store|workflow\/engine)|protocol\/src\/index)\.ts$|workspaces\/api\//.test(
+        path,
+      ),
+    )
+  )
+    tests.add("packages/server/tests/integrations.test.ts");
   if (allPorts) {
     tests.add(ideBrowserTest);
     tests.add(sideChatTest);
@@ -248,7 +270,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
       tests.add(conversationTest);
     }
     if (
-      /^packages\/(server\/src\/(http\/(side-chat|rpc|openai-gateway)|store\/(schema|event-store))|protocol\/src\/index)/.test(
+      /^packages\/(server\/src\/(http\/(side-chat|rpc|openai-gateway|workspace|web-access)|store\/(schema|event-store))|protocol\/src\/index)/.test(
         path,
       )
     )

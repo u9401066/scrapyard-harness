@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: Apache-2.0
+import { afterEach, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
+import { render } from "vitest-browser-svelte";
+import WorkspaceHost from "./__tests__/WorkspaceHost.svelte";
+
+const button = (name: string) =>
+	page.getByRole(/^(停用|啟用)/.test(name) ? "switch" : "button", { name, exact: true });
+const desktop = [innerWidth, innerHeight] as const;
+const id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+afterEach(async () => {
+	vi.unstubAllGlobals();
+	await page.viewport(...desktop);
+});
+function setup(fail = false, withMessages = false) {
+	const actions: Record<string, unknown>[] = [];
+	const reads: string[] = [];
+	let plugin = true,
+		mcp = true,
+		skillPending = false,
+		checked = false;
+	vi.stubGlobal(
+		"EventSource",
+		class {
+			close() {}
+		},
+	);
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "models") return Response.json({ data: [] });
+		if (path === "sessions?approvals=counts")
+			return Response.json([{ id, title: "修正登入", repoId: "api", updatedAt: Date.now() }]);
+		if (path === "sessions/" + id + "/messages")
+			return Response.json({
+				messages: withMessages
+					? [
+							{ seq: 8, payload: { role: "assistant", content: "已檢查訂單" } },
+							{ seq: 10, payload: { role: "assistant", content: "執行失敗", failed: true } },
+						]
+					: [],
+				more: false,
+			});
+		if (path.endsWith("/side-chats")) {
+			if (!init?.body) return Response.json([]);
+			const body = JSON.parse(String(init.body));
+			actions.push(body);
+			return Response.json({
+				...body,
+				sessionId: id,
+				turns: [{ messageId: body.messageId, question: body.content, answer: "側問答案" }],
+			});
+		}
+		if (path.endsWith("/chat")) actions.push({ main: true });
+		if (path.endsWith("/task-route"))
+			return Response.json({ workflowMode: "PLAN", status: "RUNNING", steps: [], agentRuns: [] });
+		if (path.endsWith("/workbench"))
+			return Response.json({ controls: { paused: false }, approvals: [] });
+		if (path.endsWith("/checkpoints")) return Response.json([]);
+		if (!path.startsWith("workspace/integrations")) throw new Error("Unexpected endpoint");
+		const payload = JSON.parse(String(init?.body ?? "{}"));
+		const sessionId =
+			payload.sessionId ?? new URL(path, "https://example.test/").searchParams.get("sessionId");
+		if (init?.method === "POST") {
+			actions.push(payload);
+			if (payload.action === "set-plugin") plugin = payload.enabled;
+			if (payload.action === "set-mcp") mcp = payload.enabled;
+			if (payload.action === "activate-skill") skillPending = true;
+			if (payload.action === "check-mcp") checked = true;
+		} else reads.push(path);
+		if (fail) {
+			fail = false;
+			return Response.json({ error: "private exception text" }, { status: 503 });
+		}
+		return Response.json({
+			sessionId,
+			canActivate: !!sessionId,
+			plugins: [
+				{ name: "scrapyard-code-search", version: "1.0.0", skills: 1, mcp: 1 },
+				{ name: "scrapyard-core", version: "1.0.0", skills: 0, mcp: 0 },
+			],
+			pluginControls: [
+				{ name: "scrapyard-code-search", enabled: plugin, tools: ["code_search.search"] },
+			],
+			tools: [
+				{
+					name: "code_search.search",
+					owners: ["scrapyard-code-search"],
+					registered: true,
+					group: "search",
+					readOnly: true,
+				},
+			],
+			modelRoutes: [{ agent: "coder", route: "coder", model: "demo-model", fallback: true }],
+			agents: [
+				{
+					name: "coder",
+					role: "coder",
+					eligible: ["code_search.search"],
+					selected: payload.objective ? ["code_search.search"] : [],
+					blocked: [{ name: "git.commit", reason: "role" }],
+				},
+			],
+			issues: [],
+			skills: [
+				{
+					name: "find-symbol",
+					pending: skillPending,
+					description: "定位工作樹中的函式",
+					source: "scrapyard-code-search",
+				},
+			],
+			mcp: [
+				{
+					id: "search/docs",
+					plugin: "scrapyard-code-search",
+					transport: "stdio",
+					status: checked ? "connected" : "idle",
+					tools: checked ? ["lookup_docs"] : [],
+					enabled: mcp,
+				},
+			],
+			hooks: [{ phase: "pre_tool_use", matcher: "apply_patch", builtIn: true }],
+			hookStatus: sessionId ? "ready" : "no-project",
+		});
+	});
+	render(WorkspaceHost);
+	return { actions, reads };
+}
+it("[settings.plugins] scopes tool access to one session, requires confirmation and preserves the draft", async () => {
+	await page.viewport(1120, 820);
+	const { actions, reads } = setup();
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill("保留草稿");
+	expect(reads).toHaveLength(0);
+	await button("工作區設定").click();
+	const search = page.getByRole("searchbox", { name: "搜尋外掛" });
+	await search.fill("code_search.search");
+	await expect.element(page.getByText("scrapyard-core", { exact: true })).not.toBeInTheDocument();
+	await page.getByText("scrapyard-code-search", { exact: true }).click();
+	await expect.element(page.getByText("code_search.search", { exact: true })).toBeVisible();
+	await button("停用 scrapyard-code-search 的工具").click();
+	await button("取消").click();
+	expect(actions).toEqual([]);
+	await button("停用 scrapyard-code-search 的工具").click();
+	await button("確認停用").click();
+	await expect.element(button("啟用 scrapyard-code-search 的工具")).toBeVisible();
+	expect(actions).toEqual([
+		{
+			action: "set-plugin",
+			name: "scrapyard-code-search",
+			sessionId: id,
+			enabled: false,
+			approved: true,
+		},
+	]);
+	await button("關閉工作區設定").click();
+	await expect.element(draft).toHaveValue("保留草稿");
+	await button("工作區設定").click();
+	await expect.element(button("啟用 scrapyard-code-search 的工具")).toBeVisible();
+	expect(reads).toEqual(Array(2).fill("workspace/integrations?sessionId=" + id));
+	await page.getByLabelText("設定範圍").selectOptions("catalog");
+	await expect.element(button("啟用 scrapyard-code-search 的工具")).not.toBeInTheDocument();
+	expect(reads.at(-1)).toBe("workspace/integrations");
+});
+it("[settings.integrations] recovers from a failed catalog, inspects hooks and confirms skill and MCP actions on mobile", async () => {
+	await page.viewport(360, 740);
+	const { actions } = setup(true);
+	await button("對話清單").click();
+	await button("工作區設定").click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("無法讀取");
+	await expect.element(page.getByText("private exception text")).not.toBeInTheDocument();
+	await button("重試").click();
+	await button("Hooks").click();
+	await expect.element(page.getByText("apply_patch", { exact: true })).toBeVisible();
+	await button("技能").click();
+	await button("加入 find-symbol").click();
+	await button("確認加入").click();
+	await expect.element(page.getByText(/已加入技能/)).toBeVisible();
+	await expect.element(page.getByText("待套用")).toBeVisible();
+	await button("MCP 伺服器").click();
+	await button("檢查 search/docs 連線").click();
+	expect(actions).toHaveLength(1);
+	await button("確認連線").click();
+	await expect.element(page.getByText("lookup_docs", { exact: true })).toBeVisible();
+	await button("停用 search/docs").click();
+	await button("確認停用").click();
+	await expect.element(button("啟用 search/docs")).toBeVisible();
+	expect(actions).toEqual([
+		{
+			action: "activate-skill",
+			sessionId: id,
+			source: "scrapyard-code-search",
+			name: "find-symbol",
+			approved: true,
+		},
+		{ action: "check-mcp", id: "search/docs", sessionId: id, approved: true },
+		{ action: "set-mcp", sessionId: id, id: "search/docs", enabled: false, approved: true },
+	]);
+	const panel = page.getByRole("dialog").element();
+	expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+});
+it("[settings.roles] previews the actual route on demand and shows selected tools and denial reasons", async () => {
+	await page.viewport(1120, 820);
+	const { actions } = setup();
+	await button("工作區設定").click();
+	await button("Agent 角色").click();
+	await page.getByLabelText("任務描述").fill("搜尋程式碼");
+	await button("預覽路由").click();
+	await expect.element(page.getByText("已選用 1 項工具")).toBeVisible();
+	await page.getByText("coder", { exact: true }).click();
+	await expect.element(page.getByText("demo-model")).toBeVisible();
+	await expect.element(page.getByText("角色限制")).toBeVisible();
+	expect(actions).toEqual([{ action: "preview", sessionId: id, objective: "搜尋程式碼" }]);
+});
+it("[side.composer] confines /btw to the last valid turn and inserts only on request", async () => {
+	await page.viewport(1120, 820);
+	const { actions } = setup(false, true);
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill(" /btw 這是什麼？");
+	await button("送出").click();
+	await expect.element(page.getByText("側問答案")).toBeVisible();
+	expect(actions).toMatchObject([{ sourceSeq: 8, content: "這是什麼？", previousTurns: 0 }]);
+	await button("插入主草稿").click();
+	await expect.element(draft).toHaveValue("側問答案");
+	await button("側邊提問").click();
+	await button("關閉側邊對話").click();
+	await expect.element(draft).toHaveValue("側問答案");
+	expect(actions).toHaveLength(1);
+});
+it("[side.empty] keeps the original question when there is no visible source", async () => {
+	await page.viewport(1120, 820);
+	const { actions } = setup();
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill("/btw 還需要哪些證據？");
+	await button("送出").click();
+	await expect.element(page.getByText("請先在主對話傳送一則訊息，再使用側邊提問。")).toBeVisible();
+	await expect.element(draft).toHaveValue("/btw 還需要哪些證據？");
+	expect(actions).toEqual([]);
+});

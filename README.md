@@ -4,6 +4,8 @@
 
 **Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。**
 
+**v0.19.0 加入 [Web 工作區設定](docs/workspace-settings.md)和側邊提問。** 從對話清單按「工作區設定」，選擇專案對話即可切換選用工具與 MCP、加入技能、看 Hooks 和預覽角色。輸入 `/btw` 可接續 Web 或 VS Code 的獨立側問。[HF 功能盤點與下一批驗收](docs/web-feature-inventory.md)逐項列出還沒接通的操作。
+
 **v0.18.0 加入[隔離驗證](docs/project-workspaces.md#隔離驗證)與[程式練習實測](docs/agent-exercises.md)。** 在 Web 核對 commit，透過斷網容器安裝、建置與測試 npm 專案。六題 TypeScript 練習用同一模型對照直接作答和 Scrapyard ACT，另以原答案重播工具流程。
 
 **v0.17.1 修正[重複影子重播](docs/failure-evidence.md)。** 背景程序等到主工作樹有成功補丁才建立提案。證據和設定相同時，已驗證的提案不會每小時重跑。長任務超過 1,000 筆事件後仍可取證。
@@ -79,7 +81,15 @@ npm start
 
 第一次使用請看[伺服器建置、加入專案與同步範例](docs/project-workspaces.md)。已經有一個專案時，輸入框下方的快速加入仍可使用。
 
+## Workspace settings
+
+![選擇專案對話後可展開外掛並管理程式碼搜尋工具](docs/images/workspace-plugins.png)
+
+開關只影響指定對話。全域安裝、模型路由及 Hook 命令由伺服器或專案維護。參閱[分頁說明與角色預覽](docs/workspace-settings.md)。
+
 ## Side Chat
+
+Web 可從輸入區開啟「側邊提問」，與 VS Code 共用同一主對話下的側問紀錄。選擇「插入主草稿」可先編輯答案再送出。以下以 VS Code 的選取操作為例。
 
 主對話正在改登入流程，你想知道驗證信期限的理由。選取一段回覆，右鍵按 **在側邊對話中提問**，或直接輸入 `/btw 為什麼要分開設定這兩個時間？`。前者以選取的回合為準，後者從最新可見訊息開始。原本的工作可以繼續。
 

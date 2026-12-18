@@ -25,6 +25,7 @@ test("staged server and plugin files select deduplicated, bounded checks", () =>
     ...smokeTests,
     "packages/server/tests/plugin-capabilities.test.ts",
     "packages/server/tests/mcp-hub.test.ts",
+    "packages/server/tests/integrations.test.ts",
     "packages/plugins/tests/agent-plugin.test.ts",
   ]);
   assert.deepEqual(plan.plugins, ["plugins/scrapyard-core"]);
@@ -60,6 +61,26 @@ test("standalone smoke runs without staged files and code changes cannot drop th
     assert.equal(plan.device, true);
     assert.ok(smokeTests.every((test) => plan.tests.includes(test)));
   }
+});
+
+test("workspace settings select the browser, permission and dispatch regressions", () => {
+  const web = selectChecks(["apps/chat-ui/src/lib/components/ScrapyardSettings.svelte"]);
+  for (const id of [
+    "settings.plugins",
+    "settings.roles",
+    "settings.integrations",
+    "settings.appearance",
+  ])
+    assert.ok(web.flows.includes(id));
+  for (const path of [
+    "packages/server/src/plugins/integration-access.ts",
+    "packages/server/src/goals/service.ts",
+    "packages/server/src/http/integrations.ts",
+    "packages/server/src/skills/runtime.ts",
+  ])
+    assert.ok(selectChecks([path]).tests.includes("packages/server/tests/integrations.test.ts"));
+  const composer = selectChecks(["apps/chat-ui/src/lib/components/chat/ChatWindow.svelte"]);
+  assert.ok(composer.flows.includes("side.composer") && composer.flows.includes("side.web"));
 });
 
 test("side chat selects the browser host and storage regressions independently", () => {

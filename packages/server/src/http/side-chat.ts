@@ -5,6 +5,7 @@ import {
   sideChatSchema,
   sideChatSummarySchema,
 } from "@scrapyard/protocol";
+import { ModelError, WorkflowConflictError } from "../errors.js";
 import type { EventStore } from "../store/event-store.js";
 import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
 
@@ -26,13 +27,14 @@ export class SideChats {
   private readonly pending = new Set<string>();
   constructor(private readonly store: EventStore) {}
 
-  list(): SideChatSummary[] {
+  list(sessionId?: string): SideChatSummary[] {
     const rows = this.store.database
       .prepare(
         `SELECT session_id AS sessionId, side_id AS sideId,
-       substr(question, 1, 80) AS title FROM side_chat_turns WHERE turn = 1 ORDER BY rowid DESC`,
+       substr(question, 1, 80) AS title FROM side_chat_turns WHERE turn = 1
+       ${sessionId === undefined ? "" : "AND session_id = ?"} ORDER BY rowid DESC`,
       )
-      .all();
+      .all(...(sessionId === undefined ? [] : [sessionId]));
     return sideChatSummarySchema.array().parse(rows);
   }
 
@@ -68,16 +70,16 @@ export class SideChats {
       turns: [],
     };
     if (thread.sourceSeq !== sourceSeq || thread.excerpt !== excerpt)
-      throw new Error("Side chat source cannot change");
+      throw new WorkflowConflictError("Side chat source cannot change");
     const duplicate = thread.turns.findIndex((t) => t.messageId === messageId);
     if (duplicate >= 0) {
       if (duplicate !== previousTurns || thread.turns[duplicate]?.question !== content)
-        throw new Error("Message ID already used");
+        throw new WorkflowConflictError("Message ID already used");
       return thread;
     }
     if (thread.turns.length !== previousTurns)
-      throw new Error("Side chat changed. Reopen it to refresh.");
-    if (this.pending.has(key)) throw new Error("Side chat is already answering");
+      throw new WorkflowConflictError("Side chat changed. Reopen it to refresh.");
+    if (this.pending.has(key)) throw new WorkflowConflictError("Side chat is already answering");
 
     // Only visible transcript events through the selected turn. This also supports
     // asking about a user turn while its answer is still being produced.
@@ -89,7 +91,7 @@ export class SideChats {
       (excerpt &&
         (source.payload.role !== "assistant" || !String(source.payload.content).includes(excerpt)))
     )
-      throw new Error("Invalid side chat source");
+      throw new WorkflowConflictError("Invalid side chat source");
     const parent: Message[] = [];
     for (const { payload } of messages) {
       if (!payload.failed && (payload.role === "user" || payload.role === "assistant"))
@@ -101,17 +103,23 @@ export class SideChats {
     ]);
     this.pending.add(key);
     try {
-      const answer = await model.explain([
-        ...recent(parent, 24000),
-        ...recent(history, 20000),
-        {
-          role: "user",
-          content: excerpt
-            ? "Selected passage:\n" + excerpt + "\n\nQuestion:\n" + content
-            : content,
-        },
-      ]);
-      if (!answer.trim()) throw new Error("Chat model returned no answer");
+      const answer = await model
+        .explain([
+          ...recent(parent, 24000),
+          ...recent(history, 20000),
+          {
+            role: "user",
+            content: excerpt
+              ? "Selected passage:\n" + excerpt + "\n\nQuestion:\n" + content
+              : content,
+          },
+        ])
+        .catch((error: unknown) => {
+          throw new ModelError(error instanceof Error ? error.message : "Chat model failed", {
+            cause: error,
+          });
+        });
+      if (!answer.trim()) throw new ModelError("Chat model returned no answer");
       // A failed model call never leaves an orphan question. The composite key
       // serializes concurrent writers even across separate server processes.
       this.store.database

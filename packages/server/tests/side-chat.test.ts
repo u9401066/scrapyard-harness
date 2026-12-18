@@ -4,6 +4,7 @@ import { sideChatSchema } from "@scrapyard/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { createApp } from "../src/http/app.js";
+import { WebAccess } from "../src/http/web-access.js";
 import { FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
 let fixture: Awaited<ReturnType<typeof fixtureWorkspace>>;
@@ -16,6 +17,15 @@ const result = () =>
   new Response(
     JSON.stringify({ choices: [{ message: { content: "<think>private</think>Explanation" } }] }),
   );
+function holdNextAnswer() {
+  let release!: () => void;
+  model.mockReturnValueOnce(
+    new Promise<Response>((resolve) => {
+      release = () => resolve(result());
+    }),
+  );
+  return release;
+}
 async function start() {
   app = createApp(fixture.settings, new FakePlanningModel());
   const address = await app.listen({ host: "127.0.0.1", port: 0 });
@@ -139,18 +149,73 @@ it("[side.retry] allows retry after provider failure and serializes requests per
   expect(await client.call("session.catalog", { includeSideChats: true })).toMatchObject({
     sideChats: [],
   });
-  let resolveGate: (response: Response) => void;
-  const gate = new Promise<Response>((resolve) => {
-    resolveGate = resolve;
-  });
-  model.mockReturnValueOnce(gate);
+  const release = holdNextAnswer();
   const pending = ask(first);
   await vi.waitFor(() => expect(model).toHaveBeenCalledTimes(2));
   try {
     await expect(ask(first)).rejects.toThrow("already answering");
     await ask(request());
   } finally {
-    resolveGate!(result());
+    release();
   }
   expect(sideChatSchema.parse(await pending).turns).toHaveLength(1);
+});
+
+it("[side.webapi] scopes browser side chats, shares RPC retries and rejects revoked devices", async () => {
+  await attach();
+  const other = (await app.services.engine.createSession("demo")).id;
+  const access = new WebAccess(app.services.store.database);
+  const { token } = access.issueDevice();
+  const headers = { authorization: `Bearer ${token}` };
+  const { sessionId: id, ...body } = request();
+  const path = `/v1/sessions/${id}/side-chats`;
+  const otherPath = `/v1/sessions/${other}/side-chats`;
+  const get = (url: string) => app.inject({ method: "GET", url, headers });
+  const post = (payload: object) => app.inject({ method: "POST", url: path, headers, payload });
+  const events = app.services.store.listEvents(id);
+  for (const extra of [{ sessionId: other }, { tools: [] }, { model: "other" }])
+    expect((await post({ ...body, ...extra })).statusCode).toBe(400);
+  expect((await post({ ...body, excerpt: "forged" })).statusCode).toBe(409);
+  expect((await post({ ...body, sourceSeq: sourceSeq - 1, excerpt: "" })).statusCode).toBe(409);
+  expect(model).not.toHaveBeenCalled();
+
+  model.mockRejectedValueOnce(new Error("synthetic provider detail"));
+  const failed = await post(body);
+  expect(failed.statusCode).toBe(502);
+  expect(failed.json()).toEqual({ error: "Side chat answer unavailable", kind: "model_error" });
+  expect((await get(path)).json()).toEqual([]);
+
+  const release = holdNextAnswer();
+  const pending = Promise.resolve(post(body));
+  try {
+    await vi.waitFor(() => expect(model).toHaveBeenCalledTimes(2));
+    await expect(ask({ ...body, sessionId: id })).rejects.toThrow("already answering");
+    expect((await post(body)).statusCode).toBe(409);
+  } finally {
+    release();
+  }
+  const response = await pending;
+  expect(response.statusCode).toBe(200);
+  const saved = sideChatSchema.parse(response.json());
+  expect(saved.turns).toEqual([
+    { messageId: body.messageId, question: body.content, answer: "Explanation" },
+  ]);
+  expect((await post(body)).json()).toEqual(saved);
+  expect(await ask({ ...body, sessionId: id })).toEqual(saved);
+  expect((await post({ ...body, content: "different" })).statusCode).toBe(409);
+  expect(model).toHaveBeenCalledTimes(2);
+  const modelInput = JSON.parse(String(model.mock.calls.at(-1)?.[1]?.body));
+  expect(modelInput.tools).toBeUndefined();
+  expect(modelInput.model).toBe(fixture.settings.modelName);
+  expect((await get(path)).json()).toEqual([
+    { sessionId: id, sideId: body.sideId, title: body.content },
+  ]);
+  expect((await get(`${path}/${body.sideId}`)).json()).toEqual(saved);
+  expect((await get(otherPath)).json()).toEqual([]);
+  expect((await get(`${otherPath}/${body.sideId}`)).statusCode).toBe(404);
+  access.forget(token);
+  expect((await get(path)).statusCode).toBe(401);
+  expect((await get(`${path}/${body.sideId}`)).statusCode).toBe(401);
+  expect((await post(body)).statusCode).toBe(401);
+  expect(app.services.store.listEvents(id)).toEqual(events);
 });

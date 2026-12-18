@@ -14,7 +14,7 @@ export * from "./tools/mutate.js";
 export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.18.0" as const;
+export const HARNESS_VERSION = "0.19.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -51,6 +51,7 @@ export const eventTypeSchema = z.enum([
   "SESSION_CREATED",
   "SESSION_REPOSITORY_ATTACHED",
   "SESSION_FORKED",
+  "INTEGRATION_ACCESS_CHANGED",
   "REVIEW_COMMENTED",
   "SESSION_CHAT",
   "SESSION_CANCELLED",
@@ -805,7 +806,7 @@ export const pluginInspectionSchema = z
         eligible: z.array(z.string()),
         selected: z.array(z.string()),
         blocked: z.array(
-          z.object({ name: z.string(), reason: z.enum(["group", "role", "missing"]) }),
+          z.object({ name: z.string(), reason: z.enum(["group", "role", "missing", "session"]) }),
         ),
       }),
     ),
@@ -815,6 +816,92 @@ export const pluginInspectionSchema = z
   })
   .strict();
 export type PluginInspection = z.infer<typeof pluginInspectionSchema>;
+
+// Paired browser projections intentionally exclude paths, endpoint settings,
+// hook commands, skill bodies, tool schemas and credentials.
+const integrationName = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/);
+const integrationServer = z
+  .string()
+  .min(1)
+  .max(257)
+  .regex(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*(?:\/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)?$/);
+export const integrationQuerySchema = z.strictObject({ sessionId: z.string().uuid().optional() });
+export const integrationActionSchema = z.discriminatedUnion("action", [
+  integrationQuerySchema.extend({ action: z.literal("preview"), objective: z.string().max(2000) }),
+  integrationQuerySchema.extend({
+    action: z.literal("check-mcp"),
+    id: integrationServer,
+    approved: z.literal(true),
+  }),
+  z.strictObject({
+    action: z.literal("activate-skill"),
+    sessionId: z.string().uuid(),
+    name: integrationName,
+    source: integrationName,
+    approved: z.literal(true),
+  }),
+  z.strictObject({
+    action: z.literal("set-plugin"),
+    sessionId: z.string().uuid(),
+    name: integrationName,
+    enabled: z.boolean(),
+    approved: z.literal(true),
+  }),
+  z.strictObject({
+    action: z.literal("set-mcp"),
+    sessionId: z.string().uuid(),
+    id: integrationServer,
+    enabled: z.boolean(),
+    approved: z.literal(true),
+  }),
+]);
+export type IntegrationAction = z.infer<typeof integrationActionSchema>;
+export const workspaceIntegrationsSchema = pluginInspectionSchema.extend({
+  sessionId: z.string().uuid().nullable(),
+  canActivate: z.boolean(),
+  modelRoutes: z.array(
+    z.strictObject({
+      agent: z.string(),
+      route: z.string(),
+      model: z.string().nullable(),
+      fallback: z.boolean(),
+    }),
+  ),
+  pluginControls: z.array(
+    z.strictObject({ name: z.string(), enabled: z.boolean(), tools: z.array(z.string()) }),
+  ),
+  skills: z.array(
+    z.strictObject({
+      name: z.string(),
+      source: z.string(),
+      description: z.string(),
+      pending: z.boolean(),
+    }),
+  ),
+  mcp: z.array(
+    z.strictObject({
+      id: z.string(),
+      plugin: z.string().nullable(),
+      transport: z.enum(["stdio", "streamable-http", "sse"]),
+      status: z.enum(["idle", "connected", "failed", "unsupported"]),
+      enabled: z.boolean(),
+      tools: z.array(z.string()),
+    }),
+  ),
+  hooks: z.array(
+    z.strictObject({
+      phase: z.enum(["pre_tool_use", "post_tool_use", "on_stop"]),
+      matcher: z.string(),
+      builtIn: z.boolean(),
+    }),
+  ),
+  hookStatus: z.enum(["no-project", "ready", "invalid"]),
+});
+export type WorkspaceIntegrations = z.infer<typeof workspaceIntegrationsSchema>;
 
 export const installedPluginSchema = z
   .object({

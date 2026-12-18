@@ -94,6 +94,7 @@ import {
 import type { AgentModel, PlanningModel } from "../model/types.js";
 import { ContinuousRunner } from "../persistence/continuous-runner.js";
 import { createServices, type Services } from "../services.js";
+import { registerIntegrationRoutes } from "./integrations.js";
 import { createScrapyardMcpNodeHandler } from "./mcp-server.js";
 import { renderMonitorHtml } from "./monitor.js";
 import { OpenAiCompatibilityGateway, openAiCompletion, openAiSse } from "./openai-gateway.js";
@@ -283,6 +284,7 @@ export function createApp(
   registerErrorHandler(app);
   registerWorkspaceRoutes(app, services, openAiGateway, rpc);
   registerProjectRoutes(app, services, settings, openAiGateway);
+  registerIntegrationRoutes(app, services, settings.worktreeRoot);
   app.get("/", async (_request, reply) => reply.redirect(settings.webUrl ?? "/monitor"));
   app.get("/monitor", async (_request, reply) => {
     reply.header("content-type", "text/html; charset=utf-8");

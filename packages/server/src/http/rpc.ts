@@ -16,6 +16,7 @@ import {
   jsonRpcResponseSchema,
   pluginInspectionRequestSchema,
   reviseGoalsRequestSchema,
+  type SideChatRequest,
   sessionMessageRequestSchema,
   sessionParamsSchema,
   setThinkingLevelRequestSchema,
@@ -57,7 +58,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
   private readonly nodes = new Map<string, ClientState>();
   private readonly pending = new Map<string | number, PendingRequest>();
 
-  private readonly sideChats: SideChats;
+  readonly sideChats: SideChats;
 
   constructor(
     private readonly services: Services,
@@ -66,6 +67,18 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     private readonly webUrl?: string,
   ) {
     this.sideChats = new SideChats(services.store);
+  }
+
+  async askSideChat(request: SideChatRequest) {
+    if (!this.gateway) throw new Error("Chat model is unavailable");
+    const thread = await this.sideChats.ask(request, this.gateway);
+    if (request.previousTurns === 0) {
+      for (const client of this.clients.values()) {
+        if (client.unsubscribers.has("catalog") && client.socket.readyState === 1)
+          client.socket.send(JSON.stringify({ event: conversationCatalogChanged, payload: {} }));
+      }
+    }
+    return thread;
   }
 
   attach(socket: WebSocket): void {
@@ -352,16 +365,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
         if (!thread) throw new Error("Side chat not found");
         return thread;
       }
-      if (!this.gateway) throw new Error("Chat model is unavailable");
-      const request = sideChatRequestSchema.parse(params);
-      const thread = await this.sideChats.ask(request, this.gateway);
-      if (request.previousTurns === 0) {
-        for (const client of this.clients.values()) {
-          if (client.unsubscribers.has("catalog") && client.socket.readyState === 1)
-            client.socket.send(JSON.stringify({ event: conversationCatalogChanged, payload: {} }));
-        }
-      }
-      return thread;
+      return this.askSideChat(sideChatRequestSchema.parse(params));
     }
     if (method === "session.chat") {
       if (!this.gateway || !state.sessionIds.has(sessionId))

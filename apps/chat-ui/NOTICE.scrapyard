@@ -4,6 +4,9 @@ Base revision: 4c3e8dbcc6af77dea2f6703c0140349f194f4e61
 Copyright the Hugging Face team. Scrapyard modifications copyright 2026 Scrapyard Harness Contributors.
 The Hugging Face source and Scrapyard modifications to it are licensed under
 Apache License, Version 2.0. See LICENSE.
+Scrapyard adapted theme controls and the /btw composer command to the paired
+workspace. Session tool permissions, role previews, skill activation and the
+shared IDE side-chat history are local Harness integrations.
 The adapted Web client lives in apps/chat-ui in the Scrapyard Harness repository.
 The source import covers the components, stores, rendering utilities, styles and
 assets used by the workspace. Scrapyard maintains its routes and tests here.

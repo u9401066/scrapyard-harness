@@ -16,6 +16,18 @@
 | [Orca 行內審查](https://orca.dev/docs/review/annotate-ai-diff)                                                                                                    | 同一份差異可選連續多行，切換檔案後回到草稿。可勾選同一 checkpoint 中不同檔案的評論，一次傳給目前對話的 agent | `review.ranges`、`review.batch`                      |
 | Harness 指示長度與失敗處理                                                                                                                                        | 顯示超過上限的字元數，阻擋送出。失敗時保留選取。其他人新加的評論須另行勾選                                   | `review.limit`、`review.batch`                       |
 
+## Web 工作區設定和側問
+
+[操作圖解](workspace-settings.md)與[功能盤點](web-feature-inventory.md)記錄操作範圍及待補功能。下列 Chromium 測試配合實際伺服器的隔離測試。
+
+| 使用者操作                                                         | 瀏覽器                                    | 伺服器                                                              |
+| ------------------------------------------------------------------ | ----------------------------------------- | ------------------------------------------------------------------- |
+| 搜尋外掛、取消或確認開關、重開與對話隔離。模型回覆期間撤銷工具權限 | `settings.plugins`                        | `integrations.access`、`integrations.plugins`、`integrations.goals` |
+| 從手機看 Hooks、加入技能、確認 MCP 連線、限制搜尋和呼叫            | `settings.integrations`                   | `integrations.catalog`、`integrations.skills`、`integrations.mcp`   |
+| 查看角色、模型路由、預覽及限制原因                                 | `settings.roles`                          | `integrations.models`、`plugins.scope`                              |
+| 即時切換系統主題和訊息字級，瀏覽器拒絕儲存時仍能閱讀               | `settings.appearance`                     | 僅在瀏覽器保存                                                      |
+| 攔截 /btw、無來源保留原稿、重試、續問、插入主草稿與共用紀錄        | `side.composer`、`side.empty`、`side.web` | `side.webapi`、`side.access`、`side.retry`                          |
+
 ## 在編輯器檢查外掛
 
 VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect` 取得伺服器角色與一般任務路由。以 `plugins.ide` 測試取消、角色權限與不建立對話。以 `plugins.audit`、`plugins.verify`、`plugins.scope` 和 `mcp.filtered` 驗證宣告比對、整批拒絕、搜尋和執行權限。參見[外掛審查](agent-plugin-audit.md)。

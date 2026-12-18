@@ -2,6 +2,7 @@
 <script lang="ts">
 	import type { Message } from "#lib/types/Message";
 	import { tick } from "svelte";
+	import { messageSize, messageSizes } from "#lib/stores/messageSize";
 
 	import { usePublicConfig } from "#lib/utils/PublicConfig.svelte";
 	const publicConfig = usePublicConfig();
@@ -418,7 +419,7 @@
 					{#each blocks as block, blockIndex (block.type === "tool" ? `tool-${block.uuid}-${blockIndex}` : block.type === "plan" ? `plan-${block.update.version}` : `block-${blockIndex}`)}
 						{#if block.type === "text"}
 							{#if block.content.trim().length > 0}
-								<div class={proseClasses}>
+								<div class={proseClasses} style:font-size={messageSizes[$messageSize]}>
 									<MarkdownRenderer content={block.content} loading={isLast && loading} />
 								</div>
 							{/if}
@@ -481,7 +482,7 @@
 							{#if isLast && loading && unit.content.length === 0}
 								<IconLoading classNames="loading inline ml-2 first:ml-0" />
 							{:else if unit.content.trim().length > 0}
-								<div class={proseClasses}>
+								<div class={proseClasses} style:font-size={messageSizes[$messageSize]}>
 									<MarkdownRenderer content={unit.content} loading={isLast && loading} />
 								</div>
 							{/if}
@@ -705,6 +706,7 @@
 			<div class="flex w-full flex-row flex-nowrap">
 				{#if !editMode}
 					<p
+						style:font-size={messageSizes[$messageSize]}
 						class="disabled w-full appearance-none bg-inherit px-5 py-3.5 text-wrap wrap-break-word whitespace-break-spaces text-gray-500 dark:text-gray-400"
 					>
 						{#each contentSegments as segment, i (i)}{#if segment.kind === "view"}<TrackioViewChip

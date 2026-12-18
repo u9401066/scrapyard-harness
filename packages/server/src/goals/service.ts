@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { MicroKernel, type StepModel } from "@scrapyard/kernel";
-import type { PluginBus, ToolScope } from "@scrapyard/plugins";
+import type { ToolScope } from "@scrapyard/plugins";
 import type {
   AgentDefinition,
   ApplyGoalOptionsRequest,
@@ -21,7 +21,8 @@ import type { InteractiveApprovalGate } from "../approvals/gate.js";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import type { StructuralDiffService } from "../code-review/structural-diff.js";
 import { WorkflowConflictError } from "../errors.js";
-import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "../model/types.js";
+import type { AgentModel, AgentStepGeneration } from "../model/types.js";
+import type { ScopeAgentTools } from "../plugins/integration-access.js";
 import type { EventStore } from "../store/event-store.js";
 
 export type SubGoalVerificationResult = {
@@ -63,7 +64,7 @@ export class LivingGoalService {
     private readonly store: EventStore,
     private readonly backend: GitWorktreeBackend,
     private readonly definitions: AgentDefinitionRegistry,
-    private readonly plugins: PluginBus,
+    private readonly scopeAgentTools: ScopeAgentTools,
     private readonly model: AgentModel,
     private readonly structuralDiff: StructuralDiffService | null,
     private readonly approvals: InteractiveApprovalGate,
@@ -708,14 +709,7 @@ export class LivingGoalService {
       groups: definition.toolGroups,
       toolNames: definition.toolNames,
     };
-    const tools = this.plugins.scoped(scope);
-    const descriptors: AgentToolDescriptor[] = tools.list().map((tool) => ({
-      name: tool.name,
-      group: tool.group,
-      description: tool.description,
-      readOnly: tool.readOnly,
-      ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
-    }));
+    const tools = this.scopeAgentTools(scope);
 
     const usage = { promptTokens: 0, cachedTokens: 0, completionTokens: 0 };
     const started = performance.now();
@@ -724,7 +718,7 @@ export class LivingGoalService {
         const generation = (await this.model.step(
           definition,
           turn,
-          descriptors,
+          tools.descriptors(),
           stepSignal,
           ({ kind, attempt, limit }) => {
             this.store.appendEvent(sessionId, runId, "MODEL_RESPONSE_REJECTED", {

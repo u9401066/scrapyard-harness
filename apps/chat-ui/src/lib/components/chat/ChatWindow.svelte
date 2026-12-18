@@ -261,10 +261,18 @@
 	let isTouchDevice = $derived(browser && navigator.maxTouchPoints > 0);
 
 	let sideQuestionPanel: ReturnType<typeof SideQuestionPanel> | undefined = $state();
-	let draftIsSideQuestion = $derived(Boolean(sideQuestionPanel) && isWebSideQuestion(draft));
+	let draftIsSideQuestion = $derived(
+		workspace
+			? isWebSideQuestion(draft.trimStart())
+			: Boolean(sideQuestionPanel) && isWebSideQuestion(draft)
+	);
 
 	const handleSubmit = () => {
 		if (workspace) {
+			if (draftIsSideQuestion) {
+				onmessage?.(draft);
+				return;
+			}
 			if (workspace.submitting || !draft.trim()) return;
 			tap();
 			chatScroll.notifySend();
@@ -1530,7 +1538,11 @@
 											{modelIsMultimodal}
 											{modelSupportsTools}
 											showMlPill={mlPillVisible}
-											slashCommands={sideQuestionPanel ? [BTW_COMMAND] : []}
+											slashCommands={workspace
+												? [{ ...BTW_COMMAND, description: "側邊提問，不中斷主工作" }]
+												: sideQuestionPanel
+													? [BTW_COMMAND]
+													: []}
 											bind:focused
 										/>
 									{/if}
@@ -1575,7 +1587,7 @@
 												? ''
 												: 'bg-black! text-white! dark:bg-white! dark:text-black!'}"
 											disabled={workspace
-												? workspace.submitting || !draft.trim()
+												? (workspace.submitting && !draftIsSideQuestion) || !draft.trim()
 												: !draft || isReadOnly}
 											type="submit"
 											aria-label={workspace?.sendLabel ?? "Send message"}

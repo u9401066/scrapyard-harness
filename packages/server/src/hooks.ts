@@ -42,6 +42,17 @@ export class HookRunner {
     private readonly hygiene?: CodeHygieneService,
   ) {}
 
+  async inspect(worktreePath: string) {
+    const { hooks } = await this.loadManifest(worktreePath);
+    const phases: HookPhase[] = ["pre_tool_use", "post_tool_use", "on_stop"];
+    return phases.flatMap((phase) => [
+      ...(this.hygiene
+        ? [{ phase, matcher: phase === "on_stop" ? "on_stop" : "apply_patch", builtIn: true }]
+        : []),
+      ...hooks[phase].map(({ matcher }) => ({ phase, matcher, builtIn: false })),
+    ]);
+  }
+
   async run(
     worktreePath: string,
     phase: HookPhase,

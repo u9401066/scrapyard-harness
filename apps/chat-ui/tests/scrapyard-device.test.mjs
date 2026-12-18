@@ -104,3 +104,21 @@ test("pairing requires the exact browser-facing origin, including its port", asy
 	])
 		assert.throws(() => check(origin), { status: 403 });
 });
+
+test("pairing preserves only known settings targets, never mutations or arbitrary query data", async () => {
+	for (const [raw, safe] of [
+		["skills", "&section=skills"],
+		["agents", "&section=agents"],
+		["../plugins", ""],
+	]) {
+		await assert.rejects(
+			workspaceGate(
+				request("/workspaces?view=settings&section=" + raw + "&approved=true&action=set-plugin"),
+			),
+			{
+				status: 303,
+				location: "/workspaces/pair?view=settings" + safe,
+			},
+		);
+	}
+});

@@ -1,5 +1,9 @@
 # Agent Plugin 設計盤點與修補計畫
 
+## v0.19.0 對話工具權限
+
+[Web 工作區設定](workspace-settings.md)沿用外掛檢查結果，提供單一對話的工具與 MCP 開關。主排程與子目標驗證員共用受限的工具介面，在提交模型請求和執行工具時分別確認權限。兩者的在途撤銷案例見 [integrations.plugins 與 integrations.goals](../packages/server/tests/integrations.test.ts)。角色頁顯示一般任務的路由預覽。版本、來源與已知缺口見 [Web 功能盤點](web-feature-inventory.md)。
+
 ## v0.17.0 外掛與角色檢查
 
 在 VS Code 0.13.0 執行 **Scrapyard: Inspect Agent Plugins**。輸入「用 MCP 搜尋工具」或直接按 Enter。輸出面板會列出安裝版本、Skills、MCP 宣告數、工具擁有者、可用與選中的工具，以及遭角色或群組擋下的項目。範例文字會傳給目前連線的 Harness，預覽不呼叫模型、不執行工具，也不儲存為對話。伺服器管理員可在受保護的 API 查詢 `GET /v1/plugins/capabilities`，檢查空白任務的預設路由。

@@ -15,6 +15,7 @@
 	import CarbonSearch from "~icons/carbon/search";
 	import Bell from "~icons/lucide/bell";
 	import ScrapyardLinks from "./ScrapyardLinks.svelte";
+	import Settings from "~icons/lucide/settings";
 	import Tasks from "~icons/lucide/list-checks";
 	import Arrow from "~icons/lucide/chevron-right";
 	import { chatLabels } from "@scrapyard/client/presentation";
@@ -47,6 +48,7 @@
 		conversations: ConvSidebar[];
 		workspace?: {
 			tasks?: () => void;
+			settings?: () => void;
 			newChat: () => void;
 			select: (id: string) => void;
 			id: string;
@@ -200,6 +202,16 @@
 				onclick={workspace.tasks}
 			>
 				<Tasks class="size-4" />{chatLabels.taskCenter}<Arrow class="ml-auto size-4 opacity-60" />
+			</button>
+		{/if}
+		{#if workspace.settings}
+			<button
+				type="button"
+				aria-haspopup="dialog"
+				class="flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-gray-800 hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-800"
+				onclick={workspace.settings}
+			>
+				<Settings class="size-4" />工作區設定<Arrow class="ml-auto size-4 opacity-60" />
 			</button>
 		{/if}
 		<label

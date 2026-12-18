@@ -39,6 +39,7 @@ import { CapabilityRouter, registerCorePlugins } from "./plugins/core-plugins.js
 import { registerGitWorkflowPlugin } from "./plugins/git-workflow.js";
 import { registerGithubPlugin } from "./plugins/github.js";
 import { registerGoalModePlugin } from "./plugins/goal-mode.js";
+import { IntegrationAccess, type ScopeAgentTools } from "./plugins/integration-access.js";
 import { registerLspVerifyPlugin } from "./plugins/lsp-verify.js";
 import { registerReasoningAssistPlugin } from "./plugins/reasoning-assist.js";
 import { registerSmartTerminalPlugin } from "./plugins/smart-terminal.js";
@@ -61,6 +62,8 @@ export type Services = {
   backend: GitWorktreeBackend;
   engine: WorkflowEngine;
   agentDefinitions: AgentDefinitionRegistry;
+  integrations: IntegrationAccess;
+  hookRunner: HookRunner;
   pluginBus: PluginBus;
   agentPlugins: AgentPluginRegistry;
   inspectPlugins: (objective?: string) => ReturnType<typeof inspectPlugins>;
@@ -259,12 +262,14 @@ export function createServices(
   if (github) {
     registerGithubPlugin(pluginBus, github);
   }
+  // Resolve the inventory on use, after the goal plugin itself has registered.
+  const scopeAgentTools: ScopeAgentTools = (scope) => integrations.scoped(pluginBus, scope);
   const goals = agentPlugins.get("scrapyard-goal-mode")
     ? new LivingGoalService(
         store,
         backend,
         agentDefinitions,
-        pluginBus,
+        scopeAgentTools,
         subagentModel,
         structuralDiff,
         approvals,
@@ -303,7 +308,10 @@ export function createServices(
       { githubEnabled: settings.githubEnabled, hasMcpServers },
       objective,
     );
-  for (const issue of inspect().issues) {
+  const inventory = inspect();
+  const integrations = new IntegrationAccess(store, inventory, mcpHub.listServers());
+  mcpHub.setSessionRestrictions((id) => integrations.state(id).mcp);
+  for (const issue of inventory.issues) {
     agentPlugins.addDiagnostic(issue.owner ?? undefined, {
       severity: issue.owner ? "error" : "warning",
       component: "extension",
@@ -316,7 +324,7 @@ export function createServices(
     backend,
     hookRunner,
     agentDefinitions,
-    pluginBus,
+    scopeAgentTools,
     policy,
     engine,
     subagentModel,
@@ -350,6 +358,8 @@ export function createServices(
     capabilityRouter,
     agentPlugins,
     inspectPlugins: inspect,
+    integrations,
+    hookRunner,
     messageCodec,
     multiAgent,
     metaHarness,

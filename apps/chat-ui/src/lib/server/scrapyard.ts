@@ -31,6 +31,12 @@ function targetQuery(url: URL) {
 	const query = new URLSearchParams();
 	if (id && sessionPattern.test(id)) query.set("session", id);
 	if (url.searchParams.get("view") === "tasks") query.set("view", "tasks");
+	if (url.searchParams.get("view") === "settings") {
+		query.set("view", "settings");
+		const section = url.searchParams.get("section");
+		if (section && ["plugins", "mcp", "skills", "hooks", "agents", "appearance"].includes(section))
+			query.set("section", section);
+	}
 	return query.size ? "?" + query.toString() : "";
 }
 
