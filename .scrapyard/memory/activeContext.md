@@ -10,7 +10,7 @@
 
 **v0.49.0 · [讓工作選擇 Agent 配方與執行策略](../../docs/project-model.md)**　每庫可在計畫核准前預覽配方、角色工具數與主機路由，選擇執行和驗證方式。
 
-**v0.48.0 · [GitHub App 工作連結](../../docs/project-model.md)**　已配對瀏覽器可安裝及連結 GitHub App，預覽指定 Issue 或 PR，確認後將連結與狀態附在工作項目。
+**v0.48.0 · [GitHub App 工作連結](../../docs/project-model.md)**　在 GitHub 安裝後，已配對瀏覽器可連結 GitHub App，預覽指定 Issue 或 PR，確認後將連結與狀態附在工作項目。
 
 **v0.47.0 · [跨庫交付與整體驗收](../../docs/project-model.md)**　可指定先交付的儲存庫。其餘庫在收到人工確認的摘要後各自規劃，最後按版本整體驗收。
 
