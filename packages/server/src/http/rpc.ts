@@ -4,6 +4,7 @@ import {
   actRequestSchema,
   affectsTaskRoute,
   applyGoalOptionsRequestSchema,
+  approvalRequestSchema,
   attachRepositorySchema,
   type ConversationListItem,
   checkpointReviewRequestSchema,
@@ -598,7 +599,11 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       if (params.mode !== "ACT") {
         throw new Error("PLAN mode is entered by rejection or steering, not direct downgrade");
       }
-      return this.services.engine.resolveApproval(sessionId, true);
+      return this.services.engine.resolveApproval(
+        sessionId,
+        true,
+        approvalRequestSchema.shape.planSeq.parse(params.planSeq),
+      );
     }
     if (method === "session.steer") {
       const input = steeringRequestSchema.parse(params);
@@ -609,7 +614,11 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       return this.services.engine.restoreCheckpoint(sessionId, checkpoint);
     }
     if (method === "approval.resolve") {
-      return this.services.engine.resolveApproval(sessionId, params.approved === true);
+      const input = approvalRequestSchema.parse({
+        approved: params.approved,
+        planSeq: params.planSeq,
+      });
+      return this.services.engine.resolveApproval(sessionId, input.approved, input.planSeq);
     }
     throw new Error(`unsupported JSON-RPC method ${JSON.stringify(method)}`);
   }

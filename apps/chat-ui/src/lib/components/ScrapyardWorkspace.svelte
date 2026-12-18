@@ -1287,6 +1287,7 @@
 {/snippet}
 {#snippet approval()}
 	{#if route && pendingPlan}
+		{@const planSeq = route.planSeq}
 		<section
 			class="plan-card"
 			class:standalone={!chatMessages.length}
@@ -1316,13 +1317,13 @@
 			<div class="decide">
 				<button
 					class="approve"
-					disabled={working}
-					onclick={() => action(() => command("approval", { approved: true }))}
+					disabled={working || !planSeq}
+					onclick={() => action(() => command("approval", { approved: true, planSeq }))}
 					><Approve />{chatLabels.approvePlan}</button
 				>
 				<button
-					disabled={working}
-					onclick={() => action(() => command("approval", { approved: false }))}
+					disabled={working || !planSeq}
+					onclick={() => action(() => command("approval", { approved: false, planSeq }))}
 					><Return />{chatLabels.rejectPlan}</button
 				>
 			</div>

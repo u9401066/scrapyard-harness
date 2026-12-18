@@ -121,7 +121,7 @@ describe("v0.9 complete user control plane (steer, queue, pause, continue, stop,
     await app.inject({
       method: "POST",
       url: `/v1/sessions/${session.id}/approval`,
-      payload: { approved: true },
+      payload: { approved: true, planSeq: app.services.store.currentPlanSeq(session.id) },
     });
 
     // Queue a non-interrupting follow-up prompt
@@ -241,7 +241,7 @@ describe("v0.9 complete user control plane (steer, queue, pause, continue, stop,
     await app.inject({
       method: "POST",
       url: `/v1/sessions/${session.id}/approval`,
-      payload: { approved: true },
+      payload: { approved: true, planSeq: app.services.store.currentPlanSeq(session.id) },
     });
 
     // First run fails and marks task BLOCKED

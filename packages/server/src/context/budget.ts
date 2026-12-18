@@ -2,9 +2,10 @@
 import type { ContextPolicy } from "@scrapyard/protocol";
 import { z } from "zod";
 
+const maxContextWindow = 4_194_304;
 export const contextBudgetSchema = z
   .object({
-    contextWindow: z.coerce.number().int().min(1024).max(4_194_304).optional(),
+    contextWindow: z.coerce.number().int().min(1024).max(maxContextWindow).optional(),
     reserveTokens: z.coerce.number().int().min(1).max(1_048_576).optional(),
     keepRecentTokens: z.coerce.number().int().nonnegative().max(2_097_152).optional(),
     triggerRatio: z.coerce.number().min(0.3).max(0.95).optional(),
@@ -53,7 +54,14 @@ export function triggerTokens(budget: ContextBudget) {
 // Estimate for endpoints without a tokenizer. Count non-ASCII separately to
 // avoid applying an English-only chars/token ratio to Chinese prompts.
 export function estimateTokens(value: unknown): number {
-  const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+  let text: string;
+  try {
+    text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+  } catch {
+    // Non-JSON evidence cannot safely fit any supported model request.
+    // Avoid coercing objects again or silently budgeting them at zero.
+    return maxContextWindow + 1;
+  }
   let ascii = 0,
     other = 0;
   for (const char of text) {

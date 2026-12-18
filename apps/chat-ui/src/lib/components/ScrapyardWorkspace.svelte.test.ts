@@ -182,6 +182,7 @@ it("[desk.approval] shows the actual request and a single in-flow decision, with
 			if (path.endsWith("/task-route"))
 				return Response.json({
 					status: "WAITING_APPROVAL",
+					planSeq: 17,
 					workflowMode: "PLAN",
 					steps: [{ id: "fix", title: "更新規則", verification: "npm test", status: "PENDING" }],
 					agentRuns: [],
@@ -240,7 +241,7 @@ it("[desk.approval] shows the actual request and a single in-flow decision, with
 		await expect.element(log.getByRole("button", { name: "核准計畫" })).toBeVisible();
 		expect(decisions).toEqual([]);
 		await log.getByRole("button", { name: "退回計畫" }).click();
-		await vi.waitFor(() => expect(decisions).toEqual([{ approved: false }]));
+		await vi.waitFor(() => expect(decisions).toEqual([{ approved: false, planSeq: 17 }]));
 		await expect.element(composer).toHaveValue("保留意見");
 	} finally {
 		await page.viewport(...size);

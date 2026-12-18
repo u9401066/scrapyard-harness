@@ -145,7 +145,7 @@ function line(m: ChatLine) {
   return row;
 }
 function renderDecisions(state: ChatState) {
-  const key = JSON.stringify([state.planPending, state.approvals]);
+  const key = JSON.stringify([state.id, state.planPending, state.planSeq, state.approvals]);
   if (key === decisionKey) return;
   decisionKey = key;
   decisions.replaceChildren();
@@ -153,13 +153,19 @@ function renderDecisions(state: ChatState) {
     id: a.id,
     label: a.tool + " · " + a.summary,
   }));
-  if (state.planPending)
+  if (state.planPending && state.planSeq)
     items.unshift({ id: null, label: chatLabels.planApproval + " · 可在任務進度檢視步驟" });
   for (const item of items) {
     const p = document.createElement("p");
     p.textContent = item.label;
     const act = (approved: boolean) =>
-      api.postMessage({ type: "decision", id, approval: item.id, approved });
+      api.postMessage({
+        type: "decision",
+        id: state.id,
+        approval: item.id,
+        approved,
+        ...(item.id ? {} : { planSeq: state.planSeq }),
+      });
     decisions.append(
       p,
       button(item.id ? chatLabels.allowOnce : chatLabels.approvePlan, () => act(true)),

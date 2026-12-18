@@ -94,3 +94,21 @@ it("[model.wait] honors HTTP dates, total wait bounds, abort and a maximum of th
   expect((await result).status).toBe(429);
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
+
+it("[model.delay] keeps huge provider delays finite without retrying early or accepting non-decimal seconds", async () => {
+  for (const value of ["", "0x10", "1e2", "1.5", "-2", "+1", "Mon, 32 Dec 2024 00:00:00 GMT"])
+    expect(retryAfterMs(limited(value)), value).toBeUndefined();
+  const enormous = "1".repeat(400);
+  for (const value of [enormous, "9007199254741"]) {
+    const delay = retryAfterMs(limited(value));
+    expect(Number.isSafeInteger(delay)).toBe(true);
+    expect(delay).toBeGreaterThan(30000);
+  }
+  expect(retryAfterMs(limited("0007"))).toBe(7000);
+  expect(retryAfterMs(limited("0".repeat(24) + "7"))).toBe(7000);
+  expect(retryAfterMs(limited("0"))).toBe(0);
+  const request = vi.spyOn(globalThis, "fetch").mockImplementation(async () => limited(enormous));
+  expect((await fetchCompletion("https://example.test", {})).status).toBe(429);
+  await expect(invoke()).rejects.toThrow("429");
+  expect(request).toHaveBeenCalledTimes(2);
+});

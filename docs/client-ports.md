@@ -204,3 +204,7 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 
 - v0.55.0 手機同屏審閱需求與核准，流程與驗證之間可保留草稿。Web 和 VS Code 使用同一套對話標題。 [操作與限制](workspace-desk.md)。
 - v0.55.1 `desk.approval` 以 320、360、390 px 重測需求與核准動作的位置。[螢幕量測](workspace-desk.md#小螢幕修正-v0551)
+
+## v0.58.0 計畫審閱
+
+Web 的 desk.approval 與 IDE 的 ide.side 驗證核准按鈕帶入當次計畫的 planSeq。HTTP 和 WebSocket 拒絕漏傳或過期的決定，版本衝突保留等待狀態。自訂客戶端需同步更新。[自我改進實測和上線範圍](self-improvement-0.58.md)

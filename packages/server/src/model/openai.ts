@@ -4,7 +4,8 @@ import type { ILlamaContextEngine } from "../context/llama.js";
 import { ModelError } from "../errors.js";
 import { remapGeneration } from "../workflow/plan.js";
 import { fetchCompletion } from "./retry-after.js";
-import type { PlanGeneration, PlanningModel } from "./types.js";
+import type { ModelMeter, PlanGeneration, PlanningModel } from "./types.js";
+import { chargeResponse, providerUsage } from "./usage.js";
 
 const MAX_REPAIR_ATTEMPTS = 2;
 
@@ -19,17 +20,7 @@ const responseSchema = z
         }),
       )
       .min(1),
-    usage: z
-      .object({
-        prompt_tokens: z.number().int().nonnegative().optional(),
-        completion_tokens: z.number().int().nonnegative().optional(),
-        prompt_tokens_details: z
-          .object({
-            cached_tokens: z.number().int().nonnegative().optional(),
-          })
-          .optional(),
-      })
-      .optional(),
+    usage: providerUsage.optional(),
   })
   .passthrough();
 
@@ -55,7 +46,11 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
     this.modelId = modelId;
   }
 
-  async generatePlan(objective: string, repositorySummary: string): Promise<PlanGeneration> {
+  async generatePlan(
+    objective: string,
+    repositorySummary: string,
+    meter?: ModelMeter,
+  ): Promise<PlanGeneration> {
     const userContent = {
       objective,
       repositorySummary,
@@ -108,21 +103,25 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
     for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
       let response: Response;
       try {
-        response = await fetchCompletion(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${this.apiKey}`,
-            "content-type": "application/json",
+        response = await fetchCompletion(
+          `${this.baseUrl.replace(/\/$/, "")}/chat/completions`,
+          {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${this.apiKey}`,
+              "content-type": "application/json",
+            },
+            signal: AbortSignal.timeout(this.timeoutSeconds * 1_000),
+            body: JSON.stringify({
+              model: this.modelId,
+              temperature: 0.2,
+              ...(this.context?.requestFields("orchestrator") ?? {}),
+              stream: false,
+              messages,
+            }),
           },
-          signal: AbortSignal.timeout(this.timeoutSeconds * 1_000),
-          body: JSON.stringify({
-            model: this.modelId,
-            temperature: 0.2,
-            ...(this.context?.requestFields("orchestrator") ?? {}),
-            stream: false,
-            messages,
-          }),
-        });
+          meter,
+        );
       } catch (error) {
         throw new ModelError(`planning model request failed: ${errorMessage(error)}`);
       }
@@ -137,6 +136,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
       } catch (error) {
         throw new ModelError(`planning model returned invalid JSON: ${errorMessage(error)}`);
       }
+      chargeResponse(decoded, meter);
       const parsed = responseSchema.safeParse(decoded);
       if (!parsed.success) {
         throw new ModelError(`planning model response is invalid: ${parsed.error.message}`);

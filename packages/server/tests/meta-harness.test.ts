@@ -43,7 +43,11 @@ hooks: {}
     );
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Append scrapyard");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const runId = services.store.createAgentRun({
       sessionId: session.id,
       role: "coder",

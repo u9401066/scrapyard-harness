@@ -26,9 +26,18 @@ web_client:
   capabilities:
     hf.inspector:
       upstream: 對話、草稿與側面板並存
-      retained: 工作流、看板、差異與基準驗證共用可展開的工具面板。保留對話及未送出的節點內容，只有與伺服器逐項相符的規劃回覆才會折疊。待核准對話依輸入區實測高度預留捲動空間
+      retained: 工作流、看板、差異與基準驗證共用可展開的工具面板。保留對話及未送出的節點內容，只可核准所見的計畫版本，只有與伺服器逐項相符的規劃回覆才會折疊。待核准對話依輸入區實測高度預留捲動空間
       tests:
-        [desk.split, desk.phone, desk.catalog, desk.verify, desk.approval, desk.jump, hub.dispatch]
+        [
+          desk.split,
+          desk.phone,
+          desk.catalog,
+          desk.verify,
+          desk.approval,
+          desk.jump,
+          hub.dispatch,
+          approval.revision,
+        ]
     hf.recipes:
       upstream: 導覽與工作區設定，Scrapyard 自建配方介面
       retained: 編輯、另存、比較、確認後套用，窄螢幕可刪除且保留對話設定，過期時拒絕寫入
@@ -514,6 +523,7 @@ references:
     extraction_scope: [上下文預留、自動與手動壓縮、連續摘要及溢位恢復的行為]
     current_adaptation:
       - packages/server/src/context/budget.ts
+      - packages/server/src/model/usage.ts
       - packages/server/src/context/chat-memory.ts
       - packages/server/src/store/session-branch.ts
       - apps/chat-ui/src/lib/components/ScrapyardBranchTree.svelte
@@ -539,8 +549,9 @@ references:
         tests: [context.lineage, context.branchcut]
       pi.window:
         upstream: 依視窗預算保留近期回合，支持自動和手動壓縮
-        retained: 各路由可配置預算，套用指令時保留整批工具與呼叫配對，重複壓縮回到原始觀察
-        tests: [context.budget, context.manual, context.repeated]
+        retained: 各路由可配置預算，套用指令時保留整批工具與呼叫配對，重複壓縮回到原始觀察。無法編碼的內容視為超過視窗，依供應者用量檢查後續請求
+        tests:
+          [context.budget, context.manual, context.repeated, context.unencodable, model.accounting]
       pi.recovery:
         upstream: 模型明確拒絕超長上下文時縮短並重試
         retained: 寫程式時最多重送一次模型請求，既有工具和核准不重跑
@@ -586,6 +597,7 @@ references:
         tests:
           [
             routing.conditions,
+            routing.fences,
             recipes.activation,
             recipes.reads,
             assembly.limit,
@@ -595,8 +607,8 @@ references:
           ]
       activation.retry:
         upstream: 依伺服器建議和有限次數等待重試
-        retained: HTTP 429 與 503 在明確指定等待時間時才讓聊天和規劃重送，執行保留有界退避
-        tests: [model.backoff, model.wait]
+        retained: HTTP 429 與 503 在明確指定等待時間時才讓聊天和規劃重送，執行保留有界退避，超大秒數不縮短成預設等待
+        tests: [model.backoff, model.wait, model.delay]
     gaps:
       activation.install:
         difference: 只控制已載入的受信任工具，缺跨版本試載和回復

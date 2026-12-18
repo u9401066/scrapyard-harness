@@ -1035,6 +1035,26 @@ export class EventStore {
     return { tokens: usage.tokens, failures: failures.failures };
   }
 
+  // Recovery is a query over the durable ledger, not a page of UI history.
+  // Never rewind an older orphan over a subsequent root mutation.
+  pendingRootPatch(sessionId: string): EventRecord | undefined {
+    const row = this.database
+      .prepare(`
+      WITH latest AS (
+        SELECT * FROM events WHERE session_id=? AND event_type='TOOL_PROPOSED'
+          AND json_extract(payload_json,'$.tool')='apply_patch'
+          AND json_type(payload_json,'$.worktreePath') IS NULL
+        ORDER BY seq DESC LIMIT 1
+      )
+      SELECT p.* FROM latest p WHERE NOT EXISTS (
+        SELECT 1 FROM events e WHERE e.session_id=p.session_id AND e.seq>p.seq
+          AND e.event_type='TOOL_RESULT'
+          AND json_extract(e.payload_json,'$.toolCallId')=json_extract(p.payload_json,'$.toolCallId')
+      )`)
+      .get(sessionId) as EventRow | undefined;
+    return row ? this.eventFromRow(row) : undefined;
+  }
+
   listEvents(sessionId: string, afterSeq = 0, limit = 500): EventRecord[] {
     const rows = this.database
       .prepare(
@@ -1073,6 +1093,20 @@ export class EventStore {
     return runId;
   }
 
+  addRunUsage(
+    runId: string,
+    usage: { promptTokens: number; cachedTokens: number; completionTokens: number },
+  ) {
+    const values = [usage.promptTokens, usage.cachedTokens, usage.completionTokens];
+    if (values.some((v) => !Number.isSafeInteger(v) || v < 0))
+      throw new StoreError("Invalid model usage");
+    const update = this.database
+      .prepare(`UPDATE agent_runs SET prompt_tokens=prompt_tokens+?,
+       cached_tokens=cached_tokens+?, completion_tokens=completion_tokens+? WHERE id=? AND status='running'`)
+      .run(...values, runId);
+    if (update.changes !== 1) throw new StoreError("Cannot charge an inactive agent run");
+  }
+
   finishAgentRun(
     runId: string,
     result: {
@@ -1086,8 +1120,8 @@ export class EventStore {
     const update = this.database
       .prepare(
         `UPDATE agent_runs
-         SET status = ?, lease_expires_at = NULL, wall_time_ms = ?, prompt_tokens = ?,
-           cached_tokens = ?, completion_tokens = ?
+         SET status = ?, lease_expires_at = NULL, wall_time_ms = ?, prompt_tokens = MAX(prompt_tokens, ?),
+           cached_tokens = MAX(cached_tokens, ?), completion_tokens = MAX(completion_tokens, ?)
          WHERE id = ?`,
       )
       .run(
@@ -1162,6 +1196,13 @@ export class EventStore {
       .prepare("SELECT * FROM checkpoints WHERE session_id = ? ORDER BY created_at, rowid")
       .all(sessionId) as CheckpointRow[];
     return rows.map((row) => this.checkpointFromRow(row));
+  }
+
+  currentPlanSeq(sessionId: string) {
+    const row = this.database
+      .prepare("SELECT MAX(seq) n FROM events WHERE session_id=? AND event_type='PLAN_CREATED'")
+      .get(sessionId);
+    return Number(row?.n ?? 0);
   }
 
   workflowInbox(sessionId: string) {
@@ -1342,7 +1383,7 @@ export class EventStore {
       .prepare(
         `SELECT id FROM agent_runs
          WHERE session_id = ? AND role = 'orchestrator'
-         ORDER BY created_at
+         ORDER BY created_at,rowid
          LIMIT 1`,
       )
       .get(sessionId) as { id: string } | undefined;
@@ -1623,6 +1664,7 @@ export class EventStore {
         "SESSION_ORGANIZED",
         "NODE_ACTIVITY",
         "CONTEXT_POLICY_CHANGED",
+        "BUDGET_EXCEEDED",
       ].includes(eventType)
     )
       throw new StoreError("Choose a repository before using coding tools");

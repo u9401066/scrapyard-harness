@@ -35,7 +35,11 @@ describe("MultiAgentScheduler", () => {
     try {
       const session = await services.engine.createSession("demo");
       await services.engine.generatePlan(session.id, "Update the greeting");
-      await services.engine.resolveApproval(session.id, true);
+      await services.engine.resolveApproval(
+        session.id,
+        true,
+        services.engine.store.currentPlanSeq(session.id),
+      );
       const result = await services.multiAgent.executeReadyTasks(session.id);
       expect(result.completedTaskIds).toHaveLength(1);
       expect(await fs.readFile(path.join(session.worktreePath, "hello.txt"), "utf8")).toBe(
@@ -54,7 +58,11 @@ describe("MultiAgentScheduler", () => {
     );
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Append scrapyard");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
 
     const background = services.multiAgent.executeReadyTasks(session.id);
     const fromWeb = services.multiAgent.executeReadyTasks(session.id);
@@ -195,7 +203,11 @@ describe("MultiAgentScheduler", () => {
     );
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Add methods");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     await fs.writeFile(
       path.join(session.worktreePath, "src/service.ts"),
       `export class Service {

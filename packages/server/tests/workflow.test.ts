@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { execa } from "execa";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PolicyViolationError } from "../src/errors.js";
 import { createServices } from "../src/services.js";
 import { FakePlanningModel, fixtureWorkspace, helloPatch } from "./helpers.js";
@@ -26,7 +26,11 @@ describe("WorkflowEngine", () => {
     );
 
     await services.engine.generatePlan(session.id, "Append scrapyard");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const result = await services.engine.applyPatch(session.id, helloPatch());
     expect(result.ok, result.error ?? undefined).toBe(true);
     expect(result.beforeCheckpointSha).toMatch(/^[0-9a-f]{40}$/);
@@ -43,11 +47,90 @@ describe("WorkflowEngine", () => {
     services.store.close();
   });
 
+  it("does not replay completed tools across a page boundary and finds later pending patches", async () => {
+    const { engine, store } = createServices(fixture.settings, new FakePlanningModel());
+    try {
+      const s = await engine.createSession("demo");
+      await engine.generatePlan(s.id, "two patches");
+      await engine.resolveApproval(s.id, true, engine.store.currentPlanSeq(s.id));
+      const run = store.getOrchestratorRunId(s.id);
+      for (let n = store.listEvents(s.id).length; n < 999; n++)
+        store.appendEvent(s.id, run, "LEASE_RENEWED", {});
+      const first = await engine.applyPatch(s.id, helloPatch());
+      expect(first.ok).toBe(true);
+      const second = await engine.applyPatch(
+        s.id,
+        helloPatch()
+          .replace(" hello\n+scrapyard", " hello\n scrapyard\n+later")
+          .replace("-1 +1,2", "-1,2 +1,3"),
+      );
+      expect(second.ok).toBe(true);
+      const read = () => fs.readFile(path.join(s.worktreePath, "hello.txt"), "utf8");
+      expect(await engine.resume(s.id)).toBeNull();
+      expect(await read()).toBe("hello\nscrapyard\nlater\n");
+      const pending = randomUUID();
+      store.appendEvent(s.id, run, "TOOL_PROPOSED", {
+        tool: "apply_patch",
+        toolCallId: pending,
+        patch: helloPatch()
+          .replace("-1 +1,2", "-1,3 +1,4")
+          .replace(" hello\n+scrapyard", " hello\n scrapyard\n later\n+recovered"),
+      });
+      expect(await engine.resume(s.id)).toMatchObject({
+        toolCallId: pending,
+        resumed: true,
+        ok: true,
+      });
+      expect(await engine.resume(s.id)).toBeNull();
+      expect(await read()).toContain("recovered");
+    } finally {
+      store.close();
+    }
+  });
+  it.each([false, true])(
+    "rolls back a failed after-tool checkpoint (isolated %s)",
+    async (isolated) => {
+      const { engine, store, backend } = createServices(fixture.settings, new FakePlanningModel());
+      try {
+        const s = await engine.createSession("demo");
+        await engine.generatePlan(s.id, "checkpoint");
+        await engine.resolveApproval(s.id, true, engine.store.currentPlanSeq(s.id));
+        const create = backend.createCheckpoint.bind(backend);
+        vi.spyOn(backend, "createCheckpoint").mockImplementation(async (root, id, label) => {
+          if (label.startsWith("after-tool:")) throw Error("after checkpoint unavailable");
+          return create(root, id, label);
+        });
+        const target = isolated ? fixture.repoPath : s.worktreePath;
+        const result = isolated
+          ? await engine.applyPatchForRun(
+              s.id,
+              store.getOrchestratorRunId(s.id),
+              target,
+              helloPatch(),
+            )
+          : await engine.applyPatch(s.id, helloPatch());
+        expect(result).toMatchObject({
+          ok: false,
+          afterCheckpointSha: null,
+          error: "after checkpoint unavailable",
+        });
+        expect(await fs.readFile(path.join(target, "hello.txt"), "utf8")).toBe("hello\n");
+        expect(store.listEvents(s.id).filter((e) => e.eventType === "TOOL_RESULT")).toHaveLength(1);
+        expect(await engine.resume(s.id)).toBeNull();
+      } finally {
+        store.close();
+      }
+    },
+  );
   it("resumes a pending tool after store and engine recreation", async () => {
     const first = createServices(fixture.settings, new FakePlanningModel());
     const session = await first.engine.createSession("demo");
     await first.engine.generatePlan(session.id, "Append scrapyard");
-    await first.engine.resolveApproval(session.id, true);
+    await first.engine.resolveApproval(
+      session.id,
+      true,
+      first.engine.store.currentPlanSeq(session.id),
+    );
 
     const runId = first.store.createAgentRun({
       sessionId: session.id,
@@ -113,7 +196,11 @@ hooks:
     const services = createServices(fixture.settings, new FakePlanningModel());
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Append scrapyard");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const result = await services.engine.applyPatch(session.id, helloPatch());
     expect(result.ok, result.error ?? undefined).toBe(true);
     expect(result.hooks).toHaveLength(2);
@@ -134,7 +221,11 @@ hooks:
     const first = createServices(fixture.settings, new FakePlanningModel());
     const session = await first.engine.createSession("demo");
     await first.engine.generatePlan(session.id, "Append scrapyard");
-    await first.engine.resolveApproval(session.id, true);
+    await first.engine.resolveApproval(
+      session.id,
+      true,
+      first.engine.store.currentPlanSeq(session.id),
+    );
     const runId = first.store.createAgentRun({
       sessionId: session.id,
       role: "coder",

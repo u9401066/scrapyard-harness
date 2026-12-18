@@ -24,7 +24,8 @@ import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import type { StructuralDiffService } from "../code-review/structural-diff.js";
 import { WorkflowConflictError } from "../errors.js";
 import { RoutedAgentModel } from "../model/router.js";
-import type { AgentModel, AgentStepGeneration } from "../model/types.js";
+import type { AgentModel } from "../model/types.js";
+import { RunUsage } from "../model/usage.js";
 import type { ScopeAgentTools } from "../plugins/integration-access.js";
 import type { EventStore } from "../store/event-store.js";
 
@@ -71,6 +72,7 @@ export class LivingGoalService {
     private readonly model: AgentModel,
     private readonly structuralDiff: StructuralDiffService | null,
     private readonly approvals: InteractiveApprovalGate,
+    private readonly maxTokensPerSession?: number,
   ) {}
 
   listGoals(sessionId: string, includeSuperseded = true): SubGoal[] {
@@ -396,7 +398,9 @@ export class LivingGoalService {
     request: SetGoalsRequest,
     authoredBy: "user" | "agent" = "user",
   ): SubGoal[] {
-    this.store.getSession(sessionId);
+    const session = this.store.getSession(sessionId);
+    if (request.syncTasks && session.status === "WAITING_APPROVAL")
+      throw new WorkflowConflictError("計畫等待核准，請先退回計畫再同步目標任務。");
     const orchestratorRunId = this.store.getOrchestratorRunId(sessionId);
     const now = Date.now();
     const created: SubGoal[] = [];
@@ -434,7 +438,9 @@ export class LivingGoalService {
   }
 
   reviseGoals(sessionId: string, request: ReviseGoalsRequest): SubGoal[] {
-    this.store.getSession(sessionId);
+    const session = this.store.getSession(sessionId);
+    if (request.syncTasks && session.status === "WAITING_APPROVAL")
+      throw new WorkflowConflictError("計畫等待核准，請先退回計畫再同步目標任務。");
     const orchestratorRunId = this.store.getOrchestratorRunId(sessionId);
     const now = Date.now();
 
@@ -719,7 +725,8 @@ export class LivingGoalService {
       activationSignals({ objective: goal.title, taskTitle: goal.title }),
     );
 
-    const usage = { promptTokens: 0, cachedTokens: 0, completionTokens: 0 };
+    const ledger = new RunUsage(this.store, sessionId, runId, this.maxTokensPerSession);
+    const usage = ledger.total;
     const started = performance.now();
     const stepModel: StepModel = {
       next: async (turn, stepSignal) => {
@@ -729,23 +736,23 @@ export class LivingGoalService {
             : undefined;
         const selected = tools.descriptors().slice(0, limit);
         const submitted = tools.recordSelection(selected);
-        const generation = (await this.model.step(
-          definition,
-          turn,
-          submitted,
-          stepSignal,
-          ({ kind, attempt, limit }) => {
-            this.store.appendEvent(sessionId, runId, "MODEL_RESPONSE_REJECTED", {
-              role: definition.role,
-              kind,
-              attempt,
-              limit,
-            });
-          },
-        )) as AgentStepGeneration;
-        usage.promptTokens += generation.promptTokens;
-        usage.cachedTokens += generation.cachedTokens;
-        usage.completionTokens += generation.completionTokens;
+        const generation = await ledger.measure(() =>
+          this.model.step(
+            definition,
+            turn,
+            submitted,
+            stepSignal,
+            ({ kind, attempt, limit }) => {
+              this.store.appendEvent(sessionId, runId, "MODEL_RESPONSE_REJECTED", {
+                role: definition.role,
+                kind,
+                attempt,
+                limit,
+              });
+            },
+            ledger,
+          ),
+        );
         return generation.step;
       },
     };

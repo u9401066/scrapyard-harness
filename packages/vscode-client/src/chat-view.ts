@@ -19,6 +19,7 @@ export type ChatState = {
   lines: ChatLine[];
   side?: { sourceSeq: number; excerpt: string };
   planPending: boolean;
+  planSeq?: number;
   approvals: { id: string; summary: string; tool: string }[];
 };
 
@@ -30,7 +31,11 @@ export class ChatView implements vscode.WebviewViewProvider {
     private readonly state: () => ChatState,
     private readonly send: (id: string, content: string, messageId: string) => Promise<void>,
     private readonly diagnostics: () => DiagnosticEvent[],
-    private readonly resolve: (approval: string | null, approved: boolean) => Promise<void>,
+    private readonly resolve: (
+      approval: string | null,
+      approved: boolean,
+      planSeq?: number,
+    ) => Promise<void>,
     private readonly selection: () => Promise<string>,
     private readonly openSide: (sourceSeq: number, excerpt: string, question: string) => void,
   ) {}
@@ -94,11 +99,11 @@ export class ChatView implements vscode.WebviewViewProvider {
           const state = this.state();
           if (
             msg.approval === null
-              ? !state.planPending
+              ? !state.planPending || !state.planSeq || msg.planSeq !== state.planSeq
               : !state.approvals.some((a) => a.id === msg.approval)
           )
             return;
-          await this.resolve(msg.approval, msg.approved);
+          await this.resolve(msg.approval, msg.approved, state.planSeq);
         } else if (
           msg?.type === "side" &&
           msg.id &&

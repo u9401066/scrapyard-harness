@@ -15,9 +15,19 @@ export type PlanGeneration = {
   completionTokens: number;
 };
 
+export type ModelUsage = Pick<PlanGeneration, "promptTokens" | "cachedTokens" | "completionTokens">;
+export interface ModelMeter {
+  beforeRequest(): void;
+  charge(usage: ModelUsage): void;
+}
+
 export interface PlanningModel {
   readonly modelId: string;
-  generatePlan(objective: string, repositorySummary: string): Promise<PlanGeneration>;
+  generatePlan(
+    objective: string,
+    repositorySummary: string,
+    meter?: ModelMeter,
+  ): Promise<PlanGeneration>;
 }
 
 export type AgentToolDescriptor = {
@@ -49,5 +59,6 @@ export interface AgentModel {
     tools: readonly AgentToolDescriptor[],
     signal?: AbortSignal,
     onRejected?: RejectionListener,
+    meter?: ModelMeter,
   ): Promise<AgentStepGeneration>;
 }

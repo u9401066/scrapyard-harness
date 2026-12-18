@@ -126,10 +126,10 @@ export class ScrapyardClient {
     });
   }
 
-  async resolveApproval(sessionId: string, approved: boolean): Promise<Session> {
+  async resolveApproval(sessionId: string, approved: boolean, planSeq: number): Promise<Session> {
     return this.request(`/v1/sessions/${sessionId}/approval`, sessionSchema, {
       method: "POST",
-      body: JSON.stringify({ approved }),
+      body: JSON.stringify({ approved, planSeq }),
     });
   }
 

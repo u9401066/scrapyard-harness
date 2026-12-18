@@ -30,7 +30,10 @@ export class OpenAiCompatibilityGateway {
     private readonly multiAgent?: MultiAgentScheduler,
     private readonly controls?: SessionControlService,
     private readonly goals?: LivingGoalService | null,
-    private readonly chatModel?: (messages: ChatModelMessage[]) => Promise<string>,
+    private readonly chatModel?: (
+      sessionId: string,
+      messages: ChatModelMessage[],
+    ) => Promise<string>,
     private readonly modelImages = false,
     private readonly budget: ContextBudget = defaultContextBudget,
   ) {}
@@ -54,9 +57,9 @@ export class OpenAiCompatibilityGateway {
     };
   }
 
-  async explain(messages: { role: "user" | "assistant"; content: string }[]) {
+  async explain(sessionId: string, messages: { role: "user" | "assistant"; content: string }[]) {
     if (!this.chatModel) throw new Error("Chat model is unavailable");
-    const answer = await this.chatModel([
+    const answer = await this.chatModel(sessionId, [
       {
         role: "system",
         content:
@@ -134,7 +137,7 @@ export class OpenAiCompatibilityGateway {
         } else {
           if (!this.chatModel) throw new Error("Chat model is unavailable");
           try {
-            result = { content: await this.chatModel(context.messages) };
+            result = { content: await this.chatModel(sessionId, context.messages) };
           } catch (error) {
             // Retry only a provider-confirmed context rejection. Never repeat
             // the upload or add a second user event for the reduced request.
@@ -148,7 +151,7 @@ export class OpenAiCompatibilityGateway {
               context.tokens,
             );
             chatRecovery = { beforeTokens: context.tokens, afterTokens: retry.tokens };
-            result = { content: await this.chatModel(retry.messages) };
+            result = { content: await this.chatModel(sessionId, retry.messages) };
           }
         }
       } else {
@@ -200,8 +203,8 @@ export class OpenAiCompatibilityGateway {
           "Scrapyard Slash Commands",
           [
             "- `/plan <objective>` — Generate a PlanSpec in PLAN mode",
-            "- `/approve` | `/reject` — Approve or reject pending Plan",
-            "- `/act` — Execute ready tasks in ACT mode",
+            "- `/approve <planSeq>` | `/reject <planSeq>` — Approve or reject pending Plan",
+            "- `/act` — Execute approved tasks. To approve and run use `/act <planSeq>` after reviewing `/tasks`.",
             "- `/harness2 [sequential|parallel] [1-3]` — Compare strategies on approved tasks (4 executions per budget unit)",
             "- `/steer <msg>` — Immediate mid-loop steering on next turn",
             "- `/queue <msg>` | `/queue` | `/queue clear` — Queue non-interrupting follow-up prompts",
@@ -242,20 +245,25 @@ export class OpenAiCompatibilityGateway {
       if (!objective) {
         throw new WorkflowConflictError("/plan requires an objective");
       }
-      const plan = await this.workflow.generatePlan(sessionId, objective);
+      const { plan, planSeq } = await this.workflow.planForReview(sessionId, objective);
       return {
         session: this.workflow.getSession(sessionId),
         content: details(
           `PlanSpec waiting for approval (Session ${sessionId.slice(0, 8)})`,
           [
             `Session ID: \`${sessionId}\``,
+            ...(sourceClient === "OPEN_WEBUI" ? [decisionHint(planSeq)] : []),
             ...plan.tasks.map((task) => `- ${task.title}\n  Verify: ${task.verification}`),
           ].join("\n"),
         ),
       };
     }
-    if (trimmed === "/approve") {
-      const session = await this.workflow.resolveApproval(sessionId, true);
+    const decision = /^\/(approve|reject|act)(?:\s+([1-9]\d*))?$/.exec(trimmed);
+    if (!decision && /^\/(approve|reject|act)(?:\s|$)/.test(trimmed))
+      throw new WorkflowConflictError("請用 /tasks 查看最新步驟及計畫編號。");
+    const reviewed = Number(decision?.[2]);
+    if (decision?.[1] === "approve") {
+      const session = await this.workflow.resolveApproval(sessionId, true, reviewed);
       return {
         session,
         content: `Plan approved. Session \`${session.id}\` is now in **ACT** mode.`,
@@ -282,10 +290,12 @@ export class OpenAiCompatibilityGateway {
           (result.blockedTaskIds.length ? " 請查看診斷紀錄。" : ""),
       };
     }
-    if (trimmed === "/act") {
+    if (decision?.[1] === "act") {
       let session = this.workflow.getSession(sessionId);
       if (session.workflowMode === "PLAN" && session.status === "WAITING_APPROVAL") {
-        session = await this.workflow.resolveApproval(sessionId, true);
+        session = await this.workflow.resolveApproval(sessionId, true, reviewed);
+      } else if (decision[2] && reviewed !== this.store.currentPlanSeq(sessionId)) {
+        throw new WorkflowConflictError("計畫已更新，請重新檢視最新步驟後再決定。");
       }
       if (!this.multiAgent) {
         return {
@@ -304,8 +314,8 @@ export class OpenAiCompatibilityGateway {
         ),
       };
     }
-    if (trimmed === "/reject") {
-      const session = await this.workflow.resolveApproval(sessionId, false);
+    if (decision?.[1] === "reject") {
+      const session = await this.workflow.resolveApproval(sessionId, false, reviewed);
       return {
         session,
         content: `Plan rejected. Session \`${session.id}\` remains in **PLAN** mode.`,
@@ -395,12 +405,15 @@ export class OpenAiCompatibilityGateway {
       const disabling = arg.toLowerCase() === "off" || arg.toLowerCase() === "false";
       const state = this.controls?.setUltracode(sessionId, !disabling);
       if (!disabling && arg && arg.toLowerCase() !== "on" && arg.toLowerCase() !== "true") {
-        const plan = await this.workflow.generatePlan(sessionId, arg);
+        const { plan, planSeq } = await this.workflow.planForReview(sessionId, arg);
         return {
           session: this.workflow.getSession(sessionId),
           content: details(
             `UltraCode enabled (thinking=${state?.thinkingLevel ?? "max"}) — PlanSpec ready`,
-            plan.tasks.map((task) => `- ${task.title}`).join("\n"),
+            [
+              decisionHint(planSeq),
+              ...plan.tasks.map((task) => `- ${task.title}\n  Verify: ${task.verification}`),
+            ].join("\n"),
           ),
         };
       }
@@ -591,10 +604,13 @@ export class OpenAiCompatibilityGateway {
   ): Promise<{ session: Session; content: string; presentation?: "activity" }> {
     const session = this.workflow.getSession(sessionId);
     if (session.workflowMode === "PLAN" && !session.plan) {
-      const plan = await this.workflow.generatePlan(sessionId, trimmed);
+      const { plan, planSeq } = await this.workflow.planForReview(sessionId, trimmed);
       return {
         session: this.workflow.getSession(sessionId),
-        content: details("Draft PlanSpec", `Session ID: \`${session.id}\`\n\n${plan.summary}`),
+        content: details(
+          "Draft PlanSpec",
+          `Session ID: \`${session.id}\`\n\n${plan.summary}\n${decisionHint(planSeq)}\n${plan.tasks.map((t) => `- ${t.title}\n  Verify: ${t.verification}`).join("\n")}`,
+        ),
       };
     }
     await this.workflow.steer(sessionId, trimmed, sourceClient, displayContent);
@@ -682,6 +698,9 @@ function details(summary: string, body: string): string {
   return `<details><summary>${summary}</summary>\n\n${body}\n\n</details>`;
 }
 
+function decisionHint(planSeq: number) {
+  return `Plan #${planSeq} · /approve ${planSeq} · /reject ${planSeq}`;
+}
 function renderTaskRoute(route: ReturnType<WorkflowEngine["taskRoute"]>): string {
   const steps = route.steps.map((step) => {
     const dependencies =
@@ -694,5 +713,7 @@ function renderTaskRoute(route: ReturnType<WorkflowEngine["taskRoute"]>): string
   if (steps.length === 0) {
     return "No tasks are planned yet.";
   }
+  if (route.status === "WAITING_APPROVAL" && route.planSeq)
+    steps.unshift(decisionHint(route.planSeq));
   return steps.join("\n");
 }

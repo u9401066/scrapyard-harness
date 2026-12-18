@@ -12,6 +12,7 @@ import type {
   AgentModel,
   AgentStepGeneration,
   AgentToolDescriptor,
+  ModelMeter,
   RejectionListener,
 } from "./types.js";
 
@@ -110,6 +111,7 @@ export class RoutedAgentModel implements AgentModel {
     tools: readonly AgentToolDescriptor[],
     signal?: AbortSignal,
     onRejected?: RejectionListener,
+    meter?: ModelMeter,
   ): Promise<AgentStepGeneration> {
     const selected = this.modelForRoute(definition.modelRoute);
     const profile = this.profileForRoute(definition.modelRoute);
@@ -129,6 +131,6 @@ export class RoutedAgentModel implements AgentModel {
             },
           }
         : turn;
-    return selected.step(definition, enrichedTurn, boundedTools, signal, onRejected);
+    return selected.step(definition, enrichedTurn, boundedTools, signal, onRejected, meter);
   }
 }

@@ -57,7 +57,7 @@ it("[hub.inbox] projects only coding sessions and tracks steps, pauses, approval
       { id: idle.id, state: "IDLE", attention: false },
     ],
   });
-  await engine.resolveApproval(id, true);
+  await engine.resolveApproval(id, true, engine.store.currentPlanSeq(id));
   expect((await read()).tasks[0]).toMatchObject({
     id,
     state: "PENDING",
@@ -150,7 +150,7 @@ it("[hub.live] notifies other sessions of step changes without sending their con
   const current = await engine.createSession();
   const { id } = await engine.createSession("demo");
   await engine.submitPlan(id, createPlan());
-  await engine.resolveApproval(id, true);
+  await engine.resolveApproval(id, true, engine.store.currentPlanSeq(id));
   const feed = workspaceUpdates(store, current.id);
   try {
     feed.read();
@@ -269,7 +269,7 @@ it("[hub.archive] keeps an archived decision visible and distinguishes completed
     state: "WAITING_APPROVAL",
     attention: true,
   });
-  await engine.resolveApproval(id, true);
+  await engine.resolveApproval(id, true, engine.store.currentPlanSeq(id));
   const run = store.getOrchestratorRunId(id);
   const task = store.claimReadyTask(id, run, 30000)!;
   store.updateTask(task.id, id, "DONE", run);

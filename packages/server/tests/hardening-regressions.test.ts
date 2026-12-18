@@ -128,7 +128,11 @@ describe("P0/P1 architectural hardening regressions", () => {
     const session = await services.engine.createSession("demo");
     sessionWorktreePath = session.worktreePath;
     await services.engine.generatePlan(session.id, "Update hello.txt via tools");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
 
     const result = await services.multiAgent.executeReadyTasks(session.id);
     expect(result.completedTaskIds).toHaveLength(1);
@@ -558,7 +562,7 @@ describe("P0/P1 architectural hardening regressions", () => {
         headers: {},
         metadata: { chat_id: "openwebui-meta-1" },
         stream: false,
-        messages: [{ role: "user", content: "/act" }],
+        messages: [{ role: "user", content: "/act " + /Plan #(\d+)/.exec(planText)?.[1] }],
       },
     });
     expect(actRes.statusCode).toBe(200);

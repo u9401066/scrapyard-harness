@@ -104,7 +104,7 @@ export class SideChats {
     this.pending.add(key);
     try {
       const answer = await model
-        .explain([
+        .explain(sessionId, [
           ...recent(parent, 24000),
           ...recent(history, 20000),
           {

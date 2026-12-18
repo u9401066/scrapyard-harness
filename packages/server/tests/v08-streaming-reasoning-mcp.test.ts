@@ -163,7 +163,11 @@ describe("v0.8 live reasoning & terminal streaming, reasoning-assist plugin, BM2
 
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Run streaming command");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const runId = services.store.getOrchestratorRunId(session.id);
 
     const terminalDeltas: StreamDelta[] = [];

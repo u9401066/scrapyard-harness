@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.57.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.57.0) · Web v0.54.0 · [VSIX v0.32.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.57.0/scrapyard-vscode-client-0.32.0.vsix)
+[Harness Server / Client v0.58.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.58.0) · Web v0.55.0 · [VSIX v0.33.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.58.0/scrapyard-vscode-client-0.33.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.58.0 · [計畫版本、復原與用量實測](../../docs/self-improvement-0.58.md)**　核准或退回只作用於所見版本。修復千筆事件後恢復舊補丁、寫入後檢查點失敗與模型耗用漏記。調整外掛的驗收文字判斷，超長等待及無法序列化的內容採保守處理。
 
 **v0.57.0 · [依角色與任務組裝 Agent，核對外掛啟動條件](../../docs/plugin-activation.md)**　在工作區的 Agent 配方依角色和任務限制外掛，或在除錯時加入角色可用的本機唯讀歷史與搜尋。組裝圖分開顯示預覽、最近送模的工具與實際呼叫結果。Web、VS Code 共用配方差異。技能探索延後讀取正文，聊天、規劃和執行尊重供應者限流等待。
 

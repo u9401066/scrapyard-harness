@@ -103,6 +103,7 @@ import {
 } from "../errors.js";
 import { fetchCompletion } from "../model/retry-after.js";
 import type { AgentModel, PlanningModel } from "../model/types.js";
+import { chargeResponse, RunUsage } from "../model/usage.js";
 import { ContinuousRunner } from "../persistence/continuous-runner.js";
 import { createServices, type Services } from "../services.js";
 import { registerDraftRoutes } from "./draft.js";
@@ -159,7 +160,13 @@ export function createApp(
     services.multiAgent,
     services.controls,
     services.goals,
-    async (messages) => {
+    async (sessionId, messages) => {
+      const ledger = new RunUsage(
+        services.store,
+        sessionId,
+        services.store.getOrchestratorRunId(sessionId),
+        settings.maxTokensPerSession,
+      );
       const response = await fetchCompletion(
         settings.modelBaseUrl.replace(/\/$/, "") + "/chat/completions",
         {
@@ -172,18 +179,21 @@ export function createApp(
           body: JSON.stringify({ model: settings.modelName, stream: false, messages }),
           signal: AbortSignal.timeout(settings.modelTimeoutSeconds * 1000),
         },
+        ledger,
       );
       if (!response.ok) {
         checkContextOverflow(response.status, await response.text());
         throw new Error(`Chat model returned HTTP ${response.status}`);
       }
+      const decoded: unknown = await response.json();
+      chargeResponse(decoded, ledger);
       const data = z
         .object({
           choices: z
             .array(z.object({ message: z.object({ content: z.string().min(1) }) }))
             .nonempty(),
         })
-        .parse(await response.json());
+        .parse(decoded);
       const [choice] = data.choices;
       if (!choice) throw new Error("Chat model returned no answer");
       return choice.message.content;
@@ -599,7 +609,11 @@ export function createApp(
       },
     },
     async (request) =>
-      services.engine.resolveApproval(request.params.sessionId, request.body.approved),
+      services.engine.resolveApproval(
+        request.params.sessionId,
+        request.body.approved,
+        request.body.planSeq,
+      ),
   );
 
   app.post(

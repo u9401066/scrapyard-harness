@@ -13,7 +13,7 @@ import { RoutedAgentModel } from "../src/model/router.js";
 import type { AgentModel, AgentStepGeneration, AgentToolDescriptor } from "../src/model/types.js";
 import { createServices } from "../src/services.js";
 import { parseTestSummary } from "../src/terminal/test-parser.js";
-import { FakeAgentModel, FakePlanningModel, fixtureWorkspace } from "./helpers.js";
+import { createPlan, FakeAgentModel, FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
 const cleanups: (() => Promise<void>)[] = [];
 
@@ -163,7 +163,11 @@ describe("v0.4 coding loop, plugins, and git/github workflows", () => {
 
     const session = await services.engine.createSession("demo");
     await services.engine.submitPlan(session.id, multiTaskPlan);
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
 
     const result = await services.multiAgent.executeReadyTasks(session.id);
     expect(result.completedTaskIds).toEqual([task1Id, task2Id]);
@@ -442,6 +446,102 @@ describe("v0.4 coding loop, plugins, and git/github workflows", () => {
     ).toBe(true);
   });
 
+  it.each(["verified", "invalid", "unknown-tool", "bad-plan", "bad-envelope", "under-budget"])(
+    "charges %s responses once, even before rejection or verification",
+    async (kind) => {
+      const fixture = await fixtureWorkspace();
+      cleanups.push(fixture.cleanup);
+      const roles: string[] = [];
+      const fake = new FakeAgentModel();
+      const adapter: AgentModel = {
+        modelId: fake.modelId,
+        async step(def, turn, tools) {
+          roles.push(def.role);
+          if (kind === "invalid")
+            return {
+              step: { type: "final", content: "missing patch", artifact: null },
+              promptTokens: 100,
+              cachedTokens: 40,
+              completionTokens: 25,
+            };
+          return fake.step(def, turn, tools);
+        },
+      };
+      const reply = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+        Response.json({
+          usage: {
+            prompt_tokens: 100,
+            completion_tokens: 25,
+            prompt_tokens_details: { cached_tokens: 40 },
+          },
+          choices:
+            kind === "bad-envelope"
+              ? []
+              : [
+                  {
+                    message:
+                      kind === "bad-plan"
+                        ? { content: "{}" }
+                        : {
+                            content: null,
+                            tool_calls: [
+                              {
+                                id: randomUUID(),
+                                type: "function",
+                                function: { name: "unknown_tool", arguments: "{}" },
+                              },
+                            ],
+                          },
+                  },
+                ],
+        }),
+      );
+      const services = createServices(
+        {
+          ...fixture.settings,
+          modelProvider: "openai",
+          maxTokensPerSession: kind === "under-budget" ? 236 : 100,
+          maxRepairRounds: 1,
+        },
+        kind === "bad-plan" ? undefined : new FakePlanningModel(),
+        kind.startsWith("bad-") || kind === "unknown-tool" ? undefined : adapter,
+      );
+      const { engine, store, multiAgent } = services;
+      cleanups.push(async () => store.close());
+      const { id } = await engine.createSession("demo");
+      if (kind === "bad-plan") {
+        await expect(engine.generatePlan(id, "fix")).rejects.toThrow(/token budget/);
+      } else {
+        await engine.submitPlan(id, createPlan());
+        await engine.resolveApproval(id, true, store.currentPlanSeq(id));
+        const result = await multiAgent.executeReadyTasks(id, { profile: "fast" });
+        expect(result.completedTaskIds.length).toBe(kind === "under-budget" ? 1 : 0);
+      }
+      const events = store.listEvents(id);
+      const runs = store.listAgentRuns(id);
+      const total = runs.reduce((n, r) => n + r.promptTokens + r.completionTokens, 0);
+      const exceeded = events.filter((e) => e.eventType === "BUDGET_EXCEEDED");
+      if (kind === "under-budget") {
+        expect(roles).toEqual(["coder", "verifier"]);
+        expect(total).toBe(235);
+        expect(exceeded).toHaveLength(0);
+      } else {
+        expect(total).toBe(125);
+        expect(exceeded[0]?.payload).toMatchObject({ usedTokens: 125 });
+        expect(runs.find((r) => r.promptTokens > 0)).toMatchObject({
+          promptTokens: 100,
+          cachedTokens: 40,
+          completionTokens: 25,
+        });
+        if (kind.startsWith("bad-") || kind === "unknown-tool")
+          expect(reply).toHaveBeenCalledTimes(1);
+        else expect(roles).toEqual(["coder"]);
+        if (kind === "unknown-tool")
+          expect(events.filter((e) => e.eventType === "MODEL_RESPONSE_REJECTED")).toHaveLength(1);
+      }
+    },
+  );
+
   it("routes models per agent role and enforces maxTokensPerSession budget cap", async () => {
     const fixture = await fixtureWorkspace();
     cleanups.push(fixture.cleanup);
@@ -469,7 +569,11 @@ describe("v0.4 coding loop, plugins, and git/github workflows", () => {
 
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Update greeting within tiny token cap");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
 
     const result = await services.multiAgent.executeReadyTasks(session.id);
     expect(result.completedTaskIds).toEqual([]);
@@ -559,7 +663,11 @@ describe("v0.4 coding loop, plugins, and git/github workflows", () => {
 
     // Approve session and test ACT-mode filesystem.move with Shadow Git checkpoints
     await services.engine.generatePlan(session.id, "Move hello.txt");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const moved = (await callTool(services.pluginBus, scope, "filesystem", "filesystem.move", {
       from: "hello.txt",
       to: "src/hello-moved.txt",
@@ -640,7 +748,11 @@ describe("v0.4 coding loop, plugins, and git/github workflows", () => {
     expect(blamed.lines).toContain("hello");
 
     await services.engine.generatePlan(session.id, "Update greeting");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     await fs.writeFile(path.join(session.worktreePath, "hello.txt"), "hello\nworld\n", "utf8");
 
     const committed = (await callTool(services.pluginBus, scope, "git", "git.commit", {
@@ -769,7 +881,11 @@ describe("v0.4 coding loop, plugins, and git/github workflows", () => {
     expect(checks.number).toBe(9);
 
     await services.engine.generatePlan(session.id, "Prepare PR");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     await fs.writeFile(path.join(session.worktreePath, "hello.txt"), "hello\npr\n", "utf8");
 
     // Blocked before PR_PUSH_APPROVED

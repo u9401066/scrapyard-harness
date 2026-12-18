@@ -23,7 +23,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.57.0" as const;
+export const HARNESS_VERSION = "0.58.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -356,6 +356,7 @@ export type AgentRunRecord = z.infer<typeof agentRunSchema>;
 
 export const taskRouteSchema = z
   .object({
+    planSeq: z.number().int().positive().optional(),
     sessionId: z.string().uuid(),
     workflowMode: workflowModeSchema,
     status: sessionStatusSchema,
@@ -1185,7 +1186,9 @@ export const generatePlanRequestSchema = z
   .strict();
 
 export const submitPlanRequestSchema = z.object({ plan: planSpecSchema }).strict();
-export const approvalRequestSchema = z.object({ approved: z.boolean() }).strict();
+export const approvalRequestSchema = z
+  .object({ approved: z.boolean(), planSeq: z.number().int().positive() })
+  .strict();
 export const applyPatchRequestSchema = z
   .object({
     patch: z.string().min(1).max(1_000_000),

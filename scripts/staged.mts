@@ -169,6 +169,18 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     paths.some((p) => /model\/(retry-after|openai|openai-agent)\.ts$|http\/app\.ts$/.test(p))
   )
     tests.add("packages/server/tests/retry-after.test.ts");
+  if (
+    milestone ||
+    paths.some((p) =>
+      /^packages\/server\/src\/(?:model\/(?:usage|openai|openai-agent|router|types)|agents\/multi-agent|http\/(?:app|openai-gateway)|goals\/service|store\/event-store|workflow\/engine)\.ts$/.test(
+        p,
+      ),
+    )
+  ) {
+    tests.add("packages/server/tests/v04-plugins-and-loop.test.ts");
+    tests.add("packages/server/tests/http.test.ts");
+    tests.add("packages/server/tests/chat-memory.test.ts");
+  }
   if (smoke) {
     for (const test of smokeTests) tests.add(test);
     device = true;

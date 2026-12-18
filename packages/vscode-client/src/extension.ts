@@ -206,6 +206,7 @@ export function activate(context: vscode.ExtensionContext): void {
       title: conversationTitle ? conversationHeading(conversationTitle) : "",
       progress,
       planPending,
+      ...(planPending && activeRoute?.planSeq ? { planSeq: activeRoute.planSeq } : {}),
       tone,
       approvals: [...approvals.values()],
       lines: [...transcript.values()].sort((a, b) => a.seq - b.seq),
@@ -214,11 +215,11 @@ export function activate(context: vscode.ExtensionContext): void {
       await requireSession().call("session.chat", { sessionId: id, content, messageId });
     },
     () => [...diagnosticRows.values()].sort((a, b) => b.seq - a.seq),
-    async (approval, approved) => {
+    async (approval, approved, planSeq) => {
       await requireSession().call(approval ? "approval.respond" : "approval.resolve", {
         sessionId,
         approved,
-        ...(approval ? { approvalId: approval } : {}),
+        ...(approval ? { approvalId: approval } : { planSeq }),
       });
     },
     async () => {
@@ -1215,8 +1216,12 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showInformationMessage("Session working state compacted.");
     }),
     vscode.commands.registerCommand("scrapyard.approvePlan", async () => {
+      const route = activeRoute;
+      if (!planPending || !route?.planSeq || route.sessionId !== sessionId)
+        throw Error("請先檢視等待核准的計畫");
       await requireSession().call("approval.resolve", {
         sessionId,
+        planSeq: route.planSeq,
         approved: true,
       });
     }),

@@ -263,7 +263,9 @@ export function renderMonitorHtml(): string {
     }
 
     function renderTaskRoute(route) {
-      if (!route) return;
+      if (!route || route.sessionId !== state.sessionId) return;
+      state.planSeq = route.planSeq;
+      $("approveBtn").disabled = !route.planSeq || route.status !== "WAITING_APPROVAL";
       $("sessionMeta").innerHTML =
         'Session <strong>' + esc(route.sessionId) + '</strong> · Mode: <span class="badge">' + esc(route.workflowMode) +
         '</span> · Status: <span class="badge">' + esc(route.status) + '</span>' +
@@ -495,7 +497,7 @@ export function renderMonitorHtml(): string {
     $("approveBtn").onclick = async () => {
       try {
         if (!state.sessionId) return;
-        await api("/v1/sessions/" + state.sessionId + "/approval", { method: "POST", body: JSON.stringify({ approved: true }) });
+        await api("/v1/sessions/" + state.sessionId + "/approval", { method: "POST", body: JSON.stringify({ approved: true,planSeq:state.planSeq }) });
       } catch (e) { alert(e.message); }
     };
     $("actBtn").onclick = async () => {

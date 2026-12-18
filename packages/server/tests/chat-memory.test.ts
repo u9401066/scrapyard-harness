@@ -359,3 +359,33 @@ it("[dynamic.rank] links rare terms only on demand and suppresses superseded fie
   );
   expect(rankCards(cards, "Orchid", []).map((c) => c.answer)).toContain(related.assistant);
 });
+
+it("[model.accounting] meters chat once per provider reply, deduplicates delivery and stops at the next request", async () => {
+  await app.close();
+  app = createApp({ ...fixture.settings, maxTokensPerSession: 100 }, new FakePlanningModel());
+  id = (await app.services.engine.createSession()).id;
+  const messageId = randomUUID();
+  model.mockImplementation(async () =>
+    Response.json({
+      choices: [{ message: { content: "Answer" } }],
+      usage: {
+        prompt_tokens: 90,
+        completion_tokens: 12,
+        prompt_tokens_details: { cached_tokens: 70 },
+      },
+    }),
+  );
+  expect((await post("first", messageId)).statusCode).toBe(200);
+  expect((await post("first", messageId)).statusCode).toBe(200);
+  expect((await post("second")).statusCode).toBe(409);
+  expect(model).toHaveBeenCalledTimes(1);
+  const store = app.services.store;
+  expect(store.getAgentRun(store.getOrchestratorRunId(id))).toMatchObject({
+    promptTokens: 90,
+    completionTokens: 12,
+    cachedTokens: 70,
+  });
+  expect(
+    store.listEvents(id).find((e) => e.eventType === "BUDGET_EXCEEDED")?.payload.usedTokens,
+  ).toBe(102);
+});

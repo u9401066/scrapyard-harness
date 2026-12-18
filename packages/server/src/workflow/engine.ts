@@ -18,6 +18,7 @@ import { WorkflowConflictError } from "../errors.js";
 import type { HookRunner } from "../hooks.js";
 import { InstructionLoader } from "../instructions.js";
 import type { PlanningModel } from "../model/types.js";
+import { RunUsage } from "../model/usage.js";
 import { ToolPolicy } from "../policy.js";
 import type { EventStore } from "../store/event-store.js";
 import { remapPlan } from "./plan.js";
@@ -45,6 +46,7 @@ export class WorkflowEngine {
     private readonly planningModel: PlanningModel,
     private readonly policy: ToolPolicy = new ToolPolicy(),
     private readonly instructions = new InstructionLoader(),
+    private readonly maxTokensPerSession?: number,
   ) {}
 
   async reuseWorkflow({ sessionId, planSeq, requestId }: WorkflowReuse): Promise<Session> {
@@ -229,6 +231,7 @@ export class WorkflowEngine {
     const session = this.store.getSession(sessionId);
     return {
       sessionId,
+      ...(session.plan ? { planSeq: this.store.currentPlanSeq(sessionId) } : {}),
       workflowMode: session.workflowMode,
       status: session.status,
       objective: session.plan?.objective ?? null,
@@ -302,6 +305,10 @@ export class WorkflowEngine {
   }
 
   async generatePlan(sessionId: string, objective: string): Promise<PlanSpec> {
+    return (await this.planForReview(sessionId, objective)).plan;
+  }
+
+  async planForReview(sessionId: string, objective: string) {
     return this.withSessionLock(sessionId, async () => {
       const session = this.store.getSession(sessionId);
       this.requirePlanMode(session);
@@ -336,7 +343,10 @@ export class WorkflowEngine {
         ]
           .filter(Boolean)
           .join("\n\n");
-        const generation = await this.planningModel.generatePlan(objective, enrichedSummary);
+        const meter = new RunUsage(this.store, sessionId, runId, this.maxTokensPerSession);
+        const generation = await meter.measure(() =>
+          this.planningModel.generatePlan(objective, enrichedSummary, meter),
+        );
         this.store.recordPlan(sessionId, runId, generation.plan, generation.guidance);
         this.store.finishAgentRun(runId, {
           status: "completed",
@@ -345,7 +355,7 @@ export class WorkflowEngine {
           cachedTokens: generation.cachedTokens,
           completionTokens: generation.completionTokens,
         });
-        return generation.plan;
+        return { plan: generation.plan, planSeq: this.store.currentPlanSeq(sessionId) };
       } catch (error) {
         const message = errorMessage(error);
         this.store.finishAgentRun(runId, {
@@ -375,12 +385,19 @@ export class WorkflowEngine {
     });
   }
 
-  async resolveApproval(sessionId: string, approved: boolean): Promise<Session> {
+  async resolveApproval(sessionId: string, approved: boolean, planSeq: number): Promise<Session> {
     return this.withSessionLock(sessionId, async () => {
       const session = this.store.getSession(sessionId);
       this.requirePlanMode(session);
       if (session.status !== "WAITING_APPROVAL" || !session.plan) {
         throw new WorkflowConflictError("the session does not have a PlanSpec awaiting approval");
+      }
+      if (
+        !Number.isSafeInteger(planSeq) ||
+        planSeq <= 0 ||
+        this.store.currentPlanSeq(sessionId) !== planSeq
+      ) {
+        throw new WorkflowConflictError("計畫已更新，請重新檢視最新步驟後再決定。");
       }
       if (approved && this.store.listQueuedPrompts(sessionId).length)
         throw new WorkflowConflictError(
@@ -390,7 +407,7 @@ export class WorkflowEngine {
         sessionId,
         this.store.getOrchestratorRunId(sessionId),
         approved ? "PLAN_APPROVED" : "PLAN_REJECTED",
-        { approved },
+        { approved, planSeq },
         {
           sourceClient: "VSCODE",
           expectedVersion: session.version,
@@ -531,7 +548,7 @@ export class WorkflowEngine {
   async resume(sessionId: string): Promise<ToolResult | null> {
     return this.withSessionLock(sessionId, async () => {
       const session = this.store.getSession(sessionId);
-      const proposal = pendingProposal(this.store.listEvents(sessionId, 0, 1_000));
+      const proposal = this.store.pendingRootPatch(sessionId);
       if (!proposal) {
         return null;
       }
@@ -632,6 +649,15 @@ export class WorkflowEngine {
         if (applied.treeSha !== promotion.resultTree)
           throw new WorkflowConflictError("Applied tree differs from verified Harness² output");
       }
+      const after = this.store.saveCheckpoint(
+        await this.backend.createCheckpoint(
+          session.worktreePath,
+          session.id,
+          `after-tool:${toolCallId}`,
+        ),
+        runId,
+      );
+      afterCheckpointSha = after.sha;
     } catch (error) {
       failure = errorMessage(error);
       if (beforeCheckpointSha) {
@@ -650,17 +676,6 @@ export class WorkflowEngine {
       }
     }
 
-    if (!failure) {
-      const after = this.store.saveCheckpoint(
-        await this.backend.createCheckpoint(
-          session.worktreePath,
-          session.id,
-          `after-tool:${toolCallId}`,
-        ),
-        runId,
-      );
-      afterCheckpointSha = after.sha;
-    }
     const result: ToolResult = {
       toolCallId,
       ok: failure === null,
@@ -722,6 +737,11 @@ export class WorkflowEngine {
       });
       hooks.push(...postHooks);
       this.recordHookResults(session.id, runId, postHooks);
+      const after = this.store.saveCheckpoint(
+        await this.backend.createCheckpoint(worktreePath, session.id, `after-tool:${toolCallId}`),
+        runId,
+      );
+      afterCheckpointSha = after.sha;
     } catch (error) {
       failure = errorMessage(error);
       if (beforeCheckpointSha) {
@@ -740,13 +760,6 @@ export class WorkflowEngine {
       }
     }
 
-    if (!failure) {
-      const after = this.store.saveCheckpoint(
-        await this.backend.createCheckpoint(worktreePath, session.id, `after-tool:${toolCallId}`),
-        runId,
-      );
-      afterCheckpointSha = after.sha;
-    }
     const result: ToolResult = {
       toolCallId,
       ok: failure === null,
@@ -802,23 +815,6 @@ export class WorkflowEngine {
       }
     }
   }
-}
-
-function pendingProposal(events: EventRecord[]): EventRecord | undefined {
-  const completed = new Set<string>();
-  const proposals = new Map<string, EventRecord>();
-  for (const event of events) {
-    const toolCallId = event.payload.toolCallId;
-    if (typeof toolCallId !== "string") {
-      continue;
-    }
-    if (event.eventType === "TOOL_RESULT") {
-      completed.add(toolCallId);
-    } else if (event.eventType === "TOOL_PROPOSED" && event.payload.worktreePath === undefined) {
-      proposals.set(toolCallId, event);
-    }
-  }
-  return [...proposals.entries()].filter(([toolCallId]) => !completed.has(toolCallId)).at(-1)?.[1];
 }
 
 function elapsedMs(started: number): number {

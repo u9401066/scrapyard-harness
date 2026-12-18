@@ -19,8 +19,10 @@ import type {
   AgentModel,
   AgentStepGeneration,
   AgentToolDescriptor,
+  ModelMeter,
   RejectionListener,
 } from "./types.js";
+import { chargeResponse, providerUsage } from "./usage.js";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_REPAIR_ATTEMPTS = 2;
@@ -56,15 +58,7 @@ const responseSchema = z
         }),
       )
       .min(1),
-    usage: z
-      .object({
-        prompt_tokens: z.number().int().nonnegative().optional(),
-        completion_tokens: z.number().int().nonnegative().optional(),
-        prompt_tokens_details: z
-          .object({ cached_tokens: z.number().int().nonnegative().optional() })
-          .optional(),
-      })
-      .optional(),
+    usage: providerUsage.optional(),
   })
   .passthrough();
 
@@ -175,6 +169,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     tools: readonly AgentToolDescriptor[],
     signal?: AbortSignal,
     onRejected?: RejectionListener,
+    meter?: ModelMeter,
   ): Promise<AgentStepGeneration> {
     const encodedToDescriptor = new Map<string, AgentToolDescriptor>();
     const nameToDescriptor = new Map<string, AgentToolDescriptor>();
@@ -237,6 +232,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
             }
           : streamContext,
         signal,
+        meter,
       );
       if (attempt === 0) {
         singlePromptTokens = decoded.usage?.prompt_tokens;
@@ -353,6 +349,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     request: Record<string, unknown>,
     streamContext: StreamContext,
     signal?: AbortSignal,
+    meter?: ModelMeter,
   ): Promise<DecodedCompletion> {
     const maxTransientAttempts = 3;
     const retryDeadline = Date.now() + Math.min(this.timeoutSeconds * 1000, retryWindowMs);
@@ -361,6 +358,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       if (signal?.aborted) {
         throw new ModelError("agent model request was aborted");
       }
+      meter?.beforeRequest();
       const timeoutSignal = AbortSignal.timeout(this.timeoutSeconds * 1_000);
       const localAbort = new AbortController();
       const unregisterAbort = this.controls?.registerStepAbort(streamContext.sessionId, localAbort);
@@ -429,7 +427,9 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       const contentType = response.headers.get("content-type") ?? "";
       if (this.streaming || contentType.includes("text/event-stream")) {
         try {
-          return await readSseCompletion(response, streamContext, localAbort);
+          const result = await readSseCompletion(response, streamContext, localAbort);
+          chargeResponse(result, meter);
+          return result;
         } finally {
           unregisterAbort?.();
         }
@@ -448,6 +448,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         throw new ModelError(`agent model returned invalid JSON: ${errorMessage(error)}`);
       }
       unregisterAbort?.();
+      chargeResponse(body, meter);
       const payload = responseSchema.safeParse(body);
       if (!payload.success) {
         throw new ModelError(`agent model response is invalid: ${payload.error.message}`);

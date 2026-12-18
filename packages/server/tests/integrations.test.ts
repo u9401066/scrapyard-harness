@@ -330,7 +330,7 @@ it("[integrations.plugins] persists opt-outs, preserves protected checks and enf
     return fake.step(def, turn, tools);
   });
   await engine.submitPlan(session.id, createPlan());
-  await engine.resolveApproval(session.id, true);
+  await engine.resolveApproval(session.id, true, engine.store.currentPlanSeq(session.id));
   const act = await app.inject({
     method: "POST",
     url: "/v1/sessions/" + session.id + "/act",
@@ -481,7 +481,7 @@ it("[assembly.trace] keeps failed and successful tool attempts and lease recover
   expect(catalog.assembly?.attempts).toEqual([]);
   expect(catalog.agents.find((a) => a.name === "coder")?.provider).toBe("scrapyard-core");
   await engine.generatePlan(id, "Update greeting");
-  await engine.resolveApproval(id, true);
+  await engine.resolveApproval(id, true, engine.store.currentPlanSeq(id));
   const fallback = model.step.bind(model);
   vi.spyOn(model, "step").mockImplementation(async (definition, turn, tools) => {
     if (definition.role !== "coder" || turn.observations.length >= 2)
@@ -790,7 +790,7 @@ it("[recipes.activation] limits by role and intent, records only effective descr
     return originalStep(d, t, tools);
   });
   await engine.submitPlan(sessionId, createPlan("修改畫面 private-marker"));
-  await engine.resolveApproval(sessionId, true);
+  await engine.resolveApproval(sessionId, true, engine.store.currentPlanSeq(sessionId));
   const run = await app.inject({
     method: "POST",
     url: "/v1/sessions/" + sessionId + "/act",

@@ -226,7 +226,7 @@ export async function attempt(
       "solution.ts 目前的起始內容如下。請核對最終檔案，檢查題目所有邊界及輸入不變性。\n" + source;
     const s = await engine.createSession("demo");
     await engine.submitPlan(s.id, plan);
-    await engine.resolveApproval(s.id, true);
+    await engine.resolveApproval(s.id, true, engine.store.currentPlanSeq(s.id));
     const read = () => readFile(join(s.worktreePath, file), "utf8");
     timer = AbortSignal.timeout(120000);
     globalThis.fetch = async (url, init) => {

@@ -254,7 +254,11 @@ describe("v0.5 adaptive reflex harness, KV-cache purity, self-repair, and atomic
 
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Update greeting");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
 
     const result = await services.multiAgent.executeReadyTasks(session.id);
     expect(result.completedTaskIds).toHaveLength(1);
@@ -338,7 +342,11 @@ describe("v0.5 adaptive reflex harness, KV-cache purity, self-repair, and atomic
 
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Update greeting");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
 
     const result = await services.multiAgent.executeReadyTasks(session.id);
     expect(result.completedTaskIds).toHaveLength(1);
@@ -403,7 +411,11 @@ describe("v0.5 adaptive reflex harness, KV-cache purity, self-repair, and atomic
 
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Update greeting");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     await services.engine.steer(session.id, "ALWAYS_USE_STRICT_TYPES", "OPEN_WEBUI");
 
     const result = await services.multiAgent.executeReadyTasks(session.id);
@@ -439,7 +451,11 @@ describe("v0.5 adaptive reflex harness, KV-cache purity, self-repair, and atomic
 
     const cancelSession = await app.services.engine.createSession("demo");
     await app.services.engine.generatePlan(cancelSession.id, "Long job");
-    await app.services.engine.resolveApproval(cancelSession.id, true);
+    await app.services.engine.resolveApproval(
+      cancelSession.id,
+      true,
+      app.services.engine.store.currentPlanSeq(cancelSession.id),
+    );
 
     const running = app.services.multiAgent.executeReadyTasks(cancelSession.id);
     await new Promise((resolve) => setTimeout(resolve, 80));
@@ -463,7 +479,11 @@ describe("v0.5 adaptive reflex harness, KV-cache purity, self-repair, and atomic
 
     const parent = await app.services.engine.createSession("demo");
     await app.services.engine.generatePlan(parent.id, "Diverging experiment");
-    await app.services.engine.resolveApproval(parent.id, true);
+    await app.services.engine.resolveApproval(
+      parent.id,
+      true,
+      app.services.engine.store.currentPlanSeq(parent.id),
+    );
     await fs.writeFile(path.join(parent.worktreePath, "hello.txt"), "hello\nparent-v1\n", "utf8");
 
     const forkRes = await app.inject({

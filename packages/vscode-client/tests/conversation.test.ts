@@ -363,7 +363,7 @@ it("[harness2.ide] cancels the picker without execution and runs an approved tas
     const { engine, store } = app.services;
     const { id } = await engine.createSession("demo");
     await engine.submitPlan(id, createPlan());
-    await engine.resolveApproval(id, true);
+    await engine.resolveApproval(id, true, store.currentPlanSeq(id));
     activate({
       extensionUri: "ext",
       subscriptions,

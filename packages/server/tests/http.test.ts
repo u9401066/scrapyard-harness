@@ -15,6 +15,134 @@ describe("HTTP control plane", () => {
     await fixture.cleanup();
   });
 
+  it("[approval.revision] rejects stale approvals, rejection and unversioned ACT without deciding a replacement plan", async () => {
+    const app = createApp(fixture.settings, new FakePlanningModel());
+    const { engine, store } = app.services;
+    try {
+      const { id } = await engine.createSession("demo");
+      const route = async () =>
+        (await app.inject({ url: "/v1/sessions/" + id + "/task-route" })).json();
+      const decide = (payload: object) =>
+        app.inject({ method: "POST", url: "/v1/sessions/" + id + "/approval", payload });
+      await engine.submitPlan(id, createPlan("alpha"));
+      const first = await route();
+      await engine.submitPlan(id, createPlan("beta"));
+      const next = await route();
+      expect(next.planSeq).toBeGreaterThan(first.planSeq);
+      const goals = [
+        { title: "unreviewed", verifierAgent: "verifier", acceptanceCriteria: ["not in plan"] },
+      ];
+      const set = await app.inject({
+        method: "POST",
+        url: "/v1/sessions/" + id + "/goals",
+        payload: { goals },
+      });
+      expect(set.statusCode).toBe(409);
+      const revise = await app.inject({
+        method: "POST",
+        url: "/v1/sessions/" + id + "/goals/revise",
+        payload: {
+          operations: [{ op: "add", goal: goals[0] }],
+          reason: "scope",
+          authoredBy: "user",
+          syncTasks: true,
+        },
+      });
+      expect(revise.statusCode).toBe(409);
+      expect(store.listGoals(id)).toEqual([]);
+      expect((await route()).steps).toEqual(next.steps);
+      expect((await decide({ approved: true })).statusCode).toBe(400);
+      for (const approved of [true, false])
+        expect((await decide({ approved, planSeq: first.planSeq })).statusCode).toBe(409);
+      for (const content of ["/act", "/approve", "/reject", "/act " + first.planSeq]) {
+        const r = await app.inject({
+          method: "POST",
+          url: "/v1/sessions/" + id + "/chat",
+          payload: { content },
+        });
+        expect(r.statusCode).toBe(409);
+      }
+      expect((await route()).status).toBe("WAITING_APPROVAL");
+      expect(
+        store
+          .listEvents(id)
+          .filter((e) => ["PLAN_APPROVED", "PLAN_REJECTED"].includes(e.eventType)),
+      ).toHaveLength(0);
+      expect((await decide({ approved: true, planSeq: next.planSeq })).statusCode).toBe(200);
+      expect(store.listEvents(id).at(-1)?.payload).toMatchObject({
+        approved: true,
+        planSeq: next.planSeq,
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("includes the reviewed plan number and verification steps on every chat planning path", async () => {
+    const app = createApp(fixture.settings, new FakePlanningModel());
+    try {
+      for (const content of [
+        "update greeting",
+        "/plan update greeting",
+        "/ultracode update greeting",
+      ]) {
+        const chat_id = crypto.randomUUID();
+        const chat = async (content: string) =>
+          (
+            await app.inject({
+              method: "POST",
+              url: "/v1/chat/completions",
+              payload: {
+                model: "scrapyard/demo (remote)",
+                chat_id,
+                stream: false,
+                messages: [{ role: "user", content }],
+              },
+            })
+          ).json().choices[0].message.content;
+        const text = await chat(content);
+        const seq = /Plan #(\d+)/.exec(text)?.[1];
+        expect(seq).toBeTruthy();
+        for (const answer of [text, await chat("/tasks")]) {
+          expect(answer).toContain("/approve " + seq);
+          expect(answer).toContain("/reject " + seq);
+          expect(answer).toContain("Verify:");
+        }
+        expect(await chat("/reject " + seq)).toContain("Plan rejected");
+      }
+    } finally {
+      await app.close();
+    }
+  });
+  it("applies one provider budget across plan and sub-goal verification", async () => {
+    const app = createApp(
+      { ...fixture.settings, maxTokensPerSession: 100 },
+      new FakePlanningModel(),
+    );
+    try {
+      const { engine, goals, store } = app.services;
+      const { id } = await engine.createSession("demo");
+      await engine.generatePlan(id, "review");
+      const result = await app.inject({
+        url: "/v1/sessions/" + id + "/goals",
+        method: "POST",
+        payload: {
+          goals: [
+            { title: "Check greeting", acceptanceCriteria: ["matches"], verifierAgent: "verifier" },
+          ],
+          syncTasks: false,
+        },
+      });
+      expect(result.statusCode).toBe(201);
+      expect((await goals?.verifySubGoals(id))?.[0]?.reason).toContain("token budget exceeded");
+      expect(
+        store.listEvents(id).find((e) => e.eventType === "BUDGET_EXCEEDED")?.payload.usedTokens,
+      ).toBe(130);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("explains monitor authentication and creates one session after unlocking the catalog", async () => {
     const app = createApp(
       { ...fixture.settings, apiToken: "monitor-fixture" },
@@ -114,7 +242,7 @@ describe("HTTP control plane", () => {
     const approval = await app.inject({
       method: "POST",
       url: `/v1/sessions/${session.id}/approval`,
-      payload: { approved: true },
+      payload: { approved: true, planSeq: app.services.store.currentPlanSeq(session.id) },
     });
     expect(approval.statusCode).toBe(200);
     expect(approval.json().workflowMode).toBe("ACT");
@@ -191,7 +319,12 @@ describe("HTTP control plane", () => {
         model: "scrapyard/demo (remote)",
         chat_id: "webui-chat-1",
         stream: false,
-        messages: [{ role: "user", content: "/approve" }],
+        messages: [
+          {
+            role: "user",
+            content: "/approve " + /Plan #(\d+)/.exec(plan.json().choices[0].message.content)?.[1],
+          },
+        ],
       },
     });
     expect(approval.statusCode).toBe(200);

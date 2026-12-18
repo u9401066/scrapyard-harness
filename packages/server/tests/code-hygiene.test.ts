@@ -65,7 +65,11 @@ describe("CodeHygieneService", () => {
     const services = createServices(fixture.settings, new FakePlanningModel());
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Add formatting fixture");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const result = await services.engine.applyPatch(
       session.id,
       `diff --git a/agent-added.ts b/agent-added.ts
@@ -89,7 +93,11 @@ new file mode 100644
     const services = createServices(fixture.settings, new FakePlanningModel());
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Try suppression");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const result = await services.engine.applyPatch(
       session.id,
       `diff --git a/cheat.ts b/cheat.ts

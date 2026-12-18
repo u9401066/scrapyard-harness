@@ -69,6 +69,17 @@ it("[ide.side] runs the bundled webview with a selection, /btw during a turn, si
         { seq: 5, author: "你", content: "主對話的新問題" },
       ],
     };
+    await receive({ ...main, planPending: true, planSeq: 18 });
+    await receive({ ...main, planPending: true, planSeq: 19 });
+    await page.getByRole("button", { name: "核准計畫" }).click();
+    await vi.waitFor(() =>
+      expect(sent.at(-1)).toMatchObject({
+        type: "decision",
+        id: "parent",
+        approved: true,
+        planSeq: 19,
+      }),
+    );
     await receive(main);
     const input = page.locator("textarea");
     await input.fill("保留我的草稿");

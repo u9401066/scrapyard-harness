@@ -46,13 +46,14 @@ program
           const plan = planSpecSchema.parse(
             JSON.parse(await fs.readFile(options.fromJson, "utf8")),
           );
-          print(await engine.submitPlan(sessionId, plan));
+          await engine.submitPlan(sessionId, plan);
+          print({ plan, planSeq: engine.store.currentPlanSeq(sessionId) });
           return;
         }
         if (!objective) {
           throw new Error("objective is required when --from-json is not used");
         }
-        print(await engine.generatePlan(sessionId, objective));
+        print(await engine.planForReview(sessionId, objective));
       });
     },
   );
@@ -60,10 +61,11 @@ program
 program
   .command("approve")
   .argument("<session-id>")
+  .requiredOption("--plan-seq <number>", "reviewed plan sequence", Number)
   .option("--reject", "reject the pending Plan")
-  .action(async (sessionId: string, options: { reject?: boolean }) => {
+  .action(async (sessionId: string, options: { reject?: boolean; planSeq: number }) => {
     await withServices(async ({ engine }) => {
-      print(await engine.resolveApproval(sessionId, !options.reject));
+      print(await engine.resolveApproval(sessionId, !options.reject, options.planSeq));
     });
   });
 

@@ -24,7 +24,6 @@ import type {
 } from "../code-review/structural-diff.js";
 import { type ContextOptions, contextBudget, defaultContextBudget } from "../context/budget.js";
 import { projectWorkingState } from "../context/projection.js";
-import { reviewUsage } from "../context/report.js";
 import { RunReview } from "../context/review.js";
 import { RunContext } from "../context/run-context.js";
 import type { SessionControlService } from "../control/service.js";
@@ -36,6 +35,7 @@ import { loadRuntimeManifestOverrides } from "../manifest-runtime.js";
 import { OpenAICompatibleAgentModel } from "../model/openai-agent.js";
 import { RoutedAgentModel } from "../model/router.js";
 import type { AgentModel, AgentStepGeneration } from "../model/types.js";
+import { RunUsage } from "../model/usage.js";
 import type { AgentMessageCodec } from "../plugins/agent-messages.js";
 import type { ScopeAgentTools } from "../plugins/integration-access.js";
 import type { ToolPolicy } from "../policy.js";
@@ -1516,14 +1516,8 @@ export class MultiAgentScheduler {
         this.contextOptions.triggerRatio ??
         defaultContextBudget.triggerRatio,
     });
-    const usage = { promptTokens: 0, cachedTokens: 0, completionTokens: 0 };
-    const spent = () =>
-      this.store
-        .listAgentRuns(session.id)
-        .reduce((sum, run) => sum + run.promptTokens + run.completionTokens, 0) +
-      usage.promptTokens +
-      usage.completionTokens +
-      Number(reviewUsage(this.store, session.id)?.chargedTokens ?? 0);
+    const ledger = new RunUsage(this.store, session.id, runId, this.maxTokensPerSession);
+    const usage = ledger.total;
     const selectedModel =
       this.model instanceof RoutedAgentModel
         ? this.model.modelForRoute(definition.modelRoute)
@@ -1538,7 +1532,7 @@ export class MultiAgentScheduler {
             selectedModel,
             (amount) =>
               this.maxTokensPerSession === undefined ||
-              spent() + amount <= this.maxTokensPerSession,
+              ledger.spent() + amount <= this.maxTokensPerSession,
             signal,
             routeProfile?.reviewModel,
           )
@@ -1597,18 +1591,7 @@ export class MultiAgentScheduler {
 
     const stepModel: StepModel = {
       next: async (turn, stepSignal) => {
-        if (this.maxTokensPerSession !== undefined) {
-          const currentTokens = spent();
-          if (currentTokens >= this.maxTokensPerSession) {
-            this.store.appendEvent(session.id, runId, "BUDGET_EXCEEDED", {
-              usedTokens: currentTokens,
-              maxTokensPerSession: this.maxTokensPerSession,
-            });
-            throw new Error(
-              `session token budget exceeded (${currentTokens}/${this.maxTokensPerSession} tokens)`,
-            );
-          }
-        }
+        ledger.beforeRequest();
         const controlState = this.controls?.getState(session.id);
         const answerNow = this.controls?.consumeAnswerNow(session.id);
         const controlArtifacts: Record<string, unknown> = {
@@ -1662,19 +1645,22 @@ export class MultiAgentScheduler {
           stepSignal?.throwIfAborted();
           const submitted = tools.recordSelection(selected);
           context.delivered(candidate);
-          return this.model.step(
-            definition,
-            candidate,
-            submitted,
-            stepSignal,
-            ({ kind, attempt, limit }) => {
-              this.store.appendEvent(session.id, runId, "MODEL_RESPONSE_REJECTED", {
-                role: definition.role,
-                kind,
-                attempt,
-                limit,
-              });
-            },
+          return ledger.measure(() =>
+            this.model.step(
+              definition,
+              candidate,
+              submitted,
+              stepSignal,
+              ({ kind, attempt, limit }) => {
+                this.store.appendEvent(session.id, runId, "MODEL_RESPONSE_REJECTED", {
+                  role: definition.role,
+                  kind,
+                  attempt,
+                  limit,
+                });
+              },
+              ledger,
+            ),
           );
         };
         let generation: AgentStepGeneration;
@@ -1701,9 +1687,6 @@ export class MultiAgentScheduler {
           generation.singleCachedTokens,
           generation.firstDeltaMs,
         );
-        usage.promptTokens += generation.promptTokens;
-        usage.cachedTokens += generation.cachedTokens;
-        usage.completionTokens += generation.completionTokens;
         this.store.appendEvent(session.id, runId, "LEASE_RENEWED", {
           leaseDurationMs: LEASE_DURATION_MS,
           ...(meter ? { contextMeter: meter } : {}),

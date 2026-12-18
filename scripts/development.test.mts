@@ -235,3 +235,10 @@ test("normal staged checks only validate versions and never start a release", ()
   assert.throws(() => nextVersion("0.9.1-rc.1", "patch"), /stable/);
   assert.throws(() => nextVersion("0.9.1", "major"), /minor or patch/);
 });
+
+test("a meter change exercises both agent and chat budgets without a live provider", () => {
+  const { tests } = selectChecks(["packages/server/src/model/usage.ts"]);
+  for (const file of ["http", "chat-memory", "v04-plugins-and-loop"])
+    assert.ok(tests.includes("packages/server/tests/" + file + ".test.ts"));
+  assert.ok(tests.every((path) => path.endsWith(".test.ts")));
+});

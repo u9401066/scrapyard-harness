@@ -58,7 +58,7 @@ it("[workflow.edges] preserves forward references across model remapping, restar
   const copy = await engine.forkSession(id);
   expect(copy.plan!.tasks[0]!.dependencies).toEqual([copy.plan!.tasks[1]!.id]);
   expect(copy.plan!.tasks[1]!.id).not.toBe(plan.tasks[1]!.id);
-  await engine.resolveApproval(id, true);
+  await engine.resolveApproval(id, true, engine.store.currentPlanSeq(id));
   const run = store.getOrchestratorRunId(id);
   const first = store.claimReadyTask(id, run, 60000)!;
   expect(first.title).toBe("prepare");
@@ -127,7 +127,7 @@ it("[workflow.queue] locks a versioned future-task inbox at claim and rejects st
   };
   expect((await send({ ...input, author: "orchestrator" })).statusCode).toBe(400);
   expect((await send({ ...input, taskId: randomUUID() })).statusCode).toBe(409);
-  await engine.resolveApproval(sessionId, true);
+  await engine.resolveApproval(sessionId, true, engine.store.currentPlanSeq(sessionId));
   const run = store.getOrchestratorRunId(sessionId),
     other = store.claimReadyTask(sessionId, run, 60000)!;
   expect((await send(input)).statusCode).toBe(200);
@@ -175,7 +175,11 @@ it("[workflow.delivery] sends the durable audience-specific brief via TOON only 
   await app.close();
   app = make();
   const spy = vi.spyOn(model, "step");
-  await app.services.engine.resolveApproval(sessionId, true);
+  await app.services.engine.resolveApproval(
+    sessionId,
+    true,
+    app.services.engine.store.currentPlanSeq(sessionId),
+  );
   await app.services.multiAgent.executeReadyTasks(sessionId, { profile: "fast" });
   expect(spy.mock.calls.some(([a]) => a.role === "coder")).toBe(true);
   for (const [agent, turn] of spy.mock.calls) {
@@ -247,7 +251,7 @@ it("[workflow.peer] accepts only direct peer handoffs from a verified winner and
     child = p.tasks[0]!.id,
     source = p.tasks[1]!.id;
   await engine.submitPlan(sessionId, p);
-  await engine.resolveApproval(sessionId, true);
+  await engine.resolveApproval(sessionId, true, engine.store.currentPlanSeq(sessionId));
   const base = model.step.bind(model);
   const spy = vi.spyOn(model, "step").mockImplementation(async (agent, turn, tools) => {
     const result = await base(agent, turn, tools);
@@ -306,7 +310,7 @@ it("[workflow.winner] discards losing parallel coders' notes even when both cand
   const { id } = await engine.createSession("demo");
   const plan = graph();
   await engine.submitPlan(id, plan);
-  await engine.resolveApproval(id, true);
+  await engine.resolveApproval(id, true, engine.store.currentPlanSeq(id));
   const base = model.step.bind(model);
   const submitted = new Set<string>();
   vi.spyOn(model, "step").mockImplementation(async (agent, turn, tools) => {
@@ -351,7 +355,7 @@ it("[workflow.gate] persists a hold, keeps other branches runnable and does not 
   expect(held.json().mode).toBe("PLAN");
   const version = app.services.store.workflowInbox(sessionId).gates.get(taskId)!.version;
   expect((await send(gate)).statusCode).toBe(409);
-  await engine.resolveApproval(sessionId, true);
+  await engine.resolveApproval(sessionId, true, engine.store.currentPlanSeq(sessionId));
   await app.close();
   app = make();
   const { store, multiAgent } = app.services;
@@ -416,7 +420,7 @@ it("[workflow.recovery] preserves the failure, scopes extra guidance to exactly 
   const original = (await send(initial)).json().notes[0];
   const extra = { ...initial, id: randomUUID(), retryFor: 2, text: "try-second-only" };
   expect((await send(extra)).statusCode).toBe(409);
-  await engine.resolveApproval(sessionId, true);
+  await engine.resolveApproval(sessionId, true, engine.store.currentPlanSeq(sessionId));
   const base = model.step.bind(model);
   let failing = true;
   const calls: unknown[] = [];
@@ -463,7 +467,7 @@ it("[workflow.reuse] reuses only a pinned plan on the registered project head, o
   expect((await create({ ...ref, sessionId: (await engine.createSession()).id })).statusCode).toBe(
     409,
   );
-  await engine.resolveApproval(source.id, true);
+  await engine.resolveApproval(source.id, true, engine.store.currentPlanSeq(source.id));
   const taskId = p.tasks[1]!.id;
   const cmd = { taskId, sessionId: source.id, planSeq };
   expect(
@@ -521,9 +525,11 @@ it("[workflow.forkreview] holds forks for a fresh review across restart and neve
     (await app.inject({ url: "/v1/workspace/tasks" }))
       .json()
       .tasks.find((row: { id: string }) => row.id === id);
-  await expect(engine.resolveApproval(id, true)).rejects.toThrow("佇列");
+  await expect(engine.resolveApproval(id, true, engine.store.currentPlanSeq(id))).rejects.toThrow(
+    "佇列",
+  );
   controls.clearQueue(id);
-  await engine.resolveApproval(id, true);
+  await engine.resolveApproval(id, true, engine.store.currentPlanSeq(id));
   controls.enqueue(id, "after approval", "WEB");
 
   expect(await inbox()).toMatchObject({ step: "prepare", state: "PENDING" });
@@ -568,7 +574,7 @@ it("[workflow.forkreview] holds forks for a fresh review across restart and neve
   expect(
     current.store.claimReadyTask(copy.id, current.store.getOrchestratorRunId(copy.id), 60000, true),
   ).toBeNull();
-  await current.engine.resolveApproval(copy.id, true);
+  await current.engine.resolveApproval(copy.id, true, current.engine.store.currentPlanSeq(copy.id));
   expect(
     current.store.claimReadyTask(copy.id, current.store.getOrchestratorRunId(copy.id), 60000)
       ?.title,
@@ -581,7 +587,7 @@ it("rolls back the prompt receipt and new step together on a failed lease", asyn
   const { engine, store, controls } = app.services;
   const { id } = await engine.createSession("demo");
   await engine.submitPlan(id, graph());
-  await engine.resolveApproval(id, true);
+  await engine.resolveApproval(id, true, engine.store.currentPlanSeq(id));
   const run = store.getOrchestratorRunId(id);
   for (const title of ["prepare", "verify"]) {
     const task = store.claimReadyTask(id, run, 30000)!;

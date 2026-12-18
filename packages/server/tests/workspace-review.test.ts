@@ -32,7 +32,11 @@ it("anchors comments to authorized session checkpoints and replays the same chat
   const b = await app.services.engine.createSession("demo");
   const path = `/v1/sessions/${a.id}`;
   await app.services.engine.submitPlan(a.id, createPlan());
-  await app.services.engine.resolveApproval(a.id, true);
+  await app.services.engine.resolveApproval(
+    a.id,
+    true,
+    app.services.engine.store.currentPlanSeq(a.id),
+  );
   await app.services.engine.applyPatch(a.id, helloPatch());
   const sha = app.services.store.listCheckpoints(a.id).at(-1)?.sha;
   const detail = await app.inject({ url: `${path}/review?sha=${sha}&file=hello.txt` });
@@ -70,7 +74,7 @@ it("[checkpoint.ranges] returns only notes anchored to regular files in the requ
   const id = session.id,
     path = "/v1/sessions/" + id;
   await app.services.engine.submitPlan(id, createPlan());
-  await app.services.engine.resolveApproval(id, true);
+  await app.services.engine.resolveApproval(id, true, app.services.engine.store.currentPlanSeq(id));
   const patch =
     helloPatch() +
     "diff --git a/notes.txt b/notes.txt\nnew file mode 100644\n--- /dev/null\n+++ b/notes.txt\n@@ -0,0 +1,2 @@\n+first\n+second\n";
@@ -230,7 +234,22 @@ it("pushes changes to both open clients and completes approved work with both di
     expect((await reader.read()).value).toContain('"project":true');
     const history = (await app.inject({ url: `/v1/sessions/${session.id}/messages` })).json();
     expect(history.messages.at(-2).sourceClient).toBe("VSCODE");
-    await client.call("approval.resolve", { sessionId: session.id, approved: true });
+    const planSeq = app.services.store.currentPlanSeq(session.id);
+    for (const [method, extra] of [
+      ["approval.resolve", { approved: true }],
+      ["session.set_mode", { mode: "ACT" }],
+    ] as const) {
+      await expect(
+        client.call(method, { sessionId: session.id, ...extra, planSeq: planSeq + 1 }),
+      ).rejects.toThrow();
+      await expect(client.call(method, { sessionId: session.id, ...extra })).rejects.toThrow();
+      expect(app.services.engine.getSession(session.id).status).toBe("WAITING_APPROVAL");
+    }
+    await client.call("approval.resolve", {
+      sessionId: session.id,
+      approved: true,
+      planSeq: app.services.store.currentPlanSeq(session.id),
+    });
     const disconnected = once(socket, "close");
     client.close();
     abort.abort();
@@ -539,7 +558,11 @@ it("[checkpoint.access] reads identical immutable text in the native diff and We
   const a = await app.services.engine.createSession("demo"),
     b = await app.services.engine.createSession("demo");
   await app.services.engine.submitPlan(a.id, createPlan());
-  await app.services.engine.resolveApproval(a.id, true);
+  await app.services.engine.resolveApproval(
+    a.id,
+    true,
+    app.services.engine.store.currentPlanSeq(a.id),
+  );
   await app.services.engine.applyPatch(a.id, helloPatch());
   const cp = app.services.store.listCheckpoints(a.id).at(-1);
   if (!cp) throw new Error("Expected a checkpoint for the test patch");

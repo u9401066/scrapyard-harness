@@ -85,7 +85,7 @@ try {
   const { store, engine } = app.services;
   const session = await engine.createSession("demo");
   await engine.submitPlan(session.id, plan);
-  await engine.resolveApproval(session.id, true);
+  await engine.resolveApproval(session.id, true, engine.store.currentPlanSeq(session.id));
   const trials: Record<string, unknown>[] = [];
   const unsubscribe = store.subscribe(session.id, (event) => {
     if (event.eventType !== "HARNESS2_TRIAL") return;

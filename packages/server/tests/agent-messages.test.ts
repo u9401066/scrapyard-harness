@@ -167,7 +167,7 @@ it("[toon.handoff] routes real Explorer, Coder and Verifier handoffs through the
     expect(pluginBus.list().some((t) => t.name.includes("toon"))).toBe(false);
     const session = await engine.createSession("demo");
     await engine.generatePlan(session.id, "Update the greeting");
-    await engine.resolveApproval(session.id, true);
+    await engine.resolveApproval(session.id, true, engine.store.currentPlanSeq(session.id));
     const result = await multiAgent.executeReadyTasks(session.id);
     expect(result.completedTaskIds).toHaveLength(1);
     expect(handoffs).toHaveBeenCalledTimes(8);

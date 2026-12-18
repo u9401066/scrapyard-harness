@@ -70,7 +70,7 @@ async function setup(compactionTriggerChars = 48000, contextReview = false, toke
   const id = session.id;
   const work = session.worktreePath;
   await engine.generatePlan(id, "Check records and update hello.txt");
-  await engine.resolveApproval(id, true);
+  await engine.resolveApproval(id, true, engine.store.currentPlanSeq(id));
   const base = "/v1/sessions/" + id;
   const history: Msg[][] = [];
   const toolSets: string[][] = [];
@@ -708,4 +708,26 @@ it("[dynamic.stale] rejects a stale, partial or unsafe read before returning any
   await writeFile(path.join(work, input.filePath), "concurrent update\n");
   await expect(replacementStep(work, input, [read])).rejects.toThrow(/changed/);
   expect(await readFile(path.join(work, input.filePath), "utf8")).toBe("concurrent update\n");
+});
+
+it("[context.unencodable] does not treat unencodable context as a cheap empty message", () => {
+  const loop: Record<string, unknown> = {};
+  loop.self = loop;
+  const custom = {
+    toJSON() {
+      throw Error("broken serializer");
+    },
+    toString() {
+      throw Error("no coercion");
+    },
+  };
+  for (const input of [loop, 42n, custom]) {
+    const tokens = estimateTokens(input);
+    expect(Number.isSafeInteger(tokens)).toBe(true);
+    expect(tokens).toBeGreaterThan(4194304);
+  }
+  expect(estimateTokens("hello world")).toBe(4);
+  expect(estimateTokens({ message: "你好" })).toBe(7);
+  expect(estimateTokens("😀🎉")).toBe(5);
+  expect(estimateTokens(undefined)).toBe(0);
 });

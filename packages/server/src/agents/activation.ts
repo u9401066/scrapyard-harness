@@ -23,13 +23,31 @@ const restricted =
 // A negative mention wins for the same intent across the whole instruction.
 // Only bounded labels leave this function. Verification and tool output are not instructions.
 export function instructionProse(text: string) {
-  return text
-    .split(/\n\s*(?:驗收條件|acceptance criteria)\s*[:：]?\s*\n/i, 1)[0]!
-    .replace(/^\s*>[^\n]*/gm, " ")
+  // Hide examples before recognizing section boundaries. Only a matching
+  // fence of at least the opening length ends a fenced example.
+  const lines: string[] = [];
+  let fence = "";
+  for (const line of text.split(/\r?\n/)) {
+    const mark = /^\s*(\x60{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (mark?.[1]?.startsWith(fence) && !mark[2]?.trim()) fence = "";
+      continue;
+    }
+    if (mark?.[1]) {
+      if (!mark[2]?.includes(mark[1])) fence = mark[1];
+      else lines.push(line);
+      continue;
+    }
+    if (/^\s*>/.test(line)) continue;
+    lines.push(line);
+  }
+  return lines
+    .join("\n")
     .replace(
       /\x60{3}[\s\S]*?(?:\x60{3}|$)|~~~[\s\S]*?(?:~~~|$)|\x60[^\x60\n]*\x60|「[^」]*」|“[^”]*”|"[^"\n]*"/g,
       " ",
-    );
+    )
+    .split(/^[ \t]*(?:#{1,6}[ \t]+)?(?:驗收條件|acceptance criteria)[ \t]*(?:[:：]|$)/im, 1)[0]!;
 }
 export function activationSignals(input: Instructions): ActivationTrace["signals"] {
   const result = new Map<ActivationIntent, ActivationTrace["signals"][number]>();

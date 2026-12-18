@@ -478,7 +478,7 @@ it("[sources.publish] pins a new public or private repository to one reviewed sn
   await app.inject({
     method: "POST",
     url: "/v1/sessions/" + sess.id + "/approval",
-    payload: { approved: true },
+    payload: { approved: true, planSeq: app.services.store.currentPlanSeq(sess.id) },
   });
   expect((await source({ ...preview, ...selected })).statusCode).toBe(409);
   app.services.store.saveCheckpoint(cp, app.services.store.getOrchestratorRunId(sess.id));

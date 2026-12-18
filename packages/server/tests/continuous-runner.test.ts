@@ -33,7 +33,11 @@ describe("ContinuousRunner", () => {
     const services = createServices(fixture.settings, new FakePlanningModel(), model);
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Update hello.txt");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
     const job = services.multiAgent.executeReadyTasks(session.id);
     try {
@@ -65,7 +69,11 @@ describe("ContinuousRunner", () => {
     );
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Append scrapyard");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const staleRunId = services.store.createAgentRun({
       sessionId: session.id,
       role: "coder",

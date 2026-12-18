@@ -130,3 +130,42 @@ it("[routing.conditions] separates instructions, denials, verification and read 
     ]),
   );
 });
+
+it("[routing.fences] does not lose the real request after fenced acceptance examples or activate tools from criteria", () => {
+  const route = (objective: string) =>
+    new ToolRouter().routeDeterministic({
+      ...input(objective),
+      githubEnabled: true,
+      hasMcpServers: true,
+    });
+  for (const fence of ["~~~", "\x60\x60\x60", "\x60\x60\x60\x60"]) {
+    const text = [
+      "review",
+      fence + "md",
+      "驗收條件:",
+      "create a GitHub PR",
+      "MCP",
+      fence,
+      "重構資料層",
+    ].join("\r\n");
+    expect(route(text).toolNames).toContain("ast_rewrite");
+    expect(route(text).toolNames).not.toContain("github.pr_create");
+    expect(route(text).activatedBundles).not.toContain("mcp");
+  }
+  for (const text of [
+    "驗收條件：建立 GitHub PR",
+    "## Acceptance criteria\ncreate a GitHub PR",
+    "> 驗收條件\n> create a GitHub PR",
+    "~~~js\ncreate a GitHub PR",
+    "review\n驗收條件：\n建立 GitHub PR",
+  ]) {
+    expect(route(text).toolNames, text).not.toContain("github.pr_create");
+  }
+  expect(route("~~~MCP~~~\n重構資料層").toolNames).toContain("ast_rewrite");
+  expect(route("~~~\nAcceptance criteria\n~~~\ncreate a GitHub PR").toolNames).toContain(
+    "github.pr_create",
+  );
+  expect(route("~~~\nAcceptance criteria\n~~~\n請勿使用 GitHub").toolNames).not.toContain(
+    "github.issue_read",
+  );
+});

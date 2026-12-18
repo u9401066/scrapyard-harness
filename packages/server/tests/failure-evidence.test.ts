@@ -44,7 +44,7 @@ it("retains a failed tool attempt after a successful recovery and store restart"
     const session = await services.engine.createSession("demo");
     id = session.id;
     await services.engine.generatePlan(id, "Update the greeting");
-    await services.engine.resolveApproval(id, true);
+    await services.engine.resolveApproval(id, true, services.engine.store.currentPlanSeq(id));
     const outcome = await services.multiAgent.executeReadyTasks(id);
     expect(outcome.completedTaskIds).toHaveLength(1);
   } finally {
@@ -220,7 +220,7 @@ it.each(["coder", "verifier"] as const)(
       const id = session.id;
       if (role === "coder") {
         await services.engine.generatePlan(id, "Update greeting");
-        await services.engine.resolveApproval(id, true);
+        await services.engine.resolveApproval(id, true, services.engine.store.currentPlanSeq(id));
         await services.multiAgent.executeReadyTasks(id);
       } else {
         services.goals!.setGoals(

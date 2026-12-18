@@ -99,13 +99,13 @@ export class AcpAdapter {
       this.subscribeSession(sessionId);
       const session = this.services.engine.getSession(sessionId);
       if (session.workflowMode === "PLAN") {
-        const plan = await this.services.engine.generatePlan(sessionId, prompt);
+        const { plan, planSeq } = await this.services.engine.planForReview(sessionId, prompt);
         if (params.autoApprove === true) {
-          await this.services.engine.resolveApproval(sessionId, true);
+          await this.services.engine.resolveApproval(sessionId, true, planSeq);
           const execution = await this.services.multiAgent.executeReadyTasks(sessionId);
           return { stopReason: "end_turn", plan, execution };
         }
-        return { stopReason: "awaiting_approval", plan };
+        return { stopReason: "awaiting_approval", plan, planSeq };
       }
       await this.services.engine.steer(sessionId, prompt, "VSCODE");
       const execution = await this.services.multiAgent.executeReadyTasks(sessionId);

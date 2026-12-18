@@ -32,7 +32,7 @@ describe("VS Code JSON-RPC node", () => {
     await app.inject({
       method: "POST",
       url: `/v1/sessions/${session.id}/approval`,
-      payload: { approved: true },
+      payload: { approved: true, planSeq: app.services.store.currentPlanSeq(session.id) },
     });
     const address = await app.listen({ host: "127.0.0.1", port: 0 });
     const socket = new WebSocket(`${address.replace(/^http/, "ws")}/v1/ws`);

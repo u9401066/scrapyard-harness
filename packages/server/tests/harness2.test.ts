@@ -36,7 +36,7 @@ it("[harness2.isolation] executes matched probes before promoting one verified s
     });
   expect((await act(1)).statusCode).toBe(409);
   await engine.submitPlan(session.id, createPlan());
-  await engine.resolveApproval(session.id, true);
+  await engine.resolveApproval(session.id, true, engine.store.currentPlanSeq(session.id));
   expect((await act(4)).statusCode).toBe(400);
   const response = await act(2);
   expect(response.statusCode).toBe(200);
@@ -77,7 +77,7 @@ async function approved(fixture: Awaited<ReturnType<typeof fixtureWorkspace>>, m
   const { engine } = app.services;
   const session = await engine.createSession("demo");
   await engine.submitPlan(session.id, createPlan());
-  await engine.resolveApproval(session.id, true);
+  await engine.resolveApproval(session.id, true, engine.store.currentPlanSeq(session.id));
   return { app, session };
 }
 
@@ -293,7 +293,7 @@ it("[harness2.chat] accepts an explicit chat command only after approval and ded
     });
   expect((await send("/harness2")).statusCode).toBe(409);
   expect(store.getSession(session.id).workflowMode).toBe("PLAN");
-  await engine.resolveApproval(session.id, true);
+  await engine.resolveApproval(session.id, true, engine.store.currentPlanSeq(session.id));
   expect((await send("/harness2 parallel 9")).statusCode).toBe(409);
   const id = "480f8cc8-080a-4917-ac33-b32fd4e0030e";
   for (let i = 0; i < 2; i++) {

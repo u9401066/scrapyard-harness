@@ -57,7 +57,11 @@ hooks:
       "utf8",
     );
     await services.engine.generatePlan(session.id, "Update greeting");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
 
     // First run obeys initial manifest best_of_n: 1
     const firstRun = await services.multiAgent.executeReadyTasks(session.id);
@@ -135,7 +139,11 @@ hooks:
       ...nextPlan,
       tasks: [{ id: taskId, title: "Append line", verification: "hello.txt updated" }],
     });
-    await services.engine.resolveApproval(freshSession.id, true);
+    await services.engine.resolveApproval(
+      freshSession.id,
+      true,
+      services.engine.store.currentPlanSeq(freshSession.id),
+    );
     const secondRun = await services.multiAgent.executeReadyTasks(freshSession.id);
     expect(secondRun.candidatesTried).toBe(2);
   });
@@ -177,7 +185,11 @@ hooks:
       summary: "Slow",
       tasks: [{ id: randomUUID(), title: "SLOW task", verification: "done" }],
     });
-    await services.engine.resolveApproval(slowSession.id, true);
+    await services.engine.resolveApproval(
+      slowSession.id,
+      true,
+      services.engine.store.currentPlanSeq(slowSession.id),
+    );
 
     const fastSession = await services.engine.createSession("demo");
     await services.engine.submitPlan(fastSession.id, {
@@ -185,7 +197,11 @@ hooks:
       summary: "Fast",
       tasks: [{ id: randomUUID(), title: "FAST task", verification: "done" }],
     });
-    await services.engine.resolveApproval(fastSession.id, true);
+    await services.engine.resolveApproval(
+      fastSession.id,
+      true,
+      services.engine.store.currentPlanSeq(fastSession.id),
+    );
 
     const logsDir = path.join(fixture.settings.dataDir, "terminal-logs");
     await fs.mkdir(logsDir, { recursive: true });
@@ -319,7 +335,11 @@ hooks:
       "utf8",
     );
     await services.engine.generatePlan(session.id, "Read big file then patch");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const result = await services.multiAgent.executeReadyTasks(session.id);
     expect(result.completedTaskIds).toHaveLength(1);
     expect(sawMidLoopProjection.length).toBeGreaterThan(0);
@@ -383,7 +403,11 @@ hooks:
         { id: okId, title: "SUCCEED task", verification: "hello.txt updated" },
       ],
     });
-    await app.services.engine.resolveApproval(session.id, true);
+    await app.services.engine.resolveApproval(
+      session.id,
+      true,
+      app.services.engine.store.currentPlanSeq(session.id),
+    );
 
     const result = await app.services.multiAgent.executeReadyTasks(session.id);
     expect(result.blockedTaskIds).toEqual([failId]);

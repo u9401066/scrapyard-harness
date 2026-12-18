@@ -60,7 +60,11 @@ describe("Smart Terminal plugin", () => {
     ).rejects.toThrow(/ACT mode/);
 
     await services.engine.generatePlan(session.id, "Run terminal check");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const result = (await scoped.execute(
       {
         id: randomUUID(),
@@ -134,7 +138,11 @@ describe("Smart Terminal plugin", () => {
     const services = createServices(fixture.settings, new FakePlanningModel());
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Open a REPL");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const runId = services.store.createAgentRun({
       sessionId: session.id,
       role: "coder",
@@ -246,7 +254,7 @@ describe("Smart Terminal plugin", () => {
     await app.inject({
       method: "POST",
       url: `/v1/sessions/${session.id}/approval`,
-      payload: { approved: true },
+      payload: { approved: true, planSeq: app.services.store.currentPlanSeq(session.id) },
     });
     const result = await app.inject({
       method: "POST",

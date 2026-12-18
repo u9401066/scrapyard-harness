@@ -80,7 +80,7 @@ it("[context.evidence] migrates v8, reopens exact scoped evidence, pages and sea
     store.database.prepare("SELECT max(version) AS v FROM schema_migrations").get()?.v,
   ).toBeGreaterThan(8);
   await engine.submitPlan(id, createPlan());
-  await engine.resolveApproval(id, true);
+  await engine.resolveApproval(id, true, engine.store.currentPlanSeq(id));
   const scope = begin(id);
   const before = store.listEvents(id);
   const text = "one\n" + "z".repeat(5000) + "\nneedle🐱\nlast";
@@ -174,7 +174,7 @@ it("[context.isolation] fails closed on scope changes, unsafe outputs, guessed I
   const session = await engine.createSession("demo");
   const other = await engine.createSession("demo");
   await engine.submitPlan(session.id, createPlan());
-  await engine.resolveApproval(session.id, true);
+  await engine.resolveApproval(session.id, true, engine.store.currentPlanSeq(session.id));
   const scope = begin(session.id);
   const sibling = begin(session.id);
   const stale = begin(session.id);

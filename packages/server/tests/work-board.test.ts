@@ -160,7 +160,7 @@ it("[work.handoff] gates dependent planning on signed delivery and invalidates a
     const m = w.items[0].members.find((member: { repoId: string }) => member.repoId === repoId);
     const sid = m.sessionId;
     await vi.waitFor(() => expect(store.getSession(sid).status).toBe("WAITING_APPROVAL"));
-    await engine.resolveApproval(sid, true);
+    await engine.resolveApproval(sid, true, engine.store.currentPlanSeq(sid));
     const run = store.getOrchestratorRunId(sid),
       task = store.claimReadyTask(sid, run, 30000)!;
     store.updateTask(task.id, sid, "DONE", run);
@@ -317,7 +317,7 @@ it("[work.compose] atomically applies a recipe to one pending plan and dispatche
   expect(result.current.minimal).toBe(true);
   expect(result.execution.current.profile).toBe("fast");
   expect(store.getSession(sessionId).workflowMode).toBe("PLAN");
-  await engine.resolveApproval(sessionId, true);
+  await engine.resolveApproval(sessionId, true, engine.store.currentPlanSeq(sessionId));
   await request({ ...compose, revision: (await request({ action: "list" })).revision }, 409);
   const run = await app.services.multiAgent.executeReadyTasks(sessionId);
   expect(run.profile).toBe("fast");

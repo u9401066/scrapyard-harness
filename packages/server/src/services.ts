@@ -209,7 +209,16 @@ export function createServices(
   if (reasoningAssist) {
     registerReasoningAssistPlugin(pluginBus, reasoningAssist);
   }
-  const engine = new WorkflowEngine(store, registry, backend, hookRunner, model, policy);
+  const engine = new WorkflowEngine(
+    store,
+    registry,
+    backend,
+    hookRunner,
+    model,
+    policy,
+    undefined,
+    settings.maxTokensPerSession,
+  );
   const subagentModel =
     agentModel ??
     new RoutedAgentModel(
@@ -283,6 +292,7 @@ export function createServices(
         subagentModel,
         structuralDiff,
         approvals,
+        settings.maxTokensPerSession,
       )
     : null;
   if (goals) {

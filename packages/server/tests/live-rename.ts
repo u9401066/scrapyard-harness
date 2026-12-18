@@ -86,7 +86,7 @@ async function run(c: Sample, arm: "baseline" | "candidate", seed: number) {
     plan.tasks[0]!.title = objective;
     const s = await engine.createSession("demo");
     await engine.submitPlan(s.id, plan);
-    await engine.resolveApproval(s.id, true);
+    await engine.resolveApproval(s.id, true, engine.store.currentPlanSeq(s.id));
     const def = agentDefinitions.get("coder");
     const agentRunId = store.createAgentRun({
       sessionId: s.id,

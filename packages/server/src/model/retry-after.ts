@@ -4,7 +4,12 @@ export const retryWindowMs = 30_000;
 export function retryAfterMs(response: Response, now = Date.now()): number | undefined {
   const header = response.headers.get("retry-after")?.trim();
   if (!header) return;
-  if (/^\d+$/.test(header)) return Number(header) * 1000;
+  if (/^\d+$/.test(header)) {
+    const milliseconds = Number(header) * 1000;
+    // Too long to represent still means wait. Returning undefined would
+    // trigger ACT's short default backoff and retry ahead of the provider.
+    return Number.isSafeInteger(milliseconds) ? milliseconds : Number.MAX_SAFE_INTEGER;
+  }
   if (!/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), /i.test(header)) return;
   const when = Date.parse(header);
   return Number.isFinite(when) ? Math.max(0, when - now) : undefined;
@@ -26,10 +31,15 @@ export function waitForRetry(ms: number, signal?: AbortSignal | null): Promise<v
 
 // CHAT and PLAN only repeat when the provider explicitly asks to wait.
 // All attempts share the original timeout and the same serialized body.
-export async function fetchCompletion(url: string, init: RequestInit) {
+export async function fetchCompletion(
+  url: string,
+  init: RequestInit,
+  meter?: { beforeRequest(): void },
+) {
   const deadline = Date.now() + retryWindowMs;
   for (let attempt = 0; ; attempt++) {
     init.signal?.throwIfAborted();
+    meter?.beforeRequest();
     const response = await fetch(url, init);
     if (attempt >= 2 || (response.status !== 429 && response.status !== 503)) return response;
     const delay = retryAfterMs(response);

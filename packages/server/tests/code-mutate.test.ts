@@ -54,7 +54,11 @@ export function entry(): number {
     const services = createServices(fixture.settings, new FakePlanningModel());
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Mutate helper");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const runId = services.store.createAgentRun({
       sessionId: session.id,
       role: "coder",
@@ -171,7 +175,11 @@ export function entry(): number {
     const services = createServices(fixture.settings, new FakePlanningModel());
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Rewrite calls");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const runId = services.store.createAgentRun({
       sessionId: session.id,
       role: "coder",
@@ -242,7 +250,11 @@ export function entry(): number {
     const services = createServices(fixture.settings, new FakePlanningModel());
     const session = await services.engine.createSession("demo");
     await services.engine.generatePlan(session.id, "Refactor imports");
-    await services.engine.resolveApproval(session.id, true);
+    await services.engine.resolveApproval(
+      session.id,
+      true,
+      services.engine.store.currentPlanSeq(session.id),
+    );
     const runId = services.store.createAgentRun({
       sessionId: session.id,
       role: "coder",
@@ -323,7 +335,7 @@ export function entry(): number {
     await app.inject({
       method: "POST",
       url: `/v1/sessions/${sessionId}/approval`,
-      payload: { approved: true },
+      payload: { approved: true, planSeq: app.services.store.currentPlanSeq(sessionId) },
     });
     const result = await app.inject({
       method: "POST",
