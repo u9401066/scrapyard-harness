@@ -55,6 +55,9 @@ import {
   taskSubmissionSchema,
   terminalResultSchema,
   toolResultSchema,
+  type WorkflowRequest,
+  workflowBoardSchema,
+  workflowRequestSchema,
 } from "@scrapyard/protocol";
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -426,6 +429,13 @@ export class ScrapyardRpcClient {
     this.methods.set(method, handler);
   }
 
+  async workflow(input: WorkflowRequest) {
+    const board = workflowBoardSchema.parse(
+      await this.call("workflow.board", workflowRequestSchema.parse(input)),
+    );
+    if (board.sessionId !== input.sessionId) throw new Error("流程與對話不符");
+    return board;
+  }
   async recipes(input: RecipeRequest) {
     const book = recipeBookSchema.parse(
       await this.call("plugins.recipes", recipeRequestSchema.parse(input)),

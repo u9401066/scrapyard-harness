@@ -6,6 +6,8 @@ import {
   recipeBookSchema,
   recipeRequestSchema,
   type WorkspaceIntegrations,
+  workflowBoardSchema,
+  workflowRequestSchema,
   workspaceIntegrationsSchema,
 } from "@scrapyard/protocol";
 import type { FastifyInstance } from "fastify";
@@ -24,6 +26,7 @@ import {
   visibleServer,
 } from "./integration-guard.js";
 import { recipes } from "./recipes.js";
+import { workflow } from "./workflow.js";
 
 const route = "/v1/workspace/integrations";
 export function registerIntegrationRoutes(
@@ -33,6 +36,14 @@ export function registerIntegrationRoutes(
 ) {
   const app = instance.withTypeProvider<ZodTypeProvider>();
   const { store, integrations, mcpHub, skills } = services;
+  app.post(
+    "/v1/workspace/workflow",
+    { schema: { body: workflowRequestSchema, response: { 200: workflowBoardSchema } } },
+    async (req, reply) => {
+      reply.header("cache-control", "private, no-store");
+      return workflow(services, req.body, "WEB");
+    },
+  );
   app.post(
     "/v1/workspace/recipes",
     { schema: { body: recipeRequestSchema, response: { 200: recipeBookSchema } } },

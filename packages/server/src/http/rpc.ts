@@ -25,6 +25,7 @@ import {
   sideChatKeySchema,
   sideChatRequestSchema,
   steeringRequestSchema,
+  workflowRequestSchema,
 } from "@scrapyard/protocol";
 import type { WebSocket } from "ws";
 import type { ExternalCapabilityProvider } from "../plugins/core-plugins.js";
@@ -36,6 +37,7 @@ import { SideChats } from "./side-chat.js";
 import { taskCenter } from "./task-center.js";
 import { projectUiNotification } from "./ui-projection.js";
 import type { WebAccess } from "./web-access.js";
+import { workflow } from "./workflow.js";
 import { checkpointDocuments, review } from "./workspace.js";
 import { affectsConversationCatalog, pendingApprovalCounts } from "./workspace-updates.js";
 
@@ -274,6 +276,8 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       return { approved: true };
     }
     if (method === "workspace.tasks") return taskCenter(this.services);
+    if (method === "workflow.board")
+      return workflow(this.services, workflowRequestSchema.parse(params), "VSCODE");
     if (method === "plugins.recipes")
       return recipes(this.services, recipeRequestSchema.parse(params), "VSCODE");
     if (method === "plugins.inspect")

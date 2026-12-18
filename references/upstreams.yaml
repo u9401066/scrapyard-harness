@@ -184,6 +184,7 @@ references:
     extraction_scope: [能力圖、節點契約、條件與前置依賴的設計，獨立實作]
     current_adaptation:
       - packages/server/src/workflow/plan.ts
+      - packages/server/src/http/workflow.ts
       - packages/server/src/store/event-store.ts
     contract:
       input: 專案計畫、任務、前置任務識別碼及驗收要求
@@ -191,6 +192,10 @@ references:
       roles: 規劃模型、使用者、伺服器排程器
       permissions: 拒絕循環、懸空與重複相依，僅於原有核准與隔離範圍內執行
     capabilities:
+      pathway.resolver:
+        upstream: 依輸入與可用技能尋找替代實作
+        retained: 依 Coder 角色與對話限制列出搜尋替代方案和工具缺口，不連線探測
+        tests: [workflow.doctor]
       pathway.dependencies:
         upstream: 節點與有向邊描述流程
         retained: 一般計畫保留前置關係，重編號、分支與重啟後仍等待完成

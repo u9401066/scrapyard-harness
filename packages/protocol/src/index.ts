@@ -18,8 +18,9 @@ export * from "./tools/lsp-verify.js";
 export * from "./tools/mutate.js";
 export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
+export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.36.0" as const;
+export const HARNESS_VERSION = "0.37.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -838,6 +839,7 @@ export const rpcMethodSchema = z.enum([
   "workspace.tasks",
   "plugins.inspect",
   "plugins.recipes",
+  "workflow.board",
   "session.sideChat.get",
   "session.sideChat.ask",
   "web.pair.approve",

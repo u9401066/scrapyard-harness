@@ -73,3 +73,31 @@ it("[workflow.constraints] rejects cycles, foreign dependencies and ambiguous id
   }
   expect(planSpecSchema.safeParse({ ...p, tasks: [a, a] }).success).toBe(false);
 });
+
+const send = async (payload: object) =>
+  app.inject({ method: "POST", url: "/v1/workspace/workflow", payload });
+it("[workflow.doctor] resolves alternate capabilities and graph readiness without starting an MCP process", async () => {
+  const { engine, mcpHub, integrations } = app.services;
+  const { id: sessionId } = await engine.createSession("demo");
+  const input = { sessionId, action: "read" };
+  const inspect = vi.spyOn(mcpHub, "catalog");
+  await engine.submitPlan(sessionId, graph());
+  const r = await send(input);
+  expect(r.statusCode).toBe(200);
+  const report = r.json();
+  expect(report.nodes.map((n: { title: string }) => n.title)).toEqual(["prepare", "verify"]);
+  expect(report.nodes[1]).toMatchObject({ depth: 1, waiting: [report.nodes[0].id] });
+  expect(report.capabilities[0]).toMatchObject({
+    provider: "code_search.search",
+    state: "available",
+  });
+  integrations.set(sessionId, "plugin", "scrapyard-code-search", false);
+  const disabled = await send(input);
+  expect(disabled.json().capabilities[0]).toMatchObject({ state: "fallback" });
+  expect(disabled.body).not.toContain(f.repoPath);
+  expect(inspect).not.toHaveBeenCalled();
+  expect((await send({ ...input, source: "SYSTEM" })).statusCode).toBe(400);
+  expect((await send({ ...input, sessionId: (await engine.createSession()).id })).statusCode).toBe(
+    409,
+  );
+});
