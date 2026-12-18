@@ -102,3 +102,11 @@ Command Palette, choose **Scrapyard: Run Harness² (ACT)**. Pick one comparison
 Only a verified composition can update the session worktree. The **診斷紀錄**
 panel shows `HARNESS2_TRIAL` and `HARNESS2_ADOPTED`. Use the ordinary
 **Scrapyard: Run ACT** command for the server's default profile.
+
+## Workflow
+
+In a project conversation, run **Scrapyard: Workflow** from the Command
+Palette or the chat toolbar. Pick an upcoming step and a recipient. The
+server saves the note until that step is claimed. Choose the graph option
+to edit or withdraw notes and inspect delivery history on the Web.
+Switching conversations cancels an unsent operation.

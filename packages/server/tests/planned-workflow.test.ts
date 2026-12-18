@@ -224,3 +224,99 @@ it("[workflow.planner] binds model guidance to remapped IDs, with no inheritance
     ).statusCode,
   ).toBe(409);
 });
+
+it("[workflow.peer] accepts only direct peer handoffs from a verified winner and delivers them on the next task", async () => {
+  const { engine, store, multiAgent } = app.services;
+  const { id: sessionId } = await engine.createSession("demo");
+  const p = graph(),
+    child = p.tasks[0]!.id,
+    source = p.tasks[1]!.id;
+  await engine.submitPlan(sessionId, p);
+  await engine.resolveApproval(sessionId, true);
+  const base = model.step.bind(model);
+  const spy = vi.spyOn(model, "step").mockImplementation(async (agent, turn, tools) => {
+    const result = await base(agent, turn, tools);
+    if (agent.role === "coder" && result.step.type === "final") {
+      if (turn.objective === "prepare") {
+        result.step.artifact = {
+          ...result.step.artifact,
+          handoffs: [
+            { taskId: child, audience: "coder", text: "peer-marker" },
+            { taskId: randomUUID(), audience: "coder", text: "foreign-marker" },
+          ],
+        };
+      } else {
+        const patch =
+          "diff --git a/hello.txt b/hello.txt\n--- a/hello.txt\n+++ b/hello.txt\n@@ -1,2 +1,3 @@\n hello\n scrapyard\n+verified\n";
+        result.step.artifact = {
+          patch,
+          handoffs: [{ taskId: source, audience: "admin", text: "hidden-marker" }],
+        };
+        result.step.content = patch;
+      }
+    }
+    return result;
+  });
+  const run = await multiAgent.executeReadyTasks(sessionId, { profile: "fast" });
+  expect(run.completedTaskIds).toEqual([source, child]);
+  const both = spy.mock.calls.filter(([a]) => a.role === "coder");
+  const [first, second] = both;
+  expect(first![1].artifacts.downstream).toEqual([{ taskId: child, title: "verify" }]);
+  expect(createToonCodec().handoff(first![0], first![1]).task).toContain(child);
+  expect(second![1].artifacts.downstream).toBeUndefined();
+  for (const [agent, turn] of spy.mock.calls) {
+    if (agent.role === "coder" && turn.objective === "verify")
+      expect(turn.artifacts.plannedGuidance).toEqual([
+        expect.objectContaining({ text: "peer-marker", author: "coder" }),
+      ]);
+    else expect(turn.artifacts.plannedGuidance).toBeUndefined();
+  }
+  const report = (await send({ action: "read", sessionId })).json();
+  expect(report.notes).toMatchObject([
+    { taskId: child, sourceTask: source, author: "coder", receipts: [{ role: "coder" }] },
+  ]);
+  expect(
+    store
+      .listEvents(sessionId)
+      .filter((e) => e.eventType === "WORKFLOW_HANDOFF_REJECTED")
+      .map((e) => e.payload),
+  ).toEqual([
+    { taskId: source, reason: "not-dependent" },
+    { taskId: child, reason: "invalid" },
+  ]);
+});
+
+it("[workflow.winner] discards losing parallel coders' notes even when both candidates pass verification", async () => {
+  const { engine, store, multiAgent } = app.services;
+  const { id } = await engine.createSession("demo");
+  const plan = graph();
+  await engine.submitPlan(id, plan);
+  await engine.resolveApproval(id, true);
+  const base = model.step.bind(model);
+  const submitted = new Set<string>();
+  vi.spyOn(model, "step").mockImplementation(async (agent, turn, tools) => {
+    const result = await base(agent, turn, tools);
+    if (agent.role === "coder" && result.step.type === "final") {
+      if (turn.objective === "prepare") {
+        submitted.add(turn.agentRunId);
+        result.step.artifact = {
+          ...result.step.artifact,
+          handoffs: [{ taskId: plan.tasks[0]!.id, audience: "verifier", text: turn.agentRunId }],
+        };
+      } else {
+        const patch =
+          "diff --git a/hello.txt b/hello.txt\n--- a/hello.txt\n+++ b/hello.txt\n@@ -1,2 +1,3 @@\n hello\n scrapyard\n+verified\n";
+        result.step.artifact = { patch };
+        result.step.content = patch;
+      }
+    }
+    return result;
+  });
+  const run = await multiAgent.executeReadyTasks(id, { profile: "thorough" });
+  expect(run.completedTaskIds).toHaveLength(2);
+  expect(submitted.size).toBeGreaterThan(1);
+  const source = store.listTasks(id).find((t) => t.id === plan.tasks[1]!.id)!;
+  const winner = source.artifact!.winner as { agentRunId: string };
+  expect(submitted.has(winner.agentRunId)).toBe(true);
+  expect(store.workflowInbox(id).notes.map((n) => n.text)).toEqual([winner.agentRunId]);
+});

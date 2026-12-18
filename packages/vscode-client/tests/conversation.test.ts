@@ -508,3 +508,63 @@ it("[recipes.ide] reads a Web preset over the real socket and applies only after
     await f.cleanup();
   }
 });
+
+it("[workflow.ide] adds a future role note from the IDE over WebSocket and aborts when the attached session changes", async () => {
+  const f = await fixtureWorkspace(),
+    app = createApp(f.settings, new FakePlanningModel());
+  const subscriptions: { dispose(): void }[] = [];
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { engine } = app.services;
+    const { id: sessionId } = await engine.createSession("demo");
+    const other = await engine.createSession("demo");
+    const taskId = randomUUID();
+    await engine.submitPlan(sessionId, {
+      objective: "Edit",
+      summary: "Verify greeting",
+      tasks: [{ id: taskId, title: "Check", verification: "Tests" }],
+    });
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update: vi.fn() },
+    } as unknown as ExtensionContext);
+    const attach = host.commands.get("scrapyard.attachSession")!;
+    await attach(sessionId);
+    const pick = host.commands.get("scrapyard.workflow")!;
+    const select = () =>
+      host.quickPick
+        .mockImplementationOnce((items: unknown[]) => items[0])
+        .mockImplementationOnce((items: { audience: string }[]) =>
+          items.find((it) => it.audience === "verifier"),
+        );
+    select();
+    host.input.mockResolvedValueOnce("  驗證圖表  ");
+    await pick();
+    const read = async () =>
+      (
+        await app.inject({
+          method: "POST",
+          url: "/v1/workspace/workflow",
+          payload: { sessionId, action: "read" },
+        })
+      ).json().notes;
+    expect(await read()).toMatchObject([
+      { taskId, author: "VSCODE", text: "驗證圖表", audience: "verifier" },
+    ]);
+    select();
+    host.input.mockImplementationOnce(async () => {
+      await attach(other.id);
+      return "stale";
+    });
+    await pick();
+    expect(await read()).toHaveLength(1);
+    expect(app.services.store.workflowInbox(other.id).notes).toHaveLength(0);
+  } finally {
+    for (const s of subscriptions) s?.dispose();
+    deactivate();
+    await app.close();
+    await f.cleanup();
+  }
+});

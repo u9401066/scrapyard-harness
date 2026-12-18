@@ -14,3 +14,9 @@
 - 指引是任務資料。加入指引不會核准計畫、啟用工具或改變隔離政策。請勿在備註或指引貼入金鑰，撤回後原始事件仍會保留。
 - 能力檢查顯示設定允許的工具上限。它不會為了探測而連線或啟動新的 MCP 服務。
 - 使用 `POST /v1/workspace/workflow` 或 WebSocket 的 `workflow.board` 讀寫同一份紀錄。詳見 [共用契約](../packages/protocol/src/workflow.ts) 和 [離線測試](../packages/server/tests/planned-workflow.test.ts)。
+
+## 同級交接與 VS Code
+
+- Coder 可在最終回覆的 `artifact.handoffs` 附上最多四筆 `{taskId, audience, text}`。目標限定伺服器提供的直接下游，收件角色限 coder、explorer 或 verifier。同級交接可用於提醒另一位 Coder 新增的介面約束，或讓下一步 Verifier 複查邊界值。
+- 只有驗收且採用的方案會提交指引。與上游標記完成在同一筆交易，後續領取任務時就能看到。落選、未通過或 Harness² 隔離試驗的結果都不會排入。違反格式、越界或額度不足時記錄 `WORKFLOW_HANDOFF_REJECTED`，不把原文複製到拒絕事件。
+- VS Code 從指令選擇區使用 **Scrapyard: Workflow**，選擇未派工節點和收件角色後送出。在同一指令可開啟對應的 Web 流程圖，核對、編輯或撤回已排入的內容。

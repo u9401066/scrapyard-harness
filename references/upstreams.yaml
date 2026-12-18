@@ -192,6 +192,14 @@ references:
       roles: 規劃模型、使用者、伺服器排程器
       permissions: 拒絕循環、懸空與重複相依，僅於原有核准與隔離範圍內執行
     capabilities:
+      pathway.handoff:
+        upstream: 依上下游關係傳遞節點資料
+        retained: 只接受通過驗收的勝出 Coder 給直接下游的指引，無效目標只記錄拒絕原因
+        tests: [workflow.peer, workflow.winner]
+      pathway.ide:
+        upstream: 在編輯器內管理工作流程和節點
+        retained: VS Code 以 WebSocket 查看現有路線，依角色新增指引，切換對話中止未送出操作
+        tests: [workflow.ide]
       pathway.chart:
         upstream: 依節點顯示工作流路線與狀態
         retained: 手機與桌面共用同一份計畫，顯示相依、驗收與收件紀錄，派工前可維護指引

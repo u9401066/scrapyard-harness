@@ -3,8 +3,14 @@ import { randomUUID } from "node:crypto";
 import { access, realpath } from "node:fs/promises";
 import path from "node:path";
 import { type RpcSocket, ScrapyardRpcClient } from "@scrapyard/client";
-import { chatLabels, compareRecipe, workflowState } from "@scrapyard/client/presentation";
 import {
+  audiences,
+  chatLabels,
+  compareRecipe,
+  workflowState,
+} from "@scrapyard/client/presentation";
+import {
+  type Audience,
   type ConversationListItem,
   checkpointDocumentsSchema,
   conversationCatalogChanged,
@@ -531,7 +537,10 @@ export function activate(context: vscode.ExtensionContext): void {
     void vscode.window.showInformationMessage("瀏覽器已核准，對話將自動開啟。");
   }
 
-  async function openWorkspace(id: string, builder = false) {
+  async function openWorkspace(
+    id: string,
+    builder: "recipes" | "workflow" | undefined = undefined,
+  ) {
     const config = vscode.workspace.getConfiguration("scrapyard");
     const target = new URL(
       "/workspaces",
@@ -539,12 +548,93 @@ export function activate(context: vscode.ExtensionContext): void {
     );
     if (!["https:", "http:"].includes(target.protocol)) throw new Error("Expected a web URL");
     target.searchParams.set("session", id);
-    if (builder) {
+    if (builder === "workflow") target.searchParams.set("view", "workflow");
+    if (builder === "recipes") {
       target.searchParams.set("view", "settings");
       target.searchParams.set("section", "recipes");
     }
     await vscode.env.openExternal(vscode.Uri.parse(target.toString()));
   }
+  async function planGuidance() {
+    const id = sessionId,
+      version = selection;
+    if (!id || !project) {
+      void vscode.window.showInformationMessage("請先選擇已加入專案的對話。");
+      return;
+    }
+    const client = await ensureConnected();
+    const attached = () => version === selection && client === rpc && id === sessionId;
+    if (!attached()) return;
+    const board = await client.workflow({ action: "read", sessionId: id });
+    if (!attached()) return;
+    const choices = board.nodes.map((node, index) => {
+      const active = board.notes.filter((n) => n.taskId === node.id && !n.withdrawn);
+      return {
+        label: String(index + 1).padStart(2, "0") + " · " + node.title,
+        description: workflowState(node.status).label + " · " + active.length + " 筆",
+        detail:
+          node.verification +
+          " · " +
+          (node.status === "PENDING" && !node.attempt ? "預排指引" : "在 Web 檢視交付紀錄"),
+        id: node.id,
+      };
+    });
+    choices.push({
+      label: "在 Web 開啟流程圖",
+      description: "",
+      detail: "檢查前置任務、編輯和撤回指引",
+      id: "",
+    });
+    const picked = await vscode.window.showQuickPick(choices, {
+      title: "工作流程 · " + project,
+      placeHolder: "選擇尚未派工的節點",
+    });
+    if (!picked || !attached()) return;
+    const node = board.nodes.find((n) => n.id === picked.id);
+    if (!node || node.status !== "PENDING" || node.attempt) return openWorkspace(id, "workflow");
+    if (!vscode.workspace.isTrusted) throw new Error("請從可信任的 VS Code 視窗新增指引。");
+    const recipient = await vscode.window.showQuickPick(
+      Object.entries(audiences).map(([key, label]) => ({ label, audience: key as Audience })),
+      { title: node.title, placeHolder: "交付對象" },
+    );
+    if (!recipient || !attached()) return;
+    const text = (
+      await vscode.window.showInputBox({
+        title: node.title + " → " + recipient.label,
+        prompt: "送出後可在流程圖中調整，派工時鎖定。請勿填入機密。",
+        validateInput: (value) =>
+          value.trim() && value.trim().length <= 800 ? undefined : "請輸入 1 至 800 字",
+      })
+    )?.trim();
+    if (!text || !attached() || !vscode.workspace.isTrusted) return;
+    const noteId = randomUUID();
+    try {
+      const result = await client.workflow({
+        action: "add",
+        sessionId: id,
+        planSeq: board.planSeq,
+        taskId: node.id,
+        audience: recipient.audience,
+        id: noteId,
+        text,
+      });
+      if (!attached()) return;
+      if (!result.notes.some((n) => n.id === noteId && n.text === text))
+        throw new Error("Missing acknowledgement");
+      void vscode.window.showInformationMessage("已保存 · " + node.title + " → " + recipient.label);
+    } catch {
+      if (!attached()) return;
+      const action = await vscode.window.showWarningMessage(
+        "無法確認送出結果。請先核對流程圖。",
+        "開啟流程圖",
+        "複製草稿",
+      );
+      if (!attached()) return;
+      if (action === "開啟流程圖") await openWorkspace(id, "workflow");
+      if (action === "複製草稿") await vscode.env.clipboard.writeText(text);
+    }
+  }
+
   async function chooseRecipe() {
     const id = sessionId;
     if (!id || !project) {
@@ -579,7 +669,7 @@ export function activate(context: vscode.ExtensionContext): void {
       placeHolder: "選擇要比較的配方，確認後才會套用",
     });
     if (!picked || !attached()) return;
-    if (!picked.id) return openWorkspace(id, true);
+    if (!picked.id) return openWorkspace(id, "recipes");
     const item = book.items.find((r) => r.id === picked.id);
     if (!item) return;
     const { changes, roles } = compareRecipe(book, item.spec);
@@ -791,6 +881,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       await openWorkspace(sessionId);
     }),
+    vscode.commands.registerCommand("scrapyard.workflow", planGuidance),
     vscode.commands.registerCommand("scrapyard.agentRecipes", chooseRecipe),
     vscode.commands.registerCommand("scrapyard.taskCenter", async () => {
       const client = await ensureConnected();

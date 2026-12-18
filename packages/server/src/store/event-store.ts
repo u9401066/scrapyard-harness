@@ -51,6 +51,7 @@ import {
   type WorkflowMode,
   type WorkflowRequest,
 } from "@scrapyard/protocol";
+import { z } from "zod";
 import { StaleSessionError, StoreError, WorkflowConflictError } from "../errors.js";
 import { plannedInbox, prepareChange } from "./planned-guidance.js";
 import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema.js";
@@ -230,6 +231,16 @@ type EvolutionProposalRow = {
   created_at: number;
   updated_at: number;
 };
+
+const handoffsSchema = z
+  .array(
+    z.strictObject({
+      taskId: z.string().uuid(),
+      audience: z.enum(["coder", "explorer", "verifier"]),
+      text: z.string().trim().min(1).max(800),
+    }),
+  )
+  .max(4);
 
 export class EventStore {
   readonly database: DatabaseSync;
@@ -1064,12 +1075,50 @@ export class EventStore {
     });
   }
 
+  // Persist only the verified winner's bounded advice, in the transaction that
+  // makes its dependents eligible. Never expose a rejected payload in events.
+  private deliverHandoffs(sessionId: string, taskId: string, runId: string, input: unknown) {
+    const reject = (reason: string) =>
+      this.appendEventLocked(sessionId, runId, "WORKFLOW_HANDOFF_REJECTED", { taskId, reason });
+    const parsed = handoffsSchema.safeParse(input);
+    if (!parsed.success) {
+      reject("invalid");
+      return;
+    }
+    const planSeq = this.workflowInbox(sessionId).planSeq;
+    const target = this.database.prepare(
+      "SELECT 1 FROM task_dependencies d JOIN tasks t ON t.id=d.task_id WHERE d.depends_on=? AND t.id=? AND t.session_id=?",
+    );
+    for (const item of parsed.data) {
+      if (!target.get(taskId, item.taskId, sessionId)) {
+        reject("not-dependent");
+        continue;
+      }
+      try {
+        const note = prepareChange(
+          this.database,
+          { action: "add", ...item, sessionId, planSeq, id: randomUUID() },
+          "coder",
+          taskId,
+        );
+        if (note) this.appendEventLocked(sessionId, runId, "WORKFLOW_NOTE", note);
+      } catch (e) {
+        if (!(e instanceof WorkflowConflictError)) throw e;
+        reject("ineligible-or-full");
+      }
+    }
+  }
+
   updateTask(
     taskId: string,
     sessionId: string,
     status: TaskStatus,
     agentRunId: string,
-    options: { artifact?: Record<string, unknown>; error?: string } = {},
+    options: {
+      artifact?: Record<string, unknown>;
+      error?: string;
+      handoffs?: { runId: string; items: unknown };
+    } = {},
   ): EventRecord {
     return this.transaction(() => {
       const current = this.database
@@ -1106,6 +1155,17 @@ export class EventStore {
         );
       if (update.changes !== 1) {
         throw new StoreError("Task lease was lost");
+      }
+      if (status === "DONE" && options.handoffs) {
+        const run = this.getAgentRun(options.handoffs.runId);
+        if (
+          run.sessionId !== sessionId ||
+          run.parentRunId !== agentRunId ||
+          run.role !== "coder" ||
+          run.status !== "completed"
+        )
+          throw new StoreError("Invalid handoff source");
+        this.deliverHandoffs(sessionId, taskId, run.id, options.handoffs.items);
       }
       return this.appendEventLocked(sessionId, agentRunId, "TASK_UPDATED", {
         taskId,

@@ -322,12 +322,14 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   }
   if (
     paths.some((p) =>
-      /planned-workflow|workflow\/|src\/model\/openai\.ts|protocol\/src\/(index|workflow)|event-store|multi-agent|ScrapyardWorkflow|src\/http\/(workflow|rpc|web-access)/.test(
+      /planned-workflow|planned-guidance|workflow\/|src\/model\/openai(?:-agent)?\.ts|protocol\/src\/(index|workflow)|event-store|multi-agent|ScrapyardWorkflow|src\/http\/(workflow|rpc|web-access)/.test(
         p,
       ),
     )
-  )
+  ) {
     tests.add("packages/server/tests/planned-workflow.test.ts");
+    tests.add(conversationTest);
+  }
   if (allPorts) {
     tests.add(ideBrowserTest);
     tests.add(sideChatTest);

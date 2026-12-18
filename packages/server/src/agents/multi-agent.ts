@@ -63,6 +63,7 @@ export type ExplorerSummary = {
 };
 
 export type CandidateResult = {
+  handoffs?: unknown;
   verifiedTree?: string;
   agentRunId: string;
   worktreePath: string;
@@ -358,10 +359,14 @@ export class MultiAgentScheduler {
           if (result.escalated) {
             escalations += 1;
           }
-          completedTaskIds.push(task.id);
+          const { handoffs, ...winner } = result.winner;
           this.store.updateTask(task.id, sessionId, "DONE", orchestratorRunId, {
-            artifact: result,
+            artifact: { ...result, winner },
+            ...(handoffs !== undefined
+              ? { handoffs: { runId: winner.agentRunId, items: handoffs } }
+              : {}),
           });
+          completedTaskIds.push(task.id);
           this.store.finishAgentRun(orchestratorRunId, {
             status: "completed",
             wallTimeMs: Math.round(performance.now() - started),
@@ -773,6 +778,7 @@ export class MultiAgentScheduler {
             attempts,
             repairRounds,
             winner: {
+              handoffs: generated.result.artifact?.handoffs,
               agentRunId: runId,
               worktreePath: session.worktreePath,
               patch,
@@ -1296,7 +1302,9 @@ export class MultiAgentScheduler {
       return {
         agentRunId: runId,
         worktreePath,
-        ...(trial ? { verifiedTree: checkpoint.treeSha } : {}),
+        ...(trial
+          ? { verifiedTree: checkpoint.treeSha }
+          : { handoffs: generated.result.artifact?.handoffs }),
         patch,
         diff: diffResult.stdout,
         hooks,
@@ -1556,6 +1564,15 @@ export class MultiAgentScheduler {
         }),
     });
 
+    const downstream =
+      definition.role === "coder" && !trial
+        ? this.store
+            .listTasks(session.id)
+            .filter(
+              (n) => n.dependencies?.includes(task.id) && n.status === "PENDING" && !n.attempt,
+            )
+            .map(({ id, title }) => ({ taskId: id, title }))
+        : [];
     const plannedGuidance = this.store
       .workflowInbox(session.id)
       .notes.filter(
@@ -1747,6 +1764,13 @@ export class MultiAgentScheduler {
         systemPrompt: definition.systemPrompt,
         artifacts: {
           ...artifacts,
+          ...(downstream.length
+            ? {
+                downstream,
+                handoffPolicy:
+                  'Optional final JSON {"type":"final","content":"summary","artifact":{"handoffs":[{"taskId":"downstream id","audience":"coder","text":"advice"}]}}. Preserve any required patch. Only direct downstream IDs, up to 4 notes of 800 characters for coder, explorer or verifier. No secrets, approvals or commands.',
+              }
+            : {}),
           ...(plannedGuidance.length
             ? {
                 plannedGuidance,
