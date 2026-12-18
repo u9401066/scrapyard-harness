@@ -69,12 +69,17 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
               properties: {
                 ...PLAN_SPEC_JSON_SCHEMA.properties.tasks.items.properties,
                 guidance: {
-                  type: "object",
-                  additionalProperties: false,
-                  required: ["audience", "text"],
-                  properties: {
-                    audience: { enum: ["all", "explorer", "coder", "verifier"] },
-                    text: { type: "string", minLength: 1, maxLength: 800 },
+                  type: "array",
+                  minItems: 1,
+                  maxItems: 4,
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["audience", "text"],
+                    properties: {
+                      audience: { enum: ["all", "explorer", "coder", "verifier"] },
+                      text: { type: "string", minLength: 1, maxLength: 800 },
+                    },
                   },
                 },
               },
@@ -84,7 +89,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
       },
       responseRequirements: [
         "Return JSON only",
-        "Optionally attach one task-specific guidance for a future role. Include only concise, actionable constraints. No secrets, approvals or tool requests.",
+        "Optionally attach a guidance array of up to four task-local notes addressed to future roles. Include only concise, actionable constraints. No secrets, approvals or tool requests.",
         "Every task must include a deterministic verification step",
         "For dependent work list prerequisite task IDs in dependencies. Use a directed acyclic graph. Array order is not a dependency.",
         "Do not include commands that require network or credentials",

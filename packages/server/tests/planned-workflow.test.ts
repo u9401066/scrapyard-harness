@@ -4,6 +4,7 @@ import { planSpecSchema } from "@scrapyard/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApp } from "../src/http/app.js";
 import { OpenAICompatiblePlanningModel } from "../src/model/openai.js";
+import { ContinuousRunner } from "../src/persistence/continuous-runner.js";
 import { FakeAgentModel, FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
 function graph() {
@@ -192,7 +193,12 @@ it("[workflow.delivery] sends the durable audience-specific brief via TOON only 
 it("[workflow.planner] binds model guidance to remapped IDs, with no inheritance on fork or replacement", async () => {
   await app.close();
   const input = graph();
-  Object.assign(input.tasks[0]!, { guidance: { audience: "verifier", text: "Check coverage" } });
+  Object.assign(input.tasks[0]!, {
+    guidance: [
+      { audience: "verifier", text: "Check coverage" },
+      { audience: "coder", text: "Handle boundary" },
+    ],
+  });
   const planner = new OpenAICompatiblePlanningModel("http://fixture.invalid", "stub", "", 1);
   vi.stubGlobal("fetch", async () =>
     Response.json({ choices: [{ message: { content: JSON.stringify(input) } }] }),
@@ -206,6 +212,12 @@ it("[workflow.planner] binds model guidance to remapped IDs, with no inheritance
     author: "orchestrator",
     taskId: plan.tasks[0]!.id,
     audience: "verifier",
+  });
+  expect(notes).toHaveLength(2);
+  expect(notes[1]).toMatchObject({
+    author: "orchestrator",
+    taskId: plan.tasks[0]!.id,
+    audience: "coder",
   });
   expect(store.workflowInbox((await engine.forkSession(id)).id).notes).toEqual([]);
   await engine.submitPlan(id, plan);
@@ -319,4 +331,117 @@ it("[workflow.winner] discards losing parallel coders' notes even when both cand
   const winner = source.artifact!.winner as { agentRunId: string };
   expect(submitted.has(winner.agentRunId)).toBe(true);
   expect(store.workflowInbox(id).notes.map((n) => n.text)).toEqual([winner.agentRunId]);
+});
+
+it("[workflow.gate] persists a hold, keeps other branches runnable and does not spin or bypass approval", async () => {
+  const { engine } = app.services;
+  const { id: sessionId } = await engine.createSession("demo");
+  const p = graph();
+  const independent = randomUUID();
+  p.tasks.push({ id: independent, title: "independent", verification: "fixture" });
+  await engine.submitPlan(sessionId, p);
+  const { planSeq } = app.services.store.workflowInbox(sessionId);
+  const taskId = p.tasks[1]!.id;
+  const gate = { action: "gate", sessionId, planSeq, taskId, attempt: 0, held: true, version: 0 };
+  const held = await send(gate);
+  expect(held.statusCode).toBe(200);
+  expect(held.json().mode).toBe("PLAN");
+  const version = app.services.store.workflowInbox(sessionId).gates.get(taskId)!.version;
+  expect((await send(gate)).statusCode).toBe(409);
+  await engine.resolveApproval(sessionId, true);
+  await app.close();
+  app = make();
+  const { store, multiAgent } = app.services;
+  const run = store.getOrchestratorRunId(sessionId);
+  const before = (await send({ action: "read", sessionId }))
+    .json()
+    .nodes.map((n: { id: string }) => n.id);
+  expect(store.claimReadyTask(sessionId, run, 60000)?.id).toBe(independent);
+  store.updateTask(independent, sessionId, "DONE", run);
+  expect(store.claimReadyTask(sessionId, run, 60000)).toBeNull();
+  const spy = vi.spyOn(multiAgent, "executeReadyTasks");
+  const runner = new ContinuousRunner(store, multiAgent, {
+    intervalMs: 5000,
+    onError: (e) => {
+      throw e;
+    },
+  });
+  await runner.tick();
+  expect(spy).not.toHaveBeenCalled();
+  expect(
+    (
+      await send({
+        action: "add",
+        sessionId,
+        taskId,
+        id: randomUUID(),
+        text: "review",
+        audience: "verifier",
+        planSeq,
+      })
+    ).statusCode,
+  ).toBe(200);
+  const release = { ...gate, held: false, version };
+  expect((await send({ ...release, planSeq: planSeq + 1 })).statusCode).toBe(409);
+  expect((await send(release)).statusCode).toBe(200);
+  expect(store.claimReadyTask(sessionId, run, 60000)?.id).toBe(taskId);
+  expect(
+    (await send({ action: "read", sessionId })).json().nodes.map((n: { id: string }) => n.id),
+  ).toEqual(before);
+  const now = store.workflowInbox(sessionId).gates.get(taskId)!.version;
+  expect((await send({ ...gate, version: now, attempt: 1 })).statusCode).toBe(409);
+  await runner.stop();
+});
+
+it("[workflow.recovery] preserves the failure, scopes extra guidance to exactly one retry and locks earlier notes", async () => {
+  const { engine, store, multiAgent } = app.services;
+  const { id: sessionId } = await engine.createSession("demo");
+  const p = graph();
+  p.tasks.shift();
+  const taskId = p.tasks[0]!.id;
+  await engine.submitPlan(sessionId, p);
+  const { planSeq } = store.workflowInbox(sessionId);
+  const initial = {
+    action: "add",
+    sessionId,
+    planSeq,
+    taskId,
+    id: randomUUID(),
+    audience: "coder",
+    text: "original",
+  };
+  const original = (await send(initial)).json().notes[0];
+  const extra = { ...initial, id: randomUUID(), retryFor: 2, text: "try-second-only" };
+  expect((await send(extra)).statusCode).toBe(409);
+  await engine.resolveApproval(sessionId, true);
+  const base = model.step.bind(model);
+  let failing = true;
+  const calls: unknown[] = [];
+  vi.spyOn(model, "step").mockImplementation(async (a, t, tools) => {
+    if (a.role === "coder") {
+      calls.push(t.artifacts.plannedGuidance);
+      if (failing) throw Error("synthetic stop");
+    }
+    return base(a, t, tools);
+  });
+  const execute = () => multiAgent.executeReadyTasks(sessionId, { profile: "fast" });
+  expect((await execute()).blockedTaskIds).toEqual([taskId]);
+  const immutable = store
+    .listEvents(sessionId)
+    .find((e) => e.eventType === "TASK_UPDATED" && e.payload.status === "BLOCKED");
+  expect(immutable).toBeDefined();
+  expect((await send({ ...initial, action: "edit", version: original.version })).statusCode).toBe(
+    409,
+  );
+  expect((await send(extra)).statusCode).toBe(200);
+  expect(store.listTasks(sessionId)[0]!.status).toBe("BLOCKED");
+  await multiAgent.retryTasks(sessionId, { taskId, execute: false });
+  expect((await execute()).blockedTaskIds).toEqual([taskId]);
+  expect(calls.at(-1)).toMatchObject([{ text: "original" }, { text: "try-second-only" }]);
+  failing = false;
+  await multiAgent.retryTasks(sessionId, { taskId, execute: false });
+  expect((await execute()).completedTaskIds).toEqual([taskId]);
+  expect(calls.at(-1)).toMatchObject([{ text: "original" }]);
+  expect(store.listEvents(sessionId)).toContainEqual(immutable);
+  expect(store.workflowInbox(sessionId).notes[1]!.receipts).toEqual([]);
 });

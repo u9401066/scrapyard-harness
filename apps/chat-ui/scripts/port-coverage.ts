@@ -16,6 +16,7 @@ export const clientFlows = [
 	"branches.regenerate",
 	"workflow.chart",
 	"workflow.lock",
+	"workflow.review",
 	"recipes.web",
 	"recipes.stale",
 	"assembly.graph",

@@ -22,7 +22,12 @@ export function remapGeneration(input: unknown) {
           z
             .object({
               id: key.optional(),
-              guidance: plannerGuidanceSchema.optional(),
+              guidance: z
+                .union([
+                  z.array(plannerGuidanceSchema).min(1).max(4),
+                  plannerGuidanceSchema.transform((n) => [n]),
+                ])
+                .optional(),
               title: z.string(),
               verification: z.string(),
               dependencies: z.array(key).max(99).optional(),
@@ -35,7 +40,7 @@ export function remapGeneration(input: unknown) {
   const guidance: PlannerGuidance[] = [];
   const tasks = candidate.tasks.map(({ guidance: brief, ...task }) => {
     const id = randomUUID();
-    if (brief) guidance.push({ ...brief, taskId: id });
+    for (const note of brief ?? []) guidance.push({ ...note, taskId: id });
     return { ...task, id };
   });
   const ids = new Map<string, string>();

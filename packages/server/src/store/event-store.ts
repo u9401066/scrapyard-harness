@@ -1034,8 +1034,37 @@ export class EventStore {
   workflowInbox(sessionId: string) {
     return plannedInbox(this.database, sessionId);
   }
+  setWorkflowGate(
+    input: Extract<WorkflowRequest, { action: "gate" }>,
+    sourceClient: "WEB" | "VSCODE",
+  ) {
+    this.transaction(() => {
+      const { sessionId, taskId, planSeq, held, version } = input;
+      const view = this.workflowInbox(sessionId);
+      const current = view.gates.get(taskId);
+      const eligible = this.database
+        .prepare(
+          "SELECT 1 FROM tasks t JOIN sessions s ON s.id=t.session_id WHERE t.session_id=? AND t.id=? AND t.status='PENDING' AND t.attempt=? AND s.status IN ('RUNNING','WAITING_APPROVAL')",
+        )
+        .get(sessionId, taskId, input.attempt);
+      if (
+        !eligible ||
+        view.planSeq !== planSeq ||
+        (current?.version ?? 0) !== version ||
+        (current?.held ?? false) === held
+      )
+        throw new WorkflowConflictError("派工狀態已改變，請重新整理。");
+      this.appendEventLocked(
+        sessionId,
+        this.getOrchestratorRunId(sessionId),
+        "WORKFLOW_GATE",
+        { taskId, held },
+        { sourceClient },
+      );
+    });
+  }
   changeGuidance(
-    input: Exclude<WorkflowRequest, { action: "read" }>,
+    input: Exclude<WorkflowRequest, { action: "read" | "gate" }>,
     sourceClient: "WEB" | "VSCODE",
   ) {
     this.transaction(() => {
@@ -1325,26 +1354,32 @@ export class EventStore {
     return this.agentRunFromRow(row);
   }
 
+  nextReadyTaskId(sessionId: string): string | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT t.id FROM tasks t
+       WHERE t.session_id=? AND t.status='PENDING'
+         AND NOT EXISTS (
+           SELECT 1 FROM task_dependencies td JOIN tasks dependency ON dependency.id=td.depends_on
+           WHERE td.task_id=t.id AND dependency.status!='DONE'
+         )
+         AND COALESCE((
+            SELECT json_extract(e.payload_json,'$.held') FROM events e
+            WHERE e.session_id=t.session_id AND e.event_type='WORKFLOW_GATE'
+              AND e.seq>COALESCE((SELECT MAX(seq) FROM events WHERE session_id=t.session_id AND event_type='PLAN_CREATED'),0)
+              AND json_extract(e.payload_json,'$.taskId')=t.id
+            ORDER BY seq DESC LIMIT 1
+         ),0)=0
+       ORDER BY t.updated_at,t.id LIMIT 1`,
+      )
+      .get(sessionId);
+    return row ? String(row.id) : undefined;
+  }
+
   claimReadyTask(sessionId: string, runId: string, leaseDurationMs: number): TaskRecord | null {
     return this.transaction(() => {
-      const row = this.database
-        .prepare(
-          `SELECT t.id FROM tasks t
-           WHERE t.session_id = ?
-             AND t.status = 'PENDING'
-             AND NOT EXISTS (
-               SELECT 1
-               FROM task_dependencies td
-               JOIN tasks dependency ON dependency.id = td.depends_on
-               WHERE td.task_id = t.id AND dependency.status != 'DONE'
-             )
-           ORDER BY t.updated_at, t.id
-           LIMIT 1`,
-        )
-        .get(sessionId) as { id: string } | undefined;
-      if (!row) {
-        return null;
-      }
+      const id = this.nextReadyTaskId(sessionId);
+      if (!id) return null;
       this.database
         .prepare(
           `UPDATE tasks
@@ -1352,15 +1387,15 @@ export class EventStore {
              lease_expires_at = ?, error = NULL, updated_at = ?
            WHERE id = ?`,
         )
-        .run(runId, Date.now() + leaseDurationMs, Date.now(), row.id);
+        .run(runId, Date.now() + leaseDurationMs, Date.now(), id);
       const event = this.appendEventLocked(sessionId, runId, "TASK_CLAIMED", {
-        taskId: row.id,
+        taskId: id,
         leaseDurationMs,
       });
       this.database
         .prepare("UPDATE tasks SET updated_at = ? WHERE id = ?")
-        .run(event.createdAt, row.id);
-      return this.listTasks(sessionId).find((task) => task.id === row.id) ?? null;
+        .run(event.createdAt, id);
+      return this.listTasks(sessionId).find((task) => task.id === id) ?? null;
     });
   }
 

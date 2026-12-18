@@ -176,6 +176,34 @@ runtime_dependencies:
         acceptance: 同模型同任務比較原始與壓縮資料的有效值、完成率和實測輸入 token
 
 references:
+  - name: Claw Code task registry and recovery
+    repository: https://github.com/ultraworkers/claw-code
+    revision: 94571bfb6d5570bdbaf48e1ae8a802cde7fad9a5
+    license: MIT
+    source_policy: reference-only
+    extraction_scope: [rust/crates/runtime/src/task_registry.rs, rust/crates/runtime/src/recovery_recipes.rs]
+    current_adaptation:
+      - packages/server/src/store/planned-guidance.ts
+      - packages/server/src/persistence/continuous-runner.ts
+      - apps/chat-ui/src/lib/components/ScrapyardWorkflow.svelte
+    contract:
+      input: 對話、計畫版本、節點、派工次數、人工暫緩或給下次的指引
+      output: 可派工集合、每次嘗試的交付紀錄和持久化的等待狀態
+      roles: 已授權使用者與排程器，只有使用者可解除人工暫緩
+      permissions: 拒絕過期版本及已派工修改，補充資料不核准計畫、不重跑任務
+    capabilities:
+      recovery.lifecycle:
+        upstream: 追蹤任務狀態和生命週期
+        retained: 自建持久化節點暫緩與相依路線，手動和背景派工共用判斷，重啟及其他分支不會解除暫緩
+        tests: [workflow.gate, workflow.review]
+      recovery.attempt:
+        upstream: 區分恢復嘗試並留下證據
+        retained: 可明確指向下一次重試，保留原本錯誤與收件紀錄，過期指引不再傳入
+        tests: [workflow.recovery, workflow.review]
+    gaps:
+      recovery.automatic:
+        difference: 未導入上游按故障類別自動套用的恢復策略，此處保留人工重試
+        acceptance: 逐類定義可重試失敗、實測重試上限和升級條件，核准政策與原始證據保持不變
   - name: Copilot Capability Manager
     repository: https://github.com/u9401066/copilot-capability-manager
     revision: 0e5ca68f11a0593b608f90ba893e8f8158f83b42

@@ -92,7 +92,7 @@ export class ContinuousRunner {
         if (this.inFlightSessions.size >= maxConcurrent) {
           break;
         }
-        if (!this.store.listTasks(session.id).some((task) => task.status === "PENDING")) {
+        if (!this.store.nextReadyTaskId(session.id)) {
           continue;
         }
         const job = this.multiAgent

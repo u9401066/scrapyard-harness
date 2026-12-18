@@ -60,8 +60,9 @@ export function workflow(
   const session = store.getConversation(sessionId);
   if (!projectRoot(session, services.backend.worktreeRoot))
     throw new WorkflowConflictError("請先加入專案。");
-  if (input.action !== "read") store.changeGuidance(input, source);
-  const { planSeq, notes } = store.workflowInbox(sessionId);
+  if (input.action === "gate") store.setWorkflowGate(input, source);
+  else if (input.action !== "read") store.changeGuidance(input, source);
+  const { planSeq, notes, gates } = store.workflowInbox(sessionId);
   const tasks = store.listTasks(sessionId);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   // Resolve layers without recursing into an untrusted graph. Unknown predecessors stay blocked.
@@ -77,6 +78,7 @@ export function workflow(
     }
     if (depths.size === size || depths.size === tasks.length) break;
   }
+  const planOrder = new Map(session.plan?.tasks.map((t, i) => [t.id, i]));
   const nodes = tasks
     .map(({ id, title, artifact, dependencies, status, attempt }) => ({
       id,
@@ -85,10 +87,16 @@ export function workflow(
       dependencies,
       status,
       attempt,
+      gate: gates.get(id) ?? { held: false, version: 0 },
       waiting: dependencies.filter((d) => byId.get(d)?.status !== "DONE"),
       depth: depths.get(id) ?? null,
     }))
-    .sort((a, b) => (a.depth ?? Infinity) - (b.depth ?? Infinity));
+    .sort(
+      (a, b) =>
+        (a.depth ?? Infinity) - (b.depth ?? Infinity) ||
+        (planOrder.get(a.id) ?? Infinity) - (planOrder.get(b.id) ?? Infinity) ||
+        a.id.localeCompare(b.id),
+    );
   return workflowBoardSchema.parse({
     sessionId,
     planSeq,

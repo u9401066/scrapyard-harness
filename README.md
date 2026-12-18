@@ -4,6 +4,14 @@
 
 **Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。**
 
+## [v0.41.0](releases/v0.41.0.md) · 在流程圖上預排指引
+
+Agent 排好路線後，選一個還沒開始的步驟，指定要提醒誰。可以只在圖上留註，或把指引交給該節點的 Coder、Explorer、Verifier。需要等你確認時，按 **暫緩派工**。其他獨立工作仍能繼續。VS Code 的 **Scrapyard: Workflow** 也能加入指引。
+
+下圖中，「實作折扣計算」已暫緩，「準備測試資料」只需等待規則確認。等兩邊完成，最後一步才會開始。[看操作、Agent 交接和重試規則](docs/workflow.md)
+
+[![四步折扣計畫，第二步暫緩並附上給 Coder 的指引](docs/images/workflow.png)](docs/workflow.md)
+
 ## [v0.35.0](releases/v0.35.0.md) · Agent 配方
 
 在 Web 的「工作區設定 → Agent 配方」把常用的外掛、閱讀與編輯偏好存成專案配方。換一個對話，在 Web 選取配方，或在 VS Code 執行 **Scrapyard: Agent Recipes** 比較角色工具，確認後只改目前的對話。[操作步驟、手機畫面與後續規劃](docs/agent-builder.md)

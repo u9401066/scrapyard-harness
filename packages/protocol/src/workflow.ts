@@ -11,6 +11,7 @@ export type PlannerGuidance = z.infer<typeof plannerGuidanceSchema> & { taskId: 
 export type Audience = z.infer<typeof audience>;
 const base = { sessionId: id, planSeq: z.number().int().nonnegative(), taskId: id, id };
 const content = { audience, text: z.string().trim().min(1).max(800) };
+const retryFor = z.number().int().min(2).optional();
 const version = z.number().int().positive();
 export const plannedNoteSchema = z.strictObject({
   id,
@@ -18,6 +19,7 @@ export const plannedNoteSchema = z.strictObject({
   ...content,
   author: z.enum(["WEB", "VSCODE", "orchestrator", "coder"]),
   sourceTask: id.optional(),
+  retryFor,
   version,
   withdrawn: z.boolean(),
   receipts: z.array(
@@ -31,7 +33,16 @@ export const plannedNoteSchema = z.strictObject({
 });
 export type PlannedNote = z.infer<typeof plannedNoteSchema>;
 export const workflowRequestSchema = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("add"), ...base, ...content }),
+  z.strictObject({
+    action: z.literal("gate"),
+    sessionId: id,
+    taskId: id,
+    planSeq: base.planSeq,
+    version: z.number().int().nonnegative(),
+    attempt: z.number().int().nonnegative(),
+    held: z.boolean(),
+  }),
+  z.strictObject({ action: z.literal("add"), ...base, ...content, retryFor }),
   z.strictObject({ action: z.literal("edit"), ...base, ...content, version }),
   z.strictObject({ action: z.literal("withdraw"), ...base, version }),
   z.strictObject({ action: z.literal("read"), sessionId: id }),
@@ -50,6 +61,7 @@ export const workflowBoardSchema = z.strictObject({
       dependencies: z.array(id),
       status: z.enum(["PENDING", "IN_PROGRESS", "DONE", "BLOCKED"]),
       attempt: z.number().int().nonnegative(),
+      gate: z.strictObject({ held: z.boolean(), version: z.number().int().nonnegative() }),
       waiting: z.array(id),
       depth: z.number().int().nonnegative().nullable(),
     }),

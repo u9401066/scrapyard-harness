@@ -16,6 +16,8 @@
 	} from "@scrapyard/client/presentation";
 	import Flow from "~icons/lucide/workflow";
 	import Refresh from "~icons/lucide/refresh-cw";
+	import Pause from "~icons/lucide/pause";
+	import Play from "~icons/lucide/play";
 	import Lock from "~icons/lucide/lock-keyhole";
 	import Send from "~icons/lucide/send";
 	import Note from "~icons/lucide/message-square-text";
@@ -49,11 +51,17 @@
 	let drafts = $state<Record<string, Draft>>({});
 	const node = $derived(board?.nodes.find((n) => n.id === selected));
 	const notes = $derived(board?.notes.filter((n) => n.taskId === selected) ?? []);
-	const pending = $derived(node?.status === "PENDING" && node.attempt === 0);
+	const pending = $derived(
+		node?.status === "PENDING" || (node?.status === "BLOCKED" && node.attempt > 0)
+	);
+	const editable = (note: PlannedNote) =>
+		pending && (note.retryFor ?? 1) === (node?.attempt ?? 0) + 1;
+	const sorted = (ids: string[]) => ids.map(ordinal).sort().join("、");
 	const draft = $derived(drafts[selected]);
 	const levels = $derived([...new Set(board?.nodes.map((n) => n.depth))]);
 	const needsRefresh = $derived(
-		draft?.edit && notes.find((n) => n.id === draft.edit?.id)?.version !== draft.edit.version
+		draft?.edit &&
+			!notes.some((n) => n.id === draft.edit?.id && n.version === draft.edit.version && editable(n))
 	);
 	let generation = 0,
 		queued = false;
@@ -66,7 +74,7 @@
 		message = "";
 		if (focus) {
 			await tick();
-			if (matchMedia("(max-width: 820px)").matches) inspector?.scrollIntoView({ block: "start" });
+			if (matchMedia("(max-width: 1060px)").matches) inspector?.scrollIntoView({ block: "start" });
 		}
 	}
 	async function sync(request: WorkflowRequest) {
@@ -90,7 +98,13 @@
 			}
 			board = result;
 			stale = false;
-			if (write) {
+			if (request.action === "gate") {
+				const gate = result.nodes.find((n) => n.id === request.taskId)?.gate;
+				if (!gate || gate.held !== request.held || gate.version <= request.version) throw Error();
+				message = gate.held
+					? "已暫緩此節點，仍可補充指引。"
+					: "已解除暫緩，將依核准與前置條件派工。";
+			} else if (write) {
 				const saved = result.notes.find((n) => n.id === request.id);
 				if (
 					!saved ||
@@ -104,7 +118,9 @@
 						? "已撤回。"
 						: saved.audience === "board"
 							? "已保存圖上備註。"
-							: "已排入指引，等待指定角色執行。";
+							: saved.retryFor
+								? `已排入第 ${saved.retryFor} 次派工，不會自動重試。`
+								: "已排入指引，等待指定角色執行。";
 			}
 			if (!result.nodes.some((n) => n.id === selected)) {
 				const next =
@@ -142,6 +158,23 @@
 		};
 		editor?.focus();
 	}
+	function gate() {
+		if (!node || !board || stale || saving || node.status !== "PENDING") return;
+		if (
+			node.gate.held &&
+			!window.confirm("解除暫緩後，已核准且前置完成的任務可能立即派工。確定繼續？")
+		)
+			return;
+		void sync({
+			sessionId: sid,
+			action: "gate",
+			taskId: node.id,
+			attempt: node.attempt,
+			planSeq: board.planSeq,
+			held: !node.gate.held,
+			version: node.gate.version,
+		});
+	}
 	function submit() {
 		if (
 			!node ||
@@ -164,7 +197,12 @@
 		void sync(
 			draft.edit
 				? { ...base, ...draft.edit, action: "edit" }
-				: { ...base, id: draft.id, action: "add" }
+				: {
+						...base,
+						id: draft.id,
+						action: "add",
+						...(node.attempt ? { retryFor: node.attempt + 1 } : {}),
+					}
 		);
 	}
 	function withdraw(note: PlannedNote) {
@@ -189,6 +227,45 @@
 	const count = (id: string) =>
 		board?.notes.filter((n) => n.taskId === id && !n.withdrawn).length ?? 0;
 	const current = $derived(board?.nodes.filter((n) => n.status === "DONE").length ?? 0);
+	let network = $state<HTMLElement>();
+	let connectors = $state<{ from: string; to: string; path: string }[]>([]);
+	$effect(() => {
+		const root = network;
+		const nodes = board?.nodes;
+		if (!root || !nodes) return;
+		const cards = Array.from(root.querySelectorAll<HTMLButtonElement>(".node"));
+		const measure = () => {
+			const origin = root.getBoundingClientRect();
+			const bounds = new Map(
+				cards.map((card) => [card.dataset.task, card.getBoundingClientRect()])
+			);
+			const lines = [];
+			for (const target of nodes) {
+				const dest = bounds.get(target.id);
+				if (!dest) continue;
+				for (const dep of target.dependencies) {
+					const src = bounds.get(dep);
+					if (!src) continue;
+					const x = src.left + src.width / 2 - origin.left,
+						y = src.bottom - origin.top + 2;
+					const u = dest.left + dest.width / 2 - origin.left,
+						v = dest.top - origin.top - 3;
+					const half = (v - y) / 2;
+					// Route long edges outside the cards, including multi-row mobile levels.
+					const path =
+						v - y > 52
+							? `M ${x} ${y} v 5 H 2 V ${v - 5} H ${u} V ${v}`
+							: `M ${x} ${y} C ${x} ${y + half * 1.4} ${u} ${v - half * 1.4} ${u} ${v}`;
+					lines.push({ from: dep, to: target.id, path: path + ` m -3 -4 l 3 4 3 -4` });
+				}
+			}
+			connectors = lines;
+		};
+		const resize = new ResizeObserver(measure);
+		resize.observe(root);
+		for (const card of cards) resize.observe(card);
+		return () => resize.disconnect();
+	});
 </script>
 
 <div class="workflow">
@@ -237,35 +314,46 @@
 						<strong>執行路線</strong><small>{current} / {board.nodes.length} 完成</small>
 					</div>
 					<progress value={current} max={board.nodes.length} aria-label="流程進度"></progress>
-					{#each levels as level}
-						<div class="level">
-							{#each board.nodes.filter((n) => n.depth === level) as n (n.id)}
-								<button
-									class="node"
-									aria-pressed={selected === n.id}
-									disabled={saving}
-									onclick={() => select(n.id, true)}
-								>
-									<span class="row"
-										><span class="num">{ordinal(n.id)}</span><span
-											class="sy-state"
-											data-tone={workflowState(n.status).tone}>{workflowState(n.status).label}</span
-										>{#if count(n.id)}<span class="count"><Note />{count(n.id)}</span>{/if}</span
-									>
-									<strong>{n.title}</strong>
-									<small
-										>{n.depth === null
-											? "相依異常"
-											: n.dependencies.length
-												? "前置 " + n.dependencies.map(ordinal).join("、")
-												: "起點"}{n.waiting.length
-											? " · 等待 " + n.waiting.map(ordinal).join("、")
-											: ""}</small
-									>
-								</button>
+					<div class="network" bind:this={network}>
+						<svg class="wires" aria-hidden="true">
+							{#each connectors as c}
+								<path d={c.path} class:highlight={c.from === selected || c.to === selected} />
 							{/each}
-						</div>
-					{/each}
+						</svg>
+						{#each levels as level}
+							<div class="level">
+								{#each board.nodes.filter((n) => n.depth === level) as n (n.id)}
+									<button
+										class="node"
+										data-task={n.id}
+										aria-pressed={selected === n.id}
+										disabled={saving}
+										onclick={() => select(n.id, true)}
+									>
+										<span class="row"
+											><span class="num">{ordinal(n.id)}</span><span
+												class="sy-state"
+												data-tone={n.gate.held ? "attention" : workflowState(n.status).tone}
+												>{n.gate.held ? "已暫緩" : workflowState(n.status).label}</span
+											>{#if count(n.id)}<span class="count"><Note />{count(n.id)}</span>{/if}</span
+										>
+										<strong>{n.title}</strong>
+										<small
+											>{n.depth === null
+												? "相依異常"
+												: n.dependencies.length
+													? "前置 " + sorted(n.dependencies)
+													: "起點"}{n.waiting.length
+												? n.waiting.length === n.dependencies.length
+													? " · 等待中"
+													: " · 等待 " + sorted(n.waiting)
+												: ""}</small
+										>
+									</button>
+								{/each}
+							</div>
+						{/each}
+					</div>
 					<button class="link" onclick={openBoard}>查看執行紀錄與核准 →</button>
 				</section>
 				<section class="inspect" bind:this={inspector} aria-label="節點指引">
@@ -273,10 +361,28 @@
 						<div class="row">
 							<span class="num">節點 {ordinal(node.id)}</span><span
 								class="sy-state"
-								data-tone={workflowState(node.status).tone}>{workflowState(node.status).label}</span
+								data-tone={node.gate.held ? "attention" : workflowState(node.status).tone}
+								>{node.gate.held ? "已暫緩" : workflowState(node.status).label}</span
 							>
 						</div>
 						<h3>{node.title}</h3>
+						{#if node.status === "PENDING"}
+							<div class="gate" class:held={node.gate.held}>
+								<small>{node.gate.held ? "暫緩中，可先補充指引。" : "想在派工前再確認一次？"}</small
+								>
+								<button
+									disabled={stale || saving || (node.gate.held && !!draft.text.trim())}
+									onclick={gate}
+								>
+									{#if node.gate.held}<Play />解除暫緩{:else}<Pause />暫緩派工{/if}
+								</button>
+							</div>
+						{/if}
+						{#if node.attempt && pending}
+							<p class="verify">
+								第 {node.attempt} 次未完成。新指引只供第 {node.attempt + 1} 次使用。儲存不會觸發重試，請到看板操作。
+							</p>
+						{/if}
 						{#if node.verification}<div class="verify">
 								<strong>驗收條件</strong>
 								<p>{node.verification}</p>
@@ -301,17 +407,18 @@
 									{:else}<small
 											>{note.audience === "board"
 												? "圖上備註"
-												: pending
+												: editable(note)
 													? "等待派工"
 													: "尚無收件紀錄"}</small
 										>{/if}
 								</div>
 								{#if !note.withdrawn}<p>{note.text}</p>
+									{#if note.retryFor}<small>僅供第 {note.retryFor} 次派工</small>{/if}
 									{#if note.sourceTask}<small>來自節點 {ordinal(note.sourceTask)}</small>{/if}
 									{#each note.receipts as receipt}<small class="trace"
 											>{receipt.role} · 第 {receipt.attempt} 次 · {receipt.runId.slice(0, 8)}</small
 										>{/each}
-									{#if pending}<div class="line actions">
+									{#if editable(note)}<div class="line actions">
 											{#if note.author === "WEB" || note.author === "VSCODE"}<button
 													class="link"
 													disabled={saving || stale || !!draft.text}
@@ -366,7 +473,9 @@
 											? "儲存修改"
 											: draft.audience === "board"
 												? "新增備註"
-												: "排入指引"}</button
+												: node.attempt
+													? "排入下次重試"
+													: "排入指引"}</button
 									>
 								</div>
 							</div>
@@ -481,6 +590,22 @@
 		color: var(--ink);
 		text-align: left;
 	}
+	.gate {
+		display: flex;
+		gap: 8px 14px;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+	}
+	.gate button {
+		font-size: 13px;
+		padding: 6px 9px;
+	}
+	.held button {
+		color: var(--ink);
+		border-color: var(--ink);
+		background: var(--tint);
+	}
 	.studio {
 		display: grid;
 		grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
@@ -543,32 +668,36 @@
 	}
 	.level {
 		display: grid;
-		gap: 10px;
-		grid-template-columns: repeat(auto-fit, minmax(min(176px, 100%), 1fr));
+		gap: 16px 10px;
+		grid-template-columns: repeat(auto-fit, minmax(min(124px, 100%), 1fr));
 		position: relative;
 	}
 	.level + .level {
 		margin-top: 31px;
 	}
-	.level + .level::before {
-		content: "";
-		position: absolute;
-		height: 28px;
-		top: -30px;
-		left: 50%;
-		width: 1px;
-		background: var(--sy-muted);
+	.network {
+		position: relative;
+		padding-inline: 9px;
 	}
-	.level + .level::after {
-		content: "";
+	.network svg.wires {
 		position: absolute;
-		top: -11px;
-		left: calc(50% - 4px);
-		width: 9px;
-		height: 9px;
-		border-bottom: 1px solid var(--sy-muted);
-		border-right: 1px solid var(--sy-muted);
-		transform: rotate(45deg);
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		pointer-events: none;
+		overflow: visible;
+	}
+	.wires path {
+		stroke: var(--sy-muted);
+		stroke-width: 1.25;
+		stroke-linejoin: round;
+		fill: none;
+		opacity: 0.52;
+	}
+	.wires .highlight {
+		stroke: var(--ink);
+		opacity: 1;
+		stroke-width: 1.8;
 	}
 	.node {
 		display: grid;
@@ -679,9 +808,6 @@
 		.workflow {
 			gap: 12px;
 		}
-		.level {
-			grid-template-columns: 1fr;
-		}
 		.top p {
 			display: none;
 		}
@@ -693,7 +819,20 @@
 			min-height: 38px;
 		}
 		.node {
-			padding: 11px;
+			padding: 10px;
+		}
+		.node .row {
+			gap: 5px;
+		}
+		.node .row,
+		.node small {
+			font-size: 12px;
+		}
+		.count {
+			gap: 3px;
+		}
+		.network {
+			padding-inline: 6px;
 		}
 	}
 </style>

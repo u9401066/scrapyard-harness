@@ -110,3 +110,7 @@ Palette or the chat toolbar. Pick an upcoming step and a recipient. The
 server saves the note until that step is claimed. Choose the graph option
 to edit or withdraw notes and inspect delivery history on the Web.
 Switching conversations cancels an unsent operation.
+
+With Harness 0.41.0 and the 0.17.0 extension, the picker shows held steps.
+Selecting a blocked step adds a note only for the next attempt. Saving a
+note never restarts work. Use the Web graph to hold or release a step.

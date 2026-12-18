@@ -29,6 +29,7 @@ function setup(fail = false, withMessages = false, external = false) {
 				waiting: [],
 				status: "PENDING",
 				attempt: 0,
+				gate: { held: false, version: 0 },
 				depth: 0,
 			},
 			{
@@ -39,6 +40,7 @@ function setup(fail = false, withMessages = false, external = false) {
 				waiting: [a],
 				status: "PENDING",
 				attempt: 0,
+				gate: { held: false, version: 0 },
 				depth: 1,
 			},
 		],
@@ -89,7 +91,15 @@ function setup(fail = false, withMessages = false, external = false) {
 			const cmd = JSON.parse(String(init?.body));
 			if (cmd.action !== "read") {
 				actions.push(cmd);
-				if (flow.nodes.find((n) => n.id === cmd.taskId)?.status !== "PENDING")
+				const node = flow.nodes.find((n) => n.id === cmd.taskId);
+				if (node && cmd.action === "gate") {
+					node.gate = { held: cmd.held, version: actions.length };
+					return Response.json(flow);
+				}
+				if (
+					node?.status !== "PENDING" &&
+					!(node?.status === "BLOCKED" && cmd.retryFor === node.attempt + 1)
+				)
 					return Response.json({}, { status: 409 });
 				const item = flow.notes.find((n) => n.id === cmd.id);
 				const next = {
@@ -97,6 +107,7 @@ function setup(fail = false, withMessages = false, external = false) {
 					taskId: cmd.taskId,
 					version: actions.length,
 					author: "WEB",
+					retryFor: cmd.retryFor,
 					text: cmd.text ?? item?.text,
 					audience: cmd.audience ?? item?.audience,
 					receipts: [],
@@ -583,4 +594,30 @@ it("[workflow.lock] rejects an in-flight edit and retains the unsent note on mob
 	expect(flow.notes).toHaveLength(0);
 	const panel = document.querySelector(".workflow")!;
 	expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+});
+
+it("[workflow.review] draws actual edges, holds dispatch during editing and explicitly queues a retry brief", async () => {
+	await page.viewport(1250, 900);
+	const { actions, flow } = setup();
+	await button("工作流程").click();
+	await button("暫緩派工").click();
+	await expect.element(button("解除暫緩")).toBeVisible();
+	await vi.waitFor(() => expect(document.querySelectorAll(".wires path")).toHaveLength(1));
+	const input = page.getByRole("textbox", { name: "節點說明" });
+	await input.fill("暫緩期間保留");
+	await expect.element(button("解除暫緩")).toBeDisabled();
+	await button("排入指引").click();
+	const accept = vi.spyOn(window, "confirm").mockReturnValue(true);
+	await button("解除暫緩").click();
+	accept.mockRestore();
+	await expect.element(button("暫緩派工")).toBeVisible();
+	expect(actions[2]).toMatchObject({ held: false, version: 1 });
+	Object.assign(flow.nodes[0]!, { status: "BLOCKED", attempt: 1 });
+	await button("重新整理").click();
+	await expect.element(button("排入下次重試")).toBeVisible();
+	expect(page.getByRole("button", { name: "編輯", exact: true }).query()).toBeNull();
+	await input.fill("重試才用");
+	await button("排入下次重試").click();
+	await expect.element(page.getByText("僅供第 2 次派工")).toBeVisible();
+	expect(actions[3]).toMatchObject({ action: "add", retryFor: 2, text: "重試才用" });
 });

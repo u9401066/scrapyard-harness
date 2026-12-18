@@ -571,11 +571,19 @@ export function activate(context: vscode.ExtensionContext): void {
       const active = board.notes.filter((n) => n.taskId === node.id && !n.withdrawn);
       return {
         label: String(index + 1).padStart(2, "0") + " · " + node.title,
-        description: workflowState(node.status).label + " · " + active.length + " 筆",
+        description:
+          (node.gate.held ? "已暫緩" : workflowState(node.status).label) +
+          " · " +
+          active.length +
+          " 筆",
         detail:
           node.verification +
           " · " +
-          (node.status === "PENDING" && !node.attempt ? "預排指引" : "在 Web 檢視交付紀錄"),
+          (node.status === "PENDING" || node.status === "BLOCKED"
+            ? node.attempt
+              ? "只交給第 " + (node.attempt + 1) + " 次派工"
+              : "預排指引"
+            : "在 Web 檢視交付紀錄"),
         id: node.id,
       };
     });
@@ -591,7 +599,8 @@ export function activate(context: vscode.ExtensionContext): void {
     });
     if (!picked || !attached()) return;
     const node = board.nodes.find((n) => n.id === picked.id);
-    if (!node || node.status !== "PENDING" || node.attempt) return openWorkspace(id, "workflow");
+    if (!node || (node.status !== "PENDING" && node.status !== "BLOCKED"))
+      return openWorkspace(id, "workflow");
     if (!vscode.workspace.isTrusted) throw new Error("請從可信任的 VS Code 視窗新增指引。");
     const recipient = await vscode.window.showQuickPick(
       Object.entries(audiences).map(([key, label]) => ({ label, audience: key as Audience })),
@@ -601,7 +610,9 @@ export function activate(context: vscode.ExtensionContext): void {
     const text = (
       await vscode.window.showInputBox({
         title: node.title + " → " + recipient.label,
-        prompt: "送出後可在流程圖中調整，派工時鎖定。請勿填入機密。",
+        prompt: node.attempt
+          ? "只交給第 " + (node.attempt + 1) + " 次派工。送出不會自動重試。"
+          : "送出後可在流程圖中調整，派工時鎖定。請勿填入機密。",
         validateInput: (value) =>
           value.trim() && value.trim().length <= 800 ? undefined : "請輸入 1 至 800 字",
       })
@@ -615,6 +626,7 @@ export function activate(context: vscode.ExtensionContext): void {
         planSeq: board.planSeq,
         taskId: node.id,
         audience: recipient.audience,
+        ...(node.attempt ? { retryFor: node.attempt + 1 } : {}),
         id: noteId,
         text,
       });

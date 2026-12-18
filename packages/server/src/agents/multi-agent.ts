@@ -1578,6 +1578,7 @@ export class MultiAgentScheduler {
       .notes.filter(
         (n) =>
           n.taskId === task.id &&
+          (!n.retryFor || n.retryFor === task.attempt) &&
           !n.withdrawn &&
           (n.audience === "all" || n.audience === definition.role),
       )
