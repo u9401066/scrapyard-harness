@@ -6,7 +6,9 @@
 	import Hooks from "~icons/lucide/workflow";
 	import Agents from "~icons/lucide/bot";
 	import Appearance from "~icons/lucide/monitor";
+	import Flask from "~icons/lucide/flask-conical";
 	const pages = [
+		{ id: "lab", label: "實驗室", icon: Flask },
 		{ id: "plugins", label: "外掛", icon: Puzzle },
 		{ id: "mcp", label: "MCP 伺服器", icon: Server },
 		{ id: "skills", label: "技能", icon: Skills },
@@ -34,6 +36,7 @@
 	import Alert from "~icons/lucide/triangle-alert";
 	import Check from "~icons/lucide/check-circle-2";
 	import ScrapyardAppearance from "./ScrapyardAppearance.svelte";
+	import ScrapyardLab from "./ScrapyardLab.svelte";
 	import IntegrationList from "./IntegrationList.svelte";
 	let {
 		api,
@@ -50,12 +53,12 @@
 		onsection: (section: SettingsSection) => void;
 		onclose: () => void;
 	} = $props();
-	const projects = $derived(sessions.filter((s) => s.repoId));
+	const projects = $derived(sessions.filter((s) => s.repoId || s.id === sid));
 	let scope = $state(untrack(() => (projects.some((s) => s.id === sid) ? sid : "catalog")));
 	let sessionId = $derived(scope === "catalog" ? undefined : scope);
 	function label(s: WorkspaceSession) {
 		return (
-			s.repoId +
+			(s.repoId ?? "一般對話") +
 			" · " +
 			(s.title || s.plan?.objective || "未命名對話").slice(0, 48) +
 			" · " +
@@ -78,6 +81,7 @@
 	const current = $derived(pages.find((p) => p.id === section)!);
 	const endpoint = "workspace/integrations";
 	const description = $derived({
+		lab: "比較移除外掛前後的工具，或調整這個對話的上下文策略。",
 		plugins:
 			(data?.plugins.length ?? 0) +
 			" 個外掛 · " +
@@ -217,7 +221,7 @@
 					aria-label={item.label}
 				>
 					<item.icon /><span>{item.label}</span>
-					{#if data && item.id !== "appearance"}<small aria-hidden="true"
+					{#if data && item.id !== "appearance" && item.id !== "lab"}<small aria-hidden="true"
 							>{data[item.id].length}</small
 						>{/if}
 				</button>
@@ -251,7 +255,7 @@
 						<h3>{current.label}</h3>
 						{#if data || section === "appearance"}<p>{description[section]}</p>{/if}
 					</div>
-					{#if data && section !== "appearance" && section !== "agents"}
+					{#if data && section !== "appearance" && section !== "agents" && section !== "lab"}
 						<label class="search"
 							><Search /><input
 								aria-label={"搜尋" + current.label}
@@ -275,7 +279,7 @@
 							{saving ? "正在套用設定…" : data ? "正在預覽…" : "正在讀取…"}
 						</p>{/if}
 					{#if data}
-						{#if section !== "agents" && section !== "hooks" && !data.canActivate}
+						{#if section !== "agents" && section !== "lab" && section !== "hooks" && !data.canActivate}
 							<p class="info">
 								{sessionId
 									? "目前無法調整這個對話的設定。"
@@ -302,7 +306,13 @@
 							</p>
 						{/if}
 						{#key section}
-							<IntegrationList {section} {data} {filter} busy={saving || loading} {ask} {show} />
+							{#if section === "lab"}
+								{#key data.sessionId}
+									<ScrapyardLab {data} {api} onminimal={() => request()} />
+								{/key}
+							{:else}
+								<IntegrationList {section} {data} {filter} busy={saving || loading} {ask} {show} />
+							{/if}
 						{/key}
 					{/if}
 				{/if}

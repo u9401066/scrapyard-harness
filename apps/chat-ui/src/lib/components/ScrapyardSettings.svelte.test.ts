@@ -15,6 +15,13 @@ afterEach(async () => {
 function setup(fail = false, withMessages = false) {
 	const actions: Record<string, unknown>[] = [];
 	const reads: string[] = [];
+	let policy = {
+		version: 0,
+		profile: "balanced",
+		inherit: true,
+		recall: false,
+		pins: [] as number[],
+	};
 	let plugin = true,
 		mcp = true,
 		skillPending = false,
@@ -56,6 +63,22 @@ function setup(fail = false, withMessages = false) {
 		if (path.endsWith("/workbench"))
 			return Response.json({ controls: { paused: false }, approvals: [] });
 		if (path.endsWith("/checkpoints")) return Response.json([]);
+		if (path === "sessions/" + id + "/context" || path === "sessions/" + id + "/context-policy") {
+			if (init?.body) {
+				const { action, ...body } = JSON.parse(String(init.body));
+				actions.push({ action, ...body });
+				policy = { ...body, version: policy.version + 1 };
+			}
+			return Response.json({
+				sessionId: id,
+				policy,
+				totals: { auto: 0, manual: 0, overflow: 0, repair: 0 },
+				pending: false,
+				...(policy.recall
+					? { memory: [{ group: 1, question: 2, answer: 4, title: "前次驗證", brief: "保留幣別" }] }
+					: {}),
+			});
+		}
 		if (!path.startsWith("workspace/integrations")) throw new Error("Unexpected endpoint");
 		const payload = JSON.parse(String(init?.body ?? "{}"));
 		const sessionId =
@@ -236,4 +259,24 @@ it("[side.empty] keeps the original question when there is no visible source", a
 	await expect.element(page.getByText("請先在主對話傳送一則訊息，再使用側邊提問。")).toBeVisible();
 	await expect.element(draft).toHaveValue("/btw 還需要哪些證據？");
 	expect(actions).toEqual([]);
+});
+
+it("[lab.compare] isolates a local removal, shows offline evidence and saves versioned memory choices", async () => {
+	await page.viewport(1080, 810);
+	const { actions } = setup();
+	await button("工作區設定").click();
+	await button("實驗室").click();
+	await page.getByRole("checkbox", { name: "移除 scrapyard-code-search" }).click();
+	await expect.element(page.getByText("少了 1 項可用工具")).toBeVisible();
+	await expect.element(page.getByText("摘要加回查")).toBeVisible();
+	expect(actions).toHaveLength(0);
+	await page.getByRole("combobox", { name: "閱讀策略" }).selectOptions("adaptive");
+	await page.getByRole("checkbox", { name: "回查本對話的舊問答" }).click();
+	await button("儲存對話策略").click();
+	await button("釘選回答 4").click();
+	await expect.element(button("取消釘選回答 4")).toBeVisible();
+	expect(actions).toMatchObject([
+		{ version: 0, strategy: "adaptive", recall: true },
+		{ version: 1, pins: [4] },
+	]);
 });

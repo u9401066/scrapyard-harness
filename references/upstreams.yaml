@@ -24,6 +24,10 @@ web_client:
     roles: 已配對的網頁使用者、Web adapter、Harness 伺服器
     permissions: 裝置授權限於 Web 操作，撤銷後拒絕存取，工作區執行仍需伺服器核准
   capabilities:
+    hf.lab:
+      upstream: 沿用工作區設定，擴充對話級實驗與決策紀錄
+      retained: 比較本機移除多個外掛造成的角色損失，配對資料由離線 DSH 重播核對，版本化對話策略與釘選
+      tests: [lab.compare, context.eval, dynamic.adaptive, dynamic.history]
     hf.context:
       upstream: 在對話中檢視狀態，壓縮操作與數據由 Harness 實作
       retained: 看板按需載入估計用量及原文可查筆數，顯示排隊、跳過及授權錯誤，切換對話保留草稿

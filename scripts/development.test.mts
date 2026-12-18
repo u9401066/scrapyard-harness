@@ -66,6 +66,7 @@ test("standalone smoke runs without staged files and code changes cannot drop th
 test("workspace settings select the browser, permission and dispatch regressions", () => {
   const web = selectChecks(["apps/chat-ui/src/lib/components/ScrapyardSettings.svelte"]);
   for (const id of [
+    "lab.compare",
     "settings.plugins",
     "settings.roles",
     "settings.integrations",

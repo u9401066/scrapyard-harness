@@ -14,6 +14,22 @@ it("[context.eval] grades matched synthetic records using scoped DSH reads, comp
   expect(network).not.toHaveBeenCalled();
   expect(result).toMatchObject({ mode: "fixture", modelHash: null, retrieval: "scripted" });
   expect(result.rows).toHaveLength(9);
+  const published = JSON.parse(
+    await readFile(
+      new URL("../../../apps/chat-ui/src/lib/components/context-fixture.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  expect(published).toEqual(
+    result.totals.map(({ arm, attempted, completed, exact, lookups }) => ({
+      arm,
+      attempted,
+      completed,
+      exact,
+      lookups,
+      chars: result.rows.filter((x) => x.arm === arm).reduce((n, x) => n + x.chars, 0),
+    })),
+  );
   expect(result.totals).toMatchObject([
     { arm: "full", exact: 3, lookups: 0 },
     { arm: "compact", exact: 0, early: 3, number: 0, correction: 3, lookups: 0 },

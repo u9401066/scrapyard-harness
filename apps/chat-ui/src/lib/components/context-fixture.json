@@ -1,0 +1,26 @@
+[
+	{
+		"arm": "full",
+		"attempted": 3,
+		"completed": 3,
+		"exact": 3,
+		"lookups": 0,
+		"chars": 16728
+	},
+	{
+		"arm": "compact",
+		"attempted": 3,
+		"completed": 0,
+		"exact": 0,
+		"lookups": 0,
+		"chars": 1596
+	},
+	{
+		"arm": "recall",
+		"attempted": 3,
+		"completed": 3,
+		"exact": 3,
+		"lookups": 3,
+		"chars": 1776
+	}
+]

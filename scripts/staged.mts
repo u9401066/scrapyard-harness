@@ -14,6 +14,7 @@ export const smokeTests = [
 ];
 
 const webRules: [RegExp, string][] = [
+  [/ScrapyardLab|context-fixture/, "lab.compare"],
   [
     /WorkspaceAttachment|ChatAttachment|AttachmentsHost|\/attachments?(-images)?\.ts|chat-attachments/,
     "attachments.pick attachments.paste attachments.delivery",
@@ -21,13 +22,13 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardBranchTree/, "context.tree context.inherit branches.web branches.regenerate"],
   [
     /ScrapyardContext|protocol\/src\/context/,
-    "context.web context.tree context.inherit board.retry mobile.shortcuts",
+    "lab.compare context.web context.tree context.inherit board.retry mobile.shortcuts",
   ],
   [/SharedDraft|\/draft\.ts/, "drafts.web"],
   [/BranchConversation|ChatIme/, "branches.web branches.regenerate chat.ime"],
   [
     /ScrapyardSettings|IntegrationList|server\/src\/http\/integrations/,
-    "settings.plugins settings.integrations settings.roles settings.appearance side.composer side.empty",
+    "lab.compare settings.plugins settings.integrations settings.roles settings.appearance side.composer side.empty",
   ],
   [
     /ScrapyardAppearance|AppearanceHost|switchTheme|messageSize|ChatMessage/,
@@ -54,7 +55,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "context.web context.tree context.inherit attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
+    "lab.compare context.web context.tree context.inherit attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
   ],
   [
     /Nav(Menu|ConversationItem)|MobileNav|OrganizeConversation|ConvSidebar/,
@@ -264,7 +265,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     allPorts ||
     paths.some((p) =>
-      /^(?:packages\/server\/tests\/live-context|plugins\/scrapyard-(?:toon|context)\/|packages\/(?:server\/src\/(?:context\/|model\/|agents\/multi-agent|store\/|http\/(?:web-access|app|openai-gateway)|plugins\/(?:agent-messages|integration-access|core-plugins)|manifest-runtime|config|services|errors)|plugins\/src\/agent-plugin|protocol\/src\/(?:index|context|tools\/git-workflow)))/.test(
+      /^(?:apps\/chat-ui\/src\/lib\/components\/context-fixture|packages\/server\/tests\/live-context|plugins\/scrapyard-(?:toon|context)\/|packages\/(?:server\/src\/(?:context\/|model\/|agents\/multi-agent|store\/|http\/(?:web-access|app|openai-gateway)|plugins\/(?:agent-messages|integration-access|core-plugins)|manifest-runtime|config|services|errors)|plugins\/src\/agent-plugin|protocol\/src\/(?:index|context|tools\/git-workflow)))/.test(
         p,
       ),
     )

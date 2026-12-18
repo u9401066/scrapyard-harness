@@ -14,6 +14,7 @@ export const clientFlows = [
 	"drafts.web",
 	"branches.web",
 	"branches.regenerate",
+	"lab.compare",
 	"settings.plugins",
 	"settings.integrations",
 	"settings.roles",

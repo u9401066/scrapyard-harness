@@ -150,3 +150,7 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 2. 先寫可以重現缺口的操作測試，再修補 adapter。涉及儲存或權限時，另補 [Harness 整合測試](../packages/server/tests/workspace-review.test.ts)。
 3. 新增必須保留的行為時，將測試名稱以 `[功能ID] ` 開頭，登記在 [完整測試檢查器](../apps/chat-ui/scripts/port-coverage.ts)。在來源清單對應的 `capabilities` 登記 ID。修補既有缺口時，在 `gaps` 的原紀錄用 `closed_by` 指向對應能力。移動或重新命名測試時沿用 ID。
 4. 在 [選測規則](../scripts/staged.mts) 補上受影響的路徑與 ID。暫存變更後執行 `git hook run pre-commit`。本機平常跑核心 smoke 與受影響的流程，發版時檢查全部登記的 ID。漏跑、跳過或刪除必要案例時，檢查器會列出缺少的 ID。版本升級仍需人工對照上游新增的功能。
+
+## 實驗室
+
+「工作區設定 → 實驗室」由 `lab.compare` 驗證移除試算不送出變更，讀取與寫入舊問答偏好必須對應目前對話和版本。`context.eval` 核對 Web 表格與離線三條件重播。待補多模型重複試驗和分層成本比較。
