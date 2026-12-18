@@ -19,7 +19,7 @@ export * from "./tools/mutate.js";
 export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.35.0" as const;
+export const HARNESS_VERSION = "0.36.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -173,6 +173,7 @@ export const planTaskSchema = z
     id: z.string().uuid(),
     title: z.string().trim().min(1).max(200),
     verification: z.string().trim().min(1).max(500),
+    dependencies: z.array(z.string().uuid()).max(99).optional(),
   })
   .strict();
 export type PlanTask = z.infer<typeof planTaskSchema>;
@@ -183,7 +184,28 @@ export const planSpecSchema = z
     summary: z.string().trim().min(1).max(8_000),
     tasks: z.array(planTaskSchema).min(1).max(100),
   })
-  .strict();
+  .strict()
+  .superRefine(({ tasks }, ctx) => {
+    const graph = new Map(tasks.map((t) => [t.id, t.dependencies ?? []]));
+    const active = new Set<string>(),
+      done = new Set<string>();
+    function valid(id: string): boolean {
+      if (done.has(id)) return true;
+      const deps = graph.get(id);
+      if (!deps || active.has(id) || deps.length !== new Set(deps).size) return false;
+      active.add(id);
+      if (!deps.every(valid)) return false;
+      active.delete(id);
+      done.add(id);
+      return true;
+    }
+    if (graph.size !== tasks.length || !tasks.every((t) => valid(t.id)))
+      ctx.addIssue({
+        code: "custom",
+        path: ["tasks"],
+        message: "Task IDs and dependencies must be unique and form a closed acyclic graph",
+      });
+  });
 export type PlanSpec = z.infer<typeof planSpecSchema>;
 
 const branchSequence = z
@@ -1176,6 +1198,12 @@ export const PLAN_SPEC_JSON_SCHEMA = {
           id: { type: "string", format: "uuid" },
           title: { type: "string", minLength: 1, maxLength: 200 },
           verification: { type: "string", minLength: 1, maxLength: 500 },
+          dependencies: {
+            type: "array",
+            uniqueItems: true,
+            maxItems: 99,
+            items: { type: "string", format: "uuid" },
+          },
         },
       },
     },

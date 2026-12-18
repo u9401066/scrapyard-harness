@@ -176,6 +176,29 @@ runtime_dependencies:
         acceptance: 同模型同任務比較原始與壓縮資料的有效值、完成率和實測輸入 token
 
 references:
+  - name: Copilot Capability Manager
+    repository: https://github.com/u9401066/copilot-capability-manager
+    revision: 0e5ca68f11a0593b608f90ba893e8f8158f83b42
+    license: Apache-2.0
+    source_policy: reference-only
+    extraction_scope: [能力圖、節點契約、條件與前置依賴的設計，獨立實作]
+    current_adaptation:
+      - packages/server/src/workflow/plan.ts
+      - packages/server/src/store/event-store.ts
+    contract:
+      input: 專案計畫、任務、前置任務識別碼及驗收要求
+      output: 經驗證的相依圖與可派工任務
+      roles: 規劃模型、使用者、伺服器排程器
+      permissions: 拒絕循環、懸空與重複相依，僅於原有核准與隔離範圍內執行
+    capabilities:
+      pathway.dependencies:
+        upstream: 節點與有向邊描述流程
+        retained: 一般計畫保留前置關係，重編號、分支與重啟後仍等待完成
+        tests: [workflow.edges, workflow.constraints]
+    gaps:
+      pathway.conditions:
+        difference: 不執行任意腳本運算式，尚無自訂分支條件
+        acceptance: 受限條件可驗證，所有分支含終止條件，取消與重啟皆有回歸
   - name: goose recipes
     repository: https://github.com/aaif-goose/goose
     revision: a01ae3bfea981d41203661bf0b06c0e9440e2ad5

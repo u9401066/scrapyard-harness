@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
-import { PLAN_SPEC_JSON_SCHEMA, type PlanSpec, planSpecSchema } from "@scrapyard/protocol";
+import { PLAN_SPEC_JSON_SCHEMA, type PlanSpec } from "@scrapyard/protocol";
 import { z } from "zod";
 import type { ILlamaContextEngine } from "../context/llama.js";
 import { ModelError } from "../errors.js";
+import { remapPlan } from "../workflow/plan.js";
 import type { PlanGeneration, PlanningModel } from "./types.js";
 
 const MAX_REPAIR_ATTEMPTS = 2;
@@ -62,6 +62,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
       responseRequirements: [
         "Return JSON only",
         "Every task must include a deterministic verification step",
+        "For dependent work list prerequisite task IDs in dependencies. Use a directed acyclic graph. Array order is not a dependency.",
         "Do not include commands that require network or credentials",
       ],
     };
@@ -117,7 +118,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
       const rawContent = parsed.data.choices[0]?.message.content ?? "";
       try {
         const json = extractJsonObject(rawContent);
-        const plan: PlanSpec = planSpecSchema.parse(normalizePlanCandidate(json));
+        const plan: PlanSpec = remapPlan(json);
         return {
           plan,
           promptTokens: totalPromptTokens,
@@ -139,24 +140,6 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
 
     throw new ModelError(`planning model returned an invalid PlanSpec: ${lastError}`);
   }
-}
-
-function normalizePlanCandidate(candidate: Record<string, unknown>): Record<string, unknown> {
-  if (!Array.isArray(candidate.tasks)) {
-    return candidate;
-  }
-  // Model IDs are local to a response. Two plans may propose the same valid UUID,
-  // while tasks.id is a database-wide key shared by all worktrees.
-  const tasks = candidate.tasks.filter(isRecord).map((task) => ({
-    id: randomUUID(),
-    title: task.title,
-    verification: task.verification,
-  }));
-  return {
-    objective: candidate.objective,
-    summary: candidate.summary,
-    tasks,
-  };
 }
 
 function extractJsonObject(content: string): Record<string, unknown> {

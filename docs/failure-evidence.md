@@ -123,3 +123,7 @@ npm run --silent eval:rename -- --replicate
 在 `afa815a` 的隔離專案建立兩個對話，預期能讀取共用配方並單獨套用。初次以配對裝置查詢得到 401，Web 和 IDE 也找不到配方入口。補上路由後，在開發中的代理測試回傳另一個對話的資料或額外欄位，預期 502，實際得到 200。現在依嚴格協定與請求的對話識別碼核對後才轉送，錯誤只回傳簡短訊息。
 
 以 `node --test apps/chat-ui/tests/context-proxy.test.mjs` 重跑 `recipes.proxy`。另由 `recipes.atomic` 在寫入上下文事件前強制中止交易，確認先寫入的外掛選擇也會回復。[其餘跨端回歸](client-ports.md#v0350-專案配方)
+
+## 0.36 計畫遺失相依
+
+在 `6e4a07a` 送出兩個合成節點，驗證必須等準備完成。直接送入 PlanSpec 被拒，模擬模型回應則保留兩個節點、零條相依。現在 `workflow.edges` 故意讓後繼排在前面，驗證重編、分支、重啟與第二次派工。 `workflow.constraints` 覆蓋循環、重複和懸空識別碼。

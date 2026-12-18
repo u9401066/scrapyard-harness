@@ -710,7 +710,8 @@ export class EventStore {
     });
   }
 
-  recordPlan(sessionId: string, agentRunId: string, plan: PlanSpec): EventRecord {
+  recordPlan(sessionId: string, agentRunId: string, input: PlanSpec): EventRecord {
+    const plan = planSpecSchema.parse(input);
     return this.transaction(() => {
       const event = this.appendEventLocked(sessionId, agentRunId, "PLAN_CREATED", plan, {
         update: {
@@ -735,6 +736,11 @@ export class EventStore {
           now + index,
         );
       }
+      const link = this.database.prepare(
+        "INSERT INTO task_dependencies (task_id,depends_on) VALUES (?,?)",
+      );
+      for (const task of plan.tasks)
+        for (const dep of task.dependencies ?? []) link.run(task.id, dep);
       return event;
     });
   }

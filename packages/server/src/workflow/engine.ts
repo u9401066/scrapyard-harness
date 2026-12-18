@@ -18,6 +18,7 @@ import { InstructionLoader } from "../instructions.js";
 import type { PlanningModel } from "../model/types.js";
 import { ToolPolicy } from "../policy.js";
 import type { EventStore } from "../store/event-store.js";
+import { remapPlan } from "./plan.js";
 
 type Promotion = { baseTree: string; resultTree: string; signal: AbortSignal };
 
@@ -125,13 +126,7 @@ export class WorkflowEngine {
         });
         const forkedOrchestratorRunId = this.store.getOrchestratorRunId(forkedId);
         if (parent.plan) {
-          const clonedPlan: PlanSpec = {
-            ...parent.plan,
-            tasks: parent.plan.tasks.map((task) => ({
-              ...task,
-              id: randomUUID(),
-            })),
-          };
+          const clonedPlan = remapPlan(parent.plan);
           await this.submitPlan(forkedId, clonedPlan);
           if (parent.workflowMode === "ACT") {
             await this.resolveApproval(forkedId, true);
