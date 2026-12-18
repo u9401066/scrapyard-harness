@@ -3,6 +3,7 @@
 	import { onMount } from "svelte";
 	import type { WorkBoard, WorkRequest, WorkspaceTask, ProjectCatalog } from "@scrapyard/protocol";
 	import { workflowState } from "@scrapyard/client/presentation";
+	import WorkEnvironment from "./WorkEnvironment.svelte";
 	import Folder from "~icons/lucide/folder-kanban";
 	import Branch from "~icons/lucide/git-branch";
 	import Refresh from "~icons/lucide/refresh-cw";
@@ -180,6 +181,7 @@
 									send({ action: "start", id: item.id, repoId: member.repoId, approved: true })}
 								>送出規劃</button
 							>{/if}
+						<WorkEnvironment id={item.id} {member} {busy} {send} />
 					</div>
 				{/each}
 			</article>

@@ -392,7 +392,7 @@ export function registerProjectRoutes(
     settings.maxConcurrentSessions,
     validateBase,
   );
-  registerWorkBoard(app, services, validateBase, submit);
+  registerWorkBoard(app, services, settings.dataDir, checking, validateBase, submit);
   app.post(route + "/open", { schema: { body: projectOpenSchema } }, async (req) => {
     const { repoId, sha, sessionId } = req.body;
     await validateBase(req.body);

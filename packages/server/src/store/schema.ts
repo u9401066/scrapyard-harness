@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -29,6 +29,17 @@ CREATE TABLE IF NOT EXISTS work_members (
  item_id TEXT NOT NULL REFERENCES work_items(id), repo_id TEXT NOT NULL, base TEXT NOT NULL CHECK(base IN ('head','upstream')),
  sha TEXT NOT NULL, request_id TEXT NOT NULL UNIQUE, PRIMARY KEY(item_id,repo_id)
 );
+CREATE TABLE IF NOT EXISTS work_environments (
+ item_id TEXT NOT NULL,repo_id TEXT NOT NULL,version INTEGER NOT NULL, recipe TEXT NOT NULL,
+ image TEXT NOT NULL,seconds INTEGER NOT NULL,PRIMARY KEY(item_id,repo_id,version),
+ FOREIGN KEY(item_id,repo_id) REFERENCES work_members(item_id,repo_id)
+);
+CREATE TABLE IF NOT EXISTS work_checks (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,item_id TEXT NOT NULL,repo_id TEXT NOT NULL,
+ version INTEGER NOT NULL,receipt TEXT NOT NULL CHECK(json_valid(receipt)),
+ FOREIGN KEY(item_id,repo_id,version) REFERENCES work_environments(item_id,repo_id,version)
+);
+CREATE INDEX IF NOT EXISTS check_by_work ON work_checks(item_id,repo_id,version,seq DESC);
 CREATE TABLE IF NOT EXISTS project_groups (
   id TEXT PRIMARY KEY,
   version INTEGER NOT NULL,

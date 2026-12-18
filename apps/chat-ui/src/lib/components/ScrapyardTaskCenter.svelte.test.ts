@@ -12,7 +12,10 @@ afterEach(async () => {
 	await page.viewport(...desktop);
 });
 function setup(pinned = false) {
-	const board: { projects: object[]; items: object[] } = { projects: [], items: [] };
+	const board: {
+		projects: object[];
+		items: { members: { repoId: string; environments?: object[] }[] }[];
+	} = { projects: [], items: [] };
 	const submissions: Record<string, string>[] = [];
 	const groups = [
 		{
@@ -69,6 +72,12 @@ function setup(pinned = false) {
 			const body = JSON.parse(String(init?.body));
 			if (body.action === "project") board.projects.push(body);
 			if (body.action === "create") board.items.push(body);
+			if (body.action === "environment") {
+				const member = board.items[0]!.members.find((m) => m.repoId === body.repoId)!;
+				member.environments = [
+					{ ...body, version: 1, image: "node@sha256:0000000000", receipt: null },
+				];
+			}
 			return Response.json(board);
 		}
 		if (path === "models") return Response.json({ data: [] });
@@ -197,5 +206,12 @@ it("[work.ui] saves a multi-repository work item without submitting a plan", asy
 	await expect.element(page.getByText("處理逾時")).toBeVisible();
 	await expect.element(page.getByText(/驗收.*雙端通過/)).toBeVisible();
 	await expect.element(button("送出規劃").first()).toBeEnabled();
+	await page
+		.getByText(/驗證環境 · 尚未設定/)
+		.first()
+		.click();
+	await page.getByLabelText("驗證方式").first().selectOptions("test");
+	await button("儲存環境版本").click();
+	await expect.element(page.getByText("測試 · 90 秒", { exact: true })).toBeVisible();
 	expect(submissions).toEqual([]);
 });

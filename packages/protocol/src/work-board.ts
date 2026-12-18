@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
-import { projectGroupSchema, projectOpenSchema } from "./projects.js";
+import { environmentCheckSchema, projectGroupSchema, projectOpenSchema } from "./projects.js";
 
 const id = z.string().uuid();
 export const workProjectSchema = z.strictObject({
@@ -16,7 +16,20 @@ const sources = z
   .refine((a) => new Set(a.map((x) => x.repoId)).size === a.length);
 const objective = z.string().trim().min(1).max(2000);
 const acceptance = z.string().trim().min(1).max(1200);
-const member = source.extend({ sessionId: id.nullable() });
+const recipe = z.enum(["test", "build-test"]);
+const seconds = z.union([z.literal(30), z.literal(60), z.literal(90)]);
+export const workEnvironmentSchema = z.strictObject({
+  version: z.int().positive(),
+  recipe,
+  seconds,
+  image: z.string(),
+  receipt: environmentCheckSchema.nullable(),
+});
+export type WorkEnvironment = z.infer<typeof workEnvironmentSchema>;
+const member = source.extend({
+  sessionId: id.nullable(),
+  environments: z.array(workEnvironmentSchema),
+});
 export const workItemSchema = z.strictObject({
   id,
   projectId: id,
@@ -31,6 +44,22 @@ export const workBoardSchema = z.strictObject({
 });
 export const workRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("read") }),
+  z.strictObject({
+    action: z.literal("environment"),
+    id,
+    repoId: source.shape.repoId,
+    version: z.int().nonnegative(),
+    recipe,
+    seconds,
+  }),
+  z.strictObject({
+    action: z.literal("verify"),
+    id,
+    repoId: source.shape.repoId,
+    version: z.int().positive(),
+    approved: z.literal(true),
+    downloads: z.boolean(),
+  }),
   workProjectSchema.extend({ action: z.literal("project") }),
   z.strictObject({
     action: z.literal("create"),

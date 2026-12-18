@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.44.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.44.0) · Web v0.41.0 · [VSIX v0.19.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.44.0/scrapyard-vscode-client-0.19.0.vsix)
+[Harness Server / Client v0.45.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.45.0) · Web v0.42.0 · [VSIX v0.20.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.45.0/scrapyard-vscode-client-0.20.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.45.0 · [可重建的驗證環境](docs/project-model.md)**　工作項目可按儲存庫保存多版驗證設定與結果。已用內建範例在兩個全新斷網容器實測兩種流程。
 
 **v0.44.0 · [專案與工作項目](docs/project-model.md)**　從任務中心開啟「專案工作」，保存跨儲存庫的共同目標與驗收。工作階段保留各自的對話與核准，IDE 可見專案名和工作編號。
 

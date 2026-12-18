@@ -996,7 +996,17 @@ references:
       hub.triage:
         upstream: 彙整不同專案的工作階段，依狀態指出哪些需要人工處理
         retained: Web 按群組篩選與即時刷新，IDE 依相同順序開啟對話，清單不顯示工具輸入和錯誤內容
-        tests: [hub.inbox, hub.approvals, hub.live, hub.web, hub.ide, work.identity, work.ui]
+        tests:
+          [
+            hub.inbox,
+            hub.approvals,
+            hub.live,
+            hub.web,
+            hub.ide,
+            work.identity,
+            work.environment,
+            work.ui,
+          ]
       hub.planning:
         upstream: 將工作分派到不同工作樹並追蹤狀態
         retained: 每庫建立固定版本的獨立 PLAN，重送沿用對話，重複的模型步驟 ID 不會相撞，中斷與失敗可見

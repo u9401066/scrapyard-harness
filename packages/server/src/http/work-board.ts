@@ -12,6 +12,7 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { WorkflowConflictError } from "../errors.js";
 import type { Services } from "../services.js";
+import { WorkEnvironments } from "./work-environments.js";
 
 function conflict(message: string): never {
   throw new WorkflowConflictError(message);
@@ -19,10 +20,13 @@ function conflict(message: string): never {
 export function registerWorkBoard(
   instance: FastifyInstance,
   services: Services,
+  dataDir: string,
+  checking: Set<string>,
   validate: (source: ProjectOpen) => Promise<void>,
   submit: (s: TaskSubmission) => Promise<{ id: string }>,
 ) {
   const db = services.store.database;
+  const environments = new WorkEnvironments(db, services, dataDir, checking);
   const readProjects = () =>
     db
       .prepare("SELECT id,name,members FROM work_projects ORDER BY rowid DESC")
@@ -45,7 +49,7 @@ export function registerWorkBoard(
     for (const { item_id, ...row } of links) {
       const key = String(item_id);
       const values = grouped.get(key) ?? [];
-      values.push(row);
+      values.push({ ...row, environments: environments.list(key, String(row.repoId)) });
       grouped.set(key, values);
     }
     return workBoardSchema.parse({
@@ -55,6 +59,7 @@ export function registerWorkBoard(
   }
   async function change(input: WorkRequest) {
     if (input.action === "read") return;
+    if (input.action === "environment" || input.action === "verify") return environments.run(input);
     if (input.action === "project") {
       const existing = readProjects().find((p) => p.id === input.id);
       const { id, name, repoIds } = input;

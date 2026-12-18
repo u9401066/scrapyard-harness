@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { EnvironmentCheck } from "@scrapyard/protocol";
+import type { EnvironmentCheck, WorkEnvironment } from "@scrapyard/protocol";
 import { execa } from "execa";
 import { z } from "zod";
 
@@ -80,6 +80,7 @@ export async function committedFiles(
   return files;
 }
 
+type Profile = Pick<WorkEnvironment, "recipe" | "seconds">;
 const packageFile = z.object({
   scripts: z.object({ build: z.string().min(1), test: z.string().min(1) }),
 });
@@ -195,12 +196,13 @@ async function prepare(
   for (const result of results) if (result.status === "rejected") throw result.reason;
 }
 
-const command = [
-  "mkdir /tmp/project && cp -R /input/project/. /tmp/project/ && cp -R /input/cache /tmp/cache && cd /tmp/project || exit 40",
-  "npm ci --offline --ignore-scripts --no-audit --no-fund || exit 41",
-  "npm run build || exit 42",
-  "npm test || exit 43",
-].join("\n");
+const command = (profile?: Profile) =>
+  [
+    "mkdir /tmp/project && cp -R /input/project/. /tmp/project/ && cp -R /input/cache /tmp/cache && cd /tmp/project || exit 40",
+    "npm ci --offline --ignore-scripts --no-audit --no-fund || exit 41",
+    ...(profile?.recipe === "test" ? [] : ["npm run build || exit 42"]),
+    "npm test || exit 43",
+  ].join("\n");
 const docker = ["--host=unix:///var/run/docker.sock"];
 // Readiness is advisory. Never pull an image or use the operator's Docker configuration.
 export async function nodeRuntime() {
@@ -225,7 +227,7 @@ export async function nodeRuntime() {
     await fs.rm(home, { recursive: true, force: true });
   }
 }
-export function dockerArguments(root: string, id: string) {
+export function dockerArguments(root: string, id: string, profile?: Profile) {
   const uid = process.getuid?.() || 1000;
   const gid = process.getgid?.() || 1000;
   if (root.includes(",")) throw Error("Invalid staging path");
@@ -261,14 +263,14 @@ export function dockerArguments(root: string, id: string) {
     "timeout",
     "-k",
     "3s",
-    "90s",
+    (profile?.seconds ?? 90) + "s",
     "sh",
     "-c",
-    command,
+    command(profile),
   ];
 }
 
-async function run(root: string): Promise<Stage> {
+async function run(root: string, profile?: Profile): Promise<Stage> {
   const id = "scrapyard-check-" + randomUUID();
   const opts = {
     reject: false as const,
@@ -277,7 +279,7 @@ async function run(root: string): Promise<Stage> {
     stdout: "ignore" as const,
     stderr: "ignore" as const,
   };
-  const result = await execa("docker", dockerArguments(root, id), {
+  const result = await execa("docker", dockerArguments(root, id, profile), {
     ...opts,
     timeout: 105000,
     forceKillAfterDelay: 2000,
@@ -306,7 +308,7 @@ async function run(root: string): Promise<Stage> {
 
 export async function verifyNodeProject(
   read: () => Promise<Snapshot>,
-  options: { sha: string; cacheDir: string; downloads: boolean },
+  options: { sha: string; cacheDir: string; downloads: boolean; profile?: Profile },
 ): Promise<EnvironmentCheck> {
   const start = Date.now();
   const started = performance.now();
@@ -332,7 +334,10 @@ export async function verifyNodeProject(
     stage = "recipe";
     if (!lock || files.has("npm-shrinkwrap.json")) throw Error("Requires package-lock.json");
     lockHash = sha(lock);
-    packageFile.parse(JSON.parse(files.get("package.json")?.toString() ?? ""));
+    const manifest = JSON.parse(files.get("package.json")?.toString() ?? "");
+    if (options.profile?.recipe === "test")
+      z.object({ scripts: z.object({ test: z.string().min(1) }) }).parse(manifest);
+    else packageFile.parse(manifest);
     const sources = archives(lock);
     dependencies = sources.size;
     stage = "snapshot";
@@ -346,7 +351,7 @@ export async function verifyNodeProject(
     await fs.mkdir(path.join(root, "cache"));
     await prepare(options.cacheDir, root, options.downloads, sources);
     stage = "runtime";
-    return receipt(await run(root));
+    return receipt(await run(root, options.profile));
   } catch {
     // Return a stable failure category; private repository and npm output stay out of receipts.
     return receipt(stage);

@@ -338,3 +338,10 @@ it("[environment.replay] matches each diagnostic replay with the actual submitte
     ]);
   }
 });
+it("restricts offline test-only environments to a fixed recipe and time limit", () => {
+  const args = dockerArguments("/staging", "isolated", { seconds: 30, recipe: "test" });
+  expect(args).toContain("30s");
+  expect(args).toContain("--network=none");
+  expect(args.at(-1)).not.toContain("npm run build");
+  expect(args.at(-1)).toContain("npm test");
+});

@@ -81,3 +81,43 @@ it("[work.identity] preserves item membership across retry, restart and group ed
   });
   expect(JSON.stringify(c)).not.toContain(f.root);
 });
+it("[work.environment] keeps immutable recipes and receipts tied to exact member versions", async () => {
+  const { item, id } = await seed();
+  await post(item);
+  const req = {
+    id,
+    repoId: "demo",
+    action: "environment",
+    recipe: "test",
+    seconds: 30,
+    version: 0,
+  };
+  await post({ ...req, seconds: 99999 }, 400);
+  await post({ ...req, command: "bad" }, 400);
+  await post(req);
+  await post(req, 409);
+  const check = {
+    id,
+    repoId: "demo",
+    action: "verify",
+    version: 1,
+    approved: true,
+    downloads: false,
+  };
+  await post({ ...check, approved: false }, 400);
+  await post({ ...check, repoId: "web" }, 409);
+  await post(check);
+  await post({ ...req, recipe: "build-test", version: 1 });
+  await app.close();
+  app = make();
+  const data = await post({ action: "read" });
+  expect(data.items[0].members[0].environments).toMatchObject([
+    { version: 2, recipe: "build-test", receipt: null },
+    {
+      version: 1,
+      recipe: "test",
+      receipt: { sha: item.members[0]!.sha, stage: "recipe", downloads: false },
+    },
+  ]);
+  expect(data.items[0].members[1].environments).toEqual([]);
+});
