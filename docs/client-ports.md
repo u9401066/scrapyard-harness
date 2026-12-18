@@ -154,3 +154,5 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 ## 實驗室
 
 「工作區設定 → 實驗室」由 `lab.compare` 驗證移除試算不送出變更，讀取與寫入舊問答偏好必須對應目前對話和版本。`context.eval` 核對 Web 表格與離線三條件重播。待補多模型重複試驗和分層成本比較。
+
+0.33 在實驗室依角色與策略分組，`assembly.trace`、`assembly.receipt` 和 `lab.compare` 核對重啟、錯誤提示及真實回報的分母。未提供費用的步驟不當成零。

@@ -39,3 +39,11 @@ context_management:
 進入「工作區設定 → 實驗室」。先選角色，再勾選要移除的外掛。系統依目前授權試算可用及路由工具的差異。勾選不會修改對話。下方策略可單獨儲存，版本衝突須重新讀取，釘選前先存檔。0.31 的 Chromium 測試找不到實驗室入口，已由 `lab.compare` 覆蓋。
 
 `npm run eval:context -- --fixture` 在隔離工作樹跑三題，三組各讀相同合成記錄。固定抽取器在全文、摘要、摘要加回查分別正確 3、0、3 題，每段輸入分別為 5576、532、592 個 JSON 字元。這只能證明指定回查補回原本遺失的數值。介面呈現的是版本基準，回歸測試會用重播結果比對。`--live` 需要另行核准的模型端點。
+
+## v0.33 組裝與執行證據
+
+外掛可在 `io.scrapyard.harness/extension.json` 加入 `"assembly":{"layer":"extension","maturity":"prototype"}`。layer 可用 core、guard、extension。成熟度可用 prototype、experimental、candidate、stable、deprecated、archived，未標註顯示 unknown。分類是維護者的自述，不影響信任、執行或權限。新原型先附失敗案例，晉級應附配對實驗和回歸紀錄。候選只表示有意測試升級。
+
+`GET /v1/workspace/integrations?sessionId=…` 由已載入的外掛與角色產生資料。只彙整同一對話的核心工具回傳、工具例外、重複阻擋和過期租約回收。工具正常回傳仍可能含業務錯誤。儀表只計核心呼叫，不推算背景程序或補寫歷史成功紀錄。策略表只列出有計量事件的模型步驟，依角色分組，同類驗證員共用一組。重新整理取得最新狀態。
+
+0.32 的 `assembly.trace` 無法發現零工具的編碼器。修正後會逐一讀取宣告，包含同時提供技能的 TOON。測試在一次失敗及一次成功讀檔後重開 Event Store，核對回收事件僅一次、其他對話為零、輸出不含參數與目標路徑。`assembly.receipt` 驗證寫入紀錄失敗不會再次執行工具。

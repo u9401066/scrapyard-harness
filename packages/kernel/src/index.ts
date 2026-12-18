@@ -49,6 +49,7 @@ export type KernelOptions = {
   doomLoopThreshold?: number;
   onBeforeStep?: (turn: KernelTurn) => Promise<string[] | undefined> | string[] | undefined;
   onStep?: (step: KernelStep, turn: KernelTurn) => void | Promise<void>;
+  onToolSuccess?: (tool: string) => void | Promise<void>;
   onFailure?: (evidence: KernelFailure) => void | Promise<void>;
 };
 
@@ -199,17 +200,9 @@ export class MicroKernel {
         error: `doom-loop guard blocked repeated failing call to ${call.name} (${priorFailures} consecutive identical failures); change strategy or return a final response`,
       };
     }
+    let output: unknown;
     try {
-      const output = await this.tools.execute(call, turn);
-      consecutiveFailures.delete(fingerprint);
-      return {
-        callId,
-        name: call.name,
-        arguments: call.arguments,
-        stepIndex,
-        output,
-        ok: true,
-      };
+      output = await this.tools.execute(call, turn);
     } catch (error) {
       consecutiveFailures.set(fingerprint, priorFailures + 1);
       await this.failure("tool-error", stepIndex, call.name, priorFailures, error);
@@ -223,6 +216,10 @@ export class MicroKernel {
         error: error instanceof Error ? error.message : String(error),
       };
     }
+    consecutiveFailures.delete(fingerprint);
+    // Event persistence failure must not be misreported as a retryable tool failure.
+    await this.options.onToolSuccess?.(call.name);
+    return { callId, name: call.name, arguments: call.arguments, stepIndex, output, ok: true };
   }
 }
 

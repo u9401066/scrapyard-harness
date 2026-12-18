@@ -181,7 +181,10 @@ export function createServices(
   const prompts = new PromptRegistry();
   for (const plugin of agentPlugins.list()) {
     if (plugin.harnessExtension) {
-      agentDefinitions.loadInstalledDefinitions(plugin.harnessExtension.agentPaths);
+      agentDefinitions.loadInstalledDefinitions(
+        plugin.harnessExtension.agentPaths,
+        plugin.manifest.name,
+      );
     }
     prompts.registerPlugin(plugin);
   }

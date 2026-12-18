@@ -11,6 +11,36 @@ describe("MicroKernel", () => {
     systemPrompt: "private prompt",
     artifacts: {},
   };
+  it("[assembly.receipt] never retries a successful tool when saving its receipt fails", async () => {
+    let invoked = 0;
+    const failures: KernelFailure[] = [];
+    const kernel = new MicroKernel(
+      {
+        async next() {
+          return { type: "tool", call };
+        },
+      },
+      {
+        has: () => true,
+        async execute() {
+          invoked++;
+          return "private output";
+        },
+      },
+      {
+        onToolSuccess: (tool) => {
+          expect(tool).toBe("apply_patch");
+          throw new Error("storage");
+        },
+        onFailure: (f) => {
+          failures.push(f);
+        },
+      },
+    );
+    await expect(kernel.run(turn)).rejects.toThrow("storage");
+    expect(invoked).toBe(1);
+    expect(failures).toEqual([]);
+  });
   const call = {
     id: randomUUID(),
     name: "apply_patch",

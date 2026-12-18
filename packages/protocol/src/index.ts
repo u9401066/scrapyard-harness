@@ -18,7 +18,7 @@ export * from "./tools/mutate.js";
 export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.32.0" as const;
+export const HARNESS_VERSION = "0.33.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -97,6 +97,7 @@ export const eventTypeSchema = z.enum([
   "SUBAGENT_DISPATCHED",
   "SUBAGENT_RESULT",
   "KERNEL_FAILURE",
+  "PLUGIN_TOOL_SUCCEEDED",
   "REPAIR_ATTEMPTED",
   "ESCALATED",
   "CONTEXT_PROJECTED",
@@ -863,6 +864,7 @@ export const pluginInspectionSchema = z
       z.object({
         name: z.string(),
         role: agentRoleSchema,
+        provider: z.string().optional(),
         eligible: z.array(z.string()),
         selected: z.array(z.string()),
         blocked: z.array(
@@ -920,7 +922,64 @@ export const integrationActionSchema = z.discriminatedUnion("action", [
   }),
 ]);
 export type IntegrationAction = z.infer<typeof integrationActionSchema>;
+const tally = z.number().int().nonnegative();
+export const assemblySchema = z.strictObject({
+  blocks: z.array(
+    z.strictObject({
+      name: integrationName,
+      layer: z.enum(["core", "guard", "extension"]),
+      maturity: z.enum([
+        "prototype",
+        "experimental",
+        "candidate",
+        "stable",
+        "deprecated",
+        "archived",
+        "unknown",
+      ]),
+      interfaces: z.array(
+        z.enum([
+          "agent",
+          "codec",
+          "context",
+          "skill",
+          "mcp",
+          "lsp",
+          "review",
+          "merge",
+          "tool",
+          "prompt",
+        ]),
+      ),
+    }),
+  ),
+  attempts: z.array(
+    z.strictObject({
+      role: agentRoleSchema,
+      tool: integrationName,
+      returned: tally,
+      failed: tally,
+      blocked: tally,
+    }),
+  ),
+  strategies: z.array(
+    z.strictObject({
+      role: agentRoleSchema,
+      strategy: z.enum(["sliding", "brief", "batch", "adaptive"]),
+      steps: tally,
+      measured: tally,
+      input: tally,
+      cached: tally,
+    }),
+  ),
+  recovered: tally,
+  failures: tally,
+  minimal: z.boolean(),
+});
+export type Assembly = z.infer<typeof assemblySchema>;
+
 export const workspaceIntegrationsSchema = pluginInspectionSchema.extend({
+  assembly: assemblySchema.optional(),
   sessionId: z.string().uuid().nullable(),
   canActivate: z.boolean(),
   modelRoutes: z.array(

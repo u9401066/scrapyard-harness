@@ -17,6 +17,7 @@ import type {
   SubGoal,
 } from "@scrapyard/protocol";
 import type { AgentDefinitionRegistry } from "../agents/definitions.js";
+import { minimalTool } from "../agents/tool-router.js";
 import type { InteractiveApprovalGate } from "../approvals/gate.js";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import type { StructuralDiffService } from "../code-review/structural-diff.js";
@@ -707,7 +708,9 @@ export class LivingGoalService {
       agentRunId: runId,
       role: definition.role,
       groups: definition.toolGroups,
-      toolNames: definition.toolNames,
+      toolNames: this.store.contextPolicy(sessionId).minimal
+        ? definition.toolNames.filter(minimalTool)
+        : definition.toolNames,
     };
     const tools = this.scopeAgentTools(scope);
 
@@ -739,6 +742,9 @@ export class LivingGoalService {
     try {
       const outcome = await new MicroKernel(stepModel, tools, {
         maxSteps: 8,
+        onToolSuccess: (tool) => {
+          this.store.appendEvent(sessionId, runId, "PLUGIN_TOOL_SUCCEEDED", { tool });
+        },
         onFailure: (failure) => {
           this.store.appendEvent(sessionId, runId, "KERNEL_FAILURE", {
             ...failure,

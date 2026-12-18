@@ -1,5 +1,6 @@
 {
   "schemaVersion": "1",
+  "assembly": { "layer": "guard", "maturity": "candidate" },
   "displayName": "Scrapyard Code Hygiene",
   "tools": [
     {

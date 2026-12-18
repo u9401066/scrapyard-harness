@@ -220,7 +220,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     allPorts ||
     paths.some((path) =>
-      /packages\/(server\/src\/(http\/(integrations|web-access|app|openai-gateway)|services|plugins\/(integration-access|capabilities)|agents\/multi-agent|goals\/service|mcp\/hub|skills\/runtime|hooks|store\/event-store|workflow\/engine)|protocol\/src\/index)\.ts$|workspaces\/api\//.test(
+      /packages\/(server\/src\/(http\/(integrations|web-access|app|openai-gateway)|services|plugins\/(integration-access|capabilities|assembly)|agents\/multi-agent|goals\/service|mcp\/hub|skills\/runtime|hooks|store\/event-store|workflow\/engine)|protocol\/src\/index)\.ts$|workspaces\/api\//.test(
         path,
       ),
     )

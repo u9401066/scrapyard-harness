@@ -75,7 +75,14 @@
 		};
 	});
 	const pins = $derived(report?.policy?.pins ?? []);
-	const dirty = $derived(JSON.stringify(report?.policy) !== JSON.stringify(edit));
+	const dirty = $derived(
+		!!edit &&
+			!!report?.policy &&
+			((edit.editor ?? "auto") !== (report.policy.editor ?? "auto") ||
+				!!edit.minimal !== !!report.policy.minimal ||
+				!!edit.recall !== !!report.policy.recall ||
+				edit.strategy !== report.policy.strategy)
+	);
 	function pin(id: number) {
 		if (!report?.policy || dirty) return;
 		void sync({
@@ -117,6 +124,30 @@
 				<span>預設路由 {agent.selected.length} → {agent.selected.length - route.length}</span>
 			</div>
 			{#if lost.length}<code>{lost.join(" · ")}</code>{/if}
+		</section>
+	{/if}
+	{#if data.sessionId && data.assembly && agent}
+		{@const assembly = data.assembly}
+		{@const steps = assembly.strategies.filter((s) => s.role === agent.role)}
+		<section>
+			<h4>本對話的執行紀錄</h4>
+			<p>全對話累計核心失敗 {assembly.failures} 次 · 過期租約回收 {assembly.recovered} 次</p>
+			{#if steps.length}
+				<table>
+					<thead
+						><tr><th>{agent.role} 角色</th><th>步數</th><th>有回報</th><th>快取 / 輸入</th></tr
+						></thead
+					>
+					<tbody
+						>{#each steps as s}<tr
+								><td>{s.strategy}</td><td>{s.steps}</td><td>{s.measured}</td><td
+									>{s.measured ? s.cached + " / " + s.input : "未回報"}</td
+								></tr
+							>{/each}</tbody
+					>
+				</table>
+				<p>採用提供者回報的 token 數。同角色共用統計，不同任務的成本不能直接當成能力增益。</p>
+			{:else}<p>尚無這個角色的策略紀錄。</p>{/if}
 		</section>
 	{/if}
 	<section>

@@ -1688,6 +1688,9 @@ export class MultiAgentScheduler {
       const result = await new MicroKernel(stepModel, tools, {
         maxSteps: 16,
         signal,
+        onToolSuccess: (tool) => {
+          this.store.appendEvent(session.id, runId, "PLUGIN_TOOL_SUCCEEDED", { tool });
+        },
         onFailure: (failure) => {
           this.store.appendEvent(session.id, runId, "KERNEL_FAILURE", {
             ...failure,

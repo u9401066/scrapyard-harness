@@ -545,6 +545,10 @@ references:
         upstream: 1.0.0 可攜套件探索與路徑限制
         retained: 分別載入技能和 MCP，拒絕越界 manifest
         tests: [plugin.discovery, plugin.containment]
+      plugin.assembly:
+        upstream: 主機擴充描述角色、技能及工具，組裝與執行統計由 Scrapyard 提供
+        retained: 只接受分類標籤，整合目錄標明角色來源，按角色統計工具回傳與失敗，復原保留舊事件
+        tests: [assembly.declaration, assembly.trace, assembly.receipt, lab.compare]
       plugin.inspection:
         upstream: 外掛宣告和客戶端專屬擴充各自描述可用的元件
         retained: Scrapyard 雙向盤點 DSH 註冊與角色，從 IDE 預覽工具路由，子目標拒絕缺少或角色錯誤的驗證員

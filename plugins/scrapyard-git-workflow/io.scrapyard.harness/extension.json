@@ -1,5 +1,6 @@
 {
   "schemaVersion": "1",
+  "assembly": { "layer": "extension", "maturity": "experimental" },
   "displayName": "Scrapyard Git Workflow",
   "tools": [
     {

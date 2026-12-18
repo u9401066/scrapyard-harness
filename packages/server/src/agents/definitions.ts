@@ -170,11 +170,17 @@ export class AgentDefinitionRegistry {
     return definitions;
   }
 
-  loadInstalledDefinitions(filePaths: readonly string[]): AgentDefinition[] {
+  private readonly providers = new Map<string, string>();
+  providerFor(name: string) {
+    return this.providers.get(name);
+  }
+  loadInstalledDefinitions(filePaths: readonly string[], owner?: string): AgentDefinition[] {
     const definitions: AgentDefinition[] = [];
     for (const filePath of filePaths) {
       const definition = parseDefinition(readFileSync(filePath, "utf8"), filePath);
       this.installed.set(definition.name, definition);
+      if (owner) this.providers.set(definition.name, owner);
+      else this.providers.delete(definition.name);
       definitions.push(definition);
     }
     return definitions;

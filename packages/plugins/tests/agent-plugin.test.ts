@@ -100,6 +100,24 @@ describe("AgentPluginLoader", () => {
     );
   });
 
+  it("[assembly.declaration] limits assembly metadata to classifications, never commands or permissions", async () => {
+    const root = await pluginRoot();
+    const entrypoint = "io.scrapyard.harness/extension.json";
+    await writeJson(root, "plugin.json", {
+      $schema: PLUGIN_SCHEMA_ID,
+      name: "fixture",
+      extensions: { "io.scrapyard.harness": { entrypoint } },
+    });
+    const assembly = { layer: "extension", maturity: "prototype" };
+    await writeJson(root, entrypoint, { schemaVersion: "1", assembly });
+    const loader = new AgentPluginLoader();
+    expect(loader.load(root).harnessExtension).toMatchObject({ assembly, tools: [] });
+    await writeJson(root, entrypoint, {
+      schemaVersion: "1",
+      assembly: { ...assembly, grant: true },
+    });
+    expect(loader.load(root).harnessExtension).toBeUndefined();
+  });
   it("validates the built-in portable plugin package", () => {
     const loaded = new AgentPluginLoader().load(
       path.join(process.cwd(), "plugins", "scrapyard-core"),

@@ -1,5 +1,6 @@
 {
   "schemaVersion": "1",
+  "assembly": { "layer": "core", "maturity": "experimental" },
   "displayName": "Scrapyard Context",
   "contextManagement": { "mode": "sliding", "brief_min_chars": 3200, "batch_size": 6 }
 }

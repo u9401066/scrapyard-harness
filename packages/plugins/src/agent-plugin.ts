@@ -162,6 +162,19 @@ const harnessExtensionSchema = z
     displayName: z.string().optional(),
     messageCodec: agentMessageCodecSchema.optional(),
     contextManagement: contextManagementSchema.optional(),
+    assembly: z
+      .strictObject({
+        layer: z.enum(["core", "guard", "extension"]),
+        maturity: z.enum([
+          "prototype",
+          "experimental",
+          "candidate",
+          "stable",
+          "deprecated",
+          "archived",
+        ]),
+      })
+      .optional(),
     tools: z.array(harnessToolSchema).default([]),
     prompts: z.array(z.string().min(1)).default([]),
     agents: z.array(z.string().min(1)).default([]),

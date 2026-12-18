@@ -97,6 +97,31 @@ function setup(fail = false, withMessages = false) {
 		return Response.json({
 			sessionId,
 			canActivate: !!sessionId,
+			assembly: {
+				blocks: [
+					{
+						name: "scrapyard-core",
+						layer: "core",
+						maturity: "candidate",
+						interfaces: ["agent", "tool"],
+					},
+					{
+						name: "scrapyard-code-search",
+						layer: "extension",
+						maturity: "experimental",
+						interfaces: ["tool", "skill", "mcp"],
+					},
+				],
+				attempts: sessionId
+					? [{ role: "coder", tool: "code_search.search", returned: 3, failed: 1, blocked: 0 }]
+					: [],
+				strategies: sessionId
+					? [{ role: "coder", strategy: "brief", steps: 2, measured: 1, cached: 41, input: 125 }]
+					: [],
+				failures: sessionId ? 1 : 0,
+				recovered: 0,
+				minimal: false,
+			},
 			plugins: [
 				{ name: "scrapyard-code-search", version: "1.0.0", skills: 1, mcp: 1 },
 				{ name: "scrapyard-core", version: "1.0.0", skills: 0, mcp: 0 },
@@ -269,6 +294,8 @@ it("[lab.compare] isolates a local removal, shows offline evidence and saves ver
 	await page.getByRole("checkbox", { name: "移除 scrapyard-code-search" }).click();
 	await expect.element(page.getByText("少了 1 項可用工具")).toBeVisible();
 	await expect.element(page.getByText("摘要加回查")).toBeVisible();
+	await expect.element(page.getByText("41 / 125")).toBeVisible();
+	await expect.element(button("儲存對話策略")).toBeDisabled();
 	expect(actions).toHaveLength(0);
 	await page.getByRole("combobox", { name: "閱讀策略" }).selectOptions("adaptive");
 	await page.getByRole("checkbox", { name: "回查本對話的舊問答" }).click();

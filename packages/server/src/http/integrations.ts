@@ -12,6 +12,7 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { minimalTool } from "../agents/tool-router.js";
 import { WorkflowConflictError } from "../errors.js";
+import { inspectAssembly } from "../plugins/assembly.js";
 import type { Services } from "../services.js";
 
 const route = "/v1/workspace/integrations";
@@ -109,6 +110,18 @@ export function registerIntegrationRoutes(
         !(s.source === "project" && s.location.startsWith("agent-plugin://")),
     );
     return {
+      assembly: inspectAssembly(
+        services.agentPlugins,
+        store,
+        new Set(report.plugins.map((p) => p.name).filter(publicId)),
+        new Set(
+          report.tools
+            .filter((t) => t.registered)
+            .map((t) => t.name)
+            .filter(publicId),
+        ),
+        sessionId,
+      ),
       sessionId: sessionId ?? null,
       canActivate,
       plugins: report.plugins.map((p) => ({
@@ -125,6 +138,7 @@ export function registerIntegrationRoutes(
       agents: report.agents.map((a) => ({
         ...a,
         name: label(a.name),
+        ...(a.provider ? { provider: label(a.provider) } : {}),
         eligible: allowed(a.eligible),
         selected: allowed(a.selected),
         blocked: [

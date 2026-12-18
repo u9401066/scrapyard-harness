@@ -1,5 +1,6 @@
 {
   "schemaVersion": "1",
+  "assembly": { "layer": "guard", "maturity": "experimental" },
   "displayName": "Scrapyard Structural Review",
   "tools": [],
   "prompts": ["prompts/review-entities.md"],

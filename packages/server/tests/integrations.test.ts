@@ -459,3 +459,80 @@ it("[integrations.models] uses the scheduler's configured role routes and withho
   });
   expect(send).not.toHaveBeenCalled();
 });
+
+it("[assembly.trace] keeps failed and successful tool attempts and lease recovery scoped after restart, with no payloads", async () => {
+  const { engine, store, multiAgent } = app.services;
+  const session = await engine.createSession("demo");
+  const id = session.id;
+  const other = await engine.createSession("demo");
+  const catalog = await read();
+  expect(catalog.assembly?.blocks.find((b) => b.name === "scrapyard-toon")).toMatchObject({
+    layer: "core",
+    interfaces: expect.arrayContaining(["codec", "skill"]),
+  });
+  expect(catalog.assembly?.blocks.find((b) => b.name === "scrapyard-context")).toMatchObject({
+    layer: "core",
+    interfaces: expect.arrayContaining(["context"]),
+  });
+  expect(
+    catalog.assembly?.blocks.find((b) => b.name === "scrapyard-structural-review")?.interfaces,
+  ).toEqual(expect.arrayContaining(["review", "merge"]));
+  expect(catalog.assembly?.attempts).toEqual([]);
+  expect(catalog.agents.find((a) => a.name === "coder")?.provider).toBe("scrapyard-core");
+  await engine.generatePlan(id, "Update greeting");
+  await engine.resolveApproval(id, true);
+  const fallback = model.step.bind(model);
+  vi.spyOn(model, "step").mockImplementation(async (definition, turn, tools) => {
+    if (definition.role !== "coder" || turn.observations.length >= 2)
+      return fallback(definition, turn, tools);
+    return {
+      step: {
+        type: "tool",
+        call: {
+          id: randomUUID(),
+          name: "filesystem.read_file",
+          group: "filesystem",
+          arguments: { path: turn.observations.length ? "hello.txt" : "private-attempt.txt" },
+        },
+      },
+      promptTokens: 11,
+      cachedTokens: 0,
+      completionTokens: 5,
+    };
+  });
+  expect((await multiAgent.executeReadyTasks(id)).completedTaskIds).toHaveLength(1);
+  const stale = store.createAgentRun({
+    sessionId: id,
+    role: "coder",
+    modelId: "private-model",
+    parentRunId: store.getOrchestratorRunId(id),
+    worktreePath: session.worktreePath,
+    leaseDurationMs: 1,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 8));
+  store.recoverExpiredAgentRun(stale);
+  store.recoverExpiredAgentRun(stale);
+  const trace = (await read(id)).assembly;
+  expect(trace?.attempts).toContainEqual({
+    role: "coder",
+    tool: "filesystem.read_file",
+    returned: 1,
+    failed: 1,
+    blocked: 0,
+  });
+  expect(trace?.strategies).toContainEqual(
+    expect.objectContaining({ role: "coder", strategy: "sliding", steps: 3, measured: 0 }),
+  );
+  expect(trace).toMatchObject({ recovered: 1, failures: 1 });
+  expect(JSON.stringify(trace)).not.toMatch(
+    /private-attempt|private-model|hello\.txt|arguments|content|output|worktree/i,
+  );
+  expect((await read(other.id)).assembly).toMatchObject({
+    attempts: [],
+    failures: 0,
+    recovered: 0,
+  });
+  await app.close();
+  app = make();
+  expect((await read(id)).assembly).toEqual(trace);
+});

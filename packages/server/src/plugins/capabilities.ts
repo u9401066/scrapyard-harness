@@ -86,6 +86,7 @@ export function inspectPlugins(
     }
     return {
       name: d.name,
+      ...(definitions.providerFor(d.name) ? { provider: definitions.providerFor(d.name) } : {}),
       role: d.role,
       eligible: allowed.list().map((t) => t.name),
       selected: bus
