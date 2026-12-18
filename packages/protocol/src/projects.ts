@@ -133,3 +133,143 @@ export type ProjectCatalog = {
   groups: ProjectGroup[];
   projects: ProjectStatus[];
 };
+
+// Project sources are human workspace actions. They are not model tools.
+export const projectNameSchema = z
+  .string()
+  .regex(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/)
+  .refine(
+    (name) => !/^(?:node_modules|con|prn|aux|nul|com\d|lpt\d)(?:\.|$)|\.git$|\.$/i.test(name),
+  );
+export const githubProjectSchema = z
+  .string()
+  .max(140)
+  .refine((value) => {
+    const [owner, name, ...more] = value.split("/");
+    return (
+      !more.length &&
+      !!owner &&
+      /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/.test(owner) &&
+      projectNameSchema.safeParse(name).success
+    );
+  });
+export const projectLimits = { files: 1000, bytes: 16 * 1024 * 1024, batch: 512 * 1024 };
+export function portableProjectPath(name: string) {
+  return (
+    name.length > 0 &&
+    name.length <= 512 &&
+    name
+      .split("/")
+      .every(
+        (part) =>
+          !!part &&
+          part.length <= 200 &&
+          part.trim() === part &&
+          !part.endsWith(".") &&
+          (!part.startsWith(".") ||
+            [".gitignore", ".editorconfig", ".prettierignore", ".dockerignore"].includes(part)) &&
+          !/[\\:*?"<>|]/.test(part) &&
+          !Array.from(part).some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) &&
+          !/^(?:node_modules|dist|build|coverage|vendor|__pycache__|target|credentials.*|secrets?(?:\..*)?|id_(?:rsa|ed25519|ecdsa|dsa).*|.*\.(?:key|pem|crt|der|jks|pfx|p12|kdbx|sqlite3?|db)|(?:aux|nul|prn|con|com\d|lpt\d)(?:\..*)?)$/i.test(
+            part,
+          ),
+      )
+  );
+}
+const proof = z.string().uuid();
+const approved = z.literal(true);
+const name = projectNameSchema;
+const visibility = z.enum(["private", "public"]);
+export const projectSourceSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("demo"), name, approved }).strict(),
+  z
+    .object({
+      action: z.literal("begin"),
+      name,
+      approved,
+      count: z.number().int().min(1).max(projectLimits.files),
+      bytes: z.number().int().min(0).max(projectLimits.bytes),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("batch"),
+      proof,
+      files: z
+        .array(
+          z
+            .object({
+              path: z.string().refine(portableProjectPath),
+              data: z.string().max(700000).base64(),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(100),
+    })
+    .strict(),
+  z.object({ action: z.literal("cancel"), proof }).strict(),
+  z.object({ action: z.literal("finish"), proof }).strict(),
+  z
+    .object({
+      action: z.literal("clone"),
+      name,
+      source: githubProjectSchema,
+      approved,
+      proof: proof.optional(),
+    })
+    .strict(),
+  z.object({ action: z.literal("connect"), approved }).strict(),
+  z.object({ action: z.literal("repos"), proof, page: z.number().int().min(1).max(100) }).strict(),
+  z
+    .object({
+      action: z.literal("preview"),
+      proof,
+      repoId,
+      sha: revision,
+      sessionId: z.string().uuid().optional(),
+      name,
+      visibility,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("publish"),
+      proof,
+      approved,
+      confirm: githubProjectSchema,
+      visibility,
+    })
+    .strict(),
+]);
+export type ProjectSourceRequest = z.infer<typeof projectSourceSchema>;
+export type ProjectChallenge = { code: string; proof: string; expires: number };
+export type ProjectAccount = {
+  owner: string;
+  repos: { source: string; private: boolean }[];
+  more: boolean;
+};
+export type ProjectPreview = ProjectChallenge & {
+  destination: string;
+  visibility: "public" | "private";
+  sha: string;
+  paths: string[];
+  excluded: number;
+  bytes: number;
+};
+export const githubReviewSchema = z.discriminatedUnion("action", [
+  z
+    .object({ action: z.literal("connect"), owner: z.string().regex(/^[a-zA-Z0-9-]{1,39}$/) })
+    .strict(),
+  z
+    .object({
+      action: z.literal("publish"),
+      destination: githubProjectSchema,
+      visibility,
+      repoId,
+      sha: revision,
+      count: z.number().int().positive(),
+    })
+    .strict(),
+]);
+export type GithubReview = z.infer<typeof githubReviewSchema>;

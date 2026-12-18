@@ -30,7 +30,11 @@ function safe(name: string) {
   return !parts.some((p) => skip.test(p));
 }
 
-export async function committedFiles(repo: string, revision: string): Promise<Snapshot> {
+export async function committedFiles(
+  repo: string,
+  revision: string,
+  include?: (name: string, executable: boolean) => boolean,
+): Promise<Snapshot> {
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision)) throw Error("Invalid commit");
   const opts = {
     cwd: repo,
@@ -47,7 +51,7 @@ export async function committedFiles(repo: string, revision: string): Promise<Sn
     if (!match) throw Error("Only regular committed files are supported");
     const [, , hash, size, name] = match;
     if (!name || !hash || name.includes("\uFFFD")) throw Error("Invalid filename");
-    if (!safe(name)) continue;
+    if ((include && !include(name, match[1] === "100755")) || !safe(name)) continue;
     total += Number(size);
     if (total > 32 * MiB || entries.length >= 10000) throw Error("Snapshot too large");
     entries.push({ name, hash, bytes: Number(size) });

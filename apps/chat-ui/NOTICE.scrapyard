@@ -55,3 +55,7 @@ MobileHomeTabBar is an additional local modification of the attributed Orca
 port. See src/lib/orca-mobile/README.md and its MIT license.
 Scrapyard 0.42.1 modifies vite.config.ts, ScrapyardLinks.svelte and its
 browser test to expose the release versions in the installation help.
+Scrapyard 0.43 adds ProjectSources.svelte and modifies ScrapyardProjects,
+its browser tests, Web request routing and flow registration. Source imports
+and publication are independent implementations. No additional Orca code
+or GitHub CLI code is distributed.

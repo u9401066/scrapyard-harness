@@ -101,6 +101,7 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 
 在 HF 對話輸入區旁開啟 [Scrapyard 專案管理](project-workspaces.md)。原有加入專案按鈕保留。新增的能力由 Harness 伺服器與 Web adapter 提供。
 
+- [新增與匯出專案](project-sources.md)由 `sources.add`、`sources.github` 核對資料夾選檔、帳號授權、預設私人、公開確認與清單刷新。伺服器 `sources.import`、`sources.access`、`sources.publish` 驗證路徑、跨裝置授權、過期、拒絕、快照與單次推送。真實公開讀取另在隔離環境測試。遠端建庫用替身，Git 提交與推送使用本機暫存庫。
 - `projects.manage` 核對群組、同步前確認、單庫失敗重試、版本固定、草稿與對話 ID。
 - `projects.setup` 在 360 px 寬的空目錄狀態檢查新增專案、複製用指令及環境指南。
 - `projects.plan` 將建置建議接在原稿後面，沒有自動執行或送出。

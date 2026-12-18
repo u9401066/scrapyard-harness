@@ -20,7 +20,7 @@ export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.42.1" as const;
+export const HARNESS_VERSION = "0.43.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -847,6 +847,8 @@ export const rpcMethodSchema = z.enum([
   "session.sideChat.get",
   "session.sideChat.ask",
   "web.pair.approve",
+  "project.github.review",
+  "project.github.decide",
   "session.set_mode",
   "session.steer",
   "session.sync_to_node",

@@ -49,6 +49,38 @@ function workspace(empty = false) {
 		if (path === "sessions/first/workbench")
 			return Response.json({ controls: { paused: false }, approvals: [] });
 		if (path === "sessions/first/checkpoints") return Response.json([]);
+		if (path === "workspace/projects/source") {
+			if (body.action === "connect")
+				return Response.json({ code: "ABCD1234ABCD", proof: "connect" });
+			if (body.action === "repos")
+				return Response.json({
+					owner: "coder",
+					repos: [{ source: "coder/library", private: true }],
+					more: false,
+				});
+			if (body.action === "preview")
+				return Response.json({
+					code: "1234567890AB",
+					proof: "publish",
+					paths: ["README.md"],
+					bytes: 25,
+					excluded: 1,
+					sha: body.sha,
+					visibility: body.visibility,
+					destination: "coder/" + body.name,
+				});
+			if (body.action === "publish")
+				return Response.json({
+					url: "https://github.com/coder/api",
+					sha: "c".repeat(40),
+					visibility: body.visibility,
+				});
+			if (body.action === "begin") return Response.json({ proof: "test" });
+			if (body.action === "batch") return Response.json({ received: 1 });
+			const repoId = body.name ?? "sample";
+			projects.push({ ...projects[0]!, repoId });
+			return Response.json({ repoId });
+		}
 		if (path === "workspace/projects")
 			return Response.json({
 				groups,
@@ -149,10 +181,12 @@ it("[projects.setup] shows safe bootstrap instructions even before the first rep
 	await page.viewport(360, 740);
 	const requests = workspace(true);
 	await button("專案管理").click();
+	await button("GitHub").click();
 	const name = page.getByPlaceholder("owner/repository");
 	await name.fill("test/../bad");
 	await expect.element(page.getByText(/勿輸入網址/)).toBeVisible();
 	await name.fill("team/demo");
+	await page.getByText("連結伺服器上的資料夾與手動操作").click();
 	await expect
 		.element(page.getByText(/git clone -- https/))
 		.toHaveTextContent("github.com/team/demo.git");
@@ -238,4 +272,84 @@ it("[environment.verify] confirms the exact version and requires separate consen
 	expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
 	await button("驗證此版本").click();
 	await expect.element(consent).not.toBeChecked();
+});
+
+it("[sources.add] creates a demo, then filters local files before any upload", async () => {
+	await page.viewport(360, 740);
+	const requests = workspace();
+	await button("專案管理").click();
+	await button("新增專案").click();
+	await button("建立測試專案").click();
+	await expect.element(page.getByRole("checkbox", { name: "選取 temperature-lab" })).toBeChecked();
+	expect(requests[0]?.body).toEqual({ action: "demo", name: "temperature-lab", approved: true });
+	await button("新增專案").click();
+	await button("本機資料夾").click();
+	const picker = page.getByLabelText("選擇本機資料夾").element() as HTMLInputElement;
+	const transfer = new DataTransfer();
+	for (const path of [
+		"sample/src/main.ts",
+		"sample/local.txt",
+		"sample/.env.local",
+		"sample/.git/config",
+		"sample/node_modules/lib.js",
+	]) {
+		const file = new File(["test"], path.split("/").at(-1)!);
+		Object.defineProperty(file, "webkitRelativePath", { value: path });
+		transfer.items.add(file);
+	}
+	picker.files = transfer.files;
+	picker.dispatchEvent(new Event("change", { bubbles: true }));
+	await page.getByText(/略過 3 項/).click();
+	await page.getByRole("checkbox", { name: "local.txt" }).click();
+	await expect.element(page.getByText(/略過 4 項/)).toBeVisible();
+	expect(requests).toHaveLength(1);
+	await button("確認匯入副本").click();
+	await expect.element(page.getByRole("checkbox", { name: "選取 sample" })).toBeChecked();
+	expect(requests[2]?.body).toMatchObject({
+		action: "batch",
+		files: [{ path: "src/main.ts", data: "dGVzdA==" }],
+	});
+	expect(requests.map((r) => r.body.action)).toEqual(["demo", "begin", "batch", "finish"]);
+});
+it("[sources.github] imports a selected private repository and reviews a public snapshot separately", async () => {
+	const requests = workspace();
+	await button("專案管理").click();
+	await button("新增專案").click();
+	await button("GitHub").click();
+	await button("連線 GitHub").click();
+	await expect
+		.element(page.getByRole("link", { name: "在 VS Code 核對" }))
+		.toHaveAttribute(
+			"href",
+			"vscode://scrapyard.scrapyard-vscode-client/review-github?code=ABCD1234ABCD",
+		);
+	await button("已核准，載入儲存庫").click();
+	await button(/coder\/library/).click();
+	await button("確認複製專案").click();
+	await expect.element(page.getByRole("checkbox", { name: "選取 library" })).toBeChecked();
+	expect(requests[2]?.body).toMatchObject({
+		source: "coder/library",
+		name: "library",
+		action: "clone",
+		proof: "connect",
+	});
+	await button("api 匯出至 GitHub").click();
+	await expect.element(button("私人")).toHaveAttribute("aria-pressed", "true");
+	await button("公開").click();
+	await button("預覽匯出").click();
+	await expect.element(page.getByText(/任何人都能讀取/)).toBeVisible();
+	await expect.element(button("確認公開發布")).toBeDisabled();
+	await page.getByPlaceholder("coder/api").fill("coder/wrong");
+	await expect.element(button("確認公開發布")).toBeDisabled();
+	expect(requests).toHaveLength(4);
+	await page.getByPlaceholder("coder/api").fill("coder/api");
+	await button("確認公開發布").click();
+	await expect.element(page.getByText("已發布 · 公開")).toBeVisible();
+	expect(requests.at(-1)?.body).toEqual({
+		action: "publish",
+		proof: "publish",
+		confirm: "coder/api",
+		visibility: "public",
+		approved: true,
+	});
 });

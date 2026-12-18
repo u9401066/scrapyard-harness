@@ -2,7 +2,7 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.42.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.42.1) · Web v0.39.1 · [VSIX v0.17.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.42.1/scrapyard-vscode-client-0.17.1.vsix)
+[Harness Server / Client v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.43.0) · Web v0.40.0 · [VSIX v0.18.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.43.0/scrapyard-vscode-client-0.18.0.vsix)
 
 <!-- /scrapyard:release -->
 
@@ -12,6 +12,10 @@ This workspace adapts [Hugging Face Chat UI](https://github.com/huggingface/chat
 for Harness. It shares the root lockfile, `@scrapyard/protocol` contracts and
 `@scrapyard/client` presentation exports. The Web app runs as a separate
 process from Harness. One checkout contains both.
+
+## Project sources
+
+In **專案管理 → 新增專案**, create a test repository, select a folder snapshot or clone from GitHub. Folder upload is explicit and does not apply gitignore rules. Review the files before sending them to the shared workspace. For account access and one-time publication, see [project setup](../../docs/project-sources.md).
 
 ## Run
 

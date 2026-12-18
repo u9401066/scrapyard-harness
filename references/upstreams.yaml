@@ -180,6 +180,62 @@ runtime_dependencies:
         acceptance: 同模型同任務比較原始與壓縮資料的有效值、完成率和實測輸入 token
 
 references:
+  - name: Orca project entry points
+    repository: https://github.com/stablyai/orca
+    revision: cc1312045ef459d7d77ad92467d50a9af7d0e392
+    documentation: https://orca.dev/docs/cli/reference
+    license: MIT
+    source_policy: reference-only
+    extraction_scope: [選取 Git checkout 或普通資料夾後開啟隔離工作區]
+    current_adaptation:
+      - apps/chat-ui/src/lib/components/ProjectSources.svelte
+      - packages/protocol/src/projects.ts
+      - packages/server/src/github/projects.ts
+    contract:
+      input: 測試專案名，或使用者明確選取的相對檔案、大小與內容
+      output: 專案清單中的新儲存庫、初始 commit 與可開啟的隔離對話
+      roles: 已配對的 Web 使用者與 Harness 專案管理服務
+      permissions: 只在設定根目錄新增單層專案，拒絕覆寫、路徑跳脫與不完整批次，不執行來源程式
+    capabilities:
+      source.folder:
+        upstream: 從資料夾或既有 Git 專案開工
+        retained: 可先建測試專案，也可選擇本機檔案、取消勾選後分批匯入，從獨立的 Git 版本開工
+        tests: [sources.import, sources.add, projects.manage, projects.setup]
+    gaps:
+      source.live:
+        difference: 普通資料夾匯為單次快照，沒有瀏覽器背景雙向同步
+        acceptance: 可授權指定資料夾，逐檔比對版本，衝突時不覆蓋，撤銷後停止同步
+  - name: GitHub CLI project connection
+    repository: https://github.com/cli/cli
+    revision: b4ab34371dabfa8569f9cd7df4aec1d307ce4a8a
+    documentation: https://cli.github.com/manual/gh_api
+    license: MIT
+    source_policy: no-binary-bundle-no-source-copy
+    extraction_scope: [gh api user and user/repos, gh auth git-credential for github.com]
+    current_adaptation:
+      - packages/server/src/github/projects.ts
+      - packages/server/src/http/projects.ts
+      - packages/server/src/http/rpc.ts
+      - packages/vscode-client/src/extension.ts
+      - apps/chat-ui/src/lib/components/ProjectSources.svelte
+    contract:
+      input: GitHub 擁有者與專案名、短期核准、已登記專案 HEAD 或同專案 ACT checkpoint、明確可見度
+      output: 可讀儲存庫清單、隔離的 clone 或新建個人儲存庫與確認過的 commit
+      roles: 主機管理員、已配對 Web 使用者、可信任 VS Code 視窗
+      permissions: 公開複製限 GitHub HTTPS，主機帳號存取預設停用，讀取和單次發布分開核准，無模型工具或既有遠端覆寫
+    capabilities:
+      source.github:
+        upstream: 查看帳號儲存庫清單並驗證 Git 讀取
+        retained: 分頁選取或指定公開專案，主機 gh 處理私人讀取，授權綁定裝置與帳號且可撤回
+        tests: [sources.access, sources.github, projects.access]
+      source.publish:
+        upstream: 建立私人或公開的個人儲存庫並推送
+        retained: 核對快照與目的地後只送一個新提交，阻擋錯誤可見度、過期版本與核准重用
+        tests: [sources.publish, sources.github]
+    gaps:
+      source.organizations:
+        difference: 尚未提供個人 OAuth、組織建庫或覆寫既有儲存庫
+        acceptance: 依個人身分和組織政策核對權限與目標，撤銷後拒絕操作，保留原有版本
   - name: Claw Code task registry and recovery
     repository: https://github.com/ultraworkers/claw-code
     revision: 94571bfb6d5570bdbaf48e1ae8a802cde7fad9a5

@@ -18,6 +18,7 @@ import {
   conversationListItemSchema,
   type DiagnosticEvent,
   eventTypeSchema,
+  githubReviewSchema,
   ideCatalogSchema,
   ideQuerySchema,
   lspRefactorInputSchema,
@@ -530,6 +531,42 @@ export function activate(context: vscode.ExtensionContext): void {
     renderStatus(status, sessionId);
   }
 
+  async function reviewGithub(code: string) {
+    if (!vscode.workspace.isTrusted || !/^[A-F0-9]{12}$/.test(code))
+      throw new Error("請從可信任的視窗核對 GitHub 操作代碼。");
+    const client = await ensureConnected();
+    const request = githubReviewSchema.parse(await client.call("project.github.review", { code }));
+    const publish = request.action === "publish";
+    const text = publish
+      ? "發布到 GitHub · " + (request.visibility === "public" ? "所有人可見" : "私人")
+      : "允許讀取 GitHub 儲存庫？";
+    const detail = publish
+      ? [
+          request.repoId + " @ " + request.sha,
+          request.destination + " · " + request.count + " 個檔案",
+          "只建立新的儲存庫。核准後仍須回到網頁確認送出。",
+        ].join("\n")
+      : "允許這個瀏覽器在 15 分鐘內列出並複製 " +
+        request.owner +
+        " 可讀取的專案，包含私人專案。匯入後，共用工作區的使用者也能存取。此核准不包含發布。";
+    const approve = publish
+      ? request.visibility === "public"
+        ? "核准公開發布"
+        : "核准私人發布"
+      : "核准讀取";
+    const answer = await vscode.window.showWarningMessage(
+      text,
+      { modal: true, detail: "核對網頁代碼 " + code + " 與目前伺服器。\n" + detail },
+      approve,
+      "拒絕",
+    );
+    if (client !== rpc || !vscode.workspace.isTrusted) throw new Error("連線已切換，請重新核對。");
+    await client.call("project.github.decide", { code, approved: answer === approve });
+    void vscode.window.showInformationMessage(
+      answer === approve ? "已核准，請回到專案管理繼續。" : "已拒絕 GitHub 操作。",
+    );
+  }
+
   async function approveBrowser(code: string) {
     if (!vscode.workspace.isTrusted) throw new Error("請在可信任的 VS Code 視窗核准瀏覽器。");
     const client = await ensureConnected();
@@ -807,6 +844,11 @@ export function activate(context: vscode.ExtensionContext): void {
           await configureServer(connectionSuggestion(uri.query));
           return;
         }
+        if (uri.path === "/review-github") {
+          const code = new URLSearchParams(uri.query).get("code");
+          await reviewGithub(code ?? "");
+          return;
+        }
         if (uri.path !== "/approve-browser") return;
         const code = new URLSearchParams(uri.query).get("code");
         if (!code || !/^[0-9A-F]{10}$/.test(code)) throw new Error("配對碼無效");
@@ -862,6 +904,12 @@ export function activate(context: vscode.ExtensionContext): void {
           detail: relative,
         })
         .catch(() => undefined);
+    }),
+    vscode.commands.registerCommand("scrapyard.reviewGithubProject", async () => {
+      const code = await vscode.window.showInputBox({
+        prompt: "輸入專案管理顯示的 12 位 GitHub 操作代碼",
+      });
+      if (code) await reviewGithub(code.trim().toUpperCase());
     }),
     vscode.commands.registerCommand("scrapyard.approveWebBrowser", async () => {
       const code = await vscode.window.showInputBox({

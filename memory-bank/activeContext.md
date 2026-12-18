@@ -2,7 +2,7 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.42.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.42.1) · Web v0.39.1 · [VSIX v0.17.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.42.1/scrapyard-vscode-client-0.17.1.vsix)
+[Harness Server / Client v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.43.0) · Web v0.40.0 · [VSIX v0.18.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.43.0/scrapyard-vscode-client-0.18.0.vsix)
 
 <!-- /scrapyard:release -->
 

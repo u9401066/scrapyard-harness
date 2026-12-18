@@ -16,6 +16,7 @@ import { type Settings, shouldUseLlamaContext } from "./config.js";
 import { LlamaContextEngine } from "./context/llama.js";
 import { SessionControlService } from "./control/service.js";
 import { GitWorkflowService } from "./git-workflow/service.js";
+import { ProjectSources } from "./github/projects.js";
 import { GithubCollaborationService } from "./github/service.js";
 import { LivingGoalService } from "./goals/service.js";
 import { HookRunner } from "./hooks.js";
@@ -59,6 +60,7 @@ export type Services = {
   store: EventStore;
   deltaBus: DeltaBus;
   registry: RepositoryRegistry;
+  projectSources: ProjectSources;
   backend: GitWorktreeBackend;
   engine: WorkflowEngine;
   agentDefinitions: AgentDefinitionRegistry;
@@ -361,6 +363,7 @@ export function createServices(
     store,
     deltaBus,
     registry,
+    projectSources: new ProjectSources(registry, store, settings.projectGithub === true),
     backend,
     engine,
     agentDefinitions,

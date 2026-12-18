@@ -52,7 +52,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardSideChat|server\/src\/http\/side-chat/, "side.web side.composer side.empty"],
   [
     /workspaces\/api\//,
-    "desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale context.web context.tree context.inherit settings.plugins settings.integrations side.web side.composer side.empty attachments.delivery drafts.web",
+    "sources.add sources.github desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale context.web context.tree context.inherit settings.plugins settings.integrations side.web side.composer side.empty attachments.delivery drafts.web",
   ],
   [
     /ScrapyardLinks|routes\/workspaces\/pair|routes\/\+layout.server|lib\/server\/scrapyard/,
@@ -60,8 +60,8 @@ const webRules: [RegExp, string][] = [
   ],
   [/ScrapyardTask(Center|Form)|task-center/, "hub.web hub.group environment.plan"],
   [
-    /ScrapyardProjects|server\/src\/environment|server\/src\/http\/projects|protocol\/src\/projects/,
-    "projects.manage projects.setup projects.plan environment.save environment.plan environment.verify",
+    /ProjectSources|github\/projects|ScrapyardProjects|server\/src\/environment|server\/src\/http\/projects|protocol\/src\/projects/,
+    "sources.add sources.github projects.manage projects.setup projects.plan environment.save environment.plan environment.verify",
   ],
   [
     /PortFlows\.svelte\.test/,
@@ -70,7 +70,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale assembly.graph assembly.compare lab.compare context.web context.tree context.inherit attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
+    "desk.split desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale assembly.graph assembly.compare lab.compare context.web context.tree context.inherit attachments.delivery drafts.web branches.web branches.regenerate chat.ime settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore sources.add sources.github projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
   ],
   [
     /Nav(Menu|ConversationItem)|MobileNav|OrganizeConversation|ConvSidebar/,
@@ -189,7 +189,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   }
   if (
     paths.some((path) =>
-      /web-access|workspace[s]?\/api\/|protocol\/src\/projects|store\/schema|workflow\/engine/.test(
+      /github\/projects|web-access|workspace[s]?\/api\/|protocol\/src\/projects|store\/schema|workflow\/engine/.test(
         path,
       ),
     )

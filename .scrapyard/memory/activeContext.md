@@ -2,17 +2,21 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.42.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.42.1) · Web v0.39.1 · [VSIX v0.17.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.42.1/scrapyard-vscode-client-0.17.1.vsix)
+[Harness Server / Client v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.43.0) · Web v0.40.0 · [VSIX v0.18.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.43.0/scrapyard-vscode-client-0.18.0.vsix)
 
 <!-- /scrapyard:release -->
 
 ## 已可使用
+
+- [專案來源](../../docs/project-sources.md)可建測試 Git 專案、選擇資料夾檔案、複製 GitHub 預設分支，或將 HEAD／ACT checkpoint 匯出為新的私人或公開個人儲存庫。主機帳號的讀取和發布需要分開的 IDE 核准。
 
 - 在 HF Chat UI 的同一個對話旁檢查流程、看板和變更。用 Ctrl / ⌘ + K 搜尋節點、執行紀錄和工作區設定。手機用底列進入流程。
 - 指引依計畫版本、節點、角色與派工次數交付。重用流程從同專案的目前版本建立新工作樹，複製原計畫和相依，重新進入 PLAN。舊的授權、檔案變更、指引與暫緩都留在來源對話。
 - Web「安裝與連線」顯示發版組合。檢查實際部署和已裝 VSIX 時使用 [發版程序](../../CONTRIBUTING.md#開發告一段落就發版)，區分網站、發行檔和編輯器內的版本。
 
 ## 待驗證與候選工作
+
+- 真實帳號讀取和公開 clone 已在隔離環境驗證。建庫使用替身、推送至本機 Git，未替使用者建立 GitHub 測試庫。個人 OAuth、組織建庫和瀏覽器雙向同步尚待規劃。
 
 - 跨專案流程模板、統一待辦收件匣及可自訂快捷鍵仍未完成。先檢查[既有能力與缺口](../../references/upstreams.yaml)再決定優先順序。
 - 同一頁跨面板會保留節點草稿，切換對話或重載前要先送出。驗證跨工作階段的持久化時，分開檢查節點指引和對話草稿。

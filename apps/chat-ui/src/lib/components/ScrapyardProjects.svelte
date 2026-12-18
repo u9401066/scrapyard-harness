@@ -1,5 +1,8 @@
 <!-- Scrapyard project manager, Apache-2.0. -->
 <script lang="ts">
+	import ProjectSources from "./ProjectSources.svelte";
+	import type { ProjectAccount, ProjectChallenge } from "@scrapyard/protocol";
+	import Upload from "~icons/lucide/cloud-upload";
 	import { onMount } from "svelte";
 	import type {
 		EnvironmentCheck,
@@ -87,8 +90,9 @@
 	let failuresByRepo = $state<ProjectSyncResult[]>([]);
 	let retrySync = $state(false);
 	let focus = $state("");
-	let source = $state("");
-	let local = $state("");
+	let exporting = $state<ProjectStatus>();
+	let connection = $state<ProjectChallenge>();
+	let account = $state<ProjectAccount>();
 	let profile = $state("");
 	let rounds = $state(2);
 	let comparison = $state<"sequential" | "parallel">("sequential");
@@ -136,20 +140,6 @@
 	}
 	let changed = $derived(choices.some(drift));
 	let canOpen = $derived(canPin && !changed);
-	let validSource = $derived(
-		/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/.test(source)
-	);
-	let folder = $derived(local || source.split("/")[1]?.replace(/\.git$/, "") || "");
-	let command = $derived(
-		validSource && /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/.test(folder)
-			? "git clone -- https://github.com/" +
-					source.replace(/\.git$/, "") +
-					'.git "$' +
-					"{SCRAPYARD_REPOSITORY_ROOT:?請先設定專案根目錄}/" +
-					folder +
-					'"'
-			: ""
-	);
 	const bootstrap = [
 		"npm ci",
 		"npm run build",
@@ -342,6 +332,7 @@
 		});
 	}
 	function show(view: typeof tab) {
+		exporting = undefined;
 		tab = view;
 		notice = "";
 		error = "";
@@ -382,7 +373,10 @@
 		<button aria-pressed={tab === "environment"} onclick={() => show("environment")}
 			><Server />環境建置</button
 		>
-		<button aria-pressed={tab === "add"} onclick={() => show("add")}><Plus />新增專案</button>
+		{#if exporting}<button aria-pressed="true" disabled><Upload />匯出專案</button>{:else}<button
+				aria-pressed={tab === "add"}
+				onclick={() => show("add")}><Plus />新增專案</button
+			>{/if}
 	</nav>
 	<div class="body scrollbar-custom" inert={!!busy || !!confirm}>
 		{#if !catalog}
@@ -479,6 +473,16 @@
 								>{/if}
 						</div>
 						<div class="row-actions">
+							<button
+								disabled={!p.head}
+								class="subtle"
+								aria-label={p.repoId + " 匯出至 GitHub"}
+								title="匯出至 GitHub"
+								onclick={() => {
+									show("add");
+									exporting = p;
+								}}><Upload />匯出</button
+							>
 							{#if last && last.id !== sid}<button
 									class="subtle"
 									aria-label={"繼續 " + p.repoId + " 的對話"}
@@ -647,45 +651,26 @@
 				</p>
 			</details>
 		{:else}
-			<h3>1　準備伺服器目錄</h3>
-			<p>
-				Harness 會掃描 <code>SCRAPYARD_REPOSITORY_ROOT</code> 底下的 Git
-				儲存庫。請先在伺服器終端機將這個變數設成啟動時使用的目錄。{#if !catalog.environment.root}<strong
-						class="warning">目前根目錄無法讀取，請到環境建置檢查。</strong
-					>{/if}
-			</p>
-			<h3>2　放入可信任的專案</h3>
-			<p>
-				已有 clone 可略過這步。或填入 GitHub
-				專案，在伺服器複製並執行下方指令。私有專案請先在主機完成 Git 驗證。
-			</p>
-			<div class="fields">
-				<label
-					>GitHub 擁有者／專案<input
-						placeholder="owner/repository"
-						bind:value={source}
-						autocomplete="off"
-					/></label
-				>
-				<label
-					>本機名稱<input
-						placeholder={source.split("/")[1]?.replace(/\.git$/, "") || "repository"}
-						bind:value={local}
-						autocomplete="off"
-					/></label
-				>
-			</div>
-			{#if command}{@render snippetCode(command)}
-			{:else if source || local}<p class="warning">
-					請填入 owner/repository 和單層目錄名稱，勿輸入網址或密鑰。
-				</p>{/if}
-			<h3>3　重新掃描並開工</h3>
-			<p>
-				確認專案已有
-				commit。至「儲存庫」勾選專案並儲存群組。若要追蹤上游，在對應目錄確認分支後設定，例如 <code
-					>git branch --set-upstream-to=origin/main main</code
-				>。
-			</p>
+			{#key exporting?.repoId}
+				<ProjectSources
+					{api}
+					{run}
+					{sessions}
+					project={exporting}
+					bind:connection
+					bind:account
+					added={async (id) => {
+						group = "";
+						query = "";
+						profile = "";
+						base = "head";
+						selected = [id];
+						await scan();
+						show("repos");
+						notice = "已加入 " + id + "，選擇開啟即可開始新對話。";
+					}}
+				/>
+			{/key}
 		{/if}
 	</div>
 	<footer>
@@ -761,6 +746,8 @@
 					onclick={sync}>確認抓取</button
 				>
 			</div>
+		{:else if exporting}
+			<button disabled={!!busy} onclick={() => show("repos")}>返回儲存庫</button>
 		{:else if !catalog || tab === "add"}
 			<button class="primary" disabled={!!busy} onclick={refresh}><Refresh />重新掃描</button>
 		{:else}
@@ -1077,6 +1064,7 @@
 		height: 13px;
 	}
 	.row-actions {
+		flex-wrap: wrap;
 		gap: 3px;
 	}
 	small,

@@ -271,6 +271,13 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     method: string,
     params: Record<string, unknown>,
   ): Promise<unknown> {
+    if (method === "project.github.review" || method === "project.github.decide") {
+      const code = requiredString(params, "code");
+      if (method === "project.github.review") return this.services.projectSources.review(code);
+      if (typeof params.approved !== "boolean") throw new Error("Missing decision");
+      this.services.projectSources.review(code, params.approved);
+      return { approved: params.approved };
+    }
     if (method === "web.pair.approve") {
       if (!this.webAccess) throw new Error("Browser pairing is unavailable");
       this.webAccess.approve(requiredString(params, "code"));

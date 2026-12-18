@@ -2,7 +2,7 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.42.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.42.1) · Web v0.39.1 · [VSIX v0.17.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.42.1/scrapyard-vscode-client-0.17.1.vsix)
+[Harness Server / Client v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.43.0) · Web v0.40.0 · [VSIX v0.18.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.43.0/scrapyard-vscode-client-0.18.0.vsix)
 
 <!-- /scrapyard:release -->
 
@@ -18,6 +18,10 @@ The extension uses `ws://127.0.0.1:8080/v1/ws` on the extension host by
 default, including a Remote SSH host. To select a different server, run
 **Scrapyard: Connect to Harness** once. It requests a token if the server
 requires one and saves it in VS Code SecretStorage for that endpoint.
+
+## GitHub project approval
+
+Run **Scrapyard: Review GitHub Project** in a trusted window connected to the same Harness. Compare the twelve-character code with the Web request. Read access includes private repositories for fifteen minutes. Publication requires a new approval for the displayed account, destination, visibility and snapshot. Return to the Web workspace to confirm. Reject any unexpected request.
 
 ## Agent recipes
 

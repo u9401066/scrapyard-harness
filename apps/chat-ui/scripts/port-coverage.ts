@@ -44,6 +44,8 @@ export const clientFlows = [
 	"organize.mobile",
 	"projects.manage",
 	"projects.setup",
+	"sources.add",
+	"sources.github",
 	"projects.plan",
 	"hub.web",
 	"hub.group",

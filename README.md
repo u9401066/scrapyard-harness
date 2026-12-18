@@ -8,13 +8,21 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.42.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.42.1) · Web v0.39.1 · [VSIX v0.17.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.42.1/scrapyard-vscode-client-0.17.1.vsix)
+[Harness Server / Client v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.43.0) · Web v0.40.0 · [VSIX v0.18.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.43.0/scrapyard-vscode-client-0.18.0.vsix)
 
 <!-- /scrapyard:release -->
 
 在 Web 配對頁點「下載 VS Code 擴充套件」，到使用 Scrapyard 的 VS Code 視窗執行 **Extensions: Install from VSIX…**。用 Remote SSH 時，請確認安裝在實際執行擴充套件的主機。展開「安裝與連線」比對版本，依提示重新載入編輯器並核准自己的配對碼。
 
 [第一次連線與 HTTPS](docs/connect.md) · [發版與部署核對](CONTRIBUTING.md#開發告一段落就發版) · [開發進度與交接](memory-bank/activeContext.md)
+
+## [v0.43.0](releases/v0.43.0.md) · 從資料夾到 GitHub
+
+在「專案管理 → 新增專案」建立溫度換算測試庫、選擇本機資料夾，或直接複製 GitHub 專案。完成後從該列按「匯出」，選 HEAD 或 ACT 對話的 checkpoint，核對檔案，再發布到新的私人或公開儲存庫。
+
+[![測試、本機和 GitHub 三種來源並列](docs/images/project-source-repos.png)](docs/project-sources.md)
+
+[選擇來源、連線與匯出](docs/project-sources.md) · [建立環境與多庫同步](docs/project-workspaces.md)
 
 ## [v0.42.0](releases/v0.42.0.md) · 在對話旁處理工作
 

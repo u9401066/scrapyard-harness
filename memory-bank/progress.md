@@ -6,3 +6,7 @@
 - 下一步候選項目包括統一待辦、跨專案模板和自訂快捷鍵。正式立項前先定義回歸案例及授權邊界。
 
 [缺口與驗收條件](../references/upstreams.yaml) · [失敗證據](../docs/failure-evidence.md)
+
+## 0.43 專案來源
+
+已加入測試庫、本機快照和 GitHub 連線。可選 HEAD 或已核准對話的 checkpoint 發布到新儲存庫。已驗證真實讀取與本機隔離推送。個人 OAuth、直接連續同步與組織建庫尚未實作。參見[操作與限制](../docs/project-sources.md)。

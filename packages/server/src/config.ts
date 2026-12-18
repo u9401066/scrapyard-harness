@@ -38,6 +38,7 @@ const settingsSchema = z.object({
     .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
     .transform((value) => value === true || value === "true" || value === "1")
     .default(false),
+  projectGithub: z.boolean().optional(),
   githubEnabled: z
     .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
     .transform((value) => value === true || value === "true" || value === "1")
@@ -125,6 +126,7 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     reasoningChecksJson: environment.SCRAPYARD_REASONING_CHECKS_JSON || undefined,
     modelImages: environment.SCRAPYARD_MODEL_IMAGES ?? "false",
     modelStreaming: environment.SCRAPYARD_MODEL_STREAMING,
+    projectGithub: environment.SCRAPYARD_PROJECT_GITHUB === "1",
     githubEnabled: environment.SCRAPYARD_GITHUB_ENABLED,
     apiToken: environment.SCRAPYARD_API_TOKEN || undefined,
     webUrl: environment.SCRAPYARD_WEB_URL || undefined,

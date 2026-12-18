@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { createHash } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import {
   environmentRequestSchema,
@@ -8,6 +9,7 @@ import {
   type ProjectStatus,
   type ProjectSyncResult,
   projectOpenSchema,
+  projectSourceSchema,
   projectSyncSchema,
 } from "@scrapyard/protocol";
 import { execa } from "execa";
@@ -256,6 +258,13 @@ export function registerProjectRoutes(
       groups,
       projects,
     };
+  });
+  app.post(route + "/source", { schema: { body: projectSourceSchema } }, async (req, reply) => {
+    reply.header("cache-control", "private, no-store");
+    const device = createHash("sha256")
+      .update(req.headers.authorization ?? "loopback")
+      .digest("hex");
+    return services.projectSources.run(req.body, device);
   });
   app.post(route + "/groups", { schema: { body: groupRequestSchema } }, async (req) => {
     const body = req.body;

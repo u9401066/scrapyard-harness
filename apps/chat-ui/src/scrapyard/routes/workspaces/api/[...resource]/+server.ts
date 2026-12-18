@@ -41,7 +41,7 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 					path !== "workspace/integrations" &&
 					path !== "workspace/recipes" &&
 					path !== "workspace/workflow" &&
-					!/^workspace\/projects\/(groups|sync|open|verify)$/.test(path) &&
+					!/^workspace\/projects\/(groups|sync|open|verify|source)$/.test(path) &&
 					!write.test(path)
 	)
 		error(404, "Unknown workspace operation");
