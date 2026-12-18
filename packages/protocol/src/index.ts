@@ -6,6 +6,7 @@ import type { SubGoal } from "./tools/goals.js";
 export * from "./attachments.js";
 export * from "./context.js";
 export * from "./draft.js";
+export * from "./github-work.js";
 export * from "./projects.js";
 export * from "./recipes.js";
 export * from "./task-center.js";
@@ -21,7 +22,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.47.0" as const;
+export const HARNESS_VERSION = "0.48.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;

@@ -68,6 +68,34 @@ function setup(pinned = false) {
 	);
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "workspace/projects/github") {
+			const req = JSON.parse(String(init?.body));
+			if (req.action === "status") return Response.json({ status: "idle" });
+			if (req.action === "begin")
+				return Response.json({
+					status: "pending",
+					code: "TEST-ABCD",
+					expires: Date.now() + 900000,
+					wait: 1,
+				});
+			const preview = {
+				url: req.url,
+				state: "open",
+				title: "Issue title",
+				checkedAt: Date.now(),
+				proof: crypto.randomUUID(),
+			};
+			if (req.action === "share") {
+				Object.assign(board.items[0]!, {
+					github: [{ url: req.url, state: "open", checkedAt: Date.now() }],
+				});
+			}
+			return Response.json({
+				status: "connected",
+				expires: Date.now() + 360000,
+				...(req.action === "preview" ? { preview } : {}),
+			});
+		}
 		if (path === "workspace/projects/work") {
 			const body = JSON.parse(String(init?.body));
 			if (body.action === "project") board.projects.push(body);
@@ -232,4 +260,25 @@ it("[work.order] waits for the lead before the other repository can be planned",
 	await expect.element(page.getByText(/先交付 api/)).toBeVisible();
 	await expect.element(button("送出規劃").first()).toBeEnabled();
 	await expect.element(button("送出規劃").last()).toBeDisabled();
+});
+it("[work.device] previews and explicitly shares a GitHub issue after pairing", async () => {
+	setup();
+	await button("任務中心").click();
+	await button("專案工作").click();
+	await page.getByLabelText("專案名稱").fill("服務");
+	await page.getByRole("checkbox", { name: /api/ }).click();
+	await button("建立專案").click();
+	await button("新增工作項目").click();
+	await page.getByLabelText("工作目標").fill("API v2");
+	await page.getByLabelText("驗收條件").fill("check");
+	await button("儲存工作").click();
+	await page.getByText(/GitHub · 0 筆連結/).click();
+	await button("連結 GitHub App").click();
+	await expect.element(page.getByText("TEST-ABCD")).toBeVisible();
+	await page.getByLabelText("Issue 或 PR 網址").fill("https://github.com/sample/api/issues/2");
+	await button("預覽連結").click();
+	await expect.element(page.getByText(/Issue title/)).toBeVisible();
+	await button("確認分享連結與狀態").click();
+	await expect.element(page.getByText(/GitHub · 1 筆連結/)).toBeVisible();
+	await expect.element(page.getByText(/Issue title/)).not.toBeInTheDocument();
 });

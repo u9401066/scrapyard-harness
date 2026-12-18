@@ -49,6 +49,7 @@ export const clientFlows = [
 	"projects.plan",
 	"work.ui",
 	"work.order",
+	"work.device",
 	"hub.web",
 	"hub.group",
 	"connect.web",

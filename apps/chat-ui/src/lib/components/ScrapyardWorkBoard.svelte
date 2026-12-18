@@ -3,6 +3,7 @@
 	import { onMount } from "svelte";
 	import type { WorkBoard, WorkRequest, WorkspaceTask, ProjectCatalog } from "@scrapyard/protocol";
 	import { workflowState } from "@scrapyard/client/presentation";
+	import WorkGitHub from "./WorkGitHub.svelte";
 	import WorkEnvironment from "./WorkEnvironment.svelte";
 	import Folder from "~icons/lucide/folder-kanban";
 	import Branch from "~icons/lucide/git-branch";
@@ -190,6 +191,7 @@
 			<article>
 				<h3>{item.objective}</h3>
 				<p>驗收　{item.acceptance}</p>
+				<WorkGitHub {api} {item} reload={() => send({ action: "read" })} />
 
 				{#if first}<p>
 						先交付 {first.repoId} → {first.review?.note ? "可規劃後續工作" : "等待確認交付"}

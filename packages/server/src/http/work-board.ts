@@ -13,6 +13,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { WorkflowConflictError } from "../errors.js";
+import { registerGitHubApp } from "../github/work-app.js";
 import type { Services } from "../services.js";
 import { WorkEnvironments } from "./work-environments.js";
 import { Handoffs } from "./work-handoffs.js";
@@ -29,6 +30,7 @@ export function registerWorkBoard(
   submit: (s: TaskSubmission) => Promise<{ id: string }>,
 ) {
   const db = services.store.database;
+  registerGitHubApp(instance, db);
   const handoffs = new Handoffs(services);
   const environments = new WorkEnvironments(db, services, dataDir, checking);
   const referenceOnly = (item: string, repo: string) =>
@@ -73,7 +75,16 @@ export function registerWorkBoard(
       projects: readProjects(),
       items: items.map((row) => {
         const members = grouped.get(String(row.id)) ?? [];
-        return { ...row, members, ...handoffs.state(String(row.id), members) };
+        return {
+          ...row,
+          members,
+          github: db
+            .prepare(
+              "SELECT url,state,checked_at AS checkedAt FROM work_github WHERE item_id=? ORDER BY checked_at DESC",
+            )
+            .all(String(row.id)),
+          ...handoffs.state(String(row.id), members),
+        };
       }),
     });
   }

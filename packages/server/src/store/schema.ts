@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS work_items (
 CREATE TABLE IF NOT EXISTS work_members (
  item_id TEXT NOT NULL REFERENCES work_items(id), repo_id TEXT NOT NULL, base TEXT NOT NULL CHECK(base IN ('head','upstream')),
  sha TEXT NOT NULL, request_id TEXT NOT NULL UNIQUE, PRIMARY KEY(item_id,repo_id)
+);
+CREATE TABLE IF NOT EXISTS work_github (
+ item_id TEXT NOT NULL REFERENCES work_items(id),url TEXT NOT NULL,state TEXT NOT NULL,checked_at INTEGER NOT NULL, PRIMARY KEY(item_id,url)
 );
 CREATE TABLE IF NOT EXISTS work_leads (
  item_id TEXT PRIMARY KEY,repo_id TEXT NOT NULL,

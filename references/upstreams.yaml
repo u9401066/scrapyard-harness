@@ -242,6 +242,37 @@ references:
       source.live:
         difference: 普通資料夾匯為單次快照，沒有瀏覽器背景雙向同步
         acceptance: 可授權指定資料夾，逐檔比對版本，衝突時不覆蓋，撤銷後停止同步
+  - name: GitHub App device authorization and repository selection
+    repository: https://github.com/github/docs
+    revision: 39be701b04a1ad5054fcecf0a2e81b229f135997
+    documentation: https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app
+    license: CC-BY-4.0
+    source_policy: public-reference-only-no-copy
+    extraction_scope:
+      [
+        Device authorization,
+        user installations,
+        selected repositories,
+        single issue and pull request,
+      ]
+    current_adaptation:
+      - packages/protocol/src/github-work.ts
+      - packages/server/src/github/work-app.ts
+      - apps/chat-ui/src/lib/components/WorkGitHub.svelte
+    contract:
+      input: 已配對瀏覽器、主機公開 Client ID、工作項目與完整 GitHub Issue 或 PR 網址
+      output: 裝置驗證碼、限定範圍預覽及人工確認後的連結與狀態
+      roles: 使用者在 GitHub 授權，Server 暫存該裝置的短期權杖，工作區成員查閱已分享連結
+      permissions: 限安裝清單內的儲存庫，僅讀指定 GitHub API，拒絕跨裝置或過期確認，不授權模型
+    capabilities:
+      ghapp.links:
+        upstream: 使用者與安裝權限交集及裝置授權
+        retained: 依裝置隔離、輪詢退避、檢查安裝與儲存庫、預覽後明確分享
+        tests: [work.github, work.device]
+    gaps:
+      ghapp.refresh:
+        difference: 不保存 refresh token，不提供自動續期或 GitHub 寫入
+        acceptance: 若實作續期，需要獨立憑證保管與撤銷測試，寫入需另行對目標與變更核准
   - name: GitHub CLI project connection
     repository: https://github.com/cli/cli
     revision: b4ab34371dabfa8569f9cd7df4aec1d307ce4a8a

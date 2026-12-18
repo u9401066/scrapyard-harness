@@ -65,3 +65,4 @@ ScrapyardWorkBoard and the work item service are original implementations.
 Scrapyard 0.45 modifies ScrapyardWorkBoard and its tests. WorkEnvironment is a new local component.
 Scrapyard 0.46 modifies ScrapyardWorkBoard and its tests.
 Scrapyard 0.47 modifies ScrapyardWorkBoard and its tests. Extends browser flow coverage.
+Scrapyard 0.48 modifies ScrapyardWorkBoard and its tests. Adds WorkGitHub, extends the authenticated proxy and browser flow registry.

@@ -29,3 +29,12 @@ Web、IDE 與 Harness 共用 session ID。看板「複製工作樹與計畫」�
 ## 跨庫交付與整體驗收
 
 選兩個以上可執行的庫後，在「交付順序」指定前置庫，或保留獨立規劃。前置庫須核准進入 ACT，所有步驟均完成並由人確認交付，其他庫才能送出規劃。交付會標記最新 checkpoint（若有），只將前置庫名稱、摘要和版本編入新規劃。已送出的規劃不會被背景更動。每個執行庫都是當前版本且有人確認時，才可按「確認整體驗收」。後續 patch 或還原使既有驗收失效，歷史仍保留。
+
+## GitHub App 工作連結
+
+1. 在 [GitHub App 設定](https://github.com/settings/apps) 註冊或編輯 App，啟用 Enable Device Flow。只需 Metadata、Issues、Pull requests 讀取權限，無須 webhook、client secret 或私鑰。
+2. 在 Install App 選擇帳戶和 Only select repositories，先安裝到一個測試庫。主機設 `SCRAPYARD_GITHUB_APP_CLIENT_ID` 為公開 Client ID，重啟 Harness。不要將憑證提交至 Git。
+3. 已配對的 Web 在「任務中心 → 專案工作」打開某項工作的 GitHub，按「連結 GitHub App」，到 [GitHub 裝置授權](https://github.com/login/device) 輸入畫面上自己的代碼，核對名稱及權限。伺服器只在記憶體保存該裝置的權杖，最多一小時。中斷會清除本機連線，完整撤銷請至 [GitHub 授權管理](https://github.com/settings/apps/authorizations)。
+4. 貼上完整 Issue 或 PR 網址。確認分享後同工作區的人都可見網址、最近查詢時間及狀態。更新用「重新查詢」並再次確認。標題只供預覽。不自動轉送模型，不讀取內文給模型。每次檢查前 100 個安裝及該帳戶前 1,000 庫，超出範圍拒絕。建立與推送新庫沿用主機 gh 和 IDE 單次核准。
+
+參考 [GitHub 裝置流程](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) 及[安裝範圍](https://docs.github.com/en/rest/apps/installations)。

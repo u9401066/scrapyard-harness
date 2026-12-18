@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.47.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.47.0) · Web v0.44.0 · [VSIX v0.22.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.47.0/scrapyard-vscode-client-0.22.0.vsix)
+[Harness Server / Client v0.48.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.48.0) · Web v0.45.0 · [VSIX v0.23.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.48.0/scrapyard-vscode-client-0.23.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.48.0 · [GitHub App 工作連結](https://github.com/u9401066/scrapyard-harness/blob/v0.48.0/docs/project-model.md)**　已配對瀏覽器可安裝及連結 GitHub App，預覽指定 Issue 或 PR，確認後將連結與狀態附在工作項目。
 
 **v0.47.0 · [跨庫交付與整體驗收](https://github.com/u9401066/scrapyard-harness/blob/v0.47.0/docs/project-model.md)**　可指定先交付的儲存庫。其餘庫在收到人工確認的摘要後各自規劃，最後按版本整體驗收。
 

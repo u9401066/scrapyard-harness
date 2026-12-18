@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
+import { githubWorkLink } from "./github-work.js";
 import { environmentCheckSchema, projectGroupSchema, projectOpenSchema } from "./projects.js";
 
 const id = z.string().uuid();
@@ -42,6 +43,7 @@ export const workItemSchema = z.strictObject({
   objective,
   acceptance,
   members: z.array(workMemberSchema),
+  github: z.array(githubWorkLink),
   leadRepoId: source.shape.repoId.nullable(),
   revision: revision.nullable(),
   accepted: z.boolean(),

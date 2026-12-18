@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApp } from "../src/http/app.js";
+import { WebAccess } from "../src/http/web-access.js";
 import { FakePlanningModel, fixtureWorkspace, helloPatch } from "./helpers.js";
 
 let f: Awaited<ReturnType<typeof fixtureWorkspace>>, app: ReturnType<typeof createApp>;
@@ -15,6 +16,8 @@ afterEach(async () => {
   await app.close();
   await f.cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 const post = async (payload: object, status = 200) => {
   const r = await app.inject({ url: "/v1/workspace/projects/work", method: "POST", payload });
@@ -177,4 +180,98 @@ it("[work.handoff] gates dependent planning on signed delivery and invalidates a
   expect((await engine.applyPatch(lead, helloPatch())).ok).toBe(true);
   await post({ ...accept, revision }, 409);
   expect((await post({ action: "read" })).items[0].accepted).toBe(false);
+});
+it("[work.github] scopes device grants, backs off and shares only the reviewed link", async () => {
+  vi.stubEnv("SCRAPYARD_GITHUB_APP_CLIENT_ID", "test-client");
+  await app.close();
+  app = make();
+  const { id, item } = await seed();
+  await post(item);
+  const access = new WebAccess(app.services.store.database);
+  const key = access.issueDevice().token,
+    second = access.issueDevice().token;
+  const call = async (payload: object, status = 200, device = key) => {
+    const r = await app.inject({
+      method: "POST",
+      url: "/v1/workspace/projects/github",
+      payload,
+      headers: device ? { authorization: "Bearer " + device } : {},
+    });
+    expect(r.statusCode).toBe(status);
+    expect(r.body).not.toMatch(/never-send|refresh_token|device_code|access_token/);
+    return r.json();
+  };
+  const url = "https://github.com/owner/repo/pull/123";
+  const preview = { action: "preview", id, url };
+  const clock = vi.spyOn(Date, "now");
+  let now = Date.now();
+  clock.mockImplementation(() => now);
+  let allowed = false;
+  const fake = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        verification_uri: "https://github.com/login/device",
+        device_code: "never-send-code",
+        user_code: "TEST-TEST",
+        expires_in: 900,
+        interval: 5,
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ error: "slow_down" }))
+    .mockResolvedValueOnce(
+      Response.json({
+        access_token: "never-send-token",
+        token_type: "bearer",
+        refresh_token: "never-send-refresh",
+        expires_in: 300,
+      }),
+    )
+    .mockImplementation(async (address: string, init: RequestInit) => {
+      expect(new Headers(init.headers).get("authorization")).toBe("Bearer never-send-token");
+      if (address.includes("/user/installations?"))
+        return Response.json({ installations: [{ id: 1, account: { login: "owner" } }] });
+      if (address.includes("/repositories?"))
+        return Response.json({ repositories: allowed ? [{ full_name: "owner/repo" }] : [] });
+      if (address === "https://api.github.com/repos/owner/repo/pulls/123")
+        return Response.json({
+          html_url: url,
+          title: "private-title",
+          state: "closed",
+          merged: true,
+          body: "never-send-body",
+        });
+      throw Error("Unexpected request");
+    });
+  vi.stubGlobal("fetch", fake);
+  const status = { action: "status" },
+    poll = { action: "poll" };
+  await call(status, 401, "");
+  expect(await call({ action: "begin" })).toMatchObject({ status: "pending", code: "TEST-TEST" });
+  expect(await call(status, 200, second)).toEqual({ status: "idle" });
+  await call(poll);
+  expect(fake).toHaveBeenCalledTimes(1);
+  now += 5000;
+  expect((await call(poll)).wait).toBe(10);
+  now += 10000;
+  expect((await call(poll)).status).toBe("connected");
+  await call({ ...preview, url: "https://github.com.evil.example/owner/repo/issues/1" }, 400);
+  await call(preview, 409);
+  allowed = true;
+  const result = (await call(preview)).preview;
+  expect(result).toMatchObject({ state: "merged", title: "private-title" });
+  const share = { ...preview, action: "share", proof: result.proof, approved: true };
+  await call(share, 409, second);
+  await call({ ...share, id: randomUUID() }, 409);
+  await call(share);
+  await call(share, 409);
+  const board = await post({ action: "read" });
+  expect(board.items[0].github).toEqual([{ url, state: "merged", checkedAt: now }]);
+  expect(JSON.stringify(board)).not.toContain("private-title");
+  now += 301000;
+  await call(preview, 409);
+  await call({ ...preview, action: "unlink", approved: true });
+  expect((await post({ action: "read" })).items[0].github).toEqual([]);
+  access.forget(key);
+  await call(status, 401);
 });

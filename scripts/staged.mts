@@ -25,8 +25,8 @@ export const smokeTests = [
 const webRules: [RegExp, string][] = [
   [/ScrapyardOperations/, "board.retry"],
   [
-    /ScrapyardWorkBoard|WorkEnvironment|work-handoffs|work-environments|work-board|ScrapyardTaskCenter/,
-    "work.ui work.order",
+    /ScrapyardWorkBoard|WorkEnvironment|WorkGitHub|github-work|work-app|work-handoffs|work-environments|work-board|ScrapyardTaskCenter/,
+    "work.ui work.order work.device",
   ],
   [/WorkspaceCommands/, "desk.commands desk.jump desk.mobile"],
   [
@@ -210,7 +210,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     allPorts ||
     paths.some((path) =>
-      /work-handoffs|work-environments|work-board|task-center|model\/openai\.ts|http\/(rpc|projects|workspace-updates|web-access)|store\/(schema|event-store)|workflow\/engine|control\/service|workspace[s]?\/api\/|packages\/(protocol|client)\/src\/index/.test(
+      /WorkGitHub|github-work|work-app|work-handoffs|work-environments|work-board|task-center|model\/openai\.ts|http\/(rpc|projects|workspace-updates|web-access)|store\/(schema|event-store)|workflow\/engine|control\/service|workspace[s]?\/api\/|packages\/(protocol|client)\/src\/index/.test(
         path,
       ),
     )
