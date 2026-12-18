@@ -14,7 +14,7 @@ export * from "./tools/mutate.js";
 export * from "./tools/reasoning.js";
 export * from "./tools/terminal.js";
 
-export const HARNESS_VERSION = "0.19.0" as const;
+export const HARNESS_VERSION = "0.20.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -51,6 +51,7 @@ export const eventTypeSchema = z.enum([
   "SESSION_CREATED",
   "SESSION_REPOSITORY_ATTACHED",
   "SESSION_FORKED",
+  "SESSION_ORGANIZED",
   "INTEGRATION_ACCESS_CHANGED",
   "REVIEW_COMMENTED",
   "SESSION_CHAT",
@@ -177,6 +178,7 @@ export const sessionSchema = z
     id: z.string().uuid(),
     externalChatId: z.string().min(1).max(500).nullable(),
     title: z.string().optional(),
+    archived: z.boolean().optional(),
     repoId: z.string(),
     repoPath: z.string(),
     worktreePath: z.string(),
@@ -198,8 +200,32 @@ export const workspaceSessionSchema = sessionSchema.extend({
 });
 export type WorkspaceSession = z.infer<typeof workspaceSessionSchema>;
 
+export const maxSessionTitleLength = 120;
+const sessionTitleSchema = z
+  .string()
+  .refine(
+    (value) => !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(value),
+    "Expected a single-line title",
+  )
+  .trim()
+  .max(maxSessionTitleLength);
+export const organizeSessionRequestSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("rename"), title: sessionTitleSchema }),
+  z.strictObject({ action: z.literal("archive") }),
+  z.strictObject({ action: z.literal("restore") }),
+]);
+export type OrganizeSessionRequest = z.infer<typeof organizeSessionRequestSchema>;
+// The mutation returns only the custom title. A cleared title falls back to
+// the first user turn or the client's usual plan/repository label in lists.
+export const sessionOrganizationSchema = z.strictObject({
+  sessionId: z.string().uuid(),
+  title: sessionTitleSchema.min(1).nullable(),
+  archived: z.boolean(),
+});
+export type SessionOrganization = z.infer<typeof sessionOrganizationSchema>;
+
 export const conversationListItemSchema = sessionSchema
-  .pick({ id: true, repoId: true, workflowMode: true, status: true })
+  .pick({ id: true, repoId: true, workflowMode: true, status: true, archived: true })
   .extend({ title: z.string(), pendingToolApprovals: z.number().int().nonnegative().optional() });
 export type ConversationListItem = z.infer<typeof conversationListItemSchema>;
 export const conversationCatalogSchema = z.array(conversationListItemSchema);
@@ -748,6 +774,7 @@ export const rpcMethodSchema = z.enum([
   "session.checkpoints",
   "session.chat",
   "session.catalog",
+  "session.organize",
   "workspace.tasks",
   "plugins.inspect",
   "session.sideChat.get",

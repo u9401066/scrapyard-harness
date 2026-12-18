@@ -4,6 +4,8 @@
 
 **Scrapyard 可以容許開發中的失敗，但每一次失敗都應該留下足以避免下次重犯的證據。**
 
+**v0.20.0 加入[跨端對話整理](docs/client-ports.md#整理對話)。** 在 Web 點「⋯」，或在 VS Code 對話列按右鍵，就能更名、封存或還原對話。待核准的項目仍能找到。
+
 **v0.19.0 加入 [Web 工作區設定](docs/workspace-settings.md)和側邊提問。** 從對話清單按「工作區設定」，選擇專案對話即可切換選用工具與 MCP、加入技能、看 Hooks 和預覽角色。輸入 `/btw` 可接續 Web 或 VS Code 的獨立側問。[HF 功能盤點與下一批驗收](docs/web-feature-inventory.md)逐項列出還沒接通的操作。
 
 **v0.18.0 加入[隔離驗證](docs/project-workspaces.md#隔離驗證)與[程式練習實測](docs/agent-exercises.md)。** 在 Web 核對 commit，透過斷網容器安裝、建置與測試 npm 專案。六題 TypeScript 練習用同一模型對照直接作答和 Scrapyard ACT，另以原答案重播工具流程。

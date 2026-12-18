@@ -40,6 +40,10 @@ web_client:
       upstream: 聊天輸入區提供工具操作入口，專案管理及 Git 流程由 Scrapyard 自行實作
       retained: 在同一對話加入專案，檢查伺服器與依賴、保存多庫群組與固定版本、核對變更、確認抓取並以指定版本建立隔離工作樹，可以在斷網容器安裝、建置及測試 npm 專案並保留結果
       tests: [projects.manage, projects.setup, projects.plan, projects.catalog, projects.groups, projects.sync, projects.access, environment.pins, environment.save, environment.plan, environment.runtime, environment.snapshot, environment.cache, environment.isolation, environment.verify]
+    hf.organization:
+      upstream: 對話項目選單與自訂標題，Scrapyard 加入可逆封存
+      retained: 在 Web 與 VS Code 跨端更名、還原自動標題、封存與還原。隱藏的對話仍能找到核准要求，工作與歷史繼續保留
+      tests: [organize.web, organize.mobile, organize.ide, sessions.organize, sessions.sync]
     hf.settings:
       upstream: 偏好設定、主題與訊息閱讀
       retained: 跟隨系統、淺色與深色主題，依瀏覽器保存訊息字級並在儲存受限時提示
@@ -57,8 +61,12 @@ web_client:
       difference: 僅能管理單一對話的選用工具，角色、模型路由與 Hooks 供檢視。沒有全域安裝、MCP OAuth 或線上指令編輯
       acceptance: 為跨對話修改定義獨立管理權、版本檢查與回復方式，測試一般裝置無法提權及跨專案隔離
     hf.organize:
+      closed_by: hf.organization
       difference: 對話清單仍無更名、封存及還原
       acceptance: Web 與 IDE 重開後能一致還原，保持事件、執行中任務及工作樹完整
+    hf.history:
+      difference: 訊息只能閱讀，無法從特定回合另開分支
+      acceptance: 編輯或重新生成以新對話保存來源與上文，不重播工具與先前的核准
     hf.environment:
       difference: 容器驗證限已提交的 npm v2 或 v3 鎖檔及公開套件，須預載固定映像。其餘工具鏈只提供建置計畫
       acceptance: 下一種工具鏈也須從同一範本在兩個全新隔離環境建置及測試，第二次關閉下載且來源目錄有未提交修改

@@ -2,10 +2,12 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import Github from "~icons/bi/github";
+	import Info from "~icons/lucide/circle-help";
 	import Download from "~icons/lucide/download";
 	import Copy from "~icons/lucide/copy";
 	import Arrow from "~icons/lucide/arrow-up-right";
 	let { compact = false }: { compact?: boolean } = $props();
+	const helpId = $props.id();
 	const repository = "https://github.com/u9401066/scrapyard-harness";
 	const version = import.meta.env.VITE_SCRAPYARD_EXTENSION;
 	const release = repository + "/releases/download/v" + import.meta.env.VITE_SCRAPYARD_RELEASE;
@@ -50,8 +52,12 @@
 					>v{version}</small
 				>{/if}</a
 		>
-		<a href={repository} target="_blank" rel="noopener noreferrer" aria-label="GitHub"
-			><Github />GitHub<Arrow /></a
+		<a
+			title="GitHub"
+			href={repository}
+			target="_blank"
+			rel="noopener noreferrer"
+			aria-label="GitHub"><Github />GitHub<Arrow /></a
 		>
 	</div>
 	{#if connect && !compact}
@@ -61,8 +67,7 @@
 			>
 		</div>
 	{/if}
-	<details ontoggle={() => (notice = "")}>
-		<summary>安裝與連線</summary>
+	{#snippet help()}
 		{#if compact}<p>
 				在 VS Code 執行 <b>Extensions: Install from VSIX…</b>，選擇下載的安裝包。
 			</p>{/if}
@@ -79,18 +84,89 @@
 			</div>
 			{#if notice}<p role="status">{notice}</p>{/if}
 		{/if}
-	</details>
-	{#if endpoint?.startsWith("wss:") && certificate}
-		<p class="cert">
-			若編輯器提示自簽憑證，請<a
-				href="/downloads/scrapyard-https.crt"
-				download="scrapyard-https.crt">下載公開憑證</a
-			>，選取檔案並向管理員核對指紋。
-		</p>
+		{#if endpoint?.startsWith("wss:") && certificate}
+			<p class="cert">
+				若編輯器提示自簽憑證，請<a
+					href="/downloads/scrapyard-https.crt"
+					download="scrapyard-https.crt">下載公開憑證</a
+				>，選取檔案並向管理員核對指紋。
+			</p>
+		{/if}
+	{/snippet}
+	{#if compact}
+		<button class="help" popovertarget={helpId} aria-label="安裝與連線" title="安裝與連線"
+			><Info /></button
+		>
+		<div
+			popover="auto"
+			id={helpId}
+			class="install-help"
+			data-sy-shell
+			ontoggle={() => (notice = "")}
+		>
+			<strong>安裝與連線</strong>{@render help()}
+			<button popovertarget={helpId} popovertargetaction="hide">關閉</button>
+		</div>
+	{:else}
+		<details ontoggle={() => (notice = "")}><summary>安裝與連線</summary>{@render help()}</details>
 	{/if}
 </div>
 
 <style>
+	.install.compact {
+		display: flex;
+		align-items: center;
+		gap: 1px;
+		overflow: visible;
+	}
+	.compact .links {
+		flex-wrap: nowrap;
+	}
+	.compact .links a {
+		font-size: 0;
+		gap: 0 !important;
+		color: inherit;
+		background: none;
+		min-width: 35px;
+		min-height: 38px;
+		justify-content: center;
+	}
+	.compact .links :global(svg) {
+		width: 18px;
+		height: 18px;
+	}
+	.compact .links :global(svg:nth-of-type(2)) {
+		display: none;
+	}
+	.compact .links a:hover,
+	.compact button:hover {
+		background: #80808020;
+	}
+	.install-help {
+		margin: auto;
+		padding: 24px;
+		max-height: 88dvh;
+		width: min(420px, 90vw);
+		font-size: 14px;
+		line-height: 1.6;
+		border-radius: 16px;
+		background: var(--sy-canvas);
+		color: var(--sy-text);
+		overflow-wrap: anywhere;
+	}
+	.install-help::backdrop {
+		background: #081b1b60;
+	}
+	.install-help strong {
+		font-size: 18px;
+	}
+	.install-help button:last-child {
+		margin-left: auto;
+	}
+	.help {
+		min-width: 36px;
+	}
+
 	.install {
 		font-size: 14px;
 		min-width: 0;

@@ -2,6 +2,10 @@
 // Shared by the Chat UI workspace and the VS Code extension.
 export const chatLabels = {
   pending: "待核准",
+  rename: "重新命名",
+  archive: "封存對話",
+  restore: "還原對話",
+  archived: "已封存",
   taskCenter: "任務中心",
   chat: "專案對話",
   board: "任務看板",

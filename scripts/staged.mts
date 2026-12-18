@@ -35,16 +35,16 @@ const webRules: [RegExp, string][] = [
   ],
   [
     /PortFlows\.svelte\.test/,
-    "chat.drafts chat.delivery catalog.pending board.retry review.ranges review.batch review.limit",
+    "chat.drafts chat.delivery organize.web organize.mobile catalog.pending board.retry review.ranges review.batch review.limit",
   ],
   [/ScrapyardReview|server\/src\/http\/workspace\.ts/, "review.ranges review.batch review.limit"],
   [
     /ScrapyardWorkspace|ChatLayout/,
-    "settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
+    "settings.plugins settings.integrations settings.roles side.composer side.empty side.web chat.live chat.drafts chat.retry organize.web organize.mobile catalog.pending board.retry review.ranges review.batch mobile.shortcuts mobile.restore projects.manage projects.setup projects.plan hub.web hub.group environment.save environment.plan environment.verify",
   ],
   [
-    /Nav(Menu|ConversationItem)|MobileNav/,
-    "catalog.pending chat.drafts mobile.shortcuts hub.web connect.web settings.plugins settings.integrations",
+    /Nav(Menu|ConversationItem)|MobileNav|OrganizeConversation|ConvSidebar/,
+    "organize.web organize.mobile catalog.pending chat.drafts mobile.shortcuts hub.web connect.web settings.plugins settings.integrations",
   ],
   [
     /composerDrafts|ChatInput|ChatWindow/,
@@ -208,6 +208,15 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     )
   )
     tests.add("packages/server/tests/integrations.test.ts");
+  if (
+    allPorts ||
+    paths.some((path) =>
+      /packages\/(server\/src\/(http\/(app|rpc|workspace-updates|web-access)|store\/event-store)|protocol\/src\/index)\.ts$|workspaces\/api\//.test(
+        path,
+      ),
+    )
+  )
+    tests.add("packages/server/tests/session-organization.test.ts");
   if (allPorts) {
     tests.add(ideBrowserTest);
     tests.add(sideChatTest);

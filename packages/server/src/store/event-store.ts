@@ -20,14 +20,18 @@ import {
   type GoalOptionSet,
   goalOptionSetSchema,
   HARNESS_VERSION,
+  type OrganizeSessionRequest,
+  organizeSessionRequestSchema,
   type PlanSpec,
   planSpecSchema,
   type QueuedPrompt,
   queuedPromptSchema,
   type Session,
+  type SessionOrganization,
   type SessionStatus,
   type SteeringMessage,
   type SubGoal,
+  sessionOrganizationSchema,
   sessionSchema,
   steeringMessageSchema,
   subGoalSchema,
@@ -111,6 +115,8 @@ type CreateAgentRunInput = {
 
 type SessionRow = {
   id: string;
+  automatic_title: string | null;
+  organization_json: string | null;
   external_chat_id: string | null;
   repo_id: string;
   repo_path: string;
@@ -125,6 +131,22 @@ type SessionRow = {
   created_at: number;
   updated_at: number;
 };
+
+// Metadata edits are immutable snapshots. Both subqueries use existing
+// session indexes and do not depend on the transcript page a client opened.
+const conversationSelect = `SELECT s.*,
+  (SELECT payload_json FROM events
+   WHERE session_id=s.id AND event_type='SESSION_ORGANIZED'
+   ORDER BY session_seq DESC LIMIT 1) AS organization_json,
+  (SELECT substr(json_extract(payload_json, '$.content'), 1, 90) FROM events
+   WHERE session_id=s.id AND event_type='SESSION_CHAT' AND json_extract(payload_json,'$.role')='user'
+   ORDER BY seq LIMIT 1) AS automatic_title FROM sessions s`;
+const organizationFields = sessionOrganizationSchema.omit({ sessionId: true });
+function organizationFromRow(row: SessionRow) {
+  return row.organization_json
+    ? organizationFields.parse(JSON.parse(row.organization_json))
+    : { title: null, archived: false };
+}
 
 type EventRow = {
   seq: number;
@@ -295,25 +317,48 @@ export class EventStore {
     return session;
   }
 
-  getConversation(sessionId: string): Session {
-    const row = this.database.prepare("SELECT * FROM sessions WHERE id=?").get(sessionId) as
+  private conversationRow(sessionId: string): SessionRow {
+    const row = this.database.prepare(conversationSelect + " WHERE s.id=?").get(sessionId) as
       | SessionRow
       | undefined;
     if (!row) throw new StoreError(`session ${JSON.stringify(sessionId)} was not found`);
-    return this.sessionFromRow(row);
+    return row;
+  }
+
+  getConversation(sessionId: string): Session {
+    return this.sessionFromRow(this.conversationRow(sessionId));
   }
 
   listConversations(): Session[] {
     const rows = this.database
-      .prepare(`SELECT s.*,
-      (SELECT substr(json_extract(payload_json, '$.content'), 1, 90) FROM events
-       WHERE session_id=s.id AND event_type='SESSION_CHAT' AND json_extract(payload_json,'$.role')='user'
-       ORDER BY seq LIMIT 1) AS title FROM sessions s ORDER BY updated_at DESC`)
-      .all() as (SessionRow & { title: string | null })[];
-    return rows.map((row) => ({
-      ...this.sessionFromRow(row),
-      ...(row.title ? { title: row.title } : {}),
-    }));
+      .prepare(conversationSelect + " ORDER BY s.updated_at DESC")
+      .all() as SessionRow[];
+    return rows.map((row) => this.sessionFromRow(row));
+  }
+
+  organizeConversation(
+    sessionId: string,
+    request: OrganizeSessionRequest,
+    sourceClient: "WEB" | "VSCODE",
+  ): SessionOrganization {
+    const input = organizeSessionRequestSchema.parse(request);
+    // Serialize read/modify/write so a rename in a second client cannot undo
+    // an archive. Retried requests with the same state emit no extra events.
+    return this.transaction(() => {
+      const current = organizationFromRow(this.conversationRow(sessionId));
+      const title = input.action === "rename" ? input.title || null : current.title;
+      const archived = input.action === "rename" ? current.archived : input.action === "archive";
+      if (title !== current.title || archived !== current.archived) {
+        this.appendEventLocked(
+          sessionId,
+          this.getOrchestratorRunId(sessionId),
+          "SESSION_ORGANIZED",
+          { title, archived },
+          { sourceClient },
+        );
+      }
+      return { sessionId, title, archived };
+    });
   }
 
   attachRepository(id: string, repoId: string, repoPath: string, worktreePath: string): Session {
@@ -336,7 +381,7 @@ export class EventStore {
   listSessions(): Session[] {
     const rows = this.database
       .prepare(
-        "SELECT * FROM sessions WHERE execution_mode != 'CHAT_ONLY' ORDER BY created_at DESC",
+        conversationSelect + " WHERE s.execution_mode != 'CHAT_ONLY' ORDER BY s.created_at DESC",
       )
       .all() as SessionRow[];
     return rows.map((row) => this.sessionFromRow(row));
@@ -344,7 +389,7 @@ export class EventStore {
 
   getSessionByExternalChatId(externalChatId: string): Session | null {
     const row = this.database
-      .prepare("SELECT * FROM sessions WHERE external_chat_id = ?")
+      .prepare(conversationSelect + " WHERE s.external_chat_id = ?")
       .get(externalChatId) as SessionRow | undefined;
     return row ? this.sessionFromRow(row) : null;
   }
@@ -1118,10 +1163,15 @@ export class EventStore {
     payload: Record<string, unknown>,
     options: EventOptions = {},
   ): EventRecord {
-    const session = this.getConversation(sessionId);
+    // Event writes only need the concurrency guard and execution mode. Avoid
+    // projecting the first user message and title on every lease/tool event.
+    const session = this.database
+      .prepare("SELECT execution_mode, version FROM sessions WHERE id=?")
+      .get(sessionId) as Pick<SessionRow, "execution_mode" | "version"> | undefined;
+    if (!session) throw new StoreError(`session ${JSON.stringify(sessionId)} was not found`);
     if (
-      session.executionMode === "CHAT_ONLY" &&
-      !["SESSION_CHAT", "SESSION_CREATED", "NODE_ACTIVITY"].includes(eventType)
+      session.execution_mode === "CHAT_ONLY" &&
+      !["SESSION_CHAT", "SESSION_CREATED", "SESSION_ORGANIZED", "NODE_ACTIVITY"].includes(eventType)
     )
       throw new StoreError("Choose a repository before using coding tools");
     if (options.expectedVersion !== undefined && options.expectedVersion !== session.version) {
@@ -1249,8 +1299,12 @@ export class EventStore {
   }
 
   private sessionFromRow(row: SessionRow): Session {
+    const organization = organizationFromRow(row);
+    const title = organization.title ?? row.automatic_title;
     return sessionSchema.parse({
       id: row.id,
+      ...(title ? { title } : {}),
+      ...(row.organization_json ? { archived: organization.archived } : {}),
       externalChatId: row.external_chat_id,
       repoId: row.repo_id,
       repoPath: row.repo_path,

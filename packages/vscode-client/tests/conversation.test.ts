@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { conversationCatalogSchema } from "@scrapyard/protocol";
 import { expect, it, vi } from "vitest";
 import type { ExtensionContext, WebviewView } from "vscode";
 import { createApp } from "../../server/src/http/app.js";
@@ -10,10 +11,11 @@ import {
 } from "../../server/tests/helpers.js";
 import type { ChatState, ChatView } from "../src/chat-view.js";
 import { activate, deactivate } from "../src/extension.js";
+import type { SessionList } from "../src/session-list.js";
 
 const host = vi.hoisted(() => ({
   address: "",
-  commands: new Map<string, (...args: string[]) => Promise<void>>(),
+  commands: new Map<string, (...args: unknown[]) => Promise<void>>(),
   registerView: vi.fn(),
   createPanel: vi.fn(),
   registerTree: vi.fn(),
@@ -55,7 +57,7 @@ vi.mock("vscode", () => {
       registerWebviewViewProvider: host.registerView,
     },
     commands: {
-      registerCommand: (id: string, fn: (...args: string[]) => Promise<void>) => {
+      registerCommand: (id: string, fn: (...args: unknown[]) => Promise<void>) => {
         host.commands.set(id, fn);
         return disposable();
       },
@@ -143,6 +145,101 @@ it("restores the paused IDE indicator, updates it on Web commands and leaves an 
     );
     expect(JSON.stringify(diagnosticMessages)).not.toMatch(/unknown-tool|step-limit/);
     expect(states).toHaveLength(count);
+  } finally {
+    for (const item of subscriptions) item?.dispose();
+    deactivate();
+    await app.close();
+    await fixture.cleanup();
+  }
+});
+
+it("[organize.ide] organizes rows without switching chats and refreshes the open title after Web edits", async () => {
+  const fixture = await fixtureWorkspace();
+  const app = createApp(fixture.settings, new FakePlanningModel());
+  const subscriptions: { dispose(): void }[] = [];
+  const states: ChatState[] = [];
+  const saved = vi.fn();
+  host.registerTree.mockClear();
+  host.registerView.mockClear();
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { engine, store } = app.services;
+    const { id } = await engine.createSession("demo");
+    const pending = await engine.createSession("demo");
+    await engine.submitPlan(pending.id, createPlan());
+    store.appendEvent(id, store.getOrchestratorRunId(id), "SESSION_CHAT", {
+      role: "user",
+      content: "原本的問題",
+    });
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update: saved },
+    } as unknown as ExtensionContext);
+    const view = host.registerView.mock.calls[0]?.[1] as ChatView;
+    view.resolveWebviewView({
+      webview: {
+        onDidReceiveMessage: vi.fn(),
+        asWebviewUri: (s: string) => s,
+        postMessage: async (msg: ChatState & { type: string }) => {
+          if (msg.type === "state") states.push(msg);
+          return true;
+        },
+      },
+      onDidDispose: vi.fn(),
+    } as unknown as WebviewView);
+    const tree = host.registerTree.mock.calls[0]?.[1] as SessionList;
+    const rows = async () => conversationCatalogSchema.parse(await tree.getChildren());
+    const run = (command: string, ...args: unknown[]) =>
+      host.commands.get(`scrapyard.${command}`)!(...args);
+    await run("attachSession", id);
+    const initial = states.at(-1)!;
+    const current = (await rows()).find((s) => s.id === id)!;
+    expect(tree.getTreeItem(current).contextValue).toBe("scrapyardSession");
+    host.input.mockResolvedValueOnce(undefined);
+    await run("renameSession", current);
+    const validateInput = host.input.mock.calls.at(-1)?.[0].validateInput;
+    expect(validateInput("")).toBeUndefined();
+    expect(validateInput("a".repeat(121))).toBeTruthy();
+    expect(validateInput("a\nb")).toBeTruthy();
+    expect((await rows()).find((s) => s.id === id)?.title).toBe("原本的問題");
+    host.input.mockResolvedValueOnce("  測試計畫  ");
+    await run("renameSession", current);
+    await vi.waitFor(() => expect(states.at(-1)?.title).toBe("測試計畫"));
+    await run("archiveSession", current);
+    expect((await rows()).map((s) => s.id)).toEqual([pending.id]);
+    await run("archiveSession", (await rows())[0]);
+    const [attention] = await rows();
+    expect(attention).toMatchObject({ id: pending.id, archived: true });
+    expect(tree.getTreeItem(attention!).description).toContain("等待核准 (1)");
+    await run("showArchivedSessions");
+    const archived = await rows();
+    expect(archived).toHaveLength(2);
+    const target = archived.find((s) => s.id === id)!;
+    expect(tree.getTreeItem(target).contextValue).toBe("scrapyardArchivedSession");
+    const web = await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${id}/organize`,
+      payload: { action: "rename", title: "由 Web 更名" },
+    });
+    expect(web.statusCode).toBe(200);
+    await vi.waitFor(() => expect(states.at(-1)?.title).toBe("由 Web 更名"));
+    expect((await rows()).find((s) => s.id === id)?.title).toBe("由 Web 更名");
+    await run("restoreSession", target);
+    expect((await rows()).map((s) => s.id)).toEqual([pending.id]);
+    await run("showActiveSessions");
+    host.input.mockResolvedValueOnce("");
+    await run(
+      "renameSession",
+      (await rows()).find((s) => s.id === id),
+    );
+    await vi.waitFor(() => expect(states.at(-1)?.title).toBe("原本的問題"));
+    expect(states.every((s) => s.id === id)).toBe(true);
+    expect(states.at(-1)).toMatchObject({ progress: initial.progress, lines: initial.lines });
+    expect(saved).toHaveBeenCalledTimes(1);
+    expect(engine.getSession(id).status).toBe("RUNNING");
+    expect(engine.getSession(pending.id).status).toBe("WAITING_APPROVAL");
   } finally {
     for (const item of subscriptions) item?.dispose();
     deactivate();

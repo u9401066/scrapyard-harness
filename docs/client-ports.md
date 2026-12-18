@@ -16,6 +16,16 @@
 | [Orca 行內審查](https://orca.dev/docs/review/annotate-ai-diff)                                                                                                    | 同一份差異可選連續多行，切換檔案後回到草稿。可勾選同一 checkpoint 中不同檔案的評論，一次傳給目前對話的 agent | `review.ranges`、`review.batch`                      |
 | Harness 指示長度與失敗處理                                                                                                                                        | 顯示超過上限的字元數，阻擋送出。失敗時保留選取。其他人新加的評論須另行勾選                                   | `review.limit`、`review.batch`                       |
 
+## 整理對話
+
+![從側欄開啟對話選單](images/chat-organize.png)
+
+<details><summary>手機版對話清單</summary><img width="345" src="images/chat-organize-mobile.png" alt="手機在深色模式開啟對話選單"></details>
+
+- **Web** 在對話旁按「⋯」更名或封存。開啟「已封存」後可還原，待核准篩選包含已封存對話。選擇對話仍會保留目前的輸入內容。名稱清空後按「儲存名稱」即可恢復自動標題。
+- **VS Code** 在會話列按右鍵，使用標題列的封存篩選切換清單。一般清單也保留有待核准項目的封存對話。安裝 0.14.0 後使用。
+- **驗收** 在 v0.19.0 找不到「對話選單」按鈕。現在由 `organize.web` 和 `organize.mobile` 保護選單、窄畫面及失敗保留輸入。伺服器以 `sessions.organize`、`sessions.sync` 測試裝置撤銷、重啟、WebSocket、SSE 和核准保留，`organize.ide` 透過模擬 VS Code 主程式與實際本機伺服器驗證。
+
 ## Web 工作區設定和側問
 
 [操作圖解](workspace-settings.md)與[功能盤點](web-feature-inventory.md)記錄操作範圍及待補功能。下列 Chromium 測試配合實際伺服器的隔離測試。

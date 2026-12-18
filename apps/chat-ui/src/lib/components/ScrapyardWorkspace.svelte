@@ -31,6 +31,9 @@
 	import ScrapyardReview, { type DraftNote } from "./ScrapyardReview.svelte";
 	import ChatLayout from "./ChatLayout.svelte";
 	import ChatWindow from "./chat/ChatWindow.svelte";
+	import OrganizeConversation from "./OrganizeConversation.svelte";
+	import type { OrganizeSessionRequest, SessionOrganization } from "@scrapyard/protocol";
+	import type { ConvSidebar } from "#lib/types/ConvSidebar";
 	import NavMenu from "./NavMenu.svelte";
 	import { closeMobileNav, openMobileNav } from "./MobileNav.svelte";
 	import FilesIcon from "~icons/lucide/files";
@@ -65,6 +68,18 @@
 	let ready = $state(false);
 	let manageProjects = $state(false);
 	let settings = $state<SettingsSection>();
+	let organization = $state<{ conv: ConvSidebar; action: OrganizeSessionRequest["action"] }>();
+	let catalogVersion = 0;
+	async function organize(id: string, change: OrganizeSessionRequest) {
+		const result: SessionOrganization = await api(
+			"sessions/" + encodeURIComponent(id) + "/organize",
+			change
+		);
+		if (result.sessionId !== id) throw Error("Wrong conversation");
+		const version = ++catalogVersion;
+		const list: Session[] = await api("sessions?approvals=counts");
+		if (version === catalogVersion) sessions = list;
+	}
 	function settingsUrl(next: SettingsSection | undefined) {
 		const q = new URLSearchParams();
 		if (sid) q.set("session", sid);
@@ -285,9 +300,10 @@
 						review = pendingReview;
 					pendingCatalog = pendingMessages = pendingRoute = pendingOps = pendingReview = false;
 					if (catalog) {
-						const list = await api("sessions?approvals=counts");
+						const version = ++catalogVersion;
+						const list: Session[] = await api("sessions?approvals=counts");
 						if (feed !== source) return;
-						sessions = list;
+						if (version === catalogVersion) sessions = list;
 					}
 					if (id && (updates.messages || updates.route || updates.operations))
 						await refresh(updates);
@@ -563,6 +579,7 @@
 			id: s.id,
 			title: s.title || s.plan?.objective || s.repoId || "新對話",
 			pendingDecisions: pendingDecisions(s),
+			archived: !!s.archived,
 			repoId: s.repoId,
 			updatedAt: new Date(s.updatedAt),
 		}))
@@ -626,7 +643,10 @@
 				if (!disposed) {
 					const selected = sessions.find((s) => s.id === id);
 					const wantsSettings = q.get("view") === "settings";
-					await select(selected?.id ?? (wantsSettings && id ? "" : (sessions[0]?.id ?? "")));
+					await select(
+						selected?.id ??
+							(wantsSettings && id ? "" : (sessions.find((s) => !s.archived)?.id ?? ""))
+					);
 					ready = true;
 					if (q.get("view") === "changes" && route) await showChanges();
 					if (q.get("view") === "tasks") await openCenter();
@@ -742,6 +762,11 @@
 		onclose={() => (side = undefined)}
 	/>
 {/if}
+{#if organization}<OrganizeConversation
+		{...organization}
+		submit={organize}
+		onclose={() => (organization = undefined)}
+	/>{/if}
 {#if settings}
 	<ScrapyardSettings
 		{api}
@@ -796,6 +821,7 @@
 			workspace={{
 				id: sid,
 				newChat: () => action(create),
+				organize: (conv, action) => (organization = { conv, action }),
 				tasks: openCenter,
 				settings: () => openSettings(),
 				select: (id) => action(() => select(id)),
@@ -804,11 +830,10 @@
 	{/snippet}
 	<main data-sy-shell class="isolate flex min-h-0 min-w-0 flex-col overflow-hidden">
 		<header class="workspace-header" class:with-views={!!route}>
-			<h1
-				class="min-w-0 truncate text-base font-semibold text-gray-800 max-md:sr-only dark:text-gray-100"
-			>
-				{title}
-			</h1>
+			<div class="identity">
+				<h1 {title}>{title}</h1>
+				{#if current?.repoId}<span><FolderIcon />{current.repoId}</span>{/if}
+			</div>
 			<span
 				role="status"
 				class="sync-status inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400"
@@ -821,10 +846,20 @@
 					{#each views as v}<button
 							type="button"
 							aria-pressed={tab === v.id}
-							onclick={() => switchView(v.id)}><v.icon />{v.label}</button
+							aria-label={v.label}
+							onclick={() => switchView(v.id)}
+							><v.icon />{v.id === "chat" ? "對話" : v.id === "board" ? "看板" : "變更"}</button
 						>{/each}
 				</nav>{/if}
 		</header>
+		{#if current?.archived}<div class="archived-note">
+				<span>對話已封存</span><button
+					onclick={() => {
+						const conv = conversations.find((c) => c.id === sid);
+						if (conv) organization = { conv, action: "restore" };
+					}}>還原至最近</button
+				>
+			</div>{/if}
 		{#if message || chatError}<p
 				class="mx-5 my-1 text-sm text-red-700 dark:text-red-300"
 				role="alert"
@@ -1038,27 +1073,92 @@
 	.chat-pane :global(textarea:focus-visible) {
 		outline: none;
 	}
+
 	.workspace-header {
-		display: grid;
-		flex: none;
-		grid-template-columns: 1fr auto;
+		display: flex;
 		align-items: center;
-		padding: 0 1.5rem;
+		flex: none;
+		gap: 1rem;
+		min-height: 62px;
+		padding: 8px 24px;
+		border-bottom: 1px solid color-mix(in srgb, var(--sy-border) 44%, transparent);
 	}
-	.workspace-header h1 {
-		padding: 1.15rem 0.5rem;
+	.identity {
+		flex: 1;
+		min-width: 0;
 	}
-	.sync-status {
-		justify-self: end;
+	.identity h1,
+	.identity span {
+		display: block;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
-	.workspace-header.with-views {
-		border-bottom: 1px solid var(--color-gray-100);
+	.identity h1 {
+		font-size: 16px;
+		font-weight: 650;
+		line-height: 1.5;
 	}
-	:global(.dark) .workspace-header.with-views {
-		border-color: var(--color-gray-800);
+	.identity span {
+		color: var(--sy-muted);
+		font-size: 12px;
+	}
+	.identity :global(svg) {
+		display: inline-block;
+		vertical-align: -2px;
+		margin-right: 6px;
+		width: 14px;
+		height: 14px;
+	}
+	.workspace-header.with-views .identity {
+		flex: 0 1 auto;
+		max-width: 44%;
+		min-width: 7rem;
+		padding-right: 22px;
+		border-right: 1px solid color-mix(in srgb, var(--sy-border) 50%, transparent);
 	}
 	.views {
-		grid-column: 1 / -1;
+		order: 1;
+		align-self: stretch;
+		margin: -8px 0;
+		flex: none;
+	}
+	.workspace-header .sync-status {
+		margin-left: auto;
+		order: 2;
+		white-space: nowrap;
+	}
+	.archived-note {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 1em;
+		color: var(--sy-muted);
+		font-size: 13px;
+		min-height: 38px;
+		background: color-mix(in srgb, var(--sy-border) 15%, transparent);
+	}
+	.archived-note button {
+		color: var(--sy-accent);
+		font-weight: 600;
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+	@media (min-width: 768px) and (max-width: 1023px) {
+		.workspace-header {
+			gap: 6px;
+			padding: 8px 15px;
+		}
+		.workspace-header .sync-status {
+			font-size: 0;
+		}
+		.workspace-header .views button {
+			padding: 0 8px;
+		}
+		.workspace-header.with-views .identity {
+			max-width: 40%;
+			padding-right: 8px;
+		}
 	}
 	.mobile-files {
 		display: none;
@@ -1090,8 +1190,8 @@
 		font-size: 0.82rem;
 	}
 	.views button[aria-pressed="true"] {
-		border-color: currentColor;
-		color: inherit;
+		border-color: var(--sy-accent);
+		color: var(--sy-accent);
 		font-weight: 600;
 	}
 	.views button:hover,

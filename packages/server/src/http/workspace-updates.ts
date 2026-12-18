@@ -24,6 +24,7 @@ export function affectsConversationCatalog(event: EventRecord) {
     "SESSION_CREATED",
     "SESSION_REPOSITORY_ATTACHED",
     "SESSION_FORKED",
+    "SESSION_ORGANIZED",
     "PLAN_CREATED",
     "PLAN_APPROVED",
     "PLAN_REJECTED",

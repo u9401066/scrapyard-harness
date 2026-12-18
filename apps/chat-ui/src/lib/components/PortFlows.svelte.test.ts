@@ -281,3 +281,70 @@ it("[review.limit] refuses oversized batches without truncating or splitting the
 	await expect.element(button("傳送 0 則給 agent")).toBeDisabled();
 	expect(sent).toHaveLength(0);
 });
+
+it("[organize.web] keeps the open chat and work in place while renaming, archiving and restoring from the rail", async () => {
+	let title = "登入提示",
+		archived = false;
+	const writes: unknown[] = [];
+	mount((path, options) => {
+		if (path === catalog)
+			return Response.json([{ ...project, title, archived, pendingToolApprovals: 1 }]);
+		if (path !== "sessions/first/organize") throw Error(path);
+		const body = JSON.parse(String(options?.body));
+		writes.push(body);
+		if (body.action === "rename") title = body.title;
+		else archived = body.action === "archive";
+		return Response.json({ sessionId: project.id, title, archived });
+	});
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill("未送出的資料");
+	const more = () => button("對話選單 · " + title).click();
+	const item = (name: string) => page.getByRole("menuitem", { name }).click();
+	await more();
+	await item("重新命名");
+	await page.getByLabelText("對話名稱").fill("檢查登入");
+	await button("儲存名稱").click();
+	await expect.element(link("檢查登入")).toBeVisible();
+	await more();
+	await item("封存對話");
+	await button("確認封存").click();
+	await expect.element(link("檢查登入")).not.toBeInTheDocument();
+	await expect.element(draft).toHaveValue("未送出的資料");
+	await button(/待核准.*1 個對話/).click();
+	await expect.element(link("檢查登入")).toBeVisible();
+	await button("已封存").click();
+	await more();
+	await item("還原對話");
+	await expect.element(page.getByText("尚無已封存的對話")).toBeVisible();
+	await button("最近").click();
+	await expect.element(link("檢查登入")).toBeVisible();
+	expect(writes).toEqual([
+		{ action: "rename", title: "檢查登入" },
+		{ action: "archive" },
+		{ action: "restore" },
+	]);
+});
+it("[organize.mobile] rejects a stale rename without losing input or switching chats", async () => {
+	await page.viewport(375, 740);
+	let count = 0;
+	mount((path) => {
+		if (path === catalog) return Response.json([project]);
+		if (path.endsWith("/organize")) {
+			count++;
+			return Response.json({ error: "do not display" }, { status: 409 });
+		}
+		throw Error(path);
+	});
+	await button("對話清單").click();
+	await button("對話選單 · 登入提示").click();
+	await page.getByRole("menuitem", { name: "重新命名" }).click();
+	const input = page.getByLabelText("對話名稱");
+	await input.fill("保留名稱");
+	await button("儲存名稱").click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("無法確認");
+	await expect.element(input).toHaveValue("保留名稱");
+	await button("取消").click();
+	await expect.element(link("登入提示")).toBeVisible();
+	expect(count).toBe(1);
+	await link("登入提示").click();
+});

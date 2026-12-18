@@ -20,6 +20,8 @@ export const clientFlows = [
 	"chat.drafts",
 	"chat.delivery",
 	"catalog.pending",
+	"organize.web",
+	"organize.mobile",
 	"projects.manage",
 	"projects.setup",
 	"projects.plan",

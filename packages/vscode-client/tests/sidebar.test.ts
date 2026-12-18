@@ -87,11 +87,7 @@ it("[sidebar.sessions] native conversation rows open the existing server ID", as
   list.dispose();
 });
 
-it("[sidebar.approvals] marks plan and tool decisions in the session list without switching conversations", () => {
-  const list = new SessionList(
-    async () => [],
-    () => null,
-  );
+it("[sidebar.approvals] marks plan and tool decisions in the session list without switching conversations", async () => {
   const session = {
     id: "47d81b19-e107-48da-9531-78bb342ea388",
     title: "Temperature tests",
@@ -99,6 +95,16 @@ it("[sidebar.approvals] marks plan and tool decisions in the session list withou
     workflowMode: "PLAN" as const,
     status: "RUNNING" as const,
   };
+  const archived = { ...session, archived: true, pendingToolApprovals: 2 };
+  const list = new SessionList(
+    async () => [archived],
+    () => null,
+  );
+  expect(await list.getChildren()).toEqual([archived]);
+  expect(list.getTreeItem(archived)).toMatchObject({
+    description: "demo · 等待核准 (2) · 已封存",
+    iconPath: { id: "bell" },
+  });
   expect(list.getTreeItem({ ...session, status: "WAITING_APPROVAL" })).toMatchObject({
     description: "demo · 等待核准 (1)",
     iconPath: { id: "bell" },

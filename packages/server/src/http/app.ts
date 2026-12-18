@@ -43,6 +43,7 @@ import {
   multiAgentResultSchema,
   mutationResultSchema,
   nodeExecRequestSchema,
+  organizeSessionRequestSchema,
   planSpecSchema,
   pluginDiagnosticSchema,
   pluginInspectionSchema,
@@ -54,6 +55,7 @@ import {
   retryTasksRequestSchema,
   reviseGoalsRequestSchema,
   sessionControlStateSchema,
+  sessionOrganizationSchema,
   sessionParamsSchema,
   sessionSchema,
   setGoalsRequestSchema,
@@ -507,6 +509,19 @@ export function createApp(
       },
     },
     async (request) => services.store.getConversation(request.params.sessionId),
+  );
+
+  app.post(
+    "/v1/sessions/:sessionId/organize",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: organizeSessionRequestSchema,
+        response: { 200: sessionOrganizationSchema },
+      },
+    },
+    async (request) =>
+      services.store.organizeConversation(request.params.sessionId, request.body, "WEB"),
   );
 
   app.post(

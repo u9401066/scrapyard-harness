@@ -2,6 +2,7 @@
 <script lang="ts" module>
 	export const titles: { [key: string]: string } = {
 		today: "Today",
+		yesterday: "Yesterday",
 		week: "This week",
 		month: "This month",
 		older: "Older",
@@ -13,11 +14,13 @@
 
 	import Logo from "#lib/components/icons/Logo.svelte";
 	import CarbonSearch from "~icons/carbon/search";
-	import Bell from "~icons/lucide/bell";
+	import Compose from "~icons/lucide/square-pen";
+	import Bubble from "~icons/lucide/message-circle";
+	import Forget from "~icons/lucide/log-out";
 	import ScrapyardLinks from "./ScrapyardLinks.svelte";
 	import Settings from "~icons/lucide/settings";
 	import Tasks from "~icons/lucide/list-checks";
-	import Arrow from "~icons/lucide/chevron-right";
+
 	import { chatLabels } from "@scrapyard/client/presentation";
 	import IconSun from "#lib/components/icons/IconSun.svelte";
 	import IconMoon from "#lib/components/icons/IconMoon.svelte";
@@ -47,6 +50,7 @@
 	interface Props {
 		conversations: ConvSidebar[];
 		workspace?: {
+			organize: (conv: ConvSidebar, action: "rename" | "archive" | "restore") => void;
 			tasks?: () => void;
 			settings?: () => void;
 			newChat: () => void;
@@ -73,6 +77,8 @@
 	function handleNewChatClick(e: MouseEvent) {
 		if (workspace) {
 			e.preventDefault();
+			filter = "recent";
+			query = "";
 			workspace.newChat();
 			return;
 		}
@@ -90,18 +96,27 @@
 	}
 
 	const dateRanges = [
-		new Date().setDate(new Date().getDate() - 1),
+		new Date().setHours(0, 0, 0, 0),
+		new Date(new Date().setHours(0, 0, 0, 0)).setDate(new Date().getDate() - 1),
 		new Date().setDate(new Date().getDate() - 7),
 		new Date().setMonth(new Date().getMonth() - 1),
 	];
 
 	let query = $state("");
-	let needsApproval = $state(false);
+	let filter = $state<"recent" | "pending" | "archived">("recent");
+	const needsApproval = $derived(filter === "pending");
 	const waiting = $derived(conversations.filter((item) => item.pendingDecisions));
-	const candidates = $derived(workspace && needsApproval ? waiting : conversations);
+	const candidates = $derived(
+		!workspace
+			? conversations
+			: needsApproval
+				? waiting
+				: conversations.filter((c) => !!c.archived === (filter === "archived"))
+	);
 	const search = $derived(query.trim().normalize().toLocaleLowerCase());
 	const workspaceTitles: Record<string, string> = {
 		today: "今天",
+		yesterday: "昨天",
 		week: "本週",
 		month: "本月",
 		older: "更早",
@@ -116,14 +131,17 @@
 			: candidates
 	);
 	let groupedConversations = $derived({
-		today: filtered.filter(({ updatedAt }) => updatedAt.getTime() > dateRanges[0]),
+		today: filtered.filter((c) => c.updatedAt.getTime() >= dateRanges[0]),
+		yesterday: filtered.filter(
+			(c) => c.updatedAt.getTime() >= dateRanges[1] && c.updatedAt.getTime() < dateRanges[0]
+		),
 		week: filtered.filter(
-			({ updatedAt }) => updatedAt.getTime() > dateRanges[1] && updatedAt.getTime() < dateRanges[0]
+			(c) => c.updatedAt.getTime() >= dateRanges[2] && c.updatedAt.getTime() < dateRanges[1]
 		),
 		month: filtered.filter(
-			({ updatedAt }) => updatedAt.getTime() > dateRanges[2] && updatedAt.getTime() < dateRanges[1]
+			(c) => c.updatedAt.getTime() >= dateRanges[3] && c.updatedAt.getTime() < dateRanges[2]
 		),
-		older: filtered.filter(({ updatedAt }) => updatedAt.getTime() < dateRanges[2]),
+		older: filtered.filter((c) => c.updatedAt.getTime() < dateRanges[3]),
 	});
 
 	const nModels: number = (page.data.models ?? []).filter((el: Model) => !el.unlisted).length;
@@ -170,76 +188,69 @@
 	});
 </script>
 
-<div
-	class="sticky top-0 flex flex-none touch-none items-center justify-between px-1.5 py-3.5 max-sm:pt-0"
->
-	<a
-		class="flex items-center rounded-xl text-lg font-semibold select-none"
-		href={workspace ? base + "/workspaces" : (publicConfig.PUBLIC_ORIGIN ?? "") + base + "/"}
-	>
-		<Logo classNames="dark:invert mr-[2px]" />
-		{publicConfig.PUBLIC_APP_NAME}
-	</a>
-	<a
-		href={workspace ? base + "/workspaces" : base + "/"}
-		onclick={handleNewChatClick}
-		class="flex rounded-lg border bg-white px-2 py-0.5 text-center whitespace-nowrap shadow-xs hover:shadow-none sm:text-smd dark:border-gray-600 dark:bg-gray-700"
-		title={workspace ? "新對話" : "Ctrl/Cmd + Shift + O"}
-	>
-		{workspace ? "新對話" : "New Chat"}
-	</a>
-</div>
-
-<div
-	class="scrollbar-custom flex touch-pan-y flex-col gap-1 overflow-y-auto rounded-r-xl border border-l-0 border-gray-100 from-gray-50 px-3 pt-2 pb-3 text-[.9rem] max-sm:bg-linear-to-t md:bg-linear-to-l dark:border-transparent dark:from-gray-800/30"
->
-	{#if workspace}
-		{#if workspace.tasks}
-			<button
-				type="button"
-				aria-haspopup="dialog"
-				class="flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-gray-800 hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-800"
-				onclick={workspace.tasks}
-			>
-				<Tasks class="size-4" />{chatLabels.taskCenter}<Arrow class="ml-auto size-4 opacity-60" />
-			</button>
-		{/if}
-		{#if workspace.settings}
-			<button
-				type="button"
-				aria-haspopup="dialog"
-				class="flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-gray-800 hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-800"
-				onclick={workspace.settings}
-			>
-				<Settings class="size-4" />工作區設定<Arrow class="ml-auto size-4 opacity-60" />
-			</button>
-		{/if}
-		<label
-			class="mt-1 mb-3 flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-gray-500 focus-within:border-gray-400 dark:border-gray-700 dark:bg-gray-800"
+{#if workspace}
+	<div class="rail-top" data-sy-shell>
+		<a href={base + "/workspaces"} class="brand"><Bubble />{publicConfig.PUBLIC_APP_NAME}</a>
+		<a href={base + "/workspaces"} onclick={handleNewChatClick} class="compose"
+			><Compose />&nbsp;新對話</a
 		>
-			<CarbonSearch class="size-4 shrink-0" />
-			<input
+		{#if workspace.tasks}<button
+				class="rail-action"
+				aria-haspopup="dialog"
+				onclick={workspace.tasks}><Tasks />{chatLabels.taskCenter}</button
+			>{/if}
+		<label class="search"
+			><CarbonSearch /><input
 				type="search"
 				placeholder="搜尋對話"
 				aria-label="搜尋對話"
 				bind:value={query}
-				class="min-w-0 flex-1 bg-transparent text-sm text-gray-800 outline-none dark:text-gray-200"
-			/>
-		</label>
-		{#if waiting.length || needsApproval}
+			/></label
+		>
+		<div class="filters" role="group" aria-label="篩選對話">
+			<button aria-pressed={filter === "recent"} onclick={() => (filter = "recent")}>最近</button>
 			<button
-				type="button"
 				aria-pressed={needsApproval}
-				onclick={() => (needsApproval = !needsApproval)}
-				class="mb-2 flex min-h-9 items-center gap-2 rounded-lg border border-gray-200 px-2.5 text-sm text-gray-600 aria-pressed:border-amber-400 aria-pressed:bg-amber-50 aria-pressed:text-amber-900 dark:border-gray-600 dark:text-gray-300 dark:aria-pressed:bg-amber-950 dark:aria-pressed:text-amber-100"
+				aria-label={chatLabels.pending + " " + waiting.length + " 個對話"}
+				onclick={() => (filter = needsApproval ? "recent" : "pending")}
+				>{chatLabels.pending}{#if waiting.length}<small>{waiting.length}</small>{/if}</button
 			>
-				<Bell class="size-4" />{chatLabels.pending}
-				<span class="ml-auto">{waiting.length} 個對話</span>
-			</button>
-		{/if}
-		{#if (query.trim() || needsApproval) && !filtered.length}<p class="px-1 text-sm text-gray-500">
-				{needsApproval && !waiting.length ? "目前沒有待核准的對話" : "找不到相符的對話"}
-			</p>{/if}
+			<button aria-pressed={filter === "archived"} onclick={() => (filter = "archived")}
+				>{chatLabels.archived}</button
+			>
+		</div>
+	</div>
+{:else}
+	<div
+		class="sticky top-0 flex flex-none touch-none items-center justify-between px-1.5 py-3.5 max-sm:pt-0"
+	>
+		<a
+			class="flex items-center rounded-xl text-lg font-semibold select-none"
+			href={(publicConfig.PUBLIC_ORIGIN ?? "") + base + "/"}
+			><Logo classNames="dark:invert mr-[2px]" />{publicConfig.PUBLIC_APP_NAME}</a
+		>
+		<a
+			href={base + "/"}
+			onclick={handleNewChatClick}
+			class="flex rounded-lg border bg-white px-2 py-0.5 text-center whitespace-nowrap shadow-xs hover:shadow-none sm:text-smd dark:border-gray-600 dark:bg-gray-700"
+			title="Ctrl/Cmd + Shift + O">New Chat</a
+		>
+	</div>
+{/if}
+<div
+	class:rail-list={!!workspace}
+	class="scrollbar-custom flex min-h-0 touch-pan-y flex-col gap-1 overflow-y-auto px-3 pt-2 pb-3 text-[.9rem]"
+>
+	{#if workspace && !filtered.length}
+		<p class="mt-4 px-2 text-sm text-gray-500 dark:text-gray-400">
+			{needsApproval && !waiting.length
+				? "目前沒有待核准的對話"
+				: query.trim()
+					? "找不到相符的對話"
+					: filter === "archived"
+						? "尚無已封存的對話"
+						: "從新對話開始"}
+		</p>
 	{/if}
 	<div class="flex flex-col gap-px">
 		{#each Object.entries(groupedConversations) as [group, convs]}
@@ -265,6 +276,7 @@
 	{/if}
 </div>
 <div
+	class:rail-bottom={!!workspace}
 	class="flex touch-none flex-col gap-px rounded-r-xl border border-l-0 border-gray-100 p-3 text-base sm:text-sm md:mt-3 md:bg-linear-to-l md:from-gray-50 dark:border-transparent md:dark:from-gray-800/30"
 >
 	{#if !workspace}
@@ -339,13 +351,26 @@
 			</button>
 		{/if}
 	{/if}
-	{#if workspace}<ScrapyardLinks compact />{/if}
-	<span class="flex gap-px">
+	{#if workspace?.settings}<button
+			class="rail-action"
+			aria-haspopup="dialog"
+			onclick={workspace.settings}><Settings />工作區設定</button
+		>{/if}
+	<div class="flex items-center gap-px">
 		{#if workspace}
-			<form class="grow" action={base + "/workspaces/logout"} method="post">
+			<div class="min-w-0 grow"><ScrapyardLinks compact /></div>
+			<form
+				action={base + "/workspaces/logout"}
+				method="post"
+				onsubmit={(e) => {
+					if (!confirm("忘記此瀏覽器後，需要重新配對。確定要繼續嗎？")) e.preventDefault();
+				}}
+			>
 				<button
-					class="flex h-8 w-full items-center rounded-lg px-2 text-gray-500 hover:bg-gray-100 max-sm:h-10 dark:text-gray-400 dark:hover:bg-gray-700"
-					>忘記此瀏覽器</button
+					aria-label="忘記此瀏覽器"
+					title="忘記此瀏覽器"
+					class="flex size-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700"
+					><Forget class="size-4" /></button
 				>
 			</form>
 		{:else}
@@ -373,8 +398,176 @@
 				{/if}
 			{/if}
 		</button>
-	</span>
+	</div>
 </div>
 {#if showMcpModal}
 	<MCPServerManager onclose={() => (showMcpModal = false)} />
 {/if}
+
+<style>
+	.rail-top,
+	.rail-bottom,
+	.rail-list {
+		background: #f7f8f7;
+		color: #202927;
+		border-right: 1px solid #e2e6e4;
+	}
+	:global(.dark) :is(.rail-top, .rail-bottom, .rail-list) {
+		background: #151a19;
+		color: #e6eeeb;
+		border-color: #303b37;
+	}
+	.rail-top {
+		padding: 14px 13px 8px;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		max-height: 46dvh;
+		overflow: auto;
+	}
+	.brand,
+	.rail-action,
+	.compose,
+	.search,
+	.filters {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		border-radius: 9px;
+	}
+	.brand {
+		font-size: 20px;
+		font-weight: 660;
+		letter-spacing: -0.4px;
+		padding: 1px 7px 15px;
+	}
+	.brand :global(svg) {
+		width: 24px;
+		height: 24px;
+		stroke-width: 2.1;
+	}
+	.rail-action,
+	.compose {
+		width: 100%;
+		min-height: 40px;
+		font-size: 14px;
+		padding: 0 12px;
+		font-weight: 550;
+	}
+	.rail-action:hover {
+		background: #80808017;
+	}
+	.compose {
+		background: #146e5e;
+		color: #fff;
+		gap: 6px;
+	}
+	.compose:hover {
+		background: #0f5c4c;
+	}
+	.rail-action :global(svg),
+	.compose :global(svg),
+	.search :global(svg) {
+		flex: none;
+		width: 18px;
+		height: 18px;
+	}
+	.search {
+		border: 1px solid #84908e63;
+		min-height: 37px;
+		color: var(--sy-muted);
+		padding: 0 11px;
+		margin: 7px 0 10px;
+	}
+	.search:focus-within {
+		outline: 2px solid var(--sy-accent);
+	}
+	.search input {
+		width: 100%;
+		min-width: 0;
+		outline: none;
+		font-size: 14px;
+		color: var(--sy-text);
+		background: none;
+	}
+	.filters {
+		padding: 2px;
+		gap: 2px;
+		border: 1px solid #83928d36;
+		font-size: 13px;
+	}
+	.filters button {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		min-height: 31px;
+		border-radius: 7px;
+		flex: 1;
+		white-space: nowrap;
+	}
+	.filters button:nth-child(2) {
+		flex: 1.28;
+	}
+	.filters button:hover {
+		background: #80808014;
+	}
+	.filters [aria-pressed="true"] {
+		background: #dcece6;
+		color: #144d43;
+		font-weight: 650;
+	}
+	:global(.dark) .filters [aria-pressed="true"] {
+		background: #29423b;
+		color: #cbf4e6;
+	}
+	.filters small {
+		padding: 1px 5px;
+		border-radius: 5px;
+		background: #9772221a;
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
+	}
+	.rail-list {
+		padding: 6px 7px 20px;
+	}
+	.rail-list h4 {
+		padding-left: 12px;
+		font-weight: 550;
+		color: #66746e;
+	}
+	:global(.dark) .rail-list h4 {
+		color: #9eafa8;
+	}
+	.rail-bottom {
+		margin: 0;
+		border-radius: 0;
+		border-left: none;
+		border-bottom: none;
+		padding: 6px 10px 10px;
+		background-image: none;
+	}
+	.rail-bottom :global(.install.compact) {
+		padding: 0;
+		margin: 0;
+	}
+	.rail-bottom :global(.compact .links) {
+		justify-content: flex-start;
+		gap: 0;
+	}
+	.rail-bottom :global(.compact .links a) {
+		padding: 5px 6px;
+		gap: 4px;
+	}
+	@media (max-width: 767px) {
+		.rail-top {
+			padding-top: 6px;
+		}
+		.filters button {
+			min-height: 37px;
+		}
+		.search input {
+			font-size: 16px;
+		}
+	}
+</style>

@@ -2,7 +2,7 @@
   "name": "@scrapyard/vscode-client",
   "displayName": "Scrapyard Harness",
   "description": "Native VS Code node for scrapyard-harness sessions",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "license": "Apache-2.0",
   "publisher": "scrapyard",
@@ -171,6 +171,31 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "scrapyard.renameSession",
+        "title": "重新命名",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "scrapyard.archiveSession",
+        "title": "封存對話",
+        "icon": "$(archive)"
+      },
+      {
+        "command": "scrapyard.restoreSession",
+        "title": "還原對話",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "scrapyard.showArchivedSessions",
+        "title": "Scrapyard: 顯示已封存對話",
+        "icon": "$(archive)"
+      },
+      {
+        "command": "scrapyard.showActiveSessions",
+        "title": "Scrapyard: 返回對話清單",
+        "icon": "$(arrow-left)"
+      },
+      {
         "command": "scrapyard.connect",
         "title": "Scrapyard: Connect to Harness",
         "icon": "$(plug)"
@@ -235,6 +260,35 @@
         {
           "command": "scrapyard.askSideChat",
           "when": "false"
+        },
+        {
+          "command": "scrapyard.renameSession",
+          "when": "false"
+        },
+        {
+          "command": "scrapyard.archiveSession",
+          "when": "false"
+        },
+        {
+          "command": "scrapyard.restoreSession",
+          "when": "false"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "scrapyard.renameSession",
+          "when": "view == scrapyard.sessions && (viewItem == scrapyardSession || viewItem == scrapyardArchivedSession)",
+          "group": "organization@1"
+        },
+        {
+          "command": "scrapyard.archiveSession",
+          "when": "view == scrapyard.sessions && viewItem == scrapyardSession",
+          "group": "organization@2"
+        },
+        {
+          "command": "scrapyard.restoreSession",
+          "when": "view == scrapyard.sessions && viewItem == scrapyardArchivedSession",
+          "group": "organization@2"
         }
       ],
       "webview/context": [
@@ -259,6 +313,16 @@
           "command": "scrapyard.refreshSessions",
           "when": "view == scrapyard.sessions",
           "group": "navigation@2"
+        },
+        {
+          "command": "scrapyard.showArchivedSessions",
+          "when": "view == scrapyard.sessions && !scrapyard.archivedOnly",
+          "group": "navigation@3"
+        },
+        {
+          "command": "scrapyard.showActiveSessions",
+          "when": "view == scrapyard.sessions && scrapyard.archivedOnly",
+          "group": "navigation@3"
         },
         {
           "command": "scrapyard.connect",
@@ -290,7 +354,13 @@
     "viewsWelcome": [
       {
         "view": "scrapyard.sessions",
+        "when": "!scrapyard.archivedOnly",
         "contents": "[開始新對話](command:scrapyard.newChat)\n[連線至 Harness](command:scrapyard.connect)"
+      },
+      {
+        "view": "scrapyard.sessions",
+        "when": "scrapyard.archivedOnly",
+        "contents": "目前沒有已封存對話。\n[返回對話清單](command:scrapyard.showActiveSessions)"
       }
     ]
   },
@@ -301,8 +371,8 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@scrapyard/client": "0.19.0",
-    "@scrapyard/protocol": "0.19.0",
+    "@scrapyard/client": "0.20.0",
+    "@scrapyard/protocol": "0.20.0",
     "ws": "^8.18.3"
   },
   "devDependencies": {

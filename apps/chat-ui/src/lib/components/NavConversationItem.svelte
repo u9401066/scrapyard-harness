@@ -9,6 +9,8 @@
 	import CarbonEdit from "~icons/carbon/edit";
 	import BiRobot from "~icons/bi/robot";
 	import LucideEllipsis from "~icons/lucide/ellipsis";
+	import Archive from "~icons/lucide/archive";
+	import Restore from "~icons/lucide/archive-restore";
 	import Bell from "~icons/lucide/bell";
 	import { chatLabels } from "@scrapyard/client/presentation";
 	import type { ConvSidebar } from "#lib/types/ConvSidebar";
@@ -40,7 +42,11 @@
 
 	interface Props {
 		conv: ConvSidebar;
-		workspace?: { select: (id: string) => void; id: string };
+		workspace?: {
+			organize: (conv: ConvSidebar, action: "rename" | "archive" | "restore") => void;
+			select: (id: string) => void;
+			id: string;
+		};
 		readOnly?: true;
 		allowDelete?: boolean;
 		ondeleteConversation?: (id: string) => void;
@@ -90,6 +96,8 @@
 </script>
 
 <div
+	class:session-row={!!workspace}
+	class:current={workspace?.id === conv.id}
 	class="group flex h-8 flex-none items-center gap-1.5 rounded-lg pr-1.5 pl-2 text-base text-gray-600 hover:bg-gray-100 max-sm:h-10 sm:text-sm dark:text-gray-300 dark:hover:bg-gray-700
 		{conv.id === (workspace?.id ?? page.params.id) ? 'bg-gray-100 dark:bg-gray-700' : ''}"
 >
@@ -156,7 +164,13 @@
 				}
 			}}
 		>
-			<span>{conv.title}</span>
+			<span class="block truncate">{conv.title}</span>
+			{#if workspace && (conv.repoId || conv.archived)}<span
+					aria-hidden="true"
+					class="sub block truncate"
+					>{conv.archived ? chatLabels.archived + (conv.repoId ? " · " : "") : ""}{conv.repoId ||
+						""}</span
+				>{/if}
 			{#if workspace && conv.pendingDecisions}
 				<span class="sr-only">，{conv.pendingDecisions} 項{chatLabels.pending}</span>
 			{/if}
@@ -170,11 +184,11 @@
 			</span>
 		{/if}
 
-		{#if !readOnly || allowDelete}
+		{#if workspace || !readOnly || allowDelete}
 			<DropdownMenu.Root
 				bind:open={isMenuOpen}
 				onOpenChange={(open) => {
-					if (open && requireAuthUser()) {
+					if (!workspace && open && requireAuthUser()) {
 						isMenuOpen = false;
 						return;
 					}
@@ -182,11 +196,13 @@
 				}}
 			>
 				<DropdownMenu.Trigger
-					class="flex h-6 w-6 items-center justify-center rounded-md text-gray-400 hover:bg-gray-200 hover:text-gray-600 data-[state=open]:bg-gray-200 data-[state=open]:text-gray-600 md:hidden md:group-hover:flex md:data-[state=open]:flex dark:hover:bg-gray-600 dark:hover:text-gray-200 dark:data-[state=open]:bg-gray-600 dark:data-[state=open]:text-gray-200"
-					aria-label="Conversation actions"
-					title="More options"
+					class={workspace
+						? "flex size-9 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-black/5 aria-expanded:bg-black/10 dark:text-gray-300 dark:hover:bg-white/10"
+						: "flex h-6 w-6 items-center justify-center rounded-md text-gray-400 hover:bg-gray-200 hover:text-gray-600 data-[state=open]:bg-gray-200 data-[state=open]:text-gray-600 md:hidden md:group-hover:flex md:data-[state=open]:flex dark:hover:bg-gray-600 dark:hover:text-gray-200 dark:data-[state=open]:bg-gray-600 dark:data-[state=open]:text-gray-200"}
+					aria-label={workspace ? "對話選單 · " + conv.title : "Conversation actions"}
+					title={workspace ? "對話選單" : "More options"}
 				>
-					<LucideEllipsis class="text-sm" />
+					<LucideEllipsis class="size-[18px]" />
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Portal>
 					<DropdownMenu.Content
@@ -198,22 +214,39 @@
 						onCloseAutoFocus={(e) => e.preventDefault()}
 						interactOutsideBehavior="defer-otherwise-close"
 					>
-						{#if !readOnly}
+						{#if workspace}
+							{@const menuItem =
+								"flex min-h-10 items-center gap-2.5 rounded-lg px-3 text-sm select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 dark:data-highlighted:bg-white/10"}
 							<DropdownMenu.Item
-								class="flex h-9 items-center gap-2 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
-								onSelect={() => (renameOpen = true)}
+								class={menuItem}
+								onSelect={() => workspace?.organize(conv, "rename")}
+								><CarbonEdit class="size-4" />{chatLabels.rename}</DropdownMenu.Item
 							>
-								<CarbonEdit class="size-4 opacity-90 dark:opacity-80" />
-								Rename
-							</DropdownMenu.Item>{/if}
-						<DropdownMenu.Item
-							class="flex h-9 items-center gap-2 rounded-md px-2 text-sm text-red-500 select-none focus-visible:outline-hidden data-highlighted:bg-red-50 data-highlighted:text-red-600 sm:h-8 dark:text-red-400 dark:data-highlighted:bg-red-500/10 dark:data-highlighted:text-red-400"
-							onSelect={() => (deleteOpen = true)}
-						>
-							<CarbonTrashCan class="size-4 opacity-90 dark:opacity-80" />
-							Delete
-						</DropdownMenu.Item>
-					</DropdownMenu.Content>
+							<DropdownMenu.Item
+								class={menuItem}
+								onSelect={() => workspace?.organize(conv, conv.archived ? "restore" : "archive")}
+								>{#if conv.archived}<Restore class="size-4" />{chatLabels.restore}{:else}<Archive
+										class="size-4"
+									/>{chatLabels.archive}{/if}</DropdownMenu.Item
+							>
+						{:else}
+							{#if !readOnly}
+								<DropdownMenu.Item
+									class="flex h-9 items-center gap-2 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
+									onSelect={() => (renameOpen = true)}
+								>
+									<CarbonEdit class="size-4 opacity-90 dark:opacity-80" />
+									Rename
+								</DropdownMenu.Item>{/if}
+							<DropdownMenu.Item
+								class="flex h-9 items-center gap-2 rounded-md px-2 text-sm text-red-500 select-none focus-visible:outline-hidden data-highlighted:bg-red-50 data-highlighted:text-red-600 sm:h-8 dark:text-red-400 dark:data-highlighted:bg-red-500/10 dark:data-highlighted:text-red-400"
+								onSelect={() => (deleteOpen = true)}
+							>
+								<CarbonTrashCan class="size-4 opacity-90 dark:opacity-80" />
+								Delete
+							</DropdownMenu.Item>
+						{/if}</DropdownMenu.Content
+					>
 				</DropdownMenu.Portal>
 			</DropdownMenu.Root>
 		{/if}
@@ -245,3 +278,39 @@
 		}}
 	/>
 {/if}
+
+<style>
+	.session-row {
+		height: auto;
+		min-height: 44px;
+		border-radius: 10px;
+		padding: 0 4px 0 13px;
+		color: inherit;
+		gap: 4px;
+	}
+	.session-row a {
+		font-size: 14px;
+		line-height: 1.45;
+		font-weight: 500;
+	}
+	.session-row a::first-letter {
+		text-transform: none;
+	}
+	.session-row .sub {
+		font-size: 12px;
+		opacity: 0.75;
+		margin-top: 1px;
+		font-weight: 400;
+	}
+	.session-row.current {
+		background: #dcece6;
+		color: #123e34;
+	}
+	.session-row.current a {
+		font-weight: 630;
+	}
+	:global(.dark) .session-row.current {
+		background: #29423b;
+		color: #e4f5ef;
+	}
+</style>

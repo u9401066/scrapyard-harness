@@ -5,16 +5,22 @@ import path from "node:path";
 import { type RpcSocket, ScrapyardRpcClient } from "@scrapyard/client";
 import { chatLabels, workflowState } from "@scrapyard/client/presentation";
 import {
+  type ConversationListItem,
   checkpointDocumentsSchema,
   conversationCatalogChanged,
   conversationCatalogSchema,
+  conversationListItemSchema,
   type DiagnosticEvent,
   eventTypeSchema,
   ideCatalogSchema,
   ideQuerySchema,
   lspRefactorInputSchema,
+  maxSessionTitleLength,
   multiAgentResultSchema,
+  type OrganizeSessionRequest,
+  organizeSessionRequestSchema,
   type SideChatSummary,
+  sessionOrganizationSchema,
   sideChatKeySchema,
   sideChatSchema,
   type TaskRoute,
@@ -44,23 +50,72 @@ export function activate(context: vscode.ExtensionContext): void {
   let retryDelay = 1500;
   let selection = 0;
   let sideChats: SideChatSummary[] = [];
-  const sessions = new SessionList(
-    async () => {
-      catalogRequested = true;
-      const client = await ensureConnected();
-      const catalog = await client.call("session.catalog", { includeSideChats: true });
+  let catalog: Promise<ConversationListItem[]> | undefined;
+  function listSessions(): Promise<ConversationListItem[]> {
+    if (catalog) return catalog;
+    catalogRequested = true;
+    const request: Promise<ConversationListItem[]> = ensureConnected().then(async (client) => {
+      const result = await client.call("session.catalog", { includeSideChats: true });
       if (client !== rpc) return [];
-      if (Array.isArray(catalog)) {
-        sideChats = [];
-        return conversationCatalogSchema.parse(catalog);
-      }
-      const parsed = ideCatalogSchema.parse(catalog);
+      if (catalog !== request) return catalog ?? [];
+      const parsed = Array.isArray(result)
+        ? { sessions: conversationCatalogSchema.parse(result), sideChats: [] }
+        : ideCatalogSchema.parse(result);
       sideChats = parsed.sideChats;
+      const current = parsed.sessions.find((row) => row.id === sessionId);
+      if (current && current.title !== conversationTitle) {
+        conversationTitle = current.title;
+        chat.update();
+      }
       return parsed.sessions;
-    },
+    });
+    catalog = request;
+    void request.catch(() => {
+      if (catalog === request) catalog = undefined;
+    });
+    return request;
+  }
+  const sessions = new SessionList(
+    listSessions,
     () => sessionId,
     (id) => sideChats.filter((t) => t.sessionId === id),
   );
+  function refreshSessions() {
+    catalog = undefined;
+    sessions.refresh();
+    // Keep the open chat title in sync even when the tree is collapsed.
+    if (sessionId)
+      void listSessions().catch(() => {
+        if (!disposed) output.appendLine("無法更新對話清單。");
+      });
+  }
+  async function organize(entry: unknown, action: OrganizeSessionRequest["action"]) {
+    const { id } = conversationListItemSchema.parse(entry);
+    const client = await ensureConnected();
+    const row = (await listSessions()).find((item) => item.id === id);
+    if (!row || client !== rpc) throw new Error("對話清單已變更，請重新選取對話。");
+    let request: OrganizeSessionRequest;
+    if (action === "rename") {
+      const title = await vscode.window.showInputBox({
+        title: chatLabels.rename,
+        value: row.title,
+        prompt: "留空可恢復自動標題",
+        validateInput: (value) =>
+          organizeSessionRequestSchema.safeParse({ action, title: value }).success
+            ? undefined
+            : `請輸入 ${maxSessionTitleLength} 字以內的單行標題`,
+      });
+      if (title === undefined) return;
+      request = organizeSessionRequestSchema.parse({ action, title });
+    } else request = { action };
+    if (client !== rpc) throw new Error("連線已切換，請重新選取對話。");
+    const before = catalog;
+    const result = sessionOrganizationSchema.parse(
+      await client.call("session.organize", { sessionId: row.id, ...request }),
+    );
+    if (result.sessionId !== row.id) throw new Error(`${chatLabels[action]}回傳的對話不符。`);
+    if (client === rpc && before === catalog) refreshSessions();
+  }
   const transcript = new Map<number, ChatLine>();
   let project = "";
   let advertisedWebUrl = "";
@@ -245,6 +300,7 @@ export function activate(context: vscode.ExtensionContext): void {
     retryTimer = undefined;
     const old = rpc;
     rpc = null;
+    catalog = undefined;
     old?.close();
     if (previous !== connection.endpoint()) {
       panels.dispose();
@@ -266,7 +322,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     if (sessionId) await attachToSession(sessionId, false);
     else await ensureConnected();
-    sessions.refresh();
+    refreshSessions();
     await vscode.commands.executeCommand("scrapyard.sessions.focus");
   }
 
@@ -298,6 +354,7 @@ export function activate(context: vscode.ExtensionContext): void {
       socket.once("close", () => {
         if (disposed || rpc !== client) return;
         rpc = null;
+        catalog = undefined;
         nodeFolder = "";
         progress = needsAuthorization
           ? "請執行 Scrapyard: Connect to Harness 完成授權"
@@ -313,7 +370,7 @@ export function activate(context: vscode.ExtensionContext): void {
     rpc.onEvent((event) => {
       if (rpc !== client) return;
       if (isRecord(event) && event.event === conversationCatalogChanged) {
-        sessions.refresh();
+        refreshSessions();
         return;
       }
 
@@ -384,7 +441,7 @@ export function activate(context: vscode.ExtensionContext): void {
         : restoring
           ? restoreConversation()
           : ensureConnected();
-      void resume.then(() => sessions.refresh()).catch(() => scheduleReconnect());
+      void resume.then(refreshSessions).catch(() => scheduleReconnect());
     }, delay);
   }
 
@@ -461,7 +518,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     chat.update();
     await context.workspaceState.update("scrapyard.conversation", targetSessionId);
-    sessions.refresh();
+    refreshSessions();
     await vscode.commands.executeCommand("setContext", "scrapyard.hasConversation", true);
     if (focus) await vscode.commands.executeCommand("scrapyard.chat.focus");
     renderStatus(status, sessionId);
@@ -577,7 +634,16 @@ export function activate(context: vscode.ExtensionContext): void {
         if (answer === "核准") await approveBrowser(code);
       },
     }),
-    vscode.commands.registerCommand("scrapyard.refreshSessions", () => sessions.refresh()),
+    vscode.commands.registerCommand("scrapyard.refreshSessions", refreshSessions),
+    vscode.commands.registerCommand("scrapyard.showArchivedSessions", () =>
+      sessions.showArchived(true),
+    ),
+    vscode.commands.registerCommand("scrapyard.showActiveSessions", () =>
+      sessions.showArchived(false),
+    ),
+    vscode.commands.registerCommand("scrapyard.renameSession", (row) => organize(row, "rename")),
+    vscode.commands.registerCommand("scrapyard.archiveSession", (row) => organize(row, "archive")),
+    vscode.commands.registerCommand("scrapyard.restoreSession", (row) => organize(row, "restore")),
     vscode.commands.registerCommand("scrapyard.connect", () => configureServer()),
     output,
     {
@@ -687,7 +753,9 @@ export function activate(context: vscode.ExtensionContext): void {
         isRecord(listed) && Array.isArray(listed.sessions) ? listed.sessions.filter(isRecord) : [];
       const items: (vscode.QuickPickItem & { sessionId?: string })[] = sessions.map((item) => ({
         label: String(item.title || item.repoId || "一般對話"),
-        detail: String(item.repoId || "尚未加入專案"),
+        detail: [item.repoId || "尚未加入專案", item.archived ? chatLabels.archived : ""]
+          .filter(Boolean)
+          .join(" · "),
         description: String(item.id ?? ""),
         sessionId: String(item.id ?? ""),
       }));

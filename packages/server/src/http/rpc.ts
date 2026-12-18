@@ -14,6 +14,7 @@ import {
   type JsonRpcResponse,
   jsonRpcRequestSchema,
   jsonRpcResponseSchema,
+  organizeSessionRequestSchema,
   pluginInspectionRequestSchema,
   reviseGoalsRequestSchema,
   type SideChatRequest,
@@ -288,6 +289,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
         (s): ConversationListItem => ({
           id: s.id,
           title: s.title || s.plan?.objective || s.repoId || "新對話",
+          ...(s.archived !== undefined ? { archived: s.archived } : {}),
           repoId: s.repoId,
           workflowMode: s.workflowMode,
           status: s.status,
@@ -334,6 +336,15 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       return { nodeId, registered: true };
     }
     const sessionId = sessionParamsSchema.parse({ sessionId: params.sessionId }).sessionId;
+    if (method === "session.organize") {
+      // Catalog actions also apply to conversations the IDE has not opened.
+      const { sessionId: _ignored, ...body } = params;
+      return this.services.store.organizeConversation(
+        sessionId,
+        organizeSessionRequestSchema.parse(body),
+        "VSCODE",
+      );
+    }
     if (method === "session.checkpoints") {
       if (!state.sessionIds.has(sessionId)) throw new Error("Attach to the conversation first");
       return this.services.store

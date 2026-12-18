@@ -7,6 +7,7 @@ export interface ConvSidebar {
 	title: string;
 	updatedAt: Date;
 	pendingDecisions?: number;
+	archived?: boolean;
 	repoId?: string;
 	model?: string;
 	avatarUrl?: string | Promise<string | undefined>;

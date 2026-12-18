@@ -1,10 +1,11 @@
-import { pendingDecisions, workflowState } from "@scrapyard/client/presentation";
+import { chatLabels, pendingDecisions, workflowState } from "@scrapyard/client/presentation";
 import type { ConversationListItem, SideChatSummary } from "@scrapyard/protocol";
 import * as vscode from "vscode";
 
 type Entry = ConversationListItem | SideChatSummary;
 export class SessionList implements vscode.TreeDataProvider<Entry> {
   private readonly changes = new vscode.EventEmitter<void>();
+  private archivedOnly = false;
   readonly onDidChangeTreeData = this.changes.event;
 
   constructor(
@@ -14,8 +15,19 @@ export class SessionList implements vscode.TreeDataProvider<Entry> {
   ) {}
 
   getChildren(parent?: Entry) {
-    if (!parent) return this.list();
+    if (!parent)
+      return this.list().then((sessions) =>
+        sessions.filter((s) =>
+          this.archivedOnly ? s.archived : !s.archived || pendingDecisions(s) > 0,
+        ),
+      );
     return "sideId" in parent ? [] : this.children(parent.id);
+  }
+
+  async showArchived(only: boolean) {
+    await vscode.commands.executeCommand("setContext", "scrapyard.archivedOnly", only);
+    this.archivedOnly = only;
+    this.refresh();
   }
 
   getTreeItem(session: Entry) {
@@ -34,21 +46,28 @@ export class SessionList implements vscode.TreeDataProvider<Entry> {
     const current = session.id === this.selected();
     const item = new vscode.TreeItem(session.title);
     item.id = session.id;
+    item.contextValue = session.archived ? "scrapyardArchivedSession" : "scrapyardSession";
     if (this.children(session.id).length)
       item.collapsibleState = vscode.TreeItemCollapsibleState.Collapsed;
     const pending = pendingDecisions(session);
     const status = pending
       ? `${workflowState("WAITING_APPROVAL").label} (${pending})`
       : workflowState(session.status).label;
-    item.description = session.repoId ? `${session.repoId} · ${status}` : "一般對話";
+    item.description = [
+      session.repoId || "一般對話",
+      session.repoId || pending ? status : "",
+      session.archived ? chatLabels.archived : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
     item.iconPath = new vscode.ThemeIcon(
       pending ? "bell" : current ? "comment-discussion" : "comment",
     );
     item.tooltip = [
       session.title,
       current ? "目前的對話" : "",
-      session.repoId || "一般對話",
-      session.repoId ? `${workflowState(session.workflowMode).label} · ${status}` : "",
+      item.description,
+      session.repoId ? workflowState(session.workflowMode).label : "",
     ]
       .filter(Boolean)
       .join("\n");
