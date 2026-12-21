@@ -80,3 +80,12 @@ deep links in src/lib/server/scrapyard.ts. These are local Apache-2.0 changes.
 Scrapyard added role- and task-conditioned recipe controls and routing
 evidence to ScrapyardRecipes.svelte and ScrapyardAssembly.svelte. The
 ScrapyardSettings browser tests cover these local Apache-2.0 adaptations.
+
+Optional independent renderer from https://github.com/u9401066/orca
+Revision a8bf7c6c223234067c9f901df1e73396048b18d5, tag scrapyard-web-v1.0.1.
+Based on stablyai/orca 2c4d6387ff75d332e5c5189f6b1e575cd877dfef.
+Copyright (c) 2026 Lovecast Inc. MIT. The external module, LICENSE and
+dependencies.md are verified together and remain outside this source tree.
+The host serves the full licenses at /orca/licenses.txt when installed.
+The Scrapyard adapter modifies ChatLayout, NavMenu and ScrapyardWorkspace
+to keep the same mounted transcript and project controls in both shells.

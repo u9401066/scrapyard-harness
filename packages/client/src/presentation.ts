@@ -49,6 +49,21 @@ export function planEnvelope(
   return "PlanSpec waiting for approval (Session " + id.slice(0, 8) + ")\n\n" + lines.join("\n");
 }
 
+/** Match the first project turn only when the server plan, revision and every step agree. */
+export function projectPlanEnvelope(
+  id: string,
+  summary: string,
+  planSeq: number,
+  steps: readonly { title: string; verification: string | null }[],
+) {
+  return [
+    "Draft PlanSpec\n\nSession ID: `" + id + "`\n",
+    summary,
+    `Plan #${planSeq} · /approve ${planSeq} · /reject ${planSeq}`,
+    ...steps.map((step) => "- " + step.title + "\n  Verify: " + step.verification),
+  ].join("\n");
+}
+
 export function pendingDecisions(session: {
   status: string;
   pendingToolApprovals?: number | undefined;
@@ -220,4 +235,25 @@ export const capabilityLabels = {
   diagnostics: "診斷",
   test: "終端機",
   external: "MCP",
+} as const;
+
+/** Host-owned strings for the independently versioned Orca Web renderer. */
+export const workbenchLabels = {
+  ...chatLabels,
+  brand: "Scrapyard",
+  menu: "對話側欄",
+  close: "收合側欄",
+  search: "搜尋對話或專案",
+  select: "開啟對話",
+  recent: "最近對話",
+  general: "一般對話",
+  empty: "沒有符合的對話",
+  newChat: "新對話",
+  tasks: chatLabels.taskCenter,
+  projects: "專案管理",
+  assembly: "Agent 組裝圖",
+  plugins: "工作區設定",
+  commands: "快速操作",
+  terminal: "工作樹終端",
+  lightweight: "切換至輕量聊天",
 } as const;

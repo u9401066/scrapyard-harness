@@ -7,6 +7,9 @@ export const ideFlows = ["ide.side"];
 // The staged selector passes only the IDs affected by this change.
 export const clientFlows = [
 	"chat.live",
+	"orca.shell",
+	"orca.fallback",
+	"orca.console",
 	"chat.ime",
 	"attachments.pick",
 	"attachments.paste",

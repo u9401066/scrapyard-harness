@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.60.0) · Web v0.57.0 · [VSIX v0.35.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.60.0/scrapyard-vscode-client-0.35.0.vsix)
+[Harness Server / Client v0.61.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.0) · Web v0.58.0 · [VSIX v0.36.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.0/scrapyard-vscode-client-0.36.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.61.0 · [Orca Web 工作台](../../docs/orca.md)**　用 VS Code 開啟流程、配方及聊天轉專案時，連結會保留 session 和檢視，由 Web 主機選擇預設介面。已配對的瀏覽器不需另發 Orca 憑證。工作台左下提供 VSIX 下載及 GitHub 連結。
 
 **v0.60.0 · [Orca 原生對話](https://github.com/u9401066/scrapyard-harness/blob/v0.60.0/docs/orca.md)**　從 IDE 檢視同一段對話與待核准計畫。CHAT 配對由可信任主機執行 approve-acp，IDE 的 VIEW 配對保持唯讀。
 

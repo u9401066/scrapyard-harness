@@ -1,5 +1,7 @@
 <!-- Scrapyard workspace and checkpoint review, Apache-2.0. -->
 <script lang="ts">
+	import type { WorkbenchIntent, WorkbenchHost } from "#lib/utils/orcaWorkbench";
+	import WorktreeTerminal from "./WorktreeTerminal.svelte";
 	import WorkspaceCommands, { type WorkspaceCommand } from "./WorkspaceCommands.svelte";
 	import VerifyIcon from "~icons/lucide/clipboard-check";
 	import InspectIcon from "~icons/lucide/panel-right";
@@ -18,7 +20,9 @@
 	import {
 		conversationHeading,
 		planEnvelope,
+		projectPlanEnvelope,
 		chatLabels,
+		workbenchLabels,
 		pendingDecisions,
 		workflowState,
 	} from "@scrapyard/client/presentation";
@@ -78,6 +82,13 @@
 	import FolderIcon from "~icons/lucide/folder-git-2";
 	import CodeIcon from "~icons/lucide/code-xml";
 	import PlanIcon from "~icons/lucide/list-checks";
+	let { initialOrca = false }: { initialOrca?: boolean } = $props();
+	let selectedSurface = $state<boolean>();
+	const orca = $derived(selectedSurface ?? initialOrca);
+	const workspacePath = $derived(base + (orca ? "/orca" : "/workspaces"));
+	let menuRequest = $state(0);
+	let workbenchFailed = $state(false);
+	let terminalOpen = $state(false);
 	const harness: Model = {
 		id: "scrapyard",
 		name: "scrapyard",
@@ -149,7 +160,7 @@
 	}
 	function changeSettings(next?: SettingsSection) {
 		settings = next;
-		replaceState(base + "/workspaces" + settingsUrl(next), page.state);
+		replaceState(workspacePath + settingsUrl(next), page.state);
 	}
 	async function openSettings(next: SettingsSection = "plugins") {
 		closeMobileNav();
@@ -588,7 +599,9 @@
 	let retryFeed: ReturnType<typeof setTimeout> | undefined;
 	async function result(res: Response) {
 		if (res.status === 401) {
-			window.location.replace(base + "/workspaces/pair" + settingsUrl(settings));
+			const returnTo = new URLSearchParams(settingsUrl(settings));
+			if (orca) returnTo.set("surface", "orca");
+			window.location.replace(base + "/workspaces/pair" + (returnTo.size ? "?" + returnTo : ""));
 			throw new Error("請重新連線");
 		}
 		const data = await res.json().catch(() => null);
@@ -615,6 +628,7 @@
 		return "sessions/" + sid + "/" + suffix;
 	}
 	async function select(id: string, keepDraft = false) {
+		terminalOpen = false;
 		promotion = undefined;
 		joined = undefined;
 		side = undefined;
@@ -656,7 +670,7 @@
 		message = "";
 		watch(id);
 		if (id) {
-			replaceState(base + "/workspaces?session=" + id, page.state);
+			replaceState(workspacePath + "?session=" + id, page.state);
 			await refresh();
 		}
 	}
@@ -719,7 +733,7 @@
 		else await selectSha(revision);
 	}
 	function updateView() {
-		if (sid && !settings) replaceState(base + "/workspaces" + settingsUrl(undefined), page.state);
+		if (sid && !settings) replaceState(workspacePath + settingsUrl(undefined), page.state);
 	}
 	function switchView(next: WorkspaceView) {
 		if (next === tab) return;
@@ -764,6 +778,10 @@
 	}
 	async function openShortcut(key: WorkspaceShortcut) {
 		if (key === "conversations") {
+			if (orca) {
+				menuRequest++;
+				return;
+			}
 			await tick();
 			openMobileNav();
 			return;
@@ -1023,11 +1041,30 @@
 	let title = $derived(
 		conversationHeading(current?.title || current?.plan?.objective || current?.repoId || "新對話")
 	);
+	const stepsDone = $derived(
+		route?.workflowMode === "ACT" &&
+			route.status === "RUNNING" &&
+			route.steps.length > 0 &&
+			route.steps.every((step) => step.status === "DONE") &&
+			!workbench?.approvals.length &&
+			!workbench?.controls.paused
+	);
+	const runState = $derived(
+		workbench?.controls.paused ? "PAUSED" : stepsDone ? "STEPS_DONE" : (route?.status ?? "IDLE")
+	);
 	const pendingPlan = $derived(route?.status === "WAITING_APPROVAL");
 	const planEchoId = $derived.by(() => {
 		if (!route || !pendingPlan) return;
 		const echo = planEnvelope(sid, route.steps);
-		return chatMessages.findLast((m) => m.from === "assistant" && m.content === echo)?.id;
+		const projectEcho =
+			route.planSeq && current?.plan?.summary
+				? projectPlanEnvelope(sid, current.plan.summary, route.planSeq, route.steps)
+				: undefined;
+		return chatMessages.findLast(
+			(m) =>
+				m.from === "assistant" &&
+				(m.content === echo || (!!projectEcho && m.content === projectEcho))
+		)?.id;
 	});
 	let toolPopup = $state<HTMLDivElement>();
 	function closeTools() {
@@ -1041,6 +1078,95 @@
 	}
 	const syncLabel = $derived(
 		live === "online" ? "即時同步中" : live === "connecting" ? "正在連線" : "同步中斷，正在重新連線"
+	);
+	function switchSurface(next: boolean) {
+		closeMobileNav();
+		workbenchFailed = false;
+		terminalOpen = false;
+		selectedSurface = next;
+		replaceState(workspacePath + settingsUrl(settings), page.state);
+	}
+	function dispatchWorkbench(intent: WorkbenchIntent, id?: string) {
+		if (intent === "lightweight") {
+			switchSurface(false);
+			return;
+		}
+		if (!ready || working) return;
+		switch (intent) {
+			case "newChat":
+				void action(create);
+				return;
+			case "projects":
+				void openCenter(true);
+				return;
+			case "tasks":
+				void openCenter();
+				return;
+			case "commands":
+				openCommands();
+				return;
+			case "plugins":
+			case "assembly":
+				void openSettings(intent);
+				return;
+			case "terminal":
+				if (current?.repoId) terminalOpen = !terminalOpen;
+				return;
+			case "chat":
+			case "workflow":
+			case "board":
+			case "changes":
+			case "verification":
+				if (route) switchView(intent);
+				return;
+			case "select":
+			case "rename":
+			case "archive":
+			case "restore": {
+				const conv = conversations.find((row) => row.id === id);
+				if (!conv) return;
+				if (intent === "select") {
+					if (conv.id !== sid) void action(() => select(conv.id));
+					else switchView("chat");
+				} else organization = { conv, action: intent };
+			}
+		}
+	}
+	const renderer = $derived<WorkbenchHost | undefined>(
+		orca
+			? {
+					projection: {
+						labels: workbenchLabels,
+						sessions: conversations.map(({ id, title, repoId, archived, pendingDecisions }) => ({
+							id,
+							title,
+							repoId,
+							archived,
+							pendingDecisions,
+						})),
+						id: sid,
+						title,
+						ready: ready && !working,
+						menuRequest,
+						hasRoute: !!route,
+						hasRepo: !!current?.repoId,
+						showTerminal: terminalOpen,
+						view: tab,
+						progress: {
+							done: route?.steps.filter((step) => step.status === "DONE").length ?? 0,
+							total: route?.steps.length ?? 0,
+						},
+						connection: syncLabel,
+						online: live === "online",
+						fallback: base + "/workspaces" + settingsUrl(settings),
+					},
+					dispatch: dispatchWorkbench,
+					failed: () => {
+						switchSurface(false);
+						workbenchFailed = true;
+					},
+				}
+			: undefined
 	);
 	const views = [
 		{ id: "chat", label: chatLabels.chat, icon: ChatIcon },
@@ -1278,10 +1404,8 @@
 {#snippet footer()}
 	{#if sending}正在送出…{:else if route && !pendingPlan}<span
 			class="sy-state"
-			data-tone={workflowState(workbench?.controls.paused ? "PAUSED" : route.status).tone}
-			>{workflowState(route.workflowMode).label} · {workflowState(
-				workbench?.controls.paused ? "PAUSED" : route.status
-			).label}</span
+			data-tone={workflowState(runState).tone}
+			>{workflowState(route.workflowMode).label} · {workflowState(runState).label}</span
 		>{:else if !route}一般對話{/if}
 	<span class="ml-auto hidden sm:inline">Shift + Enter 換行</span>
 {/snippet}
@@ -1300,6 +1424,7 @@
 					>{/if}
 			</div>
 			{#if !chatMessages.length}<p>{route.objective || title}</p>{/if}
+			{#if planEchoId && current?.plan?.summary}<p>{current.plan.summary}</p>{/if}
 			{#snippet stepList()}
 				<ol>
 					{#each route?.steps ?? [] as step, i}<li>
@@ -1463,7 +1588,13 @@
 		}}
 	/>
 {/if}
-<ChatLayout {title} {keyboardInset} navigationLabel="對話清單" onnewchat={() => action(create)}>
+<ChatLayout
+	workbench={renderer}
+	{title}
+	{keyboardInset}
+	navigationLabel="對話清單"
+	onnewchat={() => action(create)}
+>
 	{#snippet mobileStatus()}
 		<button
 			type="button"
@@ -1494,39 +1625,42 @@
 				projects: () => openCenter(true),
 				settings: () => openSettings(),
 				assembly: () => openSettings("assembly"),
+				workbench: page.data?.orcaAvailable ? () => switchSurface(true) : undefined,
 				select: (id) => action(() => select(id)),
 			}}
 		/>
 	{/snippet}
 	<main data-sy-shell class="isolate flex min-h-0 min-w-0 flex-col overflow-hidden" class:split>
-		<header class="workspace-header" class:with-views={!!route}>
-			<div class="identity">
-				<h1 {title}>{title}</h1>
-				{#if current?.repoId}<span><FolderIcon />{current.repoId}</span>{/if}
-			</div>
-			<button
-				type="button"
-				aria-label="快速操作"
-				aria-haspopup="dialog"
-				aria-keyshortcuts="Control+k Meta+k"
-				title="快速操作 (Ctrl / ⌘ + K)"
-				class="command-trigger"
-				onclick={openCommands}><CommandIcon /><span>快速操作</span><kbd>⌘ / Ctrl K</kbd></button
-			>
-			<span
-				role="status"
-				class="sync-status inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400"
-				><span class="connection-dot" data-live={live}></span>{syncLabel}</span
-			>
-			{#if route}<button
-					class="inspect-trigger"
-					aria-pressed={panelVisible}
-					aria-label={chatLabels.details}
-					title={panelVisible ? "收合工作詳情" : "上次檢視或工作流程"}
-					onclick={() => switchView(panelVisible ? "chat" : lastView)}
-					><InspectIcon />{chatLabels.details}</button
-				>{/if}
-		</header>
+		{#if !orca}
+			<header class="workspace-header" class:with-views={!!route}>
+				<div class="identity">
+					<h1 {title}>{title}</h1>
+					{#if current?.repoId}<span><FolderIcon />{current.repoId}</span>{/if}
+				</div>
+				<button
+					type="button"
+					aria-label="快速操作"
+					aria-haspopup="dialog"
+					aria-keyshortcuts="Control+k Meta+k"
+					title="快速操作 (Ctrl / ⌘ + K)"
+					class="command-trigger"
+					onclick={openCommands}><CommandIcon /><span>快速操作</span><kbd>⌘ / Ctrl K</kbd></button
+				>
+				<span
+					role="status"
+					class="sync-status inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400"
+					><span class="connection-dot" data-live={live}></span>{syncLabel}</span
+				>
+				{#if route}<button
+						class="inspect-trigger"
+						aria-pressed={panelVisible}
+						aria-label={chatLabels.details}
+						title={panelVisible ? "收合工作詳情" : "上次檢視或工作流程"}
+						onclick={() => switchView(panelVisible ? "chat" : lastView)}
+						><InspectIcon />{chatLabels.details}</button
+					>{/if}
+			</header>
+		{/if}
 		<ScrapyardBranchTree
 			{sid}
 			{sessions}
@@ -1559,6 +1693,11 @@
 				>
 			</div>
 		{/if}
+		{#if workbenchFailed}<div class="archived-note" role="status">
+				Orca 工作台無法載入，已保留對話並切換至輕量聊天。<button
+					onclick={() => (workbenchFailed = false)}>關閉</button
+				>
+			</div>{/if}
 		{#if message || chatError}<p
 				class="mx-5 my-1 text-sm text-red-700 dark:text-red-300"
 				role="alert"
@@ -1566,9 +1705,14 @@
 				{message || chatError}
 			</p>{/if}
 		<div class="deck">
-			{#if route && (route.status === "COMPLETED" || route.status === "FAILED" || workbench?.approvals.length || route.steps.some((step) => step.status === "BLOCKED"))}
+			{#if route && (stepsDone || route.status === "COMPLETED" || route.status === "FAILED" || workbench?.approvals.length || route.steps.some((step) => step.status === "BLOCKED"))}
 				<div class="decisions scrollbar-custom max-h-[28dvh] shrink-0 overflow-auto px-5 md:px-8">
-					{#if route.status === "COMPLETED" || route.status === "FAILED"}<div class="outcome">
+					{#if stepsDone}<div class="outcome">
+							<b>{workflowState("STEPS_DONE").label}</b> · {route.steps.length}/{route.steps.length}
+							<button onclick={() => switchView("changes")}>檢視變更</button>
+							<button onclick={() => switchView("verification")}>查看驗證</button>
+						</div>
+					{:else if route.status === "COMPLETED" || route.status === "FAILED"}<div class="outcome">
 							<b>{route.status === "COMPLETED" ? "任務已完成" : "任務需要處理"}</b> · {route.steps.filter(
 								(t) => t.status === "DONE"
 							).length}/{route.steps.length} 個步驟完成
@@ -1637,7 +1781,7 @@
 					<div class="panel-head">
 						<div>
 							<InspectIcon />
-							<h2>{phone ? views.find((v) => v.id === tab)?.label : chatLabels.details}</h2>
+							<h2>{phone || orca ? views.find((v) => v.id === tab)?.label : chatLabels.details}</h2>
 						</div>
 						{#if wide}
 							<button
@@ -1651,21 +1795,21 @@
 							><Close /></button
 						>
 					</div>
-					<nav aria-label="工作階段檢視" class="views">
-						{#each views as v}{#if v.id !== "chat"}<button
-									type="button"
-									aria-pressed={tab === v.id}
-									aria-label={v.label}
-									onclick={() => switchView(v.id)}
-									>{v.id === "board"
-										? "看板"
-										: v.id === "workflow"
-											? "流程"
-											: v.id === "changes"
-												? "變更"
-												: "驗證"}</button
-								>{/if}{/each}
-					</nav>
+					{#if !orca}<nav aria-label="工作階段檢視" class="views">
+							{#each views as v}{#if v.id !== "chat"}<button
+										type="button"
+										aria-pressed={tab === v.id}
+										aria-label={v.label}
+										onclick={() => switchView(v.id)}
+										>{v.id === "board"
+											? "看板"
+											: v.id === "workflow"
+												? "流程"
+												: v.id === "changes"
+													? "變更"
+													: "驗證"}</button
+									>{/if}{/each}
+						</nav>{/if}
 					{#each views as v}{#if !phone && v.id === tab}<h3 class="sr-only">
 								{v.label}
 							</h3>{/if}{/each}
@@ -1708,7 +1852,9 @@
 												>
 												<small>{route.steps.filter((t) => t.status === lane).length}</small>
 												{#if live === "offline"}<a
-														href={base + "/workspaces/login" + (sid ? "?session=" + sid : "")}
+														href={base +
+															"/workspaces/login" +
+															(sid ? "?session=" + sid + (orca ? "&surface=orca" : "") : "")}
 														>重新登入</a
 													>{/if}
 											</h3>
@@ -1813,6 +1959,17 @@
 				</aside>
 			{/if}
 		</div>
+		{#if terminalOpen && current?.repoId}
+			{#key sid + "/" + route?.planSeq}
+				<WorktreeTerminal
+					{sid}
+					{api}
+					{route}
+					archived={!!current.archived}
+					close={() => (terminalOpen = false)}
+				/>
+			{/key}
+		{/if}
 		{#if route && current}
 			{#key sid}
 				<MobileHomeTabBar
@@ -1834,6 +1991,12 @@
 </ChatLayout>
 
 <style>
+	.outcome button {
+		margin-left: 0.75rem;
+		text-decoration: underline;
+		text-underline-offset: 0.2rem;
+		padding-block: 0.25rem;
+	}
 	.chat-pane:not([hidden]) {
 		display: grid;
 	}

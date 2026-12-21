@@ -123,3 +123,39 @@ test("[recipes.proxy] requires the same origin and returns only the requested re
 	assert.equal(conflict.status, 409);
 	assert.doesNotMatch(await conflict.text(), /PRIVATE/);
 });
+
+test("terminal probes cannot forward commands, cross-origin requests, or another session's logs", async (t) => {
+	const submit = (operation, payload, origin = "https://ui.test") => {
+		const event = request(operation, "POST", origin);
+		event.request = new Request(event.url, {
+			method: "POST",
+			headers: { origin },
+			body: JSON.stringify(payload),
+		});
+		return POST(event);
+	};
+	const probe = { probe: "runtime", planSeq: 3 };
+	const result = { sessionId, ...probe, node: "v24.1.0", durationMs: 9 };
+	const backend = t.mock.method(globalThis, "fetch", async () => Response.json(result));
+	await assert.rejects(submit("terminal/exec", {}), (e) => e.status === 404);
+	await assert.rejects(
+		submit("terminal/inspect", { ...probe, command: "node" }),
+		(e) => e.status === 400,
+	);
+	await assert.rejects(
+		submit("terminal/inspect", probe, "https://other.test"),
+		(e) => e.status === 403,
+	);
+	assert.equal(backend.mock.callCount(), 0);
+	assert.deepEqual(await (await submit("terminal/inspect", probe)).json(), result);
+	for (const extra of [
+		{ planSeq: 4 },
+		{ sessionId: "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee" },
+		{ logPath: "private" },
+	]) {
+		backend.mock.mockImplementation(async () => Response.json({ ...result, ...extra }));
+		const rejected = await submit("terminal/inspect", probe);
+		assert.equal(rejected.status, 502);
+		assert.doesNotMatch(await rejected.text(), /private|v24/);
+	}
+});

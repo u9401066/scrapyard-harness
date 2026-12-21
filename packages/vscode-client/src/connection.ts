@@ -12,6 +12,24 @@ export function defaultWebUrl(serverUrl: string) {
   return `${scheme}://${hostname}:3080`;
 }
 
+/** The Web origin selects its installed renderer and retains the same session through pairing. */
+export function workspaceLink(
+  origin: string,
+  id: string,
+  view?: "recipes" | "workflow" | "promote",
+) {
+  const target = new URL("/", origin);
+  if (!["https:", "http:"].includes(target.protocol) || target.username || target.password)
+    throw new Error("Expected a web origin without embedded credentials");
+  target.searchParams.set("session", id);
+  if (view === "workflow" || view === "promote") target.searchParams.set("view", view);
+  if (view === "recipes") {
+    target.searchParams.set("view", "settings");
+    target.searchParams.set("section", "recipes");
+  }
+  return target.href;
+}
+
 // A WSS gateway can publish the IDE and Web on one origin while the server
 // advertises an address reachable only from the internal network.
 export function workspaceOrigin(endpoint: string, advertised: string, configured?: string) {

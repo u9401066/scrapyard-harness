@@ -255,6 +255,58 @@ references:
       orca.chat:
         difference: 已接入桌面原生文字對話，手機與跨裝置重新授權後續聊尚未驗證
         acceptance: 真實跨裝置續聊沿用同一 ID，未核准不得執行，重連不得重複建立工作樹
+  - name: Scrapyard Orca Web renderer
+    repository: https://github.com/u9401066/orca
+    revision: a8bf7c6c223234067c9f901df1e73396048b18d5
+    documentation: https://github.com/u9401066/orca/releases/tag/scrapyard-web-v1.0.1
+    license: MIT
+    source_policy: external-renderer-no-source-copy
+    extraction_scope: [獨立 Web 建置、Orca 設計元件、依專案分組的對話及進度列，保留 Lovecast 授權]
+    current_adaptation:
+      - apps/chat-ui/src/lib/server/orca.ts
+      - apps/chat-ui/src/lib/utils/orcaRenderer.ts
+      - apps/chat-ui/src/lib/utils/orcaWorkbench.ts
+      - apps/chat-ui/src/lib/components/ChatLayout.svelte
+      - apps/chat-ui/src/lib/components/ScrapyardWorkspace.svelte
+      - apps/chat-ui/src/lib/components/WorkbenchLinks.svelte
+      - apps/chat-ui/src/lib/components/WorktreeTerminal.svelte
+      - apps/chat-ui/src/scrapyard/routes/orca
+      - packages/server/src/terminal/inspect.ts
+      - packages/protocol/src/tools/terminal.ts
+      - packages/vscode-client/src/connection.ts
+      - scripts/orca-browser.mts
+      - scripts/orca-web.mts
+    contract:
+      input: 已核對摘要的獨立模組與兩份授權、標題、對話及儲存庫 ID、核准數、任務進度與介面狀態
+      output: 同一個 ChatWindow 中的導覽、篩選與檢視意圖，獨立核准後可查遠端工作樹環境
+      roles: 配對瀏覽器、Orca Web 工作台、Harness Web 主程式、Smart Terminal、人工審查者
+      permissions: 同源模組需信任發行者。主程式負責裝置配對與核准，拒絕任意 shell、PTY、失效計畫、暫停、封存與非遠端工作樹
+    capabilities:
+      orca.workbench:
+        upstream: 跨桌面與手機的對話側欄、搜尋、專案分組、狀態與工作台導覽
+        retained: 保留原對話與草稿切換輕量版，依 ID 回到流程、核准、審查與 Agent 組裝圖，無可用模組時回退
+        tests:
+          [
+            orca.shell,
+            orca.fallback,
+            orca.ide,
+            desk.approval,
+            catalog.pending,
+            assembly.graph,
+            workflow.chart,
+            mobile.restore,
+          ]
+      orca.inspection:
+        upstream: 針對目前工作區查看工具執行與終端狀態
+        retained: 核准後明確點選 Node 版本或根目錄項目檢查，活動串流只提供時間、來源和位元組數
+        tests: [orca.inspect, orca.console, chat.diagnostics]
+    gaps:
+      orca.pty:
+        difference: Web 故意限制為唯讀檢查，沒有桌面主機的任意 PTY 與檔案系統
+        acceptance: 若擴充命令，逐項建立核准、隔離、逾時、輸出脫敏和撤銷測試
+      orca.physical:
+        difference: 已驗證兩個 Chromium 設定檔與窄螢幕重連，尚未用實體手機或 Safari
+        acceptance: 實機驗證鍵盤遮擋、觸控、鎖屏喚醒、斷線恢復與同一工作樹續作
   - name: Agent Client Protocol v1
     repository: https://github.com/agentclientprotocol/agent-client-protocol
     revision: 272bf799f35a258c6a4107a0410ed361e83683d3

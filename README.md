@@ -8,9 +8,13 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.60.0) · Web v0.57.0 · [VSIX v0.35.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.60.0/scrapyard-vscode-client-0.35.0.vsix)
+[Harness Server / Client v0.61.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.0) · Web v0.58.0 · [VSIX v0.36.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.0/scrapyard-vscode-client-0.36.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.61.0 · [Orca Web 工作台](docs/orca.md)**　從聊天開始，決定後再加入專案。在同一個工作台搜尋對話、組裝 Agent、核准計畫、補上派工指引和檢視 diff。手機與桌面使用同一個對話 ID。已安裝獨立模組的主機從首頁進入 Orca，輕量版保留在 `/workspaces`。
+
+[![Orca 工作台並排呈現對話核准與工作流程](docs/images/orca-web-61.png)](docs/orca.md)
 
 **v0.60.0 · [Orca 原生對話](docs/orca.md)**　在 Orca 先聊天，再用 `#project 目標` 綁定獲准的儲存庫。審核計畫後從原對話送出 `#run`，用 `#status` 查進度。[Luna 實測與重跑方法](docs/orca-luna.md)
 
@@ -201,7 +205,7 @@ SCRAPYARD_WEB_URL=http://127.0.0.1:3080 \
 npm start
 ```
 
-在同一目錄的第二個終端機執行 `npm run start:web`，開啟 [Web 工作區](http://127.0.0.1:3080/workspaces)。在 VS Code 用 **Install from VSIX…** 安裝 [Release 附件](https://github.com/u9401066/scrapyard-harness/releases/latest)，從活動列選擇 **Scrapyard**。首次配對時核對瀏覽器顯示的代碼。連到其他主機時使用 **Scrapyard: Connect to Harness**。
+在同一目錄的第二個終端機執行 `npm run start:web`，開啟 [Web 工作區](http://127.0.0.1:3080/)。在 VS Code 用 **Install from VSIX…** 安裝 [Release 附件](https://github.com/u9401066/scrapyard-harness/releases/latest)，從活動列選擇 **Scrapyard**。首次配對時核對瀏覽器顯示的代碼。連到其他主機時使用 **Scrapyard: Connect to Harness**。
 
 | 我想做的事             | 從哪裡開始                                  | 完成時能看到什麼                           |
 | ---------------------- | ------------------------------------------- | ------------------------------------------ |
@@ -717,7 +721,7 @@ SCRAPYARD_REPOSITORY_ROOT="$PWD/repos" SCRAPYARD_DATA_DIR="$PWD/data" \
 ```
 
 In a second terminal run `npm run start:web` and open
-[the Web workspace](http://127.0.0.1:3080/workspaces). For live development use
+[the Web workspace](http://127.0.0.1:3080/). For live development use
 `npm run dev:web`. See [Web setup](apps/chat-ui/README.md) for TLS and testing.
 
 Start a conversation, attach a project later or resume a session from VS Code.

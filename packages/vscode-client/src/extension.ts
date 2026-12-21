@@ -39,7 +39,12 @@ import { observerCode } from "@scrapyard/protocol/observer";
 import * as vscode from "vscode";
 import { WebSocket } from "ws";
 import { type ChatLine, ChatView } from "./chat-view.js";
-import { connectionSuggestion, HarnessConnection, workspaceOrigin } from "./connection.js";
+import {
+  connectionSuggestion,
+  HarnessConnection,
+  workspaceLink,
+  workspaceOrigin,
+} from "./connection.js";
 import { localSnapshot } from "./local-bridge.js";
 import { SessionList } from "./session-list.js";
 import { SideChatPanels } from "./side-chat.js";
@@ -582,18 +587,12 @@ export function activate(context: vscode.ExtensionContext): void {
     builder: "recipes" | "workflow" | "promote" | undefined = undefined,
   ) {
     const config = vscode.workspace.getConfiguration("scrapyard");
-    const target = new URL(
-      "/workspaces",
-      workspaceOrigin(connection.endpoint(), advertisedWebUrl, config.get<string>("webUrl")),
+    const origin = workspaceOrigin(
+      connection.endpoint(),
+      advertisedWebUrl,
+      config.get<string>("webUrl"),
     );
-    if (!["https:", "http:"].includes(target.protocol)) throw new Error("Expected a web URL");
-    target.searchParams.set("session", id);
-    if (builder === "workflow" || builder === "promote") target.searchParams.set("view", builder);
-    if (builder === "recipes") {
-      target.searchParams.set("view", "settings");
-      target.searchParams.set("section", "recipes");
-    }
-    await vscode.env.openExternal(vscode.Uri.parse(target.toString()));
+    await vscode.env.openExternal(vscode.Uri.parse(workspaceLink(origin, id, builder)));
   }
   async function planGuidance() {
     const id = sessionId,

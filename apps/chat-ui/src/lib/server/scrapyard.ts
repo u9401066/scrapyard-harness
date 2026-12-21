@@ -25,7 +25,17 @@ const devicePattern = /^sydw_[A-Za-z0-9_-]{43}$/;
 const proofPattern = /^([A-F0-9]{10})\.([A-Za-z0-9_-]{43})$/;
 const sessionPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 
-function targetQuery(url: URL) {
+function orcaTarget(url: URL) {
+	return (
+		url.pathname === "/orca" ||
+		(["/workspaces/pair", "/workspaces/login"].includes(url.pathname) &&
+			url.searchParams.get("surface") === "orca")
+	);
+}
+function destination(url: URL) {
+	return (orcaTarget(url) ? "/orca" : "/workspaces") + targetQuery(url, false);
+}
+function targetQuery(url: URL, pairing = true) {
 	const id =
 		url.searchParams.get("session") ?? url.pathname.match(/^\/conversation\/([^/]+)$/)?.[1];
 	const query = new URLSearchParams();
@@ -52,6 +62,7 @@ function targetQuery(url: URL) {
 		)
 			query.set("section", section);
 	}
+	if (pairing && orcaTarget(url)) query.set("surface", "orca");
 	return query.size ? "?" + query.toString() : "";
 }
 
@@ -99,7 +110,7 @@ export async function workspaceGate(event: RequestEvent): Promise<Response | und
 			const { expiresAt } = await result.json();
 			remember(event, device, expiresAt);
 			event.locals.scrapyardDevice = device;
-			if (pairing) redirect(303, "/workspaces" + targetQuery(event.url));
+			if (pairing) redirect(303, destination(event.url));
 			return;
 		}
 		if (result.status !== 401) error(503, "無法連到 Harness，請稍後重試。");
@@ -144,7 +155,7 @@ export async function authorizeBrowser(event: RequestEvent) {
 		const device = event.cookies.get(cookie);
 		if (device && devicePattern.test(device)) {
 			const check = await backend("web/device", { headers: authHeaders(device) });
-			if (check.ok) redirect(303, "/workspaces" + query);
+			if (check.ok) redirect(303, destination(event.url));
 			if (check.status !== 401) error(503, "Harness is unavailable");
 		}
 		const pending = event.cookies.get(pairCookie)?.match(proofPattern);
@@ -165,7 +176,7 @@ export async function authorizeBrowser(event: RequestEvent) {
 	const grant = await result.json();
 	remember(event, grant.token, grant.expiresAt);
 	event.cookies.delete(pairCookie, { path: "/workspaces" });
-	redirect(303, "/workspaces" + query);
+	redirect(303, destination(event.url));
 }
 
 export async function forgetBrowser(event: RequestEvent) {

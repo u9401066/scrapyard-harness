@@ -5,6 +5,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { orcaRelease, readRenderer } from "../apps/chat-ui/src/lib/server/orca.ts";
 import { type Release, versions } from "./version.mts";
 
 const extensionId = "scrapyard.scrapyard-vscode-client";
@@ -43,6 +44,7 @@ async function verify() {
     options: {
       ide: { type: "string" },
       runtime: { type: "string" },
+      orca: { type: "string" },
       sha256: { type: "string" },
       "health-port": { type: "string" },
     },
@@ -75,6 +77,10 @@ async function verify() {
     if (digest(join(dir, "apps/chat-ui/build/client/downloads", name)) !== hash)
       throw new Error("Web download differs from packaged VSIX");
     console.log("Verified runtime packages and Web download");
+  }
+  if (values.orca !== undefined) {
+    readRenderer(values.orca);
+    console.log("Verified external renderer and licenses", orcaRelease.tag);
   }
   const port = values["health-port"];
   if (port !== undefined) {

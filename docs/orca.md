@@ -6,7 +6,64 @@
 | ---------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | [Orca fork](https://github.com/u9401066/orca/tree/scrapyard)                 | 原生 Scrapyard 提供者與選用的外掛目錄    | 上游 [v1.4.316](https://github.com/stablyai/orca/tree/2c4d6387ff75d332e5c5189f6b1e575cd877dfef)，保留 MIT |
 | [Scrapyard Orca Adapter](https://github.com/u9401066/scrapyard-orca-adapter) | 原生對話 CLI、獨立的唯讀面板與 worker    | v0.2.0，Apache-2.0                                                                                        |
-| [Harness](../)                                                               | 配對、任務摘要、原對話、核准、執行和復原 | Server、Client、Protocol v0.60.0                                                                          |
+| [Harness](../)                                                               | 配對、任務摘要、原對話、核准、執行和復原 | Server、Client、Protocol v0.61.0                                                                          |
+
+## 瀏覽器工作台
+
+安裝 [Orca Web 1.0.1](https://github.com/u9401066/orca/releases/tag/scrapyard-web-v1.0.1) 後，從 Web 首頁開啟工作台。新瀏覽器照原方式核對配對碼。已配對的瀏覽器沿用裝置授權。桌面 ACP 和唯讀面板各自使用獨立的授權。
+
+| 入口                            | 何時使用                                                                                          |
+| ------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `/`                             | 安裝且通過驗證時進入 Orca。未安裝或驗證失敗時，以輕量版開啟。VS Code 從這裡交接對話、配方與流程。 |
+| `/orca?session=…&view=workflow` | 開指定對話的流程。配對時只保留合法對話 ID 和允許的檢視，不會從連結執行動作。                      |
+| `/workspaces`                   | 保留 Hugging Face Chat UI 導覽。從工作區選單切回 Orca。舊書籤和獨立唯讀面板的連結仍有效。         |
+| `/orca/licenses.txt`            | 檢視 Lovecast MIT 授權、依賴及樣式表聲明。                                                        |
+
+### 用同一段對話完成工作
+
+1. 在「新對話」討論需求，確認方向後選「轉為專案」。選擇既有專案、現有庫或新建儲存庫。主機在確認後建立隔離工作樹。多庫交付與環境設定在「專案管理」。
+2. 先在「Agent 組裝圖」檢視角色與啟用條件，再送出專案目標。「工作流程」可在派工前補充指引。核准只對目前計畫版本有效，工具另行決定。
+3. 到「任務看板」的「執行控制」開始執行。步驟全數完成後可直接查看 checkpoint 變更及驗證。步驟完成不會自動合併或推送。
+4. 手機開同一網址，第一次獨立配對。展開側欄，用「待核准」查看包含已封存對話在內的待決事項。桌面核准後清單透過 SSE 更新。切換輕量聊天時保留輸入區和草稿，跨裝置傳遞草稿仍需明確使用「跨裝置草稿」。
+
+![同一個工作台中的對話、計畫核准與預排指引](images/orca-web-61.png)
+
+| 手機核對待決對話                                        | 重新載入同一工作樹的差異                                  |
+| ------------------------------------------------------- | --------------------------------------------------------- |
+| ![含已封存對話的待核准篩選](images/orca-pending-61.png) | ![手機檢視隔離工作樹的單行變更](images/orca-phone-61.png) |
+
+### 安裝、驗證與回退
+
+在 Harness checkout 建置後，下載三個檔案到新建的外部目錄。也可以從 [fork 的固定版本](https://github.com/u9401066/orca/blob/a8bf7c6c223234067c9f901df1e73396048b18d5/SCRAPYARD.md) 建置，版本或位元組不符時先檢查來源與鎖檔。
+
+```sh
+npm ci
+npm run build
+renderer="$(mktemp -d)"
+gh release download scrapyard-web-v1.0.1 --repo u9401066/orca --dir "$renderer"
+npm run orca:web -- "$renderer"
+npm run test:orca:web -- "$renderer" --screenshots
+SCRAPYARD_ORCA_WEB_DIR="$renderer" npm run start:web
+```
+
+正式部署可在獨立發行目錄執行下列步驟。將 `release_dir` 指向已建置的發行目錄，目標子目錄必須尚未存在。Web 程序的工作目錄為該版 `apps/chat-ui`。自訂位置則設絕對路徑。啟動後快取通過 SHA-256 檢查的內容，換版時重啟 Web。
+
+```sh
+npm run orca:web -- "$renderer" "$release_dir/apps/chat-ui/orca-web"
+npm run release:verify -- --runtime="$release_dir" --orca="$release_dir/apps/chat-ui/orca-web"
+```
+
+需要回退時可直接開 `/workspaces`，或將 Web 設為 `SCRAPYARD_ORCA_WEB_DIR=off` 並重啟。無須刪除 SQLite 或重新核准。手動更新 fork 時一起審查版本、模組、兩份授權摘要、NOTICE、來源清單與瀏覽器驗收。
+
+### 執行與信任範圍
+
+Orca fork 另行發行 React 工作台。Harness Web 保留同一個 ChatLayout、ChatWindow、輸入框與專案面板。Shadow DOM 隔開樣式，同源程式仍需完整信任。工作台只接收標題、識別碼、進度、待決數量和顯示狀態。Web 依現有 HttpOnly cookie 取得 Harness 資料。沒有把 Server token、原始工具參數或對話全文放進工作台狀態。
+
+工作樹終端使用 Smart Terminal。手動選擇 Node 版本或檢查根目錄，僅回傳版本、耗時、一般檔案與目錄數及限定的設定檔名稱。略過隱藏項目和符號連結。僅限已核准、計畫版本相符、未暫停及未封存的遠端工作樹。一般瀏覽器不能傳入指令、參數、路徑或開啟 PTY。診斷串流由使用者展開，僅顯示事件種類和終端活動摘要。
+
+### 實測與已知差異
+
+`test:orca:web` 啟動臨時 Git 庫、SQLite、固定回覆的本機模型、實際 Harness 與已建置的 Web。兩個 Chromium 設定檔分別以 1440 × 900 和 390 × 844 配對。驗收包含聊天轉專案、組裝圖、計畫核准、跨端待決更新、環境檢查、工作樹實際修改、手機重載後的 diff 及雙向切換保留草稿。啟用截圖時僅將合成畫面寫入忽略的 `data/orca-browser/`。這些離線測試檢驗整合與隔離。另以 [Luna low 實測三輪](orca-luna.md)核對實際修改範圍、測試結果與請求用量。未驗證實機手機、Safari、跨網路喚醒或原生 Desktop 工作分頁同步。
 
 ## 原生 Agent Chat
 

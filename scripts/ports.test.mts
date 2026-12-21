@@ -136,6 +136,16 @@ test("check pinned notices, native license text, adapter paths and installed SDK
   assert.throws(() => verifyProvenance(missing, files, read), /Missing implementation/);
 });
 
+test("independent renderers must pin the fork revision and tagged license notice", () => {
+  const stale = structuredClone(data);
+  const renderer = stale.references.find(
+    (item) => item.source_policy === "external-renderer-no-source-copy",
+  );
+  assert.ok(renderer);
+  renderer.revision = "0".repeat(40);
+  assert.throws(() => verifyProvenance(stale, files, read), /external renderer/);
+});
+
 test("Orca mobile imports need a matching file-level source entry in both directions", () => {
   const withNewFile = new Set(files).add("apps/chat-ui/src/lib/orca-mobile/Unmapped.svelte");
   assert.throws(() => verifyProvenance(data, withNewFile, read), /Missing Orca file provenance/);

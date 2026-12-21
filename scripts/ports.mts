@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { parse } from "yaml";
 import { z } from "zod";
 import { clientFlows, ideFlows } from "../apps/chat-ui/scripts/port-coverage.ts";
+import { orcaRelease } from "../apps/chat-ui/src/lib/server/orca.ts";
 import { ideBrowserTest, type selectChecks } from "./staged.mts";
 
 const ledgerPath = "references/upstreams.yaml";
@@ -74,6 +75,7 @@ const ledger = z.strictObject({
         "Apache-2.0-npm-dependency-no-source-copy",
         "no-binary-bundle-no-source-copy",
         "external-benchmark-only-no-copy",
+        "external-renderer-no-source-copy",
       ]),
       packages: z.record(text, version).optional(),
       side_chat: z.object({ revision, local_scope: text }).optional(),
@@ -187,6 +189,15 @@ export function verifyProvenance(data: Ledger, files: Set<string>, read: (path: 
       throw new Error("Missing declaration " + item.declaration);
   }
   for (const item of data.references) {
+    if (
+      item.source_policy === "external-renderer-no-source-copy" &&
+      (item.repository !== "https://github.com/u9401066/orca" ||
+        item.license !== "MIT" ||
+        !notice.includes(
+          item.repository + "\nRevision " + item.revision + ", tag " + orcaRelease.tag + ".",
+        ))
+    )
+      throw new Error("Update the external renderer release, revision and license notice together");
     if (
       item.source_policy === "Apache-2.0-npm-dependency-no-source-copy" &&
       !Object.keys(item.packages ?? {}).length

@@ -12,12 +12,16 @@ import { AcpAccess } from "../src/acp/access.js";
 import { createApp } from "../src/http/app.js";
 import { fixtureWorkspace } from "./helpers.js";
 
-if (process.argv.slice(2).join(" ") !== "--luna") {
+const args = process.argv.slice(2);
+const renderer =
+  args.length === 3 && args[0] === "--luna" && args[1] === "--web" ? args[2] : undefined;
+if (!renderer && args.join(" ") !== "--luna") {
   console.log(
     "Opt in with npm run eval:orca -- --luna. Only use synthetic messages. Codex usage is billed to your account.",
   );
   process.exit(0);
 }
+if (renderer) process.env.NODE_ENV = "test";
 const fx = await fixtureWorkspace();
 const key = randomUUID();
 const cwd = fx.repoPath;
@@ -181,30 +185,43 @@ const host = createInterface({ input: process.stdin });
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => host.close());
 try {
   const origin = await app.listen({ host: "127.0.0.1", port: 0 });
-  console.log("Synthetic repository", cwd);
-  console.log("scrapyard-orca login " + origin);
-  console.log("Host commands · pair CHAT-XXXXXXXXXX · review ID · approve ID SEQ · quit");
-  const reviewed = new Map<string, number>();
-  for await (const line of host) {
-    const [cmd, id = "", seq] = line.trim().split(/\s+/);
-    if (cmd === "quit") break;
+  if (renderer) {
+    const { lunaBrowser } = await import("./orca-luna-web.js");
     try {
-      if (cmd === "pair") {
-        access.approve(id, "demo");
-        console.log("Paired with demo");
-      } else if (cmd === "review") {
-        const session = store.getSession(id);
-        if (!session.plan || session.status !== "WAITING_APPROVAL") throw Error("No pending plan");
-        const version = store.currentPlanSeq(id);
-        console.log(JSON.stringify({ version, plan: session.plan }));
-        reviewed.set(id, version);
-      } else if (cmd === "approve" && seq && reviewed.get(id) === Number(seq)) {
-        await engine.resolveApproval(id, true, Number(seq));
-        reviewed.delete(id);
-        console.log("Plan approved. Send #run from Orca.");
-      } else throw Error("Unknown host command");
+      await lunaBrowser(app, renderer, cwd);
     } catch {
-      console.error("Rejected. Check pairing, review the pending plan and confirm its version.");
+      console.error(
+        "Web trial failed. Verify the pinned release, single-task plan and isolated edit.",
+      );
+      process.exitCode = 1;
+    }
+  } else {
+    console.log("Synthetic repository", cwd);
+    console.log("scrapyard-orca login " + origin);
+    console.log("Host commands · pair CHAT-XXXXXXXXXX · review ID · approve ID SEQ · quit");
+    const reviewed = new Map<string, number>();
+    for await (const line of host) {
+      const [cmd, id = "", seq] = line.trim().split(/\s+/);
+      if (cmd === "quit") break;
+      try {
+        if (cmd === "pair") {
+          access.approve(id, "demo");
+          console.log("Paired with demo");
+        } else if (cmd === "review") {
+          const session = store.getSession(id);
+          if (!session.plan || session.status !== "WAITING_APPROVAL")
+            throw Error("No pending plan");
+          const version = store.currentPlanSeq(id);
+          console.log(JSON.stringify({ version, plan: session.plan }));
+          reviewed.set(id, version);
+        } else if (cmd === "approve" && seq && reviewed.get(id) === Number(seq)) {
+          await engine.resolveApproval(id, true, Number(seq));
+          reviewed.delete(id);
+          console.log("Plan approved. Send #run from Orca.");
+        } else throw Error("Unknown host command");
+      } catch {
+        console.error("Rejected. Check pairing, review the pending plan and confirm its version.");
+      }
     }
   }
 } finally {

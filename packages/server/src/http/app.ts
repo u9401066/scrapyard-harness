@@ -77,6 +77,8 @@ import {
   toolResultSchema,
   ultracodeRequestSchema,
   workspaceSessionSchema,
+  worktreeInspectionSchema,
+  worktreeProbeSchema,
 } from "@scrapyard/protocol";
 import { acpPaths } from "@scrapyard/protocol/acp";
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -108,6 +110,7 @@ import type { AgentModel, PlanningModel } from "../model/types.js";
 import { chargeResponse, RunUsage } from "../model/usage.js";
 import { ContinuousRunner } from "../persistence/continuous-runner.js";
 import { createServices, type Services } from "../services.js";
+import { worktreeInspector } from "../terminal/inspect.js";
 import { registerDraftRoutes } from "./draft.js";
 import { registerIntegrationRoutes } from "./integrations.js";
 import { createScrapyardMcpNodeHandler } from "./mcp-server.js";
@@ -831,6 +834,18 @@ export function createApp(
     async () => services.lspProviders.catalog(),
   );
 
+  const inspectWorktree = worktreeInspector(services, settings.worktreeRoot);
+  app.post(
+    "/v1/sessions/:sessionId/terminal/inspect",
+    {
+      schema: {
+        params: sessionParamsSchema,
+        body: worktreeProbeSchema,
+        response: { 200: worktreeInspectionSchema },
+      },
+    },
+    async (request) => inspectWorktree(request.params.sessionId, request.body),
+  );
   app.post(
     "/v1/sessions/:sessionId/terminal/exec",
     {

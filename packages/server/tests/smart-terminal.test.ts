@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PolicyViolationError } from "../src/errors.js";
 import { createApp } from "../src/http/app.js";
+import { WebAccess } from "../src/http/web-access.js";
 import { createServices } from "../src/services.js";
 import { FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
@@ -276,5 +277,50 @@ describe("Smart Terminal plugin", () => {
     });
     expect(blocked.statusCode).toBe(403);
     await app.close();
+  });
+  it("[orca.inspect] confines a browser to approved, current, active worktree probes", async () => {
+    const app = createApp({ ...fixture.settings, apiToken: randomUUID() }, new FakePlanningModel());
+    const { store, engine, controls } = app.services;
+    try {
+      const { token } = new WebAccess(store.database).issueDevice();
+      const session = await engine.createSession("demo");
+      const id = session.id;
+      const post = (payload: object, path = "inspect") =>
+        app.inject({
+          method: "POST",
+          url: `/v1/sessions/${id}/terminal/${path}`,
+          payload,
+          headers: { authorization: "Bearer " + token },
+        });
+      await engine.generatePlan(id, "Inspect root entries");
+      const planSeq = store.currentPlanSeq(id);
+      const probe = { planSeq, probe: "workspace" };
+      expect((await post(probe)).statusCode).toBe(409);
+      await engine.resolveApproval(id, true, planSeq);
+      for (const path of ["exec", "session"])
+        expect((await post(probe, path)).statusCode).toBe(401);
+      expect((await post({ ...probe, command: "node" })).statusCode).toBe(400);
+      expect((await post({ ...probe, planSeq: planSeq + 1 })).statusCode).toBe(409);
+      await fs.symlink(fixture.root, session.worktreePath + "/package.json", "dir");
+      const result = await post(probe);
+      expect(result.statusCode).toBe(200);
+      expect(result.json()).toMatchObject({
+        ...probe,
+        sessionId: id,
+        node: process.version,
+        workspace: { files: 1, manifests: [] },
+      });
+      expect(result.body).not.toMatch(/logPath|stdout|hello.txt|stderr/);
+      expect((await post({ planSeq, probe: "runtime" })).json()).toMatchObject({
+        node: process.version,
+      });
+      controls.pause(id, "test");
+      expect((await post(probe)).statusCode).toBe(409);
+      controls.resume(id);
+      store.organizeConversation(id, { action: "archive" }, "WEB");
+      expect((await post(probe)).statusCode).toBe(409);
+    } finally {
+      await app.close();
+    }
   });
 });

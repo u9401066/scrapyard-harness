@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.60.0) · Web v0.57.0 · [VSIX v0.35.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.60.0/scrapyard-vscode-client-0.35.0.vsix)
+[Harness Server / Client v0.61.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.0) · Web v0.58.0 · [VSIX v0.36.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.0/scrapyard-vscode-client-0.36.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.61.0 · [Orca Web 工作台](../../docs/orca.md)**　安裝獨立 renderer 1.0.1 後從首頁進入工作台，側欄可切回輕量版。兩者共用 ChatLayout、ChatWindow、配對、草稿與審核。從根目錄執行 `npm run orca:web -- <renderer-dir>` 核對來源，再以 `npm run test:orca:web -- <renderer-dir>` 驗證兩個已配對的瀏覽器。
 
 **v0.60.0 · [Orca 原生對話](../../docs/orca.md)**　在已配對的瀏覽器檢視原對話，核對計畫版本及工具請求。Orca 的 CHAT 授權不能代替 Web 裝置配對或核准。
 
@@ -77,7 +79,7 @@ From the repository root, run `npm ci`, then follow the
 [server instructions](../../README.md#hugging-face-chat-ui-workspace).
 Use `npm run dev:web` for development or `npm run build:web` followed by
 `npm run start:web` for the production build. Open
-[the workspace](http://127.0.0.1:3080/workspaces) and approve the browser's
+[the workspace](http://127.0.0.1:3080/) and approve the browser's
 pairing code in VS Code or with the Harness CLI.
 
 The Web server proxies requests to `SCRAPYARD_URL`, which defaults to

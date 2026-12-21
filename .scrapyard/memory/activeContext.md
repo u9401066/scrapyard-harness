@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.60.0) · Web v0.57.0 · [VSIX v0.35.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.60.0/scrapyard-vscode-client-0.35.0.vsix)
+[Harness Server / Client v0.61.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.0) · Web v0.58.0 · [VSIX v0.36.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.0/scrapyard-vscode-client-0.36.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.61.0 · [Orca Web 工作台](../../docs/orca.md)**　獨立 MIT renderer 1.0.1 經三個檔案摘要驗證後提供工作台。主程式保留同一個對話元件和審核。兩個合成 Chromium 設定檔已跑通從聊天到工作樹修改及手機重載。[Luna low 重跑](../../docs/orca-luna.md)以執行前後檔案比對確認修改範圍。實體手機、Safari 與原生桌面跨裝置續聊仍待驗證。
 
 **v0.60.0 · [Orca 原生對話](../../docs/orca.md)**　Adapter v0.2.0 與獨立 fork 已驗證同一裝置的聊天、專案、核准、隔離執行與重連。跨裝置重新授權與 Mobile 待驗。
 

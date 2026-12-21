@@ -9,6 +9,7 @@ import {
   connectionSuggestion,
   defaultWebUrl,
   HarnessConnection,
+  workspaceLink,
   workspaceOrigin,
 } from "../src/connection.js";
 import { SessionList } from "../src/session-list.js";
@@ -29,6 +30,21 @@ it("[connect.ide] follows a shared WSS origin when an internal server advertises
   expect(workspaceOrigin("wss://edge.example:3080/v1/ws", lan, "https://web.example")).toBe(
     "https://web.example",
   );
+});
+
+it("[orca.ide] opens the active renderer without carrying server-specific paths or query secrets", () => {
+  const origin = "https://edge.example:3080/workspaces?ignored=1";
+  expect(workspaceLink(origin, "sample", "workflow")).toBe(
+    "https://edge.example:3080/?session=sample&view=workflow",
+  );
+  expect(workspaceLink(origin, "sample", "recipes")).toBe(
+    "https://edge.example:3080/?session=sample&view=settings&section=recipes",
+  );
+  expect(workspaceLink(origin, "sample", "promote")).toBe(
+    "https://edge.example:3080/?session=sample&view=promote",
+  );
+  expect(() => workspaceLink("https://user@example.test", "sample")).toThrow();
+  expect(() => workspaceLink("file:///workspaces", "sample")).toThrow();
 });
 
 const vscode = vi.hoisted(() => ({

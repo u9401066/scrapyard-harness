@@ -128,3 +128,43 @@ test("pairing preserves only known settings targets, never mutations or arbitrar
 		);
 	}
 });
+
+test("Orca pairing restores only the requested session and approved view, never an action or URL", async (t) => {
+	const sid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+	const start = request(
+		"/orca?session=" + sid + "&view=workflow&action=act&next=https://example.invalid",
+	);
+	await assert.rejects(
+		workspaceGate(start),
+		(e) =>
+			e.status === 303 &&
+			e.location === "/workspaces/pair?session=" + sid + "&view=workflow&surface=orca",
+	);
+	t.mock.method(globalThis, "fetch", async () =>
+		Response.json({ expiresAt: Date.now() + 86400000 }),
+	);
+	for (const [surface, target] of [
+		["orca", "/orca"],
+		["https://example.invalid", "/workspaces"],
+	]) {
+		const event = request("/workspaces/pair?session=" + sid + "&view=workflow&surface=" + surface);
+		event.cookies.set("scrapyard_access", "sydw_" + "a".repeat(43), {});
+		await assert.rejects(
+			workspaceGate(event),
+			(e) => e.status === 303 && e.location === target + "?session=" + sid + "&view=workflow",
+		);
+	}
+});
+
+test("Orca installer refuses tampering and symlinks before any script can be sent", async (t) => {
+	const { mkdtempSync, rmSync, writeFileSync, symlinkSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { readRenderer } = await import("../src/lib/server/orca.ts");
+	const base = mkdtempSync(join(tmpdir(), "orca-pins-"));
+	t.after(() => rmSync(base, { recursive: true, force: true }));
+	writeFileSync(join(base, "LICENSE"), "unverified");
+	assert.throws(() => readRenderer(base), /Unverified/);
+	symlinkSync(base, join(base, "link"));
+	assert.throws(() => readRenderer(join(base, "link")), /Invalid/);
+});

@@ -58,6 +58,7 @@
 			projects?: () => void;
 			settings?: () => void;
 			assembly?: () => void;
+			workbench?: () => void;
 			newChat: () => void;
 			select: (id: string) => void;
 			id: string;
@@ -396,6 +397,13 @@
 			bind:this={utilityPanel}
 			popover="auto"
 		>
+			{#if workspace.workbench}<button
+					class="rail-action"
+					onclick={() => {
+						utilityPanel?.hidePopover();
+						workspace?.workbench?.();
+					}}><Blocks />切換至 Orca 工作台</button
+				>{/if}
 			{#if workspace.assembly}<button
 					class="rail-action"
 					aria-haspopup="dialog"

@@ -6,6 +6,8 @@ import {
 	recipeRequestSchema,
 	workflowBoardSchema,
 	workflowRequestSchema,
+	worktreeInspectionSchema,
+	worktreeProbeSchema,
 } from "@scrapyard/protocol";
 import { error } from "@sveltejs/kit";
 import { harness } from "#lib/server/scrapyard.ts";
@@ -20,7 +22,7 @@ const read = new RegExp(
 const write = new RegExp(
 	"^sessions/" +
 		uuid +
-		`/(?:approval|act|pause|continue|stop|chat|organize|branch|draft|side-chats|repository|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|context-policy|ultracode|queue|fork|git/land|node/sync|goals/revise|goals/verify|approvals/${uuid}|evolution/(?:propose|${uuid}/(?:replay|apply)))$`,
+		`/(?:approval|act|pause|continue|stop|chat|organize|branch|draft|side-chats|repository|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|context-policy|ultracode|queue|fork|git/land|terminal/inspect|node/sync|goals/revise|goals/verify|approvals/${uuid}|evolution/(?:propose|${uuid}/(?:replay|apply)))$`,
 );
 const route: RequestHandler = async ({ request, params, url, locals }) => {
 	const path = params.resource;
@@ -49,6 +51,11 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 		error(403, "Invalid origin");
 	const headers = { "cache-control": "private, no-store, no-transform" };
 	const body = request.method === "POST" ? await request.text() : undefined;
+	const inspection = path.endsWith("/terminal/inspect");
+	const probe = inspection
+		? worktreeProbeSchema.safeParse(await new Response(body).json().catch(() => null)).data
+		: undefined;
+	if (inspection && !probe) error(400, "未知的工作樹檢查");
 	const workflow = path === "workspace/workflow";
 	const recipeFailure = (status: number) =>
 		Response.json(
@@ -74,6 +81,22 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 			: {}),
 		body,
 	});
+	if (probe) {
+		const result = response.ok
+			? worktreeInspectionSchema.safeParse(await response.json().catch(() => null)).data
+			: undefined;
+		if (
+			!result ||
+			result.sessionId !== path.split("/")[1] ||
+			result.probe !== probe.probe ||
+			result.planSeq !== probe.planSeq
+		)
+			return Response.json(
+				{ error: "目前無法檢查，請確認計畫核准與工作樹狀態。" },
+				{ status: response.status >= 400 ? response.status : 502, headers },
+			);
+		return Response.json(result, { headers });
+	}
 	if (expectedSession) {
 		if (!response.ok) return recipeFailure(response.status >= 400 ? response.status : 502);
 		const result = (workflow ? workflowBoardSchema : recipeBookSchema).safeParse(

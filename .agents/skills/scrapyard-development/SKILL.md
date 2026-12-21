@@ -25,3 +25,5 @@ Maintain the Apache-2.0 Hugging Face Chat UI derivative in `apps/chat-ui` per AG
 Test the independent Orca desktop plugin using the separate fork and synthetic data per docs/orca.md. Keep observer SDK, generated adapter assets and tested Desktop pins in sync. The fork has no additional source import rights in Harness.
 
 Build and test the native ACP CLI separately from the read-only panel. Check terminal and Desktop against an isolated Harness, verify the plan gate and reloading, then pin the adapter release entry in the fork. Never put live model calls in hooks.
+
+For the optional Orca Web renderer, follow [the paired browser journey](../../../docs/orca.md) with the pinned release and both notices. Keep the renderer outside Harness Git. Verify both surfaces preserve the same session, draft and approval boundaries. Run the offline contract cases in hooks and the published-byte journey when shipping the integration.

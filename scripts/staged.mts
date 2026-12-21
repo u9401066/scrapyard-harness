@@ -23,6 +23,10 @@ export const smokeTests = [
 ];
 
 const webRules: [RegExp, string][] = [
+  [
+    /OrcaWorkbench|orcaWorkbench|orcaRenderer|WorkbenchLinks|WorktreeTerminal|src\/scrapyard\/routes\/orca|lib\/server\/orca|terminal\/inspect/,
+    "orca.shell orca.fallback orca.console",
+  ],
   [/ScrapyardOperations/, "board.retry"],
   [
     /ScrapyardWorkBoard|WorkEnvironment|WorkAgent|WorkGitHub|github-work|work-app|work-handoffs|work-environments|work-board|ScrapyardTaskCenter/,
@@ -451,6 +455,12 @@ export function selectChecks(paths: string[], smokeOnly = false) {
       flows.add("recipes.conditions");
       flows.add("assembly.graph");
     }
+    if (
+      /ScrapyardWorkspace|ChatLayout|NavMenu|workspaces\/api|client\/src\/presentation|src\/tools\/terminal|src\/http\/web-access/.test(
+        path,
+      )
+    )
+      for (const id of ["orca.shell", "orca.fallback", "orca.console"]) flows.add(id);
     const web = webRules.find(([pattern]) => pattern.test(path));
     if (web) for (const id of web[1].split(" ")) flows.add(id);
     else if (path.startsWith("apps/chat-ui/src/") && !devicePath) flows.add("chat.live");

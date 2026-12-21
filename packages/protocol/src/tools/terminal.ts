@@ -90,3 +90,28 @@ export const terminalSchemaCatalog = {
   exec: termExecInputSchema,
   session: termSessionInputSchema,
 } as const;
+
+export const worktreeProbeSchema = z.strictObject({
+  probe: z.enum(["runtime", "workspace"]),
+  planSeq: z.number().int().positive(),
+});
+export type WorktreeProbe = z.infer<typeof worktreeProbeSchema>;
+export const worktreeInspectionSchema = worktreeProbeSchema
+  .extend({
+    sessionId: z.string().uuid(),
+    durationMs: z.number().int().nonnegative(),
+    node: z.string().regex(/^v\d+\.\d+\.\d+$/),
+    workspace: z
+      .strictObject({
+        files: z.number().int().nonnegative(),
+        directories: z.number().int().nonnegative(),
+        manifests: z
+          .array(
+            z.enum(["package.json", "tsconfig.json", "Cargo.toml", "go.mod", "pyproject.toml"]),
+          )
+          .max(5),
+      })
+      .optional(),
+  })
+  .refine((result) => (result.probe === "workspace") === !!result.workspace);
+export type WorktreeInspection = z.infer<typeof worktreeInspectionSchema>;
