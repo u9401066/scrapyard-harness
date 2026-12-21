@@ -227,6 +227,34 @@ runtime_dependencies:
         acceptance: 同模型同任務比較原始與壓縮資料的有效值、完成率和實測輸入 token
 
 references:
+  - name: Orca desktop task observer
+    repository: https://github.com/stablyai/orca
+    revision: 2c4d6387ff75d332e5c5189f6b1e575cd877dfef
+    documentation: https://github.com/stablyai/orca/blob/v1.4.316/docs/reference/plugin-host-api.md
+    license: MIT
+    source_policy: reference-only
+    extraction_scope: [桌面側欄、外掛 worker 與使用者點擊後開啟外部瀏覽器的介面契約]
+    current_adaptation:
+      - packages/protocol/src/observer.ts
+      - packages/client/src/observer.ts
+      - packages/server/src/http/observer.ts
+      - packages/server/src/http/web-access.ts
+      - packages/server/src/http/rpc.ts
+      - packages/vscode-client/src/extension.ts
+    contract:
+      input: 指定 Harness 和 Web 來源、獨立 VIEW 配對碼、一次性證明
+      output: 最多 100 筆未封存專案對話的識別碼、庫名、進度與原對話連結
+      roles: Orca 桌面外掛、核對配對碼的可信任 IDE 或主機操作員、Harness
+      permissions: 24 小時唯讀權限可自行撤銷，不可讀取訊息、核准、啟動工具或升級為 Web 授權
+    capabilities:
+      orca.observer:
+        upstream: 外掛 worker 可為面板取得資料並開啟外部連結
+        retained: 獨立 adapter 僅以短效授權取得狀態，透過共享 SDK 回到原對話
+        tests: [observer.pair, observer.scope, observer.client, observer.ide]
+    gaps:
+      orca.chat:
+        difference: 只提供桌面唯讀面板，未接入 Orca 原生聊天和手機
+        acceptance: 真實跨裝置續聊沿用同一 ID，未核准不得執行，重連不得重複建立工作樹
   - name: Orca project entry points
     repository: https://github.com/stablyai/orca
     revision: cc1312045ef459d7d77ad92467d50a9af7d0e392

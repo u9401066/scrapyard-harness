@@ -35,6 +35,7 @@ import {
   type TaskStatus,
   taskRouteSchema,
 } from "@scrapyard/protocol";
+import { observerCode } from "@scrapyard/protocol/observer";
 import * as vscode from "vscode";
 import { WebSocket } from "ws";
 import { type ChatLine, ChatView } from "./chat-view.js";
@@ -915,11 +916,30 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("scrapyard.approveWebBrowser", async () => {
       const code = await vscode.window.showInputBox({
-        title: "Approve your Scrapyard web browser",
-        prompt: "Enter the code displayed in the browser you are connecting",
+        title: "Scrapyard · 核准瀏覽器或唯讀面板",
+        prompt: "輸入瀏覽器配對碼或 Orca 顯示的 VIEW- 配對碼",
       });
       if (!code?.trim()) return;
-      await approveBrowser(code.trim());
+      const normalized = code.trim().toUpperCase();
+      if (observerCode.test(normalized)) {
+        if (!vscode.workspace.isTrusted) throw new Error("請在可信任的視窗核准唯讀配對。");
+        const client = await ensureConnected();
+        const answer = await vscode.window.showInformationMessage(
+          "核准唯讀面板 " + normalized + "？",
+          {
+            modal: true,
+            detail:
+              "允許此裝置查看所有未封存專案對話的儲存庫名稱、對話 ID、更新時間與進度 24 小時。無法讀取訊息、核准或執行任務。",
+          },
+          "核准",
+        );
+        if (answer === "核准") {
+          await client.call("observer.pair.approve", { code: normalized });
+          void vscode.window.showInformationMessage("已核准唯讀面板，請回到 Orca 完成配對。");
+        }
+        return;
+      }
+      await approveBrowser(normalized);
     }),
     vscode.commands.registerCommand("scrapyard.sendSessionMessage", async () => {
       const client = requireSession();

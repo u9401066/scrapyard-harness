@@ -86,3 +86,5 @@ covers selected MIT-licensed Orca mobile components and their supporting
 utilities in `apps/chat-ui/src/lib/orca-mobile`. Preserve the license, credit
 Lovecast, document source paths and revisions, and test mobile interactions.
 Other Orca subsystems and Vibe Kanban remain workflow references.
+
+Orca 的 MIT fork 與 scrapyard-orca-adapter 各自維護。依 [Orca 接入說明](docs/orca.md) 在獨立 checkout 編譯 Desktop 及 CLI，驗證外掛實際連線，記錄三方版本及失敗案例。更新 SDK 後重新建置 adapter，檢查產物與使用者授權。不要在 Harness 內複製額外的 Orca 原始碼。

@@ -155,3 +155,5 @@ or release runs every protected case. Recording a source grants no new rights.
   failures.
 - Network, push, patch, and terminal actions require the applicable policy or
   user approval.
+
+Maintain the MIT Orca fork in u9401066/orca separately from this checkout. The independent u9401066/scrapyard-orca-adapter desktop plugin consumes the observer SDK. Keep the fork, plugin and Harness release pins separate. Do not import additional Orca source here. Test desktop pairing on synthetic data, preserve read-only device scope and verify that external links contain no credential.

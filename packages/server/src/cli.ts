@@ -25,6 +25,20 @@ program
   });
 
 program
+  .command("approve-observer <code>")
+  .description("Allow one observer to read task status for 24 hours")
+  .option("--database <path>", "path to the running Harness SQLite database")
+  .action((code: string, options: { database?: string }) => {
+    const db = new DatabaseSync(options.database ?? loadSettings().databasePath);
+    try {
+      WebAccess.approve(db, code, "observer");
+      console.log("Task observer approved for 24 hours");
+    } finally {
+      db.close();
+    }
+  });
+
+program
   .command("session-create")
   .argument("<repo-id>", "repository path relative to SCRAPYARD_REPOSITORY_ROOT")
   .option("--chat-id <id>", "external Open WebUI chat id")

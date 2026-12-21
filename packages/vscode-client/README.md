@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.58.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.58.0) · Web v0.55.0 · [VSIX v0.33.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.58.0/scrapyard-vscode-client-0.33.0.vsix)
+[Harness Server / Client v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.59.0) · Web v0.56.0 · [VSIX v0.34.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.59.0/scrapyard-vscode-client-0.34.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.59.0 · [Orca 桌面唯讀面板](https://github.com/u9401066/scrapyard-harness/blob/v0.59.0/docs/orca.md)**　執行 <code>Scrapyard: Approve Web Browser</code>，輸入 Orca 的 VIEW- 代碼。核對權限後只開放狀態摘要，不授予 IDE 存取權。
 
 **v0.58.0 · [計畫版本、復原與用量實測](https://github.com/u9401066/scrapyard-harness/blob/v0.58.0/docs/self-improvement-0.58.md)**　核准或退回只作用於所見版本。修復千筆事件後恢復舊補丁、寫入後檢查點失敗與模型耗用漏記。調整外掛的驗收文字判斷，超長等待及無法序列化的內容採保守處理。
 

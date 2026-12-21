@@ -110,6 +110,7 @@ import { registerDraftRoutes } from "./draft.js";
 import { registerIntegrationRoutes } from "./integrations.js";
 import { createScrapyardMcpNodeHandler } from "./mcp-server.js";
 import { renderMonitorHtml } from "./monitor.js";
+import { registerObserverRoutes } from "./observer.js";
 import { OpenAiCompatibilityGateway, openAiCompletion, openAiSse } from "./openai-gateway.js";
 import { registerProjectRoutes } from "./projects.js";
 import { JsonRpcHost } from "./rpc.js";
@@ -233,10 +234,20 @@ export function createApp(
   const bearerOf = (header: string | undefined) =>
     header?.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
   const unauthorized = { error: "unauthorized", kind: "auth_error" };
+  const observerPaths = new Set([
+    "/v1/observer/pair",
+    "/v1/observer/redeem",
+    "/v1/observer/tasks",
+    "/v1/observer/device",
+  ]);
   // The WebSocket plugin identifies upgrade sockets in onRequest. Authenticate
   // before parsing a body, after the plugin can clean up a declined handshake.
   app.addHook("preParsing", async (request, reply) => {
     const pathname = request.url.split("?", 1)[0] ?? "";
+    const bearer = bearerOf(request.headers.authorization);
+    // Observer methods check their own grant, including on token-free local listeners.
+    if (observerPaths.has(request.routeOptions.url ?? "")) return;
+    if (bearer?.startsWith("sydv_")) return reply.code(401).send(unauthorized);
     if (
       pathname === "/health" ||
       pathname === "/monitor" ||
@@ -246,7 +257,6 @@ export function createApp(
       return;
     if (request.method === "POST" && (pathname === "/v1/web/pair" || pathname === "/v1/web/redeem"))
       return;
-    const bearer = bearerOf(request.headers.authorization);
     const expected = settings.apiToken;
     if (expected && bearer === expected) return;
     // The fork sends scoped device credentials even on a trusted token-free loopback listener.
@@ -258,6 +268,7 @@ export function createApp(
     if (expected && (request.query as Record<string, unknown> | undefined)?.token !== expected)
       return reply.code(401).send(unauthorized);
   });
+  registerObserverRoutes(app, services, webAccess, bearerOf);
   app.get(devicePath, async (req, reply) => {
     reply.header("cache-control", "no-store");
     const expiresAt = webAccess.deviceExpiry(bearerOf(req.headers.authorization));

@@ -1,10 +1,14 @@
 {
   "name": "@scrapyard/client",
-  "version": "0.58.0",
+  "version": "0.59.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./observer": {
+      "types": "./dist/observer.d.ts",
+      "import": "./dist/observer.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
@@ -20,6 +24,6 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@scrapyard/protocol": "0.58.0"
+    "@scrapyard/protocol": "0.59.0"
   }
 }

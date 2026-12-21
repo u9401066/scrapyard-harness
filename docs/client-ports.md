@@ -208,3 +208,7 @@ VS Code 0.13.0 的 **Scrapyard: Inspect Agent Plugins** 透過 `plugins.inspect`
 ## v0.58.0 計畫審閱
 
 Web 的 desk.approval 與 IDE 的 ide.side 驗證核准按鈕帶入當次計畫的 planSeq。HTTP 和 WebSocket 拒絕漏傳或過期的決定，版本衝突保留等待狀態。自訂客戶端需同步更新。[自我改進實測和上線範圍](self-improvement-0.58.md)
+
+## Orca Desktop 唯讀面板
+
+[三個專案與安裝](orca.md) · 配對、原對話連結與範圍用 observer.pair、observer.client、observer.scope、observer.ide 驗證。桌面互動測試在 adapter 內。純 orca serve、手機與原生 Agent Chat 尚未接通。

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+
 import { z } from "zod";
+import { observerStates } from "./observer.js";
 import { projectGroupSchema, projectOpenSchema } from "./projects.js";
 
 export const taskSubmissionSchema = projectOpenSchema
@@ -25,22 +27,7 @@ export const taskCenterSchema = z
           projectName: z.string().optional(),
           title: z.string(),
           step: z.string().nullable(),
-          state: z.enum([
-            "WAITING_APPROVAL",
-            "BLOCKED",
-            "FAILED",
-            "HELD",
-            "PAUSED",
-            "INTERRUPTED",
-            "PLANNING",
-            "IN_PROGRESS",
-            "PENDING",
-            "COMPLETED",
-            "STEPS_DONE",
-            "IDLE",
-            "REJECTED",
-            "CANCELLED",
-          ]),
+          state: z.enum(observerStates),
           attention: z.boolean(),
           decisions: count,
           done: count,

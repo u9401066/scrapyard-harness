@@ -153,6 +153,16 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     device = false,
     version = false;
   const milestone = paths.some((path) => /^releases\/v\d+\.\d+\.\d+\.md$/.test(path));
+  if (
+    milestone ||
+    paths.some((path) =>
+      /(?:observer|web-access|task-center|http\/(?:app|rpc)|vscode-client\/src\/extension)\.ts$/.test(
+        path,
+      ),
+    )
+  ) {
+    tests.add("packages/server/tests/observer.test.ts");
+  }
   const allPorts =
     milestone ||
     paths.some((path) =>

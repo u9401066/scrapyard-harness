@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.58.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.58.0) · Web v0.55.0 · [VSIX v0.33.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.58.0/scrapyard-vscode-client-0.33.0.vsix)
+[Harness Server / Client v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.59.0) · Web v0.56.0 · [VSIX v0.34.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.59.0/scrapyard-vscode-client-0.34.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.59.0 · [Orca 桌面唯讀面板](../docs/orca.md)**　在 Orca 查看未封存專案的進度與待核准數，點任務回到原對話。配對 24 小時有效，執行與核准留在 Harness。
 
 **v0.58.0 · [計畫版本、復原與用量實測](../docs/self-improvement-0.58.md)**　核准或退回只作用於所見版本。修復千筆事件後恢復舊補丁、寫入後檢查點失敗與模型耗用漏記。調整外掛的驗收文字判斷，超長等待及無法序列化的內容採保守處理。
 

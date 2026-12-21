@@ -1,11 +1,13 @@
 // One-time device approval is independent of project session identity.
 import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { observerCode, observerToken } from "@scrapyard/protocol/observer";
 import { WorkflowConflictError } from "../errors.js";
 
 const ttl = 5 * 60_000;
 const day = 24 * 60 * 60_000;
 const deviceLifetime = 365 * day;
+type DeviceRole = "web" | "observer";
 const devicePrefix = "sydw_";
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const session = "/v1/sessions/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
@@ -20,47 +22,51 @@ const clearQueue = new RegExp(`^${session}/queue$`);
 
 export class WebAccess {
   constructor(private readonly db: DatabaseSync) {}
-  start() {
+  start(role: DeviceRole = "web") {
     const now = Date.now();
     this.db.prepare("DELETE FROM web_pairing WHERE expires <= ?").run(now);
     const { count } = this.db.prepare("SELECT count(*) AS count FROM web_pairing").get() as {
       count: number;
     };
-    if (count >= 128) throw new WorkflowConflictError("Too many pending browser connections");
-    const code = randomBytes(5).toString("hex").toUpperCase();
+    if (count >= 128) throw new WorkflowConflictError("Too many pending device connections");
+    const code =
+      (role === "observer" ? "VIEW-" : "") + randomBytes(5).toString("hex").toUpperCase();
     const proof = randomBytes(32).toString("base64url");
     this.db
       .prepare("INSERT INTO web_pairing(code,proof_hash,expires,approved) VALUES(?,?,?,0)")
       .run(code, digest(proof), now + ttl);
     return { code, proof };
   }
-  static approve(db: DatabaseSync, code: string) {
+  static approve(db: DatabaseSync, code: string, role: DeviceRole = "web") {
+    const pattern = role === "observer" ? observerCode : /^[\da-f]{10}$/i;
     if (
-      !/^[\da-f]{10}$/i.test(code) ||
+      !pattern.test(code.toUpperCase()) ||
       !db
         .prepare("UPDATE web_pairing SET approved=1 WHERE code=? AND expires>? AND approved=0")
         .run(code.toUpperCase(), Date.now()).changes
     ) {
-      throw new WorkflowConflictError("Browser code expired, unknown or already approved");
+      throw new WorkflowConflictError("Device code expired, unknown or already approved");
     }
   }
-  approve(code: string) {
-    WebAccess.approve(this.db, code);
+  approve(code: string, role: DeviceRole = "web") {
+    WebAccess.approve(this.db, code, role);
   }
-  redeem(proof: string) {
+  redeem(proof: string, role: DeviceRole = "web") {
     const now = Date.now(),
       hash = digest(proof);
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const pairing = this.db
-        .prepare("SELECT approved FROM web_pairing WHERE proof_hash=? AND expires>?")
-        .get(hash, now);
+        .prepare(
+          "SELECT approved FROM web_pairing WHERE proof_hash=? AND expires>? AND (code LIKE 'VIEW-%')=?",
+        )
+        .get(hash, now, Number(role === "observer"));
       if (!pairing?.approved) {
         this.db.exec("COMMIT");
         return { state: pairing ? ("pending" as const) : ("expired" as const) };
       }
       this.db.prepare("DELETE FROM web_pairing WHERE proof_hash=?").run(hash);
-      const device = this.issueDevice();
+      const device = this.issueDevice(role);
       this.db.exec("COMMIT");
       return { state: "approved" as const, ...device };
     } catch (error) {
@@ -68,15 +74,25 @@ export class WebAccess {
       throw error;
     }
   }
-  issueDevice() {
+  issueDevice(role: DeviceRole = "web") {
     const now = Date.now();
-    const token = devicePrefix + randomBytes(32).toString("base64url");
-    const expiresAt = now + deviceLifetime;
+    const token =
+      (role === "observer" ? "sydv_" : devicePrefix) + randomBytes(32).toString("base64url");
+    const expiresAt = now + (role === "observer" ? day : deviceLifetime);
     this.db.prepare("DELETE FROM web_devices WHERE expires_at<=?").run(now);
     this.db
       .prepare("INSERT INTO web_devices(token_hash,expires_at) VALUES(?,?)")
       .run(digest(token), expiresAt);
     return { token, expiresAt };
+  }
+  isObserver(token: string | undefined): boolean {
+    return (
+      !!token &&
+      observerToken.test(token) &&
+      !!this.db
+        .prepare("SELECT 1 FROM web_devices WHERE token_hash=? AND expires_at>?")
+        .get(digest(token), Date.now())
+    );
   }
   isDeviceToken(token?: string) {
     return token?.startsWith(devicePrefix) === true;
