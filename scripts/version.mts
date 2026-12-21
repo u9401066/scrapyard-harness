@@ -31,6 +31,12 @@ export const releaseDocs = [
   "memory-bank/activeContext.md",
 ];
 
+// The VSIX is packaged in isolation, with no parent checkout for documentation links.
+export function checkVsixReadme(text: string) {
+  if (/\]\(\s*<?\.\.\//.test(text))
+    throw new Error("Use a published URL for links outside the VSIX");
+}
+
 export function checkReleaseStaging(files: ReadonlySet<string>, version: string) {
   for (const path of [
     ...releaseDocs,
@@ -141,7 +147,11 @@ export function versions(target?: string) {
     if (!/^version: "[\d.]+"/.test(read(path))) throw new Error("Missing version in " + path);
     update(path, read(path).replace(/^version: "[\d.]+"/, `version: "${next}"`));
   }
-  for (const path of releaseDocs) update(path, syncReleaseDoc(read(path), release));
+  for (const path of releaseDocs) {
+    const text = read(path);
+    if (path === "packages/vscode-client/README.md") checkVsixReadme(text);
+    update(path, syncReleaseDoc(text, release));
+  }
   return { version, release, changed };
 }
 

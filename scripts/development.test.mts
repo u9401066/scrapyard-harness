@@ -6,6 +6,7 @@ import { verifyInstalled, verifyPackage } from "./release-verify.mts";
 import { selectBiomeFiles, selectChecks, smokeTests } from "./staged.mts";
 import {
   checkReleaseStaging,
+  checkVsixReadme,
   nextVersion,
   releaseDocs,
   releaseLine,
@@ -192,6 +193,14 @@ test("a release advances every bundled client, lockfile and handoff without bump
     assert.equal(entry.dependencies["@scrapyard/protocol"], next);
   }
   assert.equal(updated.has("plugins/scrapyard-core/plugin.json"), false);
+});
+
+test("VSIX documentation cannot depend on files above the packaged root", () => {
+  assert.throws(() => checkVsixReadme("[Orca](../../docs/orca.md)"), /outside the VSIX/);
+  assert.throws(() => checkVsixReadme("![diagram](<../assets/diagram.svg>)"), /outside the VSIX/);
+  checkVsixReadme(
+    "[Orca](https://github.com/u9401066/scrapyard-harness/blob/v0.61.0/docs/orca.md) [Help](#help)",
+  );
 });
 
 test("release summaries stay bounded and installation checks reject mismatched artifacts", () => {
