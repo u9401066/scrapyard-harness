@@ -27,6 +27,7 @@ export interface PlanningModel {
     objective: string,
     repositorySummary: string,
     meter?: ModelMeter,
+    signal?: AbortSignal,
   ): Promise<PlanGeneration>;
 }
 

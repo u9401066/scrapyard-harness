@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.59.0) · Web v0.56.0 · [VSIX v0.34.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.59.0/scrapyard-vscode-client-0.34.0.vsix)
+[Harness Server / Client v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.60.0) · Web v0.57.0 · [VSIX v0.35.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.60.0/scrapyard-vscode-client-0.35.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.60.0 · [Orca 原生對話](docs/orca.md)**　在 Orca 先聊天，再用 `#project 目標` 綁定獲准的儲存庫。審核計畫後從原對話送出 `#run`，用 `#status` 查進度。[Luna 實測與重跑方法](docs/orca-luna.md)
 
 **v0.59.0 · [Orca 桌面唯讀面板](docs/orca.md)**　在 Orca 查看未封存專案的進度與待核准數，點任務回到原對話。配對 24 小時有效，執行與核准留在 Harness。
 
@@ -389,8 +391,8 @@ keep their existing contracts. See [format and limits](docs/agent-plugin-compati
   Web Streams SSE parsing extracts `delta.reasoning_content` / `delta.reasoning`
   and inline `<think>...</think>` blocks token-by-token, streaming
   `reasoning.delta`, `text.delta`, `terminal.delta` (live child stdout/stderr),
-  and `reasoning.assist` directly over `/v1/ws` (`stream.delta`), ACP
-  (`session/update`), and `/monitor` without bloating the SQLite Event Store.
+  and `reasoning.assist` directly over `/v1/ws` (`stream.delta`)
+  and `/monitor` without bloating the SQLite Event Store.
 - **Reasoning Assist Plugin (`scrapyard-reasoning-assist`):** dedicated thinking-stage
   plugin for open-weight/local 26B models with a zero-latency live reasoning
   watchdog (detecting circular n-gram loops, backtracking oscillation, and
@@ -420,14 +422,13 @@ keep their existing contracts. See [format and limits](docs/agent-plugin-compati
 - **Codex-style Interactive Approval Pause/Resume & Thread/Turn/Item UI stream:**
   `InteractiveApprovalGate` suspends mid-run sensitive operations
   (`APPROVAL_REQUESTED`) and resumes cleanly when approved or rejected via REST,
-  WS JSON-RPC (`approval.respond`), ACP, or the `/monitor` console
+  WS JSON-RPC (`approval.respond`), or the `/monitor` console
   (`APPROVAL_RESOLVED`). All `/v1/ws` events also carry a normalized
   `Thread/Turn/Item` `ui` notification projection (`projectUiNotification`).
-- **Kimi-style ACP Adapter (`AcpAdapter`):** thin JSON-RPC Agent Client Protocol
-  bridge (`initialize`, `session/new`, `session/goals`, `session/prompt`,
-  `session/cancel`, `approval/respond`, `session/update`) enabling any
-  ACP-compatible editor to drive Scrapyard remote sessions without custom
-  extensions.
+- **[Orca native chat via ACP v1](docs/orca.md)** supports `initialize`, `session/new`,
+  `session/load`, `session/prompt`, `session/cancel` and `session/update` for text and
+  plans. A dedicated device grant limits each connection to its own workspace
+  conversations and optionally one project. Review plans and approve tools separately.
 - **ZCode-style Model-Native Harness Profiles:** `RoutedAgentModel` supports
   per-route `harnessProfile` tuning (`maxTools`, `patchStyle`,
   `maxRepairRounds`, `compactionTriggerRatio`) so small and frontier models each

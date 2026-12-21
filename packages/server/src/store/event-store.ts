@@ -123,7 +123,7 @@ type SessionUpdate = {
 };
 
 type EventOptions = {
-  sourceClient?: "OPEN_WEBUI" | "WEB" | "VSCODE" | "SYSTEM";
+  sourceClient?: EventRecord["sourceClient"];
   checkpointSha?: string;
   update?: SessionUpdate;
   expectedVersion?: number;

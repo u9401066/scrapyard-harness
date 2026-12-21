@@ -50,6 +50,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
     objective: string,
     repositorySummary: string,
     meter?: ModelMeter,
+    signal?: AbortSignal,
   ): Promise<PlanGeneration> {
     const userContent = {
       objective,
@@ -111,7 +112,10 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
               authorization: `Bearer ${this.apiKey}`,
               "content-type": "application/json",
             },
-            signal: AbortSignal.timeout(this.timeoutSeconds * 1_000),
+            signal: AbortSignal.any([
+              AbortSignal.timeout(this.timeoutSeconds * 1_000),
+              ...(signal ? [signal] : []),
+            ]),
             body: JSON.stringify({
               model: this.modelId,
               temperature: 0.2,

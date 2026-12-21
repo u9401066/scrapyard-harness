@@ -1,6 +1,6 @@
 {
   "name": "scrapyard-harness",
-  "version": "0.59.0",
+  "version": "0.60.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -35,6 +35,7 @@
     "lint": "biome check . && npm run lint --workspace @scrapyard/chat-ui",
     "format": "biome check --write . && npm run format --workspace @scrapyard/chat-ui",
     "plugins:validate": "tsx packages/plugins/src/validate-cli.ts plugins",
+    "eval:orca": "tsx packages/server/tests/live-orca.ts",
     "eval:assembly": "tsx packages/server/tests/assembly-probe.ts",
     "eval:context": "tsx packages/server/tests/live-context.ts",
     "eval:score": "node --experimental-strip-types scripts/rename-score.mts",

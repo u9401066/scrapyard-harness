@@ -23,3 +23,5 @@ Use `npm run release:prepare` once for all versioned bundles. Review the three R
 Maintain the Apache-2.0 Hugging Face Chat UI derivative in `apps/chat-ui` per AGENTS.md. Keep selected Orca mobile UI and helper imports under MIT in `src/lib/orca-mobile` with provenance and license. Other public agent projects remain reference-only. Add a focused regression test for every plugin loader, scope, MCP transport, or UI contract change.
 
 Test the independent Orca desktop plugin using the separate fork and synthetic data per docs/orca.md. Keep observer SDK, generated adapter assets and tested Desktop pins in sync. The fork has no additional source import rights in Harness.
+
+Build and test the native ACP CLI separately from the read-only panel. Check terminal and Desktop against an isolated Harness, verify the plan gate and reloading, then pin the adapter release entry in the fork. Never put live model calls in hooks.

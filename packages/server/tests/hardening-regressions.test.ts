@@ -148,6 +148,60 @@ describe("P0/P1 architectural hardening regressions", () => {
     services.store.close();
   });
 
+  it("[acp.edit] rejects a final claim after only a read and keeps valid edits", async () => {
+    const name = "filesystem.read_file";
+    const read = { name, group: "filesystem", description: "Read source", readOnly: true };
+    const patch = {
+      name: "apply_patch",
+      group: "filesystem",
+      description: "Edit source",
+      readOnly: false,
+    };
+    const requests: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      requests.push(JSON.parse(String(init.body)));
+      const content =
+        requests.length === 2
+          ? "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"
+          : "Done.";
+      return Response.json({ choices: [{ message: { content } }] });
+    });
+    const model = new OpenAICompatibleAgentModel("https://example.test/v1", "test", "test", 5);
+    const coder: AgentDefinition = {
+      name: "coder",
+      role: "coder",
+      description: "test",
+      toolGroups: ["filesystem"],
+      toolNames: [name, patch.name],
+      modelRoute: "coder",
+      systemPrompt: "Implement",
+      maxParallel: 1,
+      bestOfN: 1,
+    };
+    const turn: KernelTurn = {
+      sessionId: randomUUID(),
+      agentRunId: randomUUID(),
+      objective: "Fix a function",
+      systemPrompt: "Implement",
+      artifacts: { requiresWorkspaceEdit: true },
+      observations: [{ callId: randomUUID(), name, ok: true, output: "a\n" }],
+    };
+    const rejected = vi.fn();
+    const first = await model.step(coder, turn, [read, patch], undefined, rejected);
+    expect(rejected).toHaveBeenCalledTimes(1);
+    expect(first.step).toMatchObject({
+      type: "final",
+      content: expect.stringContaining("diff --git"),
+    });
+    expect(requests[1]).not.toHaveProperty("tools");
+    turn.observations.push({ callId: randomUUID(), name: patch.name, ok: true, output: "applied" });
+    expect((await model.step(coder, turn, [read, patch])).step).toMatchObject({
+      type: "final",
+      content: "Done.",
+    });
+    expect(requests).toHaveLength(3);
+  });
+
   it("asks a text-only coder for a Harness tool when the first reply only describes a remote workspace", async () => {
     const requests: Record<string, unknown>[] = [];
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {

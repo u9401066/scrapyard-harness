@@ -1,175 +1,337 @@
+import { createHash, randomUUID } from "node:crypto";
+import { posix, win32 } from "node:path";
 import {
   HARNESS_VERSION,
   type JsonRpcRequest,
   type JsonRpcResponse,
-  type SubGoalInput,
-  subGoalInputSchema,
-  type UiNotification,
+  type Session,
+  sessionMessageRequestSchema,
 } from "@scrapyard/protocol";
-import { projectUiNotification } from "../http/ui-projection.js";
+import type { AcpNotification, AcpUpdate } from "@scrapyard/protocol/acp";
+import { z } from "zod";
+import type { OpenAiCompatibilityGateway } from "../http/openai-gateway.js";
+import { taskCenter } from "../http/task-center.js";
 import type { Services } from "../services.js";
 
-export type AcpNotificationSink = (notification: {
-  jsonrpc: "2.0";
-  method: "session/update";
-  params: UiNotification;
-}) => void;
-
-/**
- * Thin Agent Client Protocol (ACP) JSON-RPC bridge (Kimi Code / Zed / JetBrains pattern):
- * lets any ACP-compatible editor drive Scrapyard's remote durable sessions, living goals,
- * and interactive approvals without editor-specific custom extensions.
- */
-export class AcpAdapter {
-  private readonly subscriptions = new Map<string, () => void>();
-
+const metadata = z.record(z.string(), z.unknown()).optional();
+const open = z.strictObject({
+  cwd: z
+    .string()
+    .min(1)
+    .max(4096)
+    .refine((p) => !p.includes("\0") && (posix.isAbsolute(p) || win32.isAbsolute(p))),
+  mcpServers: z.array(z.never()).max(0),
+  _meta: metadata,
+});
+const load = open.extend({ sessionId: z.string().uuid() });
+const prompt = z.strictObject({
+  sessionId: z.string().uuid(),
+  prompt: z
+    .array(
+      z.strictObject({
+        type: z.literal("text"),
+        text: z.string(),
+        annotations: metadata,
+        _meta: metadata,
+      }),
+    )
+    .min(1)
+    .max(64),
+  _meta: metadata,
+});
+class Rejected extends Error {
   constructor(
-    private readonly services: Services,
-    private readonly emit?: AcpNotificationSink,
-  ) {}
-
-  close(): void {
-    for (const unsubscribe of this.subscriptions.values()) {
-      unsubscribe();
-    }
-    this.subscriptions.clear();
-  }
-
-  async handle(request: JsonRpcRequest): Promise<JsonRpcResponse> {
-    try {
-      const result = await this.dispatch(request.method, request.params ?? {});
-      return { jsonrpc: "2.0", id: request.id, result };
-    } catch (error) {
-      return {
-        jsonrpc: "2.0",
-        id: request.id,
-        error: {
-          code: -32603,
-          message: error instanceof Error ? error.message : String(error),
-        },
-      };
-    }
-  }
-
-  private async dispatch(method: string, params: Record<string, unknown>): Promise<unknown> {
-    if (method === "initialize") {
-      return {
-        protocolVersion: 1,
-        agentInfo: {
-          name: "scrapyard-harness",
-          version: HARNESS_VERSION,
-        },
-        agentCapabilities: {
-          livingGoals: true,
-          interactiveApprovals: true,
-          atomicFork: true,
-          promptCapabilities: { embeddedContext: true },
-        },
-      };
-    }
-
-    if (method === "session/new") {
-      const repoId = requireString(params, "repoId");
-      const session = await this.services.engine.createSession(repoId);
-      this.subscribeSession(session.id);
-      return {
-        sessionId: session.id,
-        worktreePath: session.worktreePath,
-        workflowMode: session.workflowMode,
-      };
-    }
-
-    if (method === "session/goals") {
-      const sessionId = requireString(params, "sessionId");
-      if (!this.services.goals) {
-        throw new Error("scrapyard-goal-mode plugin is not installed");
-      }
-      const rawGoals = Array.isArray(params.goals) ? params.goals : [];
-      if (rawGoals.length === 0) {
-        return { goals: this.services.goals.listGoals(sessionId) };
-      }
-      const parsed: SubGoalInput[] = rawGoals.map((item) => subGoalInputSchema.parse(item));
-      const goals = this.services.goals.setGoals(sessionId, { goals: parsed, syncTasks: true });
-      return { goals };
-    }
-
-    if (method === "session/prompt") {
-      const sessionId = requireString(params, "sessionId");
-      const prompt = requireString(params, "prompt");
-      this.subscribeSession(sessionId);
-      const session = this.services.engine.getSession(sessionId);
-      if (session.workflowMode === "PLAN") {
-        const { plan, planSeq } = await this.services.engine.planForReview(sessionId, prompt);
-        if (params.autoApprove === true) {
-          await this.services.engine.resolveApproval(sessionId, true, planSeq);
-          const execution = await this.services.multiAgent.executeReadyTasks(sessionId);
-          return { stopReason: "end_turn", plan, execution };
-        }
-        return { stopReason: "awaiting_approval", plan, planSeq };
-      }
-      await this.services.engine.steer(sessionId, prompt, "VSCODE");
-      const execution = await this.services.multiAgent.executeReadyTasks(sessionId);
-      return { stopReason: "end_turn", execution };
-    }
-
-    if (method === "session/cancel") {
-      const sessionId = requireString(params, "sessionId");
-      return this.services.multiAgent.cancel(sessionId);
-    }
-
-    if (method === "approval/respond") {
-      const sessionId = requireString(params, "sessionId");
-      const approvalId = requireString(params, "approvalId");
-      const approved = params.approved === true;
-      const note = typeof params.note === "string" ? params.note : undefined;
-      return this.services.approvals.resolveApproval(sessionId, approvalId, approved, note);
-    }
-
-    throw new Error(`unsupported ACP method ${JSON.stringify(method)}`);
-  }
-
-  private subscribeSession(sessionId: string): void {
-    if (!this.emit || this.subscriptions.has(sessionId)) {
-      return;
-    }
-    const emit = this.emit;
-    const unsubStore = this.services.store.subscribe(sessionId, (event) => {
-      emit({
-        jsonrpc: "2.0",
-        method: "session/update",
-        params: projectUiNotification(event),
-      });
-    });
-    const unsubDelta = this.services.deltaBus.subscribe(sessionId, (delta) => {
-      emit({
-        jsonrpc: "2.0",
-        method: "session/update",
-        params: {
-          threadId: delta.sessionId,
-          turnId: delta.agentRunId,
-          kind: "item.completed",
-          summary: `[${delta.kind}] ${delta.chunk.slice(0, 120)}`,
-          data: {
-            deltaKind: delta.kind,
-            chunk: delta.chunk,
-            ...(delta.stream ? { stream: delta.stream } : {}),
-            ...(delta.meta ? { meta: delta.meta } : {}),
-          },
-          timestamp: delta.timestamp,
-        },
-      });
-    });
-    this.subscriptions.set(sessionId, () => {
-      unsubStore();
-      unsubDelta();
-    });
+    message: string,
+    readonly code = -32602,
+  ) {
+    super(message);
   }
 }
 
-function requireString(params: Record<string, unknown>, key: string): string {
-  const value = params[key];
-  if (typeof value !== "string" || !value.trim()) {
-    throw new Error(`ACP parameter ${JSON.stringify(key)} must be a non-empty string`);
+type Turn = { abort: AbortController; startedRun: boolean };
+export class AcpAdapter {
+  private initialized = false;
+  private readonly bound = new Map<string, string>();
+  private readonly turns = new Map<string, Turn>();
+  constructor(
+    private readonly services: Services,
+    private readonly gateway: OpenAiCompatibilityGateway,
+    private readonly grant: { owner: string; repoId: string | null },
+    private readonly emit: (notification: AcpNotification) => void,
+    private readonly busy: Set<string>,
+    private readonly authorized: () => boolean,
+  ) {}
+
+  async handle(request: JsonRpcRequest): Promise<JsonRpcResponse> {
+    const { id, method, params } = request;
+    try {
+      const result = await this.dispatch(method, params);
+      return { jsonrpc: "2.0", id, result };
+    } catch (error) {
+      const failure =
+        error instanceof Rejected
+          ? error
+          : error instanceof z.ZodError
+            ? new Rejected(
+                "Invalid parameters. Use an absolute cwd, no MCP servers and text blocks only.",
+              )
+            : new Rejected(
+                "Harness request failed. Check the conversation in Web or VS Code.",
+                -32603,
+              );
+      return { jsonrpc: "2.0", id, error: { code: failure.code, message: failure.message } };
+    }
   }
-  return value.trim();
+
+  cancel(id: string) {
+    const turn = this.turns.get(id);
+    if (!turn || turn.abort.signal.aborted) return;
+    turn.abort.abort();
+    if (turn.startedRun) this.services.multiAgent.cancel(id);
+  }
+
+  private update(sessionId: string, update: AcpUpdate) {
+    this.emit({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } });
+  }
+
+  private message(id: string, text: string, user = false) {
+    this.update(id, {
+      sessionUpdate: user ? "user_message_chunk" : "agent_message_chunk",
+      content: { type: "text", text },
+    });
+  }
+
+  private progress(id: string) {
+    const tasks = this.services.store.listTasks(id);
+    if (!tasks.length) return;
+    this.update(id, {
+      sessionUpdate: "plan",
+      entries: tasks.map((task) => ({
+        content: (task.status === "BLOCKED" ? "[受阻] " : "") + task.title,
+        priority: "medium",
+        status:
+          task.status === "DONE"
+            ? "completed"
+            : task.status === "IN_PROGRESS"
+              ? "in_progress"
+              : "pending",
+      })),
+    });
+  }
+
+  private check(id: string, prefix = this.bound.get(id)) {
+    const denied = new Rejected("Conversation unavailable for this device and workspace.", -32002);
+    if (!prefix) throw denied;
+    let session: Session;
+    try {
+      session = this.services.store.getConversation(id);
+    } catch {
+      throw denied;
+    }
+    if (
+      !session.externalChatId?.startsWith(prefix) ||
+      session.archived ||
+      (session.executionMode !== "CHAT_ONLY" && session.repoId !== this.grant.repoId)
+    )
+      throw denied;
+    return session;
+  }
+
+  private async dispatch(method: string, params: Record<string, unknown>) {
+    if (method === "initialize") {
+      if (this.initialized || params.protocolVersion !== 1)
+        throw new Rejected("Expected ACP v1 initialization once.");
+      this.initialized = true;
+      return {
+        protocolVersion: 1,
+        agentInfo: { name: "scrapyard-harness", version: HARNESS_VERSION },
+        authMethods: [],
+        agentCapabilities: {
+          loadSession: true,
+          promptCapabilities: {},
+          mcpCapabilities: { http: false, sse: false },
+        },
+      };
+    }
+    if (!this.initialized) throw new Rejected("Initialize first.", -32000);
+    if (method === "session/new" || method === "session/load") {
+      const args = method === "session/new" ? open.parse(params) : load.parse(params);
+      // A client path is only an opaque namespace. It never selects a server path.
+      const prefix =
+        "acp:" +
+        createHash("sha256")
+          .update(JSON.stringify([this.grant.owner, args.cwd]))
+          .digest("hex") +
+        ":";
+      if (!("sessionId" in args)) {
+        const session = await this.services.engine.createSession(undefined, prefix + randomUUID());
+        this.bound.set(session.id, prefix);
+        return { sessionId: session.id };
+      }
+      const id = String(args.sessionId);
+      this.check(id, prefix);
+      this.bound.set(id, prefix);
+      let after = 0;
+      for (;;) {
+        const page = this.services.store.sessionMessages(id, undefined, after);
+        for (const event of page.messages) {
+          const { content, role, failed } = event.payload;
+          if (typeof content === "string")
+            this.message(id, failed ? "這一輪未完成。" : content, role === "user");
+          after = event.seq;
+        }
+        if (!page.more) break;
+      }
+      this.progress(id);
+      return {};
+    }
+    if (method === "session/cancel") {
+      this.cancel(z.string().uuid().parse(params.sessionId));
+      return {};
+    }
+    if (method !== "session/prompt") throw new Rejected("Unsupported ACP method.", -32601);
+    const input = prompt.parse(params);
+    const id = input.sessionId;
+    const content = sessionMessageRequestSchema.shape.content.parse(
+      input.prompt.map((p) => p.text).join("\n"),
+    );
+    const session = this.check(id);
+    if (this.busy.has(id)) throw new Rejected("A prompt is already running.", -32000);
+    if (content.startsWith("/"))
+      throw new Rejected("Slash commands and approvals are disabled. Use Web or VS Code.");
+    const project = /^#project\s+([\s\S]+)$/.exec(content);
+    if (content.startsWith("#project") && (!project || !this.grant.repoId))
+      throw new Rejected("Use #project followed by an objective with a project-enabled grant.");
+    const turn = { abort: new AbortController(), startedRun: false };
+    this.turns.set(id, turn);
+    this.busy.add(id);
+    const { signal } = turn.abort;
+    const unsubscribe = this.services.store.subscribe(id, (e) => {
+      if (
+        !signal.aborted &&
+        /^(TASK_UPDATED|TASK_CLAIMED|PLAN_CREATED|COMPLETED)$/.test(e.eventType)
+      )
+        this.progress(id);
+    });
+    try {
+      const answer =
+        session.executionMode === "CHAT_ONLY" &&
+        !project &&
+        content !== "#status" &&
+        content !== "#run"
+          ? (await this.gateway.sessionChat(id, content, "ACP", undefined, undefined, signal))
+              .content
+          : await this.projectTurn(id, content, project?.[1]?.trim(), turn);
+      if (!signal.aborted) {
+        this.progress(id);
+        this.message(id, answer);
+      }
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    } finally {
+      unsubscribe();
+      this.turns.delete(id);
+      this.busy.delete(id);
+    }
+    return { stopReason: signal.aborted ? "cancelled" : "end_turn" };
+  }
+
+  private async projectTurn(
+    id: string,
+    content: string,
+    objective: string | undefined,
+    turn: Turn,
+  ) {
+    const { engine, store, multiAgent } = this.services;
+    const { signal } = turn.abort;
+    const run = store.getOrchestratorRunId(id);
+    const messageId = randomUUID();
+    const session = this.check(id);
+    const goal = objective ?? content;
+    const planning = content !== "#status" && content !== "#run" && session.workflowMode === "PLAN";
+    if (planning && goal.length > 4000) throw new Rejected("Objective exceeds 4000 characters.");
+    if (
+      content === "#run" &&
+      (session.workflowMode !== "ACT" ||
+        session.status !== "RUNNING" ||
+        multiAgent.isExecuting(id) ||
+        !store.nextReadyTaskId(id) ||
+        this.services.controls.isPaused(id))
+    )
+      throw new Rejected("Only an approved, idle ACT plan can run. Review it in Web or VS Code.");
+    if (objective && session.executionMode === "CHAT_ONLY" && this.grant.repoId) {
+      await engine.attachRepository(id, this.grant.repoId);
+    }
+    signal.throwIfAborted();
+    if (!this.authorized()) throw new Rejected("Device no longer authorized.");
+    this.check(id);
+    store.appendEvent(
+      id,
+      run,
+      "SESSION_CHAT",
+      { role: "user", content, messageId },
+      { sourceClient: "ACP" },
+    );
+    try {
+      let answer: string;
+      if (content === "#run") {
+        turn.startedRun = true;
+        const result = await multiAgent.executeReadyTasks(id);
+        answer =
+          "完成 " +
+          result.completedTaskIds.length +
+          " 項，受阻 " +
+          result.blockedTaskIds.length +
+          " 項。\n" +
+          this.status(id);
+      } else if (planning) {
+        const { plan } = await engine.planForReview(id, goal, signal);
+        answer = [
+          plan.summary,
+          ...plan.tasks.map((t) => "- " + t.title + " · " + t.verification),
+          "請在 Web 或 VS Code 審核計畫。核准後可傳送 `#run`。",
+          this.status(id),
+        ].join("\n\n");
+      } else {
+        answer =
+          (content === "#status"
+            ? ""
+            : "此計畫已進入 ACT。請在 Web 或 VS Code 追加指引，或用 `#run` 執行已核准的待辦。\n\n") +
+          this.status(id);
+      }
+      signal.throwIfAborted();
+      store.appendEvent(id, run, "SESSION_CHAT", { role: "assistant", content: answer, messageId });
+      return answer;
+    } catch (error) {
+      store.appendEvent(id, run, "SESSION_CHAT", {
+        role: "assistant",
+        content: signal.aborted ? "已取消。" : "專案請求失敗，請在 Harness 查看。",
+        failed: true,
+        messageId,
+      });
+      throw error;
+    }
+  }
+
+  private status(id: string) {
+    const session = this.check(id);
+    const task =
+      session.executionMode === "CHAT_ONLY"
+        ? undefined
+        : taskCenter(this.services).tasks.find((t) => t.id === id);
+    const state =
+      session.executionMode === "CHAT_ONLY"
+        ? this.grant.repoId
+          ? "一般聊天 · 輸入 `#project 目標` 可連結 " + this.grant.repoId
+          : "一般聊天 · 尚未授權專案"
+        : session.repoId +
+          " · " +
+          session.workflowMode +
+          " · " +
+          (task?.state ?? session.status) +
+          (task
+            ? " · " + task.done + "/" + task.total + " · " + task.checkpoints + " 個檢查點"
+            : "");
+    return state + "\n\nScrapyard · `" + id + "`";
+  }
 }

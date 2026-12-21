@@ -308,7 +308,7 @@ export class WorkflowEngine {
     return (await this.planForReview(sessionId, objective)).plan;
   }
 
-  async planForReview(sessionId: string, objective: string) {
+  async planForReview(sessionId: string, objective: string, signal?: AbortSignal) {
     return this.withSessionLock(sessionId, async () => {
       const session = this.store.getSession(sessionId);
       this.requirePlanMode(session);
@@ -344,9 +344,11 @@ export class WorkflowEngine {
           .filter(Boolean)
           .join("\n\n");
         const meter = new RunUsage(this.store, sessionId, runId, this.maxTokensPerSession);
+        signal?.throwIfAborted();
         const generation = await meter.measure(() =>
-          this.planningModel.generatePlan(objective, enrichedSummary, meter),
+          this.planningModel.generatePlan(objective, enrichedSummary, meter, signal),
         );
+        signal?.throwIfAborted();
         this.store.recordPlan(sessionId, runId, generation.plan, generation.guidance);
         this.store.finishAgentRun(runId, {
           status: "completed",

@@ -23,7 +23,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.59.0" as const;
+export const HARNESS_VERSION = "0.60.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -304,7 +304,7 @@ export const eventSchema = z
     sessionId: z.string().uuid(),
     sessionSeq: z.number().int().positive(),
     agentRunId: z.string().uuid(),
-    sourceClient: z.enum(["OPEN_WEBUI", "WEB", "VSCODE", "SYSTEM"]),
+    sourceClient: z.enum(["OPEN_WEBUI", "WEB", "VSCODE", "ACP", "SYSTEM"]),
     eventType: eventTypeSchema,
     checkpointSha: z
       .string()

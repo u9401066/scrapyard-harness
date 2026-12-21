@@ -6,7 +6,7 @@ import type {
   UiNotification,
 } from "@scrapyard/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AcpAdapter } from "../src/acp/adapter.js";
+import { InternalSessionBridge } from "../src/acp/internal.js";
 import { createApp } from "../src/http/app.js";
 import { projectUiNotification } from "../src/http/ui-projection.js";
 import { RoutedAgentModel } from "../src/model/router.js";
@@ -309,7 +309,7 @@ describe("v0.7 living multi-goal mode, interactive approvals, ACP, and model-nat
     expect(eventTypes).toContain("GOAL_REVISION_PROPOSED");
   });
 
-  it("bridges ACP JSON-RPC requests and streams Thread/Turn/Item UI notifications", async () => {
+  it("bridges internal diagnostic requests and streams Thread/Turn/Item UI notifications", async () => {
     const fixture = await fixtureWorkspace();
     cleanups.push(fixture.cleanup);
 
@@ -321,7 +321,7 @@ describe("v0.7 living multi-goal mode, interactive approvals, ACP, and model-nat
     cleanups.push(async () => services.store.close());
 
     const notifications: UiNotification[] = [];
-    const acp = new AcpAdapter(services, (note) => {
+    const acp = new InternalSessionBridge(services, (note) => {
       notifications.push(note.params);
     });
     cleanups.push(async () => acp.close());
@@ -357,11 +357,11 @@ describe("v0.7 living multi-goal mode, interactive approvals, ACP, and model-nat
       jsonrpc: "2.0",
       id: 4,
       method: "session/prompt",
-      params: { sessionId, prompt: "Update greeting", autoApprove: false },
+      params: { sessionId, prompt: "Update greeting" },
     });
     expect((promptRes.result as { stopReason: string }).stopReason).toBe("awaiting_approval");
 
-    // Verify Thread/Turn/Item UI notifications were streamed live over ACP session/update
+    // Verify Thread/Turn/Item UI notifications were streamed live over internal session/update
     expect(notifications.some((n) => n.kind === "goal.updated")).toBe(true);
     expect(notifications.some((n) => n.kind === "thread.updated")).toBe(true);
 

@@ -157,3 +157,5 @@ or release runs every protected case. Recording a source grants no new rights.
   user approval.
 
 Maintain the MIT Orca fork in u9401066/orca separately from this checkout. The independent u9401066/scrapyard-orca-adapter desktop plugin consumes the observer SDK. Keep the fork, plugin and Harness release pins separate. Do not import additional Orca source here. Test desktop pairing on synthetic data, preserve read-only device scope and verify that external links contain no credential.
+
+Keep native Orca chat on the separate ACP CLI and CHAT grant. A host must pin the repository. Verify denial before approval, same-workspace reload, cancellation and revocation. Keep live model tests opt-in and synthetic.

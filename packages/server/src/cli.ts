@@ -3,12 +3,50 @@ import { promises as fs } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { planSpecSchema } from "@scrapyard/protocol";
 import { Command } from "commander";
+import { AcpAccess } from "./acp/access.js";
+import { RepositoryRegistry } from "./backends/repository-registry.js";
 import { loadSettings } from "./config.js";
 import { WebAccess } from "./http/web-access.js";
 import { createServices, type Services } from "./services.js";
 
 const program = new Command();
 program.name("scrapyard").description("Durable control plane for coding-agent sessions");
+
+program
+  .command("approve-acp <code>")
+  .description(
+    "Allow 30 days of chat, optionally with one registered project and separately approved runs",
+  )
+  .option("--database <path>", "running Harness database")
+  .option("--repo <id>", "registered project allowed for #project")
+  .option("--root <path>", "running Harness repository root")
+  .action(async (code: string, options: { database?: string; repo?: string; root?: string }) => {
+    if (options.repo)
+      await new RepositoryRegistry(options.root ?? loadSettings().repositoryRoot).resolve(
+        options.repo,
+      );
+    const db = new DatabaseSync(options.database ?? loadSettings().databasePath);
+    try {
+      new AcpAccess(db).approve(code, options.repo);
+      console.log(options.repo ? "Chat and one project approved" : "Chat only approved");
+    } finally {
+      db.close();
+    }
+  });
+
+program
+  .command("revoke-acp <code>")
+  .description("Revoke the matching ACP chat device")
+  .option("--database <path>", "running Harness database")
+  .action((code: string, options: { database?: string }) => {
+    const db = new DatabaseSync(options.database ?? loadSettings().databasePath);
+    try {
+      new AcpAccess(db).revokeByCode(code);
+      console.log("Chat device revoked");
+    } finally {
+      db.close();
+    }
+  });
 
 program
   .command("approve-web <code>")

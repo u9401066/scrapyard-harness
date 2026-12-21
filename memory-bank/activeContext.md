@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.59.0) · Web v0.56.0 · [VSIX v0.34.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.59.0/scrapyard-vscode-client-0.34.0.vsix)
+[Harness Server / Client v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.60.0) · Web v0.57.0 · [VSIX v0.35.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.60.0/scrapyard-vscode-client-0.35.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.60.0 · [Orca 原生對話](../docs/orca.md)**　原生對話與唯讀面板採分開授權。Luna low 合成題第三輪 6/6，兩次先前失敗保留。尚未測正式模型或跨裝置交接。
 
 **v0.59.0 · [Orca 桌面唯讀面板](../docs/orca.md)**　在 Orca 查看未封存專案的進度與待核准數，點任務回到原對話。配對 24 小時有效，執行與核准留在 Harness。
 

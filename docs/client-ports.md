@@ -211,4 +211,8 @@ Web 的 desk.approval 與 IDE 的 ide.side 驗證核准按鈕帶入當次計畫�
 
 ## Orca Desktop 唯讀面板
 
-[三個專案與安裝](orca.md) · 配對、原對話連結與範圍用 observer.pair、observer.client、observer.scope、observer.ide 驗證。桌面互動測試在 adapter 內。純 orca serve、手機與原生 Agent Chat 尚未接通。
+[三個專案與安裝](orca.md) · 配對、原對話連結與範圍用 observer.pair、observer.client、observer.scope、observer.ide 驗證。桌面互動測試在 adapter 內。純 orca serve 和手機尚未驗證。
+
+## Orca 原生 Agent Chat
+
+獨立 fork 以一般 ACP 啟動 CLI。聊天、明確指定專案、跨端審核、已核准的工作和裝置內重連由 `acp.grant`、`acp.boundary`、`acp.roundtrip`、`acp.cancel` 和 `acp.edit` 保護。Adapter 的 `adapter.acp` 用真實子程序驗證交接。[Linux 桌面實測](orca-luna.md) 包含重啟後原 ID 及檢查點。跨裝置換發、附件、桌面自行核准和手機均未開放。

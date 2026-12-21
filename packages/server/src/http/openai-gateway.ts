@@ -33,6 +33,7 @@ export class OpenAiCompatibilityGateway {
     private readonly chatModel?: (
       sessionId: string,
       messages: ChatModelMessage[],
+      signal?: AbortSignal,
     ) => Promise<string>,
     private readonly modelImages = false,
     private readonly budget: ContextBudget = defaultContextBudget,
@@ -73,11 +74,14 @@ export class OpenAiCompatibilityGateway {
   async sessionChat(
     sessionId: string,
     content: string,
-    source: "WEB" | "VSCODE",
+    source: "WEB" | "VSCODE" | "ACP",
     messageId = randomUUID() as string,
     attachments?: ChatAttachment[],
+    signal?: AbortSignal,
   ) {
     const session = this.store.getConversation(sessionId);
+    if (source === "ACP" && session.executionMode !== "CHAT_ONLY")
+      throw new WorkflowConflictError("Project already attached");
     const prepared = attachments?.length
       ? prepareAttachments(session, content, attachments, this.modelImages)
       : undefined;
@@ -137,7 +141,7 @@ export class OpenAiCompatibilityGateway {
         } else {
           if (!this.chatModel) throw new Error("Chat model is unavailable");
           try {
-            result = { content: await this.chatModel(sessionId, context.messages) };
+            result = { content: await this.chatModel(sessionId, context.messages, signal) };
           } catch (error) {
             // Retry only a provider-confirmed context rejection. Never repeat
             // the upload or add a second user event for the reduced request.
@@ -151,15 +155,17 @@ export class OpenAiCompatibilityGateway {
               context.tokens,
             );
             chatRecovery = { beforeTokens: context.tokens, afterTokens: retry.tokens };
-            result = { content: await this.chatModel(sessionId, retry.messages) };
+            result = { content: await this.chatModel(sessionId, retry.messages, signal) };
           }
         }
       } else {
+        if (source === "ACP") throw new WorkflowConflictError("ACP commands are not supported");
         // Attachment data never enters the slash-command dispatcher.
         result = prepared
           ? await this.projectMessage(sessionId, prepared.text, source, content)
           : await this.executeCommand(sessionId, content, source);
       }
+      signal?.throwIfAborted();
       result.content = chatReplyText(result.content);
       for (const file of attachments ?? []) {
         if (file.type !== "text/plain")
@@ -180,11 +186,16 @@ export class OpenAiCompatibilityGateway {
         messageId,
         failed: true,
         ...(chatRecovery ? { chatRecovery } : {}),
-        content: prepared
-          ? "Attachment request failed"
-          : error instanceof Error
-            ? error.message
-            : "Session request failed",
+        content:
+          source === "ACP"
+            ? signal?.aborted
+              ? "已取消回覆。"
+              : "模型回覆失敗。"
+            : prepared
+              ? "Attachment request failed"
+              : error instanceof Error
+                ? error.message
+                : "Session request failed",
       });
       throw error;
     }

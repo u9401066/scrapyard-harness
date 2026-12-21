@@ -163,6 +163,23 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   ) {
     tests.add("packages/server/tests/observer.test.ts");
   }
+  if (
+    milestone ||
+    paths.some((path) =>
+      /^packages\/(?:server\/src\/(?:acp\/|cli\.ts|http\/(?:app|openai-gateway)\.ts|store\/schema\.ts)|(?:client|protocol)\/src\/acp\.ts)/.test(
+        path,
+      ),
+    )
+  ) {
+    tests.add("packages/server/tests/acp.test.ts");
+  }
+  if (
+    milestone ||
+    paths.some((path) => /server\/src\/(?:acp\/internal|model\/openai-agent)\.ts$/.test(path))
+  ) {
+    tests.add("packages/server/tests/v07-living-goals-and-acp.test.ts");
+    tests.add("packages/server/tests/v08-streaming-reasoning-mcp.test.ts");
+  }
   const allPorts =
     milestone ||
     paths.some((path) =>

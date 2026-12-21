@@ -271,6 +271,10 @@ export class MultiAgentScheduler {
     };
   }
 
+  isExecuting(sessionId: string) {
+    return this.activeRuns.has(sessionId);
+  }
+
   executeReadyTasks(sessionId: string, requestOptions: ActRequest = {}): Promise<MultiAgentResult> {
     const active = this.activeRuns.get(sessionId);
     if (active) return active;

@@ -1,10 +1,14 @@
 {
   "name": "@scrapyard/protocol",
-  "version": "0.59.0",
+  "version": "0.60.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./acp": {
+      "types": "./dist/acp.d.ts",
+      "import": "./dist/acp.js"
+    },
     "./observer": {
       "types": "./dist/observer.d.ts",
       "import": "./dist/observer.js"

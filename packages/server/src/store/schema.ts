@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -15,6 +15,15 @@ CREATE TABLE IF NOT EXISTS web_pairing (
 
 CREATE TABLE IF NOT EXISTS web_devices (
   token_hash TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS acp_devices (
+  code TEXT PRIMARY KEY,
+  proof_hash TEXT UNIQUE,
+  approved INTEGER NOT NULL DEFAULT 0,
+  repo_id TEXT,
+  token_hash TEXT UNIQUE,
   expires_at INTEGER NOT NULL
 );
 

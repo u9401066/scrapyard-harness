@@ -88,3 +88,5 @@ Lovecast, document source paths and revisions, and test mobile interactions.
 Other Orca subsystems and Vibe Kanban remain workflow references.
 
 Orca 的 MIT fork 與 scrapyard-orca-adapter 各自維護。依 [Orca 接入說明](docs/orca.md) 在獨立 checkout 編譯 Desktop 及 CLI，驗證外掛實際連線，記錄三方版本及失敗案例。更新 SDK 後重新建置 adapter，檢查產物與使用者授權。不要在 Harness 內複製額外的 Orca 原始碼。
+
+原生對話使用獨立 CHAT 授權。以臨時專案驗證配對、未核准拒跑、原工作樹續聊、取消及撤銷。重建 Adapter 的 CLI 與面板，安裝封裝檔實測，再以已提交版本產生 fork 目錄的 commit 與摘要。[Luna 實驗](docs/orca-luna.md) 僅在使用者允許時手動執行，日常 hook 保持離線。

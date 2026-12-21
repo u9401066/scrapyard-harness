@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.59.0) · Web v0.56.0 · [VSIX v0.34.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.59.0/scrapyard-vscode-client-0.34.0.vsix)
+[Harness Server / Client v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.60.0) · Web v0.57.0 · [VSIX v0.35.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.60.0/scrapyard-vscode-client-0.35.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.60.0 · [Orca 原生對話](../../docs/orca.md)**　在已配對的瀏覽器檢視原對話，核對計畫版本及工具請求。Orca 的 CHAT 授權不能代替 Web 裝置配對或核准。
 
 **v0.59.0 · [Orca 桌面唯讀面板](../../docs/orca.md)**　從 Orca 選取任務，以已配對的瀏覽器回到同一個對話。第一次開啟的瀏覽器仍須獨立配對。
 

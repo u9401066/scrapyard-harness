@@ -78,6 +78,7 @@ import {
   ultracodeRequestSchema,
   workspaceSessionSchema,
 } from "@scrapyard/protocol";
+import { acpPaths } from "@scrapyard/protocol/acp";
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import Fastify from "fastify";
 import {
@@ -86,6 +87,7 @@ import {
   type ZodTypeProvider,
 } from "fastify-type-provider-zod";
 import { z } from "zod";
+import { registerAcp } from "../acp/transport.js";
 import type { Settings } from "../config.js";
 import { contextBudget } from "../context/budget.js";
 import { memoryCards } from "../context/memory-map.js";
@@ -161,7 +163,7 @@ export function createApp(
     services.multiAgent,
     services.controls,
     services.goals,
-    async (sessionId, messages) => {
+    async (sessionId, messages, signal) => {
       const ledger = new RunUsage(
         services.store,
         sessionId,
@@ -178,7 +180,10 @@ export function createApp(
           },
           redirect: "error",
           body: JSON.stringify({ model: settings.modelName, stream: false, messages }),
-          signal: AbortSignal.timeout(settings.modelTimeoutSeconds * 1000),
+          signal: AbortSignal.any([
+            AbortSignal.timeout(settings.modelTimeoutSeconds * 1000),
+            ...(signal ? [signal] : []),
+          ]),
         },
         ledger,
       );
@@ -245,6 +250,12 @@ export function createApp(
   app.addHook("preParsing", async (request, reply) => {
     const pathname = request.url.split("?", 1)[0] ?? "";
     const bearer = bearerOf(request.headers.authorization);
+    if (Object.values(acpPaths).some((path) => path === request.routeOptions.url)) {
+      if (request.headers.origin || request.url.includes("?"))
+        return reply.code(403).send(unauthorized);
+      return;
+    }
+    if (bearer?.startsWith("syda_")) return reply.code(401).send(unauthorized);
     // Observer methods check their own grant, including on token-free local listeners.
     if (observerPaths.has(request.routeOptions.url ?? "")) return;
     if (bearer?.startsWith("sydv_")) return reply.code(401).send(unauthorized);
@@ -345,6 +356,7 @@ export function createApp(
 
   app.register(async (instance) => {
     await instance.register(websocket);
+    registerAcp(instance, services, openAiGateway);
     instance.get("/v1/ws", { websocket: true }, (socket) => {
       rpc.attach(socket);
     });

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.59.0) · Web v0.56.0 · [VSIX v0.34.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.59.0/scrapyard-vscode-client-0.34.0.vsix)
+[Harness Server / Client v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.60.0) · Web v0.57.0 · [VSIX v0.35.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.60.0/scrapyard-vscode-client-0.35.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.60.0 · [Orca 原生對話](https://github.com/u9401066/scrapyard-harness/blob/v0.60.0/docs/orca.md)**　從 IDE 檢視同一段對話與待核准計畫。CHAT 配對由可信任主機執行 approve-acp，IDE 的 VIEW 配對保持唯讀。
 
 **v0.59.0 · [Orca 桌面唯讀面板](https://github.com/u9401066/scrapyard-harness/blob/v0.59.0/docs/orca.md)**　執行 <code>Scrapyard: Approve Web Browser</code>，輸入 Orca 的 VIEW- 代碼。核對權限後只開放狀態摘要，不授予 IDE 存取權。
 

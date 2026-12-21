@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { AgentDefinition, ReasoningAdvice, StreamDelta } from "@scrapyard/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AcpAdapter } from "../src/acp/adapter.js";
+import { InternalSessionBridge } from "../src/acp/internal.js";
 import { createApp } from "../src/http/app.js";
 import { DeltaBus } from "../src/http/delta-bus.js";
 import type { McpToolCatalogEntry } from "../src/mcp/hub.js";
@@ -150,7 +150,7 @@ describe("v0.8 live reasoning & terminal streaming, reasoning-assist plugin, BM2
     ).toBe(true);
   });
 
-  it("streams live terminal stdout/stderr chunks to DeltaBus and ACP session/update", async () => {
+  it("streams live terminal stdout/stderr chunks to DeltaBus and internal session/update", async () => {
     const fixture = await fixtureWorkspace();
     cleanups.push(fixture.cleanup);
 
@@ -178,7 +178,7 @@ describe("v0.8 live reasoning & terminal streaming, reasoning-assist plugin, BM2
     });
 
     const acpUpdates: unknown[] = [];
-    const acp = new AcpAdapter(services, (note) => acpUpdates.push(note.params));
+    const acp = new InternalSessionBridge(services, (note) => acpUpdates.push(note.params));
     cleanups.push(async () => acp.close());
     await acp.handle({
       jsonrpc: "2.0",
@@ -186,7 +186,7 @@ describe("v0.8 live reasoning & terminal streaming, reasoning-assist plugin, BM2
       method: "session/goals",
       params: { sessionId: session.id },
     });
-    // Subscribe ACP to this session by running session/cancel (or direct deltaBus check)
+    // Subscribe the internal bridge to this session by running session/cancel (or direct deltaBus check)
     await acp.handle({
       jsonrpc: "2.0",
       id: 2,

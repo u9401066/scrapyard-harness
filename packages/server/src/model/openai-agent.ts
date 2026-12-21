@@ -67,7 +67,9 @@ Use the declared tools to inspect, edit, and verify the workspace inside your as
 The coding workspace lives on the Harness server. Request the supplied tool functions
 and use their returned observations for file contents, edits, and test outcomes.
 For coder tasks, if no Harness tool has edited the files, supply the actual
-unified Git diff in a fenced diff block. The Harness applies and tests it.
+unified Git diff in a fenced diff block. Start with "diff --git a/path b/path",
+then --- and +++ paths and a numbered @@ hunk. Reads never modify files.
+Do not describe a proposed edit in place of the patch. The Harness applies and tests it.
 If your provider cannot send a native function call, return one JSON object:
 {"type":"tool","call":{"name":"<declared tool>","arguments":{}}}. Wait for the
 Harness tool result on the next turn. Do not use an inference host's checkout.
@@ -274,14 +276,15 @@ export class OpenAICompatibleAgentModel implements AgentModel {
           turn.artifacts.requiresWorkspaceEdit === true &&
           step.type === "final" &&
           !forceAnswerNow &&
-          turn.observations.length === 0 &&
+          !turn.observations.some(
+            (o) => o.ok && nameToDescriptor.get(o.name)?.readOnly === false,
+          ) &&
+          step.artifact?.replacement === undefined &&
           tools.length > 0 &&
-          typeof step.artifact?.patch !== "string" &&
+          !(typeof step.artifact?.patch === "string" && step.artifact.patch.trim()) &&
           !/^diff --git /m.test(step.content)
         ) {
-          throw new MissingEditError(
-            "A coder finishing before using Harness tools must return the patch",
-          );
+          throw new MissingEditError("A coder must supply an edit after reading the workspace");
         }
         return {
           step,
@@ -301,6 +304,16 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         });
         if (attempt === MAX_REPAIR_ATTEMPTS) {
           break;
+        }
+        if (error instanceof MissingEditError && turn.observations.length > 0) {
+          textTools = true;
+          messages.push({
+            role: "user",
+            content:
+              'The server has observed no successful edit. If the source is visible above, return only a fenced unified diff starting with diff --git a/path b/path, then --- a/path, +++ b/path, and a numbered @@ hunk. No prose. Otherwise request exactly one listed Harness tool as JSON {"type":"tool","call":{"name":"...","arguments":{}}}. Available names: ' +
+              JSON.stringify([...encodedToDescriptor.keys()]),
+          });
+          continue;
         }
         if (error instanceof MissingEditError && !textTools) {
           textTools = true;

@@ -253,8 +253,39 @@ references:
         tests: [observer.pair, observer.scope, observer.client, observer.ide]
     gaps:
       orca.chat:
-        difference: 只提供桌面唯讀面板，未接入 Orca 原生聊天和手機
+        difference: 已接入桌面原生文字對話，手機與跨裝置重新授權後續聊尚未驗證
         acceptance: 真實跨裝置續聊沿用同一 ID，未核准不得執行，重連不得重複建立工作樹
+  - name: Agent Client Protocol v1
+    repository: https://github.com/agentclientprotocol/agent-client-protocol
+    revision: 272bf799f35a258c6a4107a0410ed361e83683d3
+    documentation: https://agentclientprotocol.com/protocol/v1/session-setup
+    license: Apache-2.0
+    source_policy: reference-only
+    extraction_scope: [JSON-RPC 生命週期、文字區塊、計畫、載入和取消契約]
+    current_adaptation:
+      - packages/protocol/src/acp.ts
+      - packages/client/src/acp.ts
+      - packages/server/src/acp
+      - packages/server/src/cli.ts
+      - packages/server/src/model/openai-agent.ts
+    contract:
+      input: 經主機核准的獨立裝置、工作區名稱空間、對話 ID 與文字
+      output: 原對話記錄、答覆、計畫及執行狀態
+      roles: Orca 原生桌面、獨立 CLI、可信任的主機、Harness 和審查者
+      permissions: 只可存取同授權與工作區的對話，專案須由主機指定，禁止任意路徑、注入工具與自行核准
+    capabilities:
+      acp.native:
+        upstream: 初始化、建立及載入對話、送出提示、接收更新與取消目前回合
+        retained: 獨立 CHAT 配對，沿用同一 ID 與工作樹，載入後可繼續先前的對話
+        tests: [acp.grant, acp.boundary, acp.cancel, acp.roundtrip]
+      acp.execution:
+        upstream: 客戶端可看到代理回傳的計畫和工作結果
+        retained: 先聊天再綁定專案，另行核准後執行，讀檔後未交付變更時要求補交
+        tests: [acp.roundtrip, acp.edit]
+    gaps:
+      acp.media:
+        difference: 僅支援文字，拒收圖片與用戶端指定的 MCP
+        acceptance: 在裝置隔離、媒體大小限制和逐個工具授權均有拒絕案例後才宣告額外能力
   - name: Orca project entry points
     repository: https://github.com/stablyai/orca
     revision: cc1312045ef459d7d77ad92467d50a9af7d0e392
