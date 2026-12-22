@@ -1,6 +1,7 @@
 import { PLAN_SPEC_JSON_SCHEMA } from "@scrapyard/protocol";
 import { z } from "zod";
 import { estimateTokens } from "../context/budget.js";
+import { correctionWriter } from "../context/input-refinement.js";
 import type { ILlamaContextEngine } from "../context/llama.js";
 import { ModelError } from "../errors.js";
 import { remapGeneration } from "../workflow/plan.js";
@@ -100,6 +101,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
       { role: "system", content: STABLE_PLANNING_SYSTEM_PREFIX },
       { role: "user", content: JSON.stringify(userContent) },
     ];
+    const correct = correctionWriter(messages);
     let totalPromptTokens = 0;
     let totalCachedTokens = 0;
     let totalCompletionTokens = 0;
@@ -184,11 +186,13 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
         if (attempt === MAX_REPAIR_ATTEMPTS) {
           break;
         }
-        messages.push({ role: "assistant", content: rawContent });
-        messages.push({
-          role: "user",
-          content: `Your JSON failed PlanSpec validation (${lastError}). Return only a valid JSON object with fields objective, summary, and tasks (each with id, title, verification, optional dependencies).`,
-        });
+        correct(
+          { role: "assistant", content: rawContent },
+          {
+            role: "user",
+            content: `Your JSON failed PlanSpec validation (${lastError}). Return only a valid JSON object with fields objective, summary, and tasks (each with id, title, verification, optional dependencies).`,
+          },
+        );
       }
     }
 

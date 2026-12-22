@@ -486,7 +486,7 @@ it("[context.meter] uses route measurements to trigger compaction and keeps per-
             ? answer({ content: null })
             : finish({ patch: helloPatch() });
       return Response.json({
-        ...(await response.json()),
+        ...((await response.json()) as { choices: unknown[] }),
         usage: {
           prompt_tokens: step === 1 ? 2020 : step === 2 ? 4200 : 4700,
           completion_tokens: 10,
@@ -595,7 +595,7 @@ it("[dynamic.cache] changes old batches together and distinguishes missing cache
     );
   const result = await execute(async (step) => {
     const resp = step <= 6 ? reads({ path: step + ".txt" }) : finish({ patch: helloPatch() });
-    const data = await resp.json();
+    const data = (await resp.json()) as { choices: [{ message: { content: string | null } }] };
     const usage = {
       prompt_tokens: 1000,
       completion_tokens: 16,
@@ -730,4 +730,63 @@ it("[context.unencodable] does not treat unencodable context as a cheap empty me
   expect(estimateTokens({ message: "你好" })).toBe(7);
   expect(estimateTokens("😀🎉")).toBe(5);
   expect(estimateTokens(undefined)).toBe(0);
+});
+
+it("[input.beforecompact] refines identical reads before metering and still compacts when the project opts out", async () => {
+  for (const refine of [true, false]) {
+    const { work, execute, history, store, id } = await setup(4000);
+    await writeFile(path.join(work, "big.txt"), "unique-read-marker" + "A".repeat(2500));
+    await writeFile(
+      path.join(work, "scrapyard.manifest.yaml"),
+      `context_management:\n  refinement:\n    sources: ${refine ? "[reads]" : "[]"}\n    min_repeat_chars: 180\n    skill_catalog_tokens: 256\n`,
+    );
+    const result = await execute((step) =>
+      step <= 3 ? reads({ path: "big.txt" }) : finish({ patch: helloPatch() }),
+    );
+    expect(result.completedTaskIds).toHaveLength(1);
+    const events = store.listEvents(id, 0, 1000);
+    const projections = events.filter(
+      (e) => e.eventType === "CONTEXT_PROJECTED" && e.payload.mode === "mid-loop",
+    );
+    if (refine) {
+      expect(projections).toHaveLength(0);
+      const last = history[3] ?? [];
+      const results = last.filter((m) => m.role === "tool");
+      expect(results).toHaveLength(3);
+      expect(last.slice(0, history[2]?.length)).toEqual(history[2]);
+      expect(JSON.stringify(last).split("unique-read-marker")).toHaveLength(2);
+      const earlier = results[0]?.tool_call_id;
+      expect(earlier).toBeTruthy();
+      for (const item of results.slice(1))
+        expect(decode(item.content ?? "")).toEqual({
+          ok: true,
+          output: { sameResultAsToolCall: earlier },
+        });
+      expect(
+        events.some(
+          (e) =>
+            e.eventType === "LEASE_RENEWED" &&
+            JSON.stringify(e.payload.contextMeter ?? {}).includes('"readReferences":2'),
+        ),
+      ).toBe(true);
+    } else expect(projections.length).toBeGreaterThan(0);
+    vi.restoreAllMocks();
+  }
+});
+
+it("[input.policy] refuses unregistered sources and invalid limits without loading executable rules", async () => {
+  const { work } = await setup();
+  for (const value of [
+    "sources: [network]",
+    "sources: [logs, logs]",
+    "min_repeat_chars: 0",
+    "skill_catalog_tokens: 65536",
+    "script: run",
+  ]) {
+    await writeFile(
+      path.join(work, "scrapyard.manifest.yaml"),
+      `context_management:\n  refinement:\n    ${value}\n`,
+    );
+    await expect(loadRuntimeManifestOverrides(work)).rejects.toThrow();
+  }
 });

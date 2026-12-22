@@ -50,26 +50,34 @@ function updateNotes(
   role: Note["role"],
   archived: boolean,
   source = false,
+  offsets?: WeakMap<Note, number>,
 ) {
   const origin = source ? { sourceSessionId: event.sessionId } : {};
-  const content = String(event.payload.content);
+  const content = String(event.payload.content).trim();
+  let cursor = 0;
   for (const line of content.split(/\n|(?<=[。！？；])|(?<=[.!?;])\s+/u)) {
+    const start = content.indexOf(line, cursor);
+    cursor = start + line.length;
     const text = line
       .trim()
       .slice(0, 200)
       .replace(/[\uD800-\uDBFF]$/, "");
     if (!text) continue;
     const field = /^([^:=：]{1,30})\s*[:=：]/u.exec(text)?.[1]?.trim().toLowerCase();
+    const save = (key: string, kind: Note["kind"]) => {
+      const note = { kind, seq: event.seq, role, text, ...origin };
+      notes.set(key, note);
+      offsets?.set(note, start + line.indexOf(text));
+    };
     const kind = classify(text, role, field);
     if (!kind) {
-      if (archived && role === "user" && notes.size === 0)
-        notes.set("opening", { kind: "request", seq: event.seq, role, text, ...origin });
+      if (archived && role === "user" && notes.size === 0) save("opening", "request");
       continue;
     }
     const key = noteKey(role, text);
     notes.delete(key);
     if (!archived) continue;
-    notes.set(key, { kind, seq: event.seq, role, text, ...origin });
+    save(key, kind);
     const same = [...notes].filter(([, item]) => item.kind === kind);
     if (same.length > 4) notes.delete(same[0]![0]);
   }
@@ -195,6 +203,9 @@ export function chatContext(
   const notes = initialNotes(policy.inherit ? inheritedMemory(store, sessionId) : undefined);
   const pending = new Map<string, EventRecord>();
   const recent: Turn[] = [];
+  // Positions refer only to local, trimmed event text. Never serialize them
+  // or treat a branch ancestor as a quote from this session.
+  const offsets = new WeakMap<Note, number>();
   let used = 0;
   let compact = !current || !!retryAfterTokens;
   let throughSeq = 0;
@@ -204,8 +215,8 @@ export function chatContext(
     used -= turn.tokens;
     throughSeq = turn.answer.seq;
     removed++;
-    updateNotes(notes, turn.question, "user", true);
-    updateNotes(notes, turn.answer, "assistant", true);
+    updateNotes(notes, turn.question, "user", true, false, offsets);
+    updateNotes(notes, turn.answer, "assistant", true, false, offsets);
   }
 
   for (const event of history(store, sessionId, before)) {
@@ -273,6 +284,9 @@ export function chatContext(
       archive.splice(0, 2, reference, summary);
     }
   }
+  // Only accepted memory cards are visible prefixes. A clipped card may
+  // cover part of a quotation; preserve the rest and every later quotation.
+  const recalled = new Map(selected.map((note, i) => [note.seq, i]));
   const groups: Record<Note["kind"], Note[]> = { request: [], decision: [], fact: [] };
   for (const note of notes.values()) groups[note.kind].unshift(note);
   // Give each category a slot before spending the remaining space on more
@@ -280,17 +294,28 @@ export function chatContext(
   for (let index = 0; index < 4; index++) {
     for (const group of Object.values(groups)) {
       const note = group[index];
+      if (!note) continue;
+      const start = offsets.get(note);
+      const card = recalled.get(note.seq);
+      const next = [...selected];
+      const prefix = card === undefined ? undefined : next[card];
       if (
-        !note ||
-        selected.some((n) => n.seq === note.seq && n.role === note.role && n.text === note.text)
-      )
-        continue;
+        card !== undefined &&
+        prefix &&
+        prefix.role === note.role &&
+        start !== undefined &&
+        start < prefix.text.length
+      ) {
+        const overlap = prefix.text.length - start;
+        if (overlap >= note.text.length) continue;
+        next[card] = { ...prefix, text: prefix.text + note.text.slice(overlap) };
+      } else next.push(note);
       const summary: ChatModelMessage = {
         role: "assistant",
-        content: JSON.stringify([...selected, note]),
+        content: JSON.stringify(next),
       };
       if (estimateTokens([reference, summary]) + 1 > Math.min(2048, room - used)) continue;
-      selected.push(note);
+      selected.splice(0, selected.length, ...next);
       archive.splice(0, 2, reference, summary);
     }
   }

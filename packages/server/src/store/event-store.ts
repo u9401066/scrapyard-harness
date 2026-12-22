@@ -11,6 +11,7 @@ import {
   type BranchSessionRequest,
   branchFromSchema,
   branchSessionRequestSchema,
+  type ChatAttachmentSummary,
   type CheckpointRecord,
   type ContextChange,
   type ContextPolicy,
@@ -964,6 +965,33 @@ export class EventStore {
     };
   }
 
+  // Multiple gateway processes may share this database. Reserve the user
+  // event under the same write lock as the lookup, before any model call.
+  beginChatTurn(
+    sessionId: string,
+    run: string,
+    sourceClient: "WEB" | "VSCODE" | "ACP",
+    input: {
+      messageId: string;
+      content: string;
+      attachments?: ChatAttachmentSummary[];
+      attachmentDigest?: string;
+    },
+  ) {
+    return this.transaction(() => {
+      const previous = this.findChatTurn(sessionId, input.messageId);
+      if (previous.length) return { previous };
+      const user = this.appendEventLocked(
+        sessionId,
+        run,
+        "SESSION_CHAT",
+        { ...input, role: "user" },
+        { sourceClient },
+      );
+      return { user };
+    });
+  }
+
   findChatTurn(sessionId: string, messageId: string): EventRecord[] {
     const rows = this.database
       .prepare(
@@ -1502,10 +1530,24 @@ export class EventStore {
     sourceClient: "OPEN_WEBUI" | "WEB" | "VSCODE" | "SYSTEM",
     content: string,
     displayContent = content,
+    skill?: { name: string; source: string },
   ): SteeringMessage {
     const id = randomUUID();
     const createdAt = Date.now();
     return this.transaction(() => {
+      if (skill) {
+        // Multiple clients may submit through separate SQLite connections.
+        // A changed body is a new input even with the same name and source.
+        const prior = this.pendingSteering(sessionId).find(
+          (item) =>
+            item.name === skill.name && item.source === skill.source && item.content === content,
+        );
+        if (prior) {
+          const original = this.listSteering(sessionId, true).find((item) => item.id === prior.id);
+          if (!original) throw new Error("Missing pending skill receipt");
+          return original;
+        }
+      }
       this.database
         .prepare(
           `INSERT INTO steering_messages (
@@ -1513,6 +1555,10 @@ export class EventStore {
           ) VALUES (?, ?, ?, ?, NULL, ?)`,
         )
         .run(id, sessionId, sourceClient, content, createdAt);
+      if (skill)
+        this.database
+          .prepare("INSERT INTO steering_skills (steering_id, name, source) VALUES (?, ?, ?)")
+          .run(id, skill.name, skill.source);
       this.appendEventLocked(
         sessionId,
         this.getOrchestratorRunId(sessionId),
@@ -1529,6 +1575,28 @@ export class EventStore {
         createdAt,
       });
     });
+  }
+
+  // Origin is assigned by the server. Never classify a user's text by its XML appearance.
+  pendingSteering(sessionId: string) {
+    return this.database
+      .prepare(
+        `SELECT m.id, m.content, s.name, s.source FROM steering_messages m
+         LEFT JOIN steering_skills s ON s.steering_id=m.id
+         WHERE m.session_id=? AND m.consumed_at IS NULL ORDER BY m.created_at, m.rowid`,
+      )
+      .all(sessionId) as {
+      id: string;
+      content: string;
+      name: string | null;
+      source: string | null;
+    }[];
+  }
+
+  steeringIntent(sessionId: string) {
+    return this.pendingSteering(sessionId)
+      .filter((item) => item.name === null)
+      .map((item) => item.content);
   }
 
   listSteering(sessionId: string, onlyUnconsumed = false): SteeringMessage[] {

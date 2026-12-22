@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.65.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.1) · Web v0.62.1 · [VSIX v0.40.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.1/scrapyard-vscode-client-0.40.1.vsix)
+[Harness Server / Client v0.66.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.0) · Web v0.63.0 · [VSIX v0.41.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.0/scrapyard-vscode-client-0.41.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.66.0**　[輸入精煉](docs/input-refinement.md)在計量前辨認重複技能、檔案、日誌、交接與證據。可用專案設定選擇處理來源，並從模型實際收到的請求驗證成效。[Orca 整合表](docs/orca.md)列出瀏覽器、桌面與原生對話的權限和重送行為。
 
 **v0.65.1 · [讓 Agent 找對檔案](docs/search-scope.md)**　`src/**/index.ts` 包含直屬與多層檔案，排除 `src2`。文字、AST 與混合搜尋都能指定含 `[id]`、`(group)` 或 `a+b` 的路徑。搜尋摘要保留完整 emoji，符號行號與 TypeScript 對齊。
 

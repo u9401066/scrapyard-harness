@@ -73,6 +73,7 @@ web_client:
           attachments.delivery,
           attachments.server,
           attachments.images,
+          attachments.projection,
         ]
     hf.shared:
       upstream: 以對話為單位保存草稿，Scrapyard 另實作可選的跨瀏覽器文字分享
@@ -247,7 +248,8 @@ runtime_dependencies:
       toon.integration:
         upstream: 套件可嵌入序列化流程
         retained: 內部交接經同一外掛，宣告錯誤時回報失敗。Verifier 只在讀檔與 Git 差異都獲准時獲得有界的單檔修改
-        tests: [toon.handoff, toon.declaration, toon.scope, toon.candidate]
+        tests:
+          [toon.handoff, toon.declaration, toon.scope, toon.candidate, input.handoff, input.retry]
     gaps:
       toon.cost:
         difference: 格式往返已驗證，節省的 token 數會依模型和資料形狀改變
@@ -355,8 +357,8 @@ references:
     capabilities:
       acp.native:
         upstream: 初始化、建立及載入對話、送出提示、接收更新與取消目前回合
-        retained: 獨立 CHAT 配對，沿用同一 ID 與工作樹，載入後可繼續先前的對話
-        tests: [acp.grant, acp.boundary, acp.cancel, acp.roundtrip]
+        retained: 獨立 CHAT 配對與工作樹。以裝置和對話限定提交 ID，重連回放已完成回合。相同來源的附加內容只展開一次
+        tests: [acp.grant, acp.boundary, acp.cancel, acp.roundtrip, acp.idempotency, acp.context]
       acp.execution:
         upstream: 客戶端可看到代理回傳的計畫和工作結果
         retained: 先聊天再綁定專案，另行核准後執行，讀檔後未交付變更時要求補交
@@ -629,6 +631,9 @@ references:
     extraction_scope: [以可展開的卡片代替大型觀察、維持後續前綴的設計]
     current_adaptation:
       - plugins/scrapyard-context/plugin.json
+      - packages/server/src/context/input-refinement.ts
+      - packages/server/src/context/refinement-pipeline.ts
+      - packages/server/src/context/skill-context.ts
       - packages/server/src/context/memory.ts
       - packages/server/src/context/run-context.ts
     contract:
@@ -640,11 +645,21 @@ references:
       cadoc.boundary:
         upstream: 累積候選後集中替換，減少重建前綴
         retained: 對完整工具批次集中縮減，串流計首段延遲，分開計算首筆輸入與快取回報
-        tests: [dynamic.cache, context.meter, context.repeated]
+        tests:
+          [
+            dynamic.cache,
+            context.meter,
+            context.repeated,
+            input.adapter,
+            input.visible,
+            input.logs,
+            input.beforecompact,
+            input.policy,
+          ]
       cadoc.cards:
         upstream: 外置長物件並依識別碼取回原文
         retained: 可選擇第一次讀長檔案即顯示卡片，沿用既有讀檔工具查詢原文，保留原生工具配對
-        tests: [dynamic.cards, dynamic.settings, context.isolation]
+        tests: [dynamic.cards, dynamic.settings, context.isolation, input.cards]
     gaps:
       cadoc.batch:
         difference: 逐批縮減可能重寫先前前綴
@@ -856,7 +871,15 @@ references:
       gemini.history:
         upstream: 選擇可壓縮的區段，保留近期回合並確認壓縮效果
         retained: 一般聊天依來源抽取引文並保留整組問答，執行期間拒用變大的投影
-        tests: [context.chat, context.chatmanual, context.chatoverflow, context.nogain]
+        tests:
+          [
+            context.chat,
+            context.chatmanual,
+            context.chatoverflow,
+            context.nogain,
+            context.chatidentity,
+            context.chatrecall,
+          ]
     gaps:
       gemini.verification:
         difference: 已有原句覆核與回查盲測，尚無多個正式模型同任務的覆核品質和用量對照
@@ -1004,7 +1027,17 @@ references:
       ide.sidechat:
         upstream: 從選取內容或 /btw 開啟並排追問
         retained: 固定來源回合、獨立重試、重開歷史及草稿帶回
-        tests: [ide.side, side.return, side.context, side.access, side.retry, side.output]
+        tests:
+          [
+            ide.side,
+            side.return,
+            side.context,
+            side.access,
+            side.retry,
+            side.output,
+            side.projection,
+            side.lease,
+          ]
     gaps:
       ide.host:
         difference: 使用穩定版 Webview API，原生選單及並排位置只有模擬主機驗證
@@ -1083,8 +1116,22 @@ references:
     capabilities:
       skills.lazy:
         upstream: 技能探索和漸進揭露
-        retained: 只在啟用時提供選中技能的正文，無效技能不妨礙其他元件
-        tests: [skills.activate, skills.isolate, skills.lazyload]
+        retained: 只在啟用時提供正文。按權限揭露目錄，保護首次交付，依來源和仍可見版本引用副本，無效技能不妨礙其他元件
+        tests:
+          [
+            skills.activate,
+            skills.isolate,
+            skills.lazyload,
+            skills.visible,
+            skills.directory,
+            skills.origin,
+            skills.wire,
+            skills.repair,
+            skills.repeat,
+            skills.fallback,
+            skills.first,
+            skills.minimal,
+          ]
     gaps:
       skills.global:
         difference: 專案與已安裝的外掛優先，未探索任意全域技能路徑
@@ -1110,8 +1157,15 @@ references:
     capabilities:
       instructions.hierarchy:
         upstream: 依作用域繼承專案指示
-        retained: 組合根目錄和操作路徑上的巢狀說明
-        tests: [instructions.scoped, instructions.boundary]
+        retained: 組合根目錄和操作路徑上的巢狀說明，別名保留重新套用的位置與來源
+        tests:
+          [
+            instructions.scoped,
+            instructions.boundary,
+            instructions.alias,
+            instructions.distinct,
+            instructions.protected,
+          ]
     gaps:
       instructions.conflicts:
         difference: 載入器依序保留文字，沒有自動裁定衝突規則

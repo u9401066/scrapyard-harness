@@ -423,7 +423,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     allPorts ||
     paths.some((p) =>
-      /^(?:apps\/chat-ui\/src\/lib\/components\/context-fixture|packages\/server\/tests\/live-context|plugins\/scrapyard-(?:toon|context)\/|packages\/(?:server\/src\/(?:context\/|model\/|agents\/multi-agent|store\/|http\/(?:web-access|app|openai-gateway)|plugins\/(?:agent-messages|integration-access|core-plugins)|manifest-runtime|config|services|errors)|plugins\/src\/agent-plugin|protocol\/src\/(?:index|context|tools\/git-workflow)))/.test(
+      /^(?:apps\/chat-ui\/src\/lib\/components\/context-fixture|packages\/server\/tests\/live-context|plugins\/scrapyard-(?:toon|context)\/|packages\/(?:server\/src\/(?:context\/|skills\/|workflow\/engine|model\/|agents\/multi-agent|store\/|http\/(?:web-access|app|openai-gateway)|plugins\/(?:agent-messages|integration-access|core-plugins)|manifest-runtime|config|services|errors)|plugins\/src\/agent-plugin|protocol\/src\/(?:index|context|tools\/git-workflow)))/.test(
         p,
       ),
     )
@@ -442,6 +442,8 @@ export function selectChecks(paths: string[], smokeOnly = false) {
       "llama-context",
       "meta-harness",
       "agent-messages",
+      "skill-context",
+      "input-refinement",
     ])
       tests.add(`packages/server/tests/${suite}.test.ts`);
   }

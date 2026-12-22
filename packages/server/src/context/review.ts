@@ -4,6 +4,7 @@ import type { ToolScope } from "@scrapyard/plugins";
 import type { OpenAICompatibleAgentModel } from "../model/openai-agent.js";
 import type { EventStore } from "../store/event-store.js";
 import { projectEvidenceOutput, readEvidence } from "./evidence.js";
+import { VisibleInputIndex } from "./input-refinement.js";
 import type { ObservationMemory } from "./memory.js";
 import type { SummarySource, SummaryStatus, SummaryWorker } from "./summary-worker.js";
 
@@ -105,6 +106,7 @@ export class RunReview {
     )
       return;
     const items: Candidate[] = [];
+    const visible = new VisibleInputIndex();
     for (let i = this.seen; i < raw.length && items.length < 8; i++) {
       const obs = raw[i]!;
       if (
@@ -118,7 +120,11 @@ export class RunReview {
       const { ref, finding } = memory.note(obs);
       if (!("uri" in ref)) continue;
       const extra = detail(obs, finding);
-      if (extra) items.push({ index: i + 1, uri: ref.uri, finding: extra });
+      if (
+        extra &&
+        visible.first(JSON.stringify([obs.arguments, ref.digest]), extra, ref.uri) === undefined
+      )
+        items.push({ index: i + 1, uri: ref.uri, finding: extra });
     }
     this.seen = raw.length;
     if (!items.length) return;

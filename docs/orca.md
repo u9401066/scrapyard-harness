@@ -8,6 +8,25 @@
 | [Scrapyard Orca Adapter](https://github.com/u9401066/scrapyard-orca-adapter) | 原生對話 CLI、獨立的唯讀面板與 worker    | v0.2.0，Apache-2.0                                                                                        |
 | [Harness](../)                                                               | 配對、任務摘要、原對話、核准、執行和復原 | Server、Client、Protocol v0.61.0                                                                          |
 
+## v0.66.0 的輸入路徑
+
+以下核對 [Scrapyard 原生提供者](https://github.com/u9401066/orca/commit/82302b8af369fb49c6b6ac17135d4ad7f0e500dd)、ACP CLI v0.2.0、Orca Web v1.0.1 與 Harness。上表保留首次整合時的基準。
+
+| 入口                | Client 交給 Server 的內容                            | 防重與權限                                                          |
+| ------------------- | ---------------------------------------------------- | ------------------------------------------------------------------- |
+| Orca Web 和輕量 Web | 當輪訊息、附件和訊息 ID                              | Server 從同一對話組裝歷史。重試回放已完成結果。配對與工具核准分開   |
+| Desktop 唯讀面板    | 任務摘要查詢與對話連結                               | 沒有提交模型訊息或執行工具的權限                                    |
+| 原生 Scrapyard Chat | 由獨立 CLI 轉送 ACP 文字、提交 ID 及可確認的前置區塊 | CHAT 授權綁定裝置與工作區，專案由主機指定。重載只回放，執行仍需核准 |
+| VS Code             | 以對話及訊息 ID 經 WebSocket 送出指示與側聊          | 共用 Harness 的歷史、技能來源和[輸入精煉](input-refinement.md)      |
+| 其他原生提供者      | 依各自的代理協定                                     | 本次不改動其載入器，也沒有把請求送往其他代理                        |
+
+### ACP 提交契約
+
+- `session/prompt` 的 `params._meta.clientMessageId` 為 1 至 128 個 ASCII 字元，開頭為英數，其餘可含 `. _ : -`。同一裝置、工作階段與 ID 重送同文時回放已完成答案。正在處理、取消、失敗或同 ID 異文時明確拒絕，JSON-RPC 的 request ID 不作跨連線識別。
+- `prompt[i]._meta.scrapyardContext` 含 `kind` 和 `sourceId`。可用類型有 `handoff`、`skill`、`catchUp`、`mention`、`instruction`、`automation`。同輪同來源的相同區塊展開一次，衝突拒絕。背景不得單獨發送或與命令混送。Orca 目前只標記能確定分界的 `handoff`，不同區塊位置保留不同來源。
+- 舊桌面與未提供 ID 的互動式終端仍可使用，無法跨重連判斷同文是否重送。`#project`、`#run`、`#status` 要分開輸入。新送出端須建置更新後的 fork，Harness 發版不會更新桌面二進位檔。
+- [Orca #52785](https://github.com/stablyai/orca/issues/52785) 討論同步副本，[#68709](https://github.com/stablyai/orca/issues/68709) 討論常駐描述成本。Harness 只搜尋已安裝及專案直屬目錄，同名以專案優先。不同名稱可能有不同語義，沒有按相似度刪除別名。
+
 ## 瀏覽器工作台
 
 安裝 [Orca Web 1.0.1](https://github.com/u9401066/orca/releases/tag/scrapyard-web-v1.0.1) 後，從 Web 首頁開啟工作台。新瀏覽器照原方式核對配對碼。已配對的瀏覽器沿用裝置授權。桌面 ACP 和唯讀面板各自使用獨立的授權。

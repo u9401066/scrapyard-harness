@@ -258,7 +258,7 @@ export class MultiAgentScheduler {
       {
         taskTitle: session.plan?.objective ?? "session working state",
         verification: null,
-        steering: this.store.listSteering(sessionId, true).map((item) => item.content),
+        steering: this.store.steeringIntent(sessionId),
       },
     );
     const request = this.store.appendEvent(sessionId, runId, "CONTEXT_COMPACT_REQUESTED", {
@@ -518,14 +518,13 @@ export class MultiAgentScheduler {
       return { ...thorough, repairRounds: 0, escalated: false };
     }
 
-    const steering = this.store.listSteering(session.id, true);
     const route = await this.toolRouter.route({
       definition: coderDefinition,
       objective: session.plan?.objective ?? task.title,
       taskTitle: task.title,
       verification:
         typeof task.artifact?.verification === "string" ? task.artifact.verification : null,
-      steering: steering.map((message) => message.content),
+      steering: this.store.steeringIntent(session.id),
       githubEnabled: this.githubEnabled,
       hasMcpServers: this.hasMcpServers,
     });
@@ -641,11 +640,8 @@ export class MultiAgentScheduler {
           this.structuralDiff,
           {
             baseSha: preTaskCheckpoint.sha,
-            taskTitle: task.title,
-            verification:
-              typeof task.artifact?.verification === "string" ? task.artifact.verification : null,
-            recentFailures: [lastFailure],
-            steering: this.store.listSteering(session.id, true).map((m) => m.content),
+            // The enclosing handoff already contains the task, check and failure.
+            taskTitle: "See objective and repairBrief.previousFailure",
           },
         );
         this.store.appendEvent(session.id, parentRunId, "CONTEXT_PROJECTED", {
@@ -911,13 +907,11 @@ export class MultiAgentScheduler {
     verifierDefinition: AgentDefinition,
     signal: AbortSignal,
   ): Promise<{ winner: CandidateResult; candidatesTried: number }> {
-    const steering = this.store.listSteering(session.id, true);
     const explorerSummaries = await this.explore(
       session,
       task,
       parentRunId,
       explorerDefinition,
-      steering.map((message) => message.content),
       signal,
     );
     const attempts = await Promise.allSettled(
@@ -1037,7 +1031,6 @@ export class MultiAgentScheduler {
     task: TaskRecord,
     parentRunId: string,
     definition: AgentDefinition,
-    steering: string[],
     signal: AbortSignal,
   ): Promise<ExplorerSummary[]> {
     const lenses = [
@@ -1053,7 +1046,7 @@ export class MultiAgentScheduler {
           task,
           parentRunId,
           definition,
-          `${lens}; steering: ${steering.join(" | ") || "none"}; lane=${index + 1}`,
+          `${lens}, lane=${index + 1}`,
           signal,
         ),
       ),
@@ -1599,7 +1592,7 @@ export class MultiAgentScheduler {
       objective: session.plan?.objective ?? taskTitle,
       taskTitle,
       verification: typeof artifacts.verification === "string" ? artifacts.verification : null,
-      steering: this.store.listSteering(session.id, true).map((item) => item.content),
+      steering: this.store.steeringIntent(session.id),
       githubEnabled: this.githubEnabled,
       hasMcpServers: this.hasMcpServers,
     });
@@ -1674,10 +1667,22 @@ export class MultiAgentScheduler {
         : undefined;
     if (!this.contextManagement && manifestOverrides.contextManagement)
       throw new WorkflowConflictError("context_management requires the scrapyard-context plugin");
+    const skillSteering = new Map<number, string>();
     const context = new RunContext(this.store, scope, definition, this.codec, {
+      skillSteering,
+      skillCatalog: () => this.skills.catalog(worktreePath),
       freezePrefix: manifestOverrides.freezePrefix ?? true,
       ...(this.contextManagement
-        ? { management: { ...this.contextManagement, ...manifestOverrides.contextManagement } }
+        ? {
+            management: {
+              ...this.contextManagement,
+              ...manifestOverrides.contextManagement,
+              refinement: {
+                ...this.contextManagement.refinement,
+                ...manifestOverrides.contextManagement?.refinement,
+              },
+            },
+          }
         : {}),
       ...(selectedModel instanceof OpenAICompatibleAgentModel &&
       routeProfile?.tokenizer === "llama-cpp"
@@ -1697,8 +1702,7 @@ export class MultiAgentScheduler {
       triggerChars: this.compactionTriggerChars,
       project: () =>
         projectWorkingState(worktreePath, this.backend, this.structuralDiff, {
-          taskTitle,
-          verification: typeof artifacts.verification === "string" ? artifacts.verification : null,
+          taskTitle: "See objective and verification in the task handoff",
         }),
     });
 
@@ -1954,13 +1958,14 @@ export class MultiAgentScheduler {
             // Broadcast-safe steering: track seen IDs per run instead of destructively
             // consuming steering while parallel candidates may still be active.
             const pendingSteering = this.store
-              .listSteering(session.id, true)
+              .pendingSteering(session.id)
               .filter((item) => !seenSteeringIds.has(item.id));
             if (pendingSteering.length === 0) {
               return undefined;
             }
             for (const item of pendingSteering) {
               seenSteeringIds.add(item.id);
+              if (item.name !== null) skillSteering.set(seenSteeringIds.size - 1, item.content);
             }
             return pendingSteering.map((item) => item.content);
           },
@@ -1987,7 +1992,6 @@ export class MultiAgentScheduler {
               }
             : {}),
           ...(definition.role === "coder" ? { requiresWorkspaceEdit: true } : {}),
-          skillsCatalog: this.skills.catalog(worktreePath),
           projectInstructions: this.instructions.load(worktreePath).content,
         },
       });

@@ -38,6 +38,7 @@ export class OpenAiCompatibilityGateway {
     ) => Promise<string>,
     private readonly modelImages = false,
     private readonly budget: ContextBudget = defaultContextBudget,
+    readonly modelTimeoutMs = 120_000,
   ) {}
 
   async handle(request: ChatCompletionRequest, headerChatId?: string): Promise<ChatGatewayResult> {
@@ -92,9 +93,16 @@ export class OpenAiCompatibilityGateway {
       ? prepareAttachments(session, content, attachments, this.modelImages)
       : undefined;
     const run = this.store.getOrchestratorRunId(sessionId);
-    const previous = this.store.findChatTurn(sessionId, messageId);
-    if (previous.length) {
+    const { user, previous } = this.store.beginChatTurn(sessionId, run, source, {
+      content,
+      messageId,
+      ...(prepared ? { attachments: prepared.summary, attachmentDigest: prepared.digest } : {}),
+    });
+    if (previous) {
       if (
+        previous.length > 2 ||
+        previous[0]?.payload.role !== "user" ||
+        (previous.length === 2 && previous[1]?.payload.role !== "assistant") ||
         previous[0]?.payload.content !== content ||
         previous[0]?.payload.attachmentDigest !== prepared?.digest
       )
@@ -107,18 +115,6 @@ export class OpenAiCompatibilityGateway {
       if (answer.payload.failed) throw new WorkflowConflictError(String(answer.payload.content));
       return { content: chatReplyText(String(answer.payload.content)) };
     }
-    const user = this.store.appendEvent(
-      sessionId,
-      run,
-      "SESSION_CHAT",
-      {
-        role: "user",
-        content,
-        messageId,
-        ...(prepared ? { attachments: prepared.summary, attachmentDigest: prepared.digest } : {}),
-      },
-      { sourceClient: source },
-    );
     let chatRecovery: { beforeTokens: number; afterTokens: number } | undefined;
     try {
       let result: {

@@ -4,7 +4,9 @@ import { sideChatSchema } from "@scrapyard/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { createApp } from "../src/http/app.js";
+import { SideChats } from "../src/http/side-chat.js";
 import { WebAccess } from "../src/http/web-access.js";
+import { EventStore } from "../src/store/event-store.js";
 import { FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
 let fixture: Awaited<ReturnType<typeof fixtureWorkspace>>;
@@ -102,7 +104,7 @@ it("[side.context] pins visible context and keeps nested follow-ups, retries and
   expect(body.messages).toEqual([
     { role: "system", content: expect.stringContaining("read-only") },
     { role: "user", content: "Earlier" },
-    { role: "assistant", content: "Wait for approval" },
+    { role: "assistant", content: "Wait for [selected passage below]" },
     { role: "user", content: first.content },
     { role: "assistant", content: "Explanation" },
     { role: "user", content: expect.stringContaining("approval\n\nQuestion:\n/approve") },
@@ -247,4 +249,86 @@ it("[side.output] meters the truncated side answer without changing the parent e
     promptTokens: 220,
     completionTokens: 2060,
   });
+});
+
+it("[side.projection] quotes only the selected occurrence and preserves an off-window selection", async () => {
+  await attach();
+  record("user", "distinct human phrase ORCHID");
+  const seq = record("assistant", "before ORCHID after ORCHID");
+  await ask({ ...request(), sourceSeq: seq, excerpt: "ORCHID" });
+  const messages = JSON.parse(String(model.mock.calls[0]?.[1]?.body)).messages;
+  expect(JSON.stringify(messages).split("ORCHID")).toHaveLength(4);
+  expect(messages.at(-1).content).toContain("ORCHID");
+  const far = record("assistant", "z".repeat(24010) + "DISTANT");
+  await ask({ ...request(), sourceSeq: far, excerpt: "DISTANT" });
+  const second = JSON.parse(String(model.mock.calls[1]?.[1]?.body)).messages;
+  expect(JSON.stringify(second).split("DISTANT")).toHaveLength(2);
+  expect(second.at(-1).content).toContain("DISTANT");
+  expect(
+    app.services.store.sessionMessages(sessionId, seq + 1).messages.at(-1)?.payload.content,
+  ).toBe("before ORCHID after ORCHID");
+});
+
+it("[side.lease] reserves a thread across connections, permits retry and rejects a stale owner", async () => {
+  const other = new EventStore(fixture.settings.databasePath);
+  const a = new SideChats(app.services.store);
+  const b = new SideChats(other);
+  const input = request();
+  const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+  const timeout = { modelTimeoutMs: 25 };
+  const count = () => other.database.prepare("SELECT count(*) AS n FROM side_chat_leases").get()?.n;
+  let finishA!: (text: string) => void;
+  let finishB!: (text: string) => void;
+  try {
+    const failed = {
+      ...timeout,
+      explain: async () => {
+        throw new Error("fixture failure");
+      },
+    };
+    await expect(a.ask(input, failed)).rejects.toThrow("fixture failure");
+    expect(a.get(sessionId, input.sideId)).toBeUndefined();
+    expect(count()).toBe(0);
+    const held = a.ask(input, {
+      ...timeout,
+      explain: () =>
+        new Promise<string>((resolve) => {
+          finishA = resolve;
+        }),
+    });
+    const explain = vi.fn(async () => "duplicate");
+    await expect(b.ask(input, { ...timeout, explain })).rejects.toThrow("already answering");
+    await expect(
+      b.ask({ ...input, messageId: randomUUID() }, { ...timeout, explain }),
+    ).rejects.toThrow("already answering");
+    expect(explain).not.toHaveBeenCalled();
+    expect(count()).toBe(1);
+    // An abandoned reservation on another thread also expires without a scheduler.
+    other.database
+      .prepare(
+        "INSERT INTO side_chat_leases (session_id,side_id,owner,expires_at) VALUES (?,?,?,?)",
+      )
+      .run(sessionId, randomUUID(), "abandoned", 1_000_010);
+    now.mockReturnValue(1_015_026);
+    const replacement = b.ask(input, {
+      ...timeout,
+      explain: () =>
+        new Promise<string>((resolve) => {
+          finishB = resolve;
+        }),
+    });
+    finishA("stale response");
+    await expect(held).rejects.toThrow("reservation expired");
+    expect(count()).toBe(1);
+    await expect(a.ask(input, { ...timeout, explain })).rejects.toThrow("already answering");
+    finishB("fresh response");
+    const saved = await replacement;
+    expect(saved.turns.map((turn) => turn.answer)).toEqual(["fresh response"]);
+    expect(count()).toBe(0);
+    expect(await a.ask(input, { ...timeout, explain })).toEqual(saved);
+    expect(explain).not.toHaveBeenCalled();
+  } finally {
+    now.mockRestore();
+    other.close();
+  }
 });

@@ -8,6 +8,7 @@ import {
 } from "@scrapyard/protocol";
 import { z } from "zod";
 import { estimateTokens } from "../context/budget.js";
+import { correctionWriter } from "../context/input-refinement.js";
 import type { ILlamaContextEngine } from "../context/llama.js";
 import { SummaryWorker, type SummaryWorkerOptions } from "../context/summary-worker.js";
 import { countLlamaPrompt } from "../context/tokenizer.js";
@@ -203,7 +204,8 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       return nativeTool(tool, encodedName);
     });
 
-    const messages = buildStableMessages(definition, turn, this.codec);
+    const messages = [...buildStableMessages(definition, turn, this.codec)];
+    const correct = correctionWriter(messages);
     const thinking = meter?.thinking ?? turnThinking(turn);
     const maxReasoningChars =
       typeof turn.artifacts.maxReasoningChars === "number"
@@ -297,7 +299,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         this.controls?.consumeAnswerNow(turn.sessionId);
         forceAnswerNow = true;
         budget = new OutputBudget(this.output, meter, 1024, answerNow);
-        messages.push({
+        correct({
           role: "user",
           content:
             "[Answer Now] User interrupted thinking to request an immediate final answer. Return your best final answer right now without tool calls.",
@@ -306,7 +308,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       }
 
       if (decoded.reasoningAbortHint && attempt < MAX_REPAIR_ATTEMPTS) {
-        messages.push({
+        correct({
           role: "user",
           content: `[Reasoning Assist] ${decoded.reasoningAbortHint}`,
         });
@@ -356,7 +358,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
           break;
         }
         if (definition.role === "verifier" && turn.artifacts.checkpointReview === true) {
-          messages.push({
+          correct({
             role: "user",
             content:
               "No tools are available. Return only the verdict or inspection request as JSON.",
@@ -365,7 +367,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         }
         if (error instanceof MissingEditError && turn.observations.length > 0) {
           textTools = true;
-          messages.push({
+          correct({
             role: "user",
             content:
               'The server has observed no successful edit. If the source is visible above, return only a fenced unified diff starting with diff --git a/path b/path, then --- a/path, +++ b/path, and a numbered @@ hunk. No prose. Otherwise request exactly one listed Harness tool as JSON {"type":"tool","call":{"name":"...","arguments":{}}}. Available names: ' +
@@ -375,20 +377,20 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         }
         if (error instanceof MissingEditError && !textTools) {
           textTools = true;
-          messages.push({ role: "assistant", content: sanitizedMessage?.content ?? "" });
-          messages.push({
-            role: "user",
-            content:
-              'The Harness received no edits or tool calls. Work only from the supplied task and server observations. Return a fenced unified Git diff starting with diff --git if you have the source. Otherwise request one Harness tool as JSON {"type":"tool","call":{"name":"...","arguments":{}}}. The server executes it. Available functions: ' +
-              JSON.stringify(openAiTools.map((tool) => tool.function)) +
-              "\nOriginal task and server evidence:\n" +
-              messages[1]?.content,
-          });
+          correct(
+            { role: "assistant", content: sanitizedMessage?.content ?? "" },
+            {
+              role: "user",
+              content:
+                'The Harness received no edits or tool calls. Work only from the supplied task and server observations. Return a fenced unified Git diff starting with diff --git if you have the source. Otherwise request one Harness tool as JSON {"type":"tool","call":{"name":"...","arguments":{}}}. The server executes it. Available functions: ' +
+                JSON.stringify(openAiTools.map((tool) => tool.function)),
+            },
+          );
           continue;
         }
         if (error instanceof UnknownToolError) {
           const names = forceAnswerNow ? [] : [...encodedToDescriptor.keys()];
-          messages.push({
+          correct({
             role: "user",
             content:
               "The requested tool was unavailable. No call from that response was executed. " +
@@ -402,14 +404,16 @@ export class OpenAICompatibleAgentModel implements AgentModel {
           });
           continue;
         }
-        messages.push({
-          role: "assistant",
-          content: sanitizedMessage?.content ?? "",
-        });
-        messages.push({
-          role: "user",
-          content: `Your previous response could not be parsed (${lastError}). Either call one valid declared tool or return a valid JSON object matching {"type":"final","content":"...","artifact":{...}}.`,
-        });
+        correct(
+          {
+            role: "assistant",
+            content: sanitizedMessage?.content ?? "",
+          },
+          {
+            role: "user",
+            content: `Your previous response could not be parsed (${lastError}). Either call one valid declared tool or return a valid JSON object matching {"type":"final","content":"...","artifact":{...}}.`,
+          },
+        );
       }
     }
 
@@ -975,7 +979,7 @@ export function buildStableMessages(
   if (turn.steering && turn.steering.length > 0) {
     messages.push({
       role: "user",
-      content: `Live user steering instructions:\n${turn.steering.map((item) => `- ${item}`).join("\n")}`,
+      content: `Live user steering and optional skill guidance:\n${turn.steering.map((item) => `- ${item}`).join("\n")}`,
     });
   }
   const answerNowNote =

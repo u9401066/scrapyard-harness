@@ -9,6 +9,7 @@ import type { ToolScope } from "@scrapyard/plugins";
 import type { ReadFileInput, ToolGroup } from "@scrapyard/protocol";
 import { integrationOptOuts } from "../plugins/integration-access.js";
 import type { EventStore } from "../store/event-store.js";
+import { withoutSkillHints } from "./skill-context.js";
 
 type Scope = Pick<ToolScope, "sessionId" | "agentRunId" | "role"> &
   Partial<Pick<ToolScope, "groups" | "toolNames">>;
@@ -135,7 +136,7 @@ export function unsafe(text: string) {
 function selectFields(observation: ToolObservation) {
   if (!observation.ok || !sources.has(observation.name)) return;
   const args = observation.arguments;
-  const value = observation.output;
+  const value = withoutSkillHints(observation).output;
   for (const source of [args?.path, args?.filePath, args?.scope, args?.cwd])
     if (
       typeof source === "string" &&

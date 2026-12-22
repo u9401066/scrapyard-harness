@@ -1,6 +1,18 @@
 {
   "schemaVersion": "1",
-  "assembly": { "layer": "core", "maturity": "experimental" },
+  "assembly": {
+    "layer": "core",
+    "maturity": "experimental"
+  },
   "displayName": "Scrapyard Context",
-  "contextManagement": { "mode": "sliding", "brief_min_chars": 3200, "batch_size": 6 }
+  "contextManagement": {
+    "mode": "sliding",
+    "brief_min_chars": 3200,
+    "batch_size": 6,
+    "refinement": {
+      "sources": ["reads", "logs", "reports", "evidence"],
+      "min_repeat_chars": 160,
+      "skill_catalog_tokens": 2048
+    }
+  }
 }

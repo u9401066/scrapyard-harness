@@ -9,9 +9,11 @@ import {
 } from "@scrapyard/protocol";
 import type { AcpNotification, AcpUpdate } from "@scrapyard/protocol/acp";
 import { z } from "zod";
+import { VisibleInputIndex } from "../context/input-refinement.js";
 import type { OpenAiCompatibilityGateway } from "../http/openai-gateway.js";
 import { taskCenter } from "../http/task-center.js";
 import type { Services } from "../services.js";
+import { chatReplyText } from "../store/event-store.js";
 
 const metadata = z.record(z.string(), z.unknown()).optional();
 const open = z.strictObject({
@@ -46,6 +48,41 @@ class Rejected extends Error {
   ) {
     super(message);
   }
+}
+
+const clientKey = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
+const background = z.strictObject({
+  kind: z.enum(["skill", "handoff", "catchUp", "mention", "instruction", "automation"]),
+  sourceId: clientKey,
+});
+
+// The transport may annotate generated context. Unmarked text, including
+// deliberate repetitions, is always preserved. Metadata never grants authority.
+function promptContent(blocks: z.infer<typeof prompt>["prompt"]) {
+  const seen = new VisibleInputIndex();
+  const text: string[] = [];
+  let hasUser = false;
+  let hasContext = false;
+  for (const block of blocks) {
+    const source = background.optional().parse(block._meta?.scrapyardContext);
+    if (source) {
+      hasContext = true;
+      const first = seen.first(source.kind, source.sourceId, block.text);
+      if (first !== undefined) {
+        if (first !== block.text) throw new Rejected("Conflicting ACP context source.");
+        continue;
+      }
+    } else if (block.text.trim()) {
+      hasUser = true;
+    }
+    text.push(block.text);
+  }
+  if (
+    !hasUser ||
+    (hasContext && text.some((part) => /^(?:\/|#(?:run|status|project)\b)/.test(part.trimStart())))
+  )
+    throw new Rejected("Send commands separately from context and include a user message.");
+  return sessionMessageRequestSchema.shape.content.parse(text.join("\n"));
 }
 
 type Turn = { abort: AbortController; startedRun: boolean };
@@ -192,9 +229,8 @@ export class AcpAdapter {
     if (method !== "session/prompt") throw new Rejected("Unsupported ACP method.", -32601);
     const input = prompt.parse(params);
     const id = input.sessionId;
-    const content = sessionMessageRequestSchema.shape.content.parse(
-      input.prompt.map((p) => p.text).join("\n"),
-    );
+    const content = promptContent(input.prompt);
+    const key = clientKey.optional().parse(input._meta?.clientMessageId);
     const session = this.check(id);
     if (this.busy.has(id)) throw new Rejected("A prompt is already running.", -32000);
     if (content.startsWith("/"))
@@ -202,6 +238,35 @@ export class AcpAdapter {
     const project = /^#project\s+([\s\S]+)$/.exec(content);
     if (content.startsWith("#project") && (!project || !this.grant.repoId))
       throw new Rejected("Use #project followed by an objective with a project-enabled grant.");
+    // JSON-RPC ids are connection-local. A supplied client identity survives
+    // reconnects and promotion; its ACP namespace cannot collide with Web UUIDs.
+    const messageId = key
+      ? "acp:" +
+        createHash("sha256")
+          .update(JSON.stringify([this.grant.owner, id, key]))
+          .digest("hex")
+      : randomUUID();
+    if (key) {
+      const previous = this.services.store.findChatTurn(id, messageId);
+      if (previous.length) {
+        const [user, answer] = previous;
+        if (
+          user?.sourceClient !== "ACP" ||
+          user.payload.role !== "user" ||
+          user.payload.content !== content
+        )
+          throw new Rejected("Message ID already used for different content.");
+        if (
+          previous.length !== 2 ||
+          answer?.payload.role !== "assistant" ||
+          answer.payload.failed ||
+          typeof answer.payload.content !== "string"
+        )
+          throw new Rejected("Turn incomplete or failed. Review before sending a new ID.", -32000);
+        this.message(id, chatReplyText(answer.payload.content));
+        return { stopReason: "end_turn" };
+      }
+    }
     const turn = { abort: new AbortController(), startedRun: false };
     this.turns.set(id, turn);
     this.busy.add(id);
@@ -219,9 +284,9 @@ export class AcpAdapter {
         !project &&
         content !== "#status" &&
         content !== "#run"
-          ? (await this.gateway.sessionChat(id, content, "ACP", undefined, undefined, signal))
+          ? (await this.gateway.sessionChat(id, content, "ACP", messageId, undefined, signal))
               .content
-          : await this.projectTurn(id, content, project?.[1]?.trim(), turn);
+          : await this.projectTurn(id, content, project?.[1]?.trim(), turn, messageId);
       if (!signal.aborted) {
         this.progress(id);
         this.message(id, answer);
@@ -241,11 +306,11 @@ export class AcpAdapter {
     content: string,
     objective: string | undefined,
     turn: Turn,
+    messageId: string,
   ) {
     const { engine, store, multiAgent } = this.services;
     const { signal } = turn.abort;
     const run = store.getOrchestratorRunId(id);
-    const messageId = randomUUID();
     const session = this.check(id);
     const goal = objective ?? content;
     const planning = content !== "#status" && content !== "#run" && session.workflowMode === "PLAN";
@@ -265,13 +330,10 @@ export class AcpAdapter {
     signal.throwIfAborted();
     if (!this.authorized()) throw new Rejected("Device no longer authorized.");
     this.check(id);
-    store.appendEvent(
-      id,
-      run,
-      "SESSION_CHAT",
-      { role: "user", content, messageId },
-      { sourceClient: "ACP" },
-    );
+    // Another connection may have submitted the same turn while the
+    // repository was being attached. Reserve before planning or executing.
+    if (store.beginChatTurn(id, run, "ACP", { content, messageId }).previous)
+      throw new Rejected("Turn already submitted. Reload to view its result.", -32000);
     try {
       let answer: string;
       if (content === "#run") {

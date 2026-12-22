@@ -232,6 +232,7 @@ export function createApp(
     },
     settings.modelImages === true,
     contextBudget(settings.contextBudget),
+    settings.modelTimeoutSeconds * 1000,
   );
   const continuousRunner = settings.continuousEnabled
     ? new ContinuousRunner(services.store, services.multiAgent, {

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.65.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.1) · Web v0.62.1 · [VSIX v0.40.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.1/scrapyard-vscode-client-0.40.1.vsix)
+[Harness Server / Client v0.66.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.0) · Web v0.63.0 · [VSIX v0.41.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.0/scrapyard-vscode-client-0.41.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.41.0**　跨 Web 與 VS Code 啟用同一份待處理技能只排一次。側聊引文依來源去重，兩個視窗同時提問時請先查看原討論串的回答。[輸入精煉](https://github.com/u9401066/scrapyard-harness/blob/v0.66.0/docs/input-refinement.md)由伺服器執行。
 
 **VSIX v0.40.1**　連到 v0.65.1 Server 後，可在側欄指定 `src/[id]/**` 或 `src/**/index.{ts,tsx}`。混合搜尋的原始碼索引只涵蓋 Git 追蹤的檔案。跳轉前可用符號或行號交叉核對。
 

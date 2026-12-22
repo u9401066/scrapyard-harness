@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.65.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.1) · Web v0.62.1 · [VSIX v0.40.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.1/scrapyard-vscode-client-0.40.1.vsix)
+[Harness Server / Client v0.66.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.0) · Web v0.63.0 · [VSIX v0.41.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.0/scrapyard-vscode-client-0.41.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.66.0**　[上下文管理](../../docs/input-refinement.md)先依授權、來源與可見範圍建立模型投影。技能目錄依實際可呼叫的工具提供。SQLite v16 記錄技能來源與側聊短租約。未標示來源的既有文字仍按一般指示處理。
 
 **v0.65.1**　[搜尋範圍](../../docs/search-scope.md)由同一處轉成工作樹相對模式。Git 先篩追蹤檔，文字搜尋最後套用排除條件。已移除混合搜尋自製的正規表示式。保留先前失敗與受監督的修正來源。
 

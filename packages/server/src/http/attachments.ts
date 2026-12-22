@@ -6,6 +6,7 @@ import {
   maxSteeringLength,
   type Session,
 } from "@scrapyard/protocol";
+import { projectInputs } from "../context/input-refinement.js";
 import { WorkflowConflictError } from "../errors.js";
 import { validChatImage } from "./attachment-images.js";
 
@@ -26,7 +27,16 @@ export function prepareAttachments(
   if (content.trimStart().startsWith("/"))
     throw new WorkflowConflictError("附件不能搭配斜線指令。");
   const images: ImagePart[] = [];
-  const references = files.map(({ name, type, data }) => {
+  // Only the model projection coalesces exact repeats. Preserve the original
+  // file list for receipts, upload limits and message-ID conflict detection.
+  const references = projectInputs(files, {
+    identify: ({ name, type, data }, index) => ({
+      scope: JSON.stringify([name, type]),
+      identity: data,
+      locator: String(index),
+    }),
+    repeat: () => undefined,
+  }).items.map(({ name, type, data }) => {
     if (type === "text/plain") return { name, type, text: data };
     if (!modelImages || session.executionMode !== "CHAT_ONLY")
       throw new WorkflowConflictError("圖片僅適用於已啟用看圖模型的一般對話。");

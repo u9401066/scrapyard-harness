@@ -165,6 +165,17 @@ export const contextManagementSchema = z.strictObject({
   mode: z.enum(["sliding", "brief", "batch", "adaptive"]),
   batch_size: z.number().int().min(2).max(32),
   brief_min_chars: z.number().int().min(1024).max(128000),
+  refinement: z
+    .strictObject({
+      sources: z
+        .array(z.enum(["reads", "logs", "reports", "evidence"]))
+        .max(4)
+        .refine((values) => new Set(values).size === values.length, "Duplicate refinement source")
+        .optional(),
+      min_repeat_chars: z.number().int().min(128).max(8192).optional(),
+      skill_catalog_tokens: z.number().int().min(128).max(4096).optional(),
+    })
+    .optional(),
 });
 export type ContextManagement = z.infer<typeof contextManagementSchema>;
 

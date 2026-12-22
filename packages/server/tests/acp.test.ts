@@ -229,17 +229,138 @@ it("[acp.cancel] cancels only the initiating turn and refuses overlapping prompt
         init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
       }),
   );
-  const waiting = c.ask(id, "pending");
+  const pending = {
+    sessionId: id,
+    prompt: [{ type: "text", text: "pending" }],
+    _meta: { clientMessageId: randomUUID() },
+  };
+  const waiting = c.request("session/prompt", pending);
   await vi.waitFor(() => expect(mock).toHaveBeenCalledOnce());
   const other = await connect(token);
   await other.init();
   await other.request("session/load", { ...workspace, sessionId: id });
   await other.request("session/cancel", { sessionId: id });
   expect((await other.ask(id, "overlap")).error?.code).toBe(-32000);
+  expect((await other.request("session/prompt", pending)).error?.code).toBe(-32000);
   c.connection.send(
     JSON.stringify({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: id } }),
   );
   expect((await waiting).result).toEqual({ stopReason: "cancelled" });
   expect(c.updates).toHaveLength(0);
   expect(app.services.store.sessionMessages(id).messages.at(-1)?.payload.failed).toBe(true);
+  mock.mockRejectedValue(new Error("unexpected retry"));
+  expect((await other.request("session/prompt", pending)).error?.code).toBe(-32000);
+  expect(mock).toHaveBeenCalledOnce();
+  expect(app.services.store.sessionMessages(id).messages).toHaveLength(2);
+});
+
+it("[acp.idempotency] scopes prompt receipts to the device and session across reconnect and promotion", async () => {
+  const { app, issue, connect } = await setup();
+  const { token } = await issue("demo");
+  const first = await connect(token);
+  await first.init();
+  const sessionId = await first.create();
+  const secondId = await first.create();
+  const other = await connect((await issue("demo")).token);
+  await other.init();
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () =>
+      Response.json({ choices: [{ message: { content: "synthetic response" } }] }),
+    );
+  const ask = (clientMessageId: string, text: string, id = sessionId) => ({
+    sessionId: id,
+    prompt: [{ type: "text", text }],
+    _meta: { clientMessageId },
+  });
+  const request = ask("client:1", "same words");
+  const done = { stopReason: "end_turn" };
+  expect((await first.request("session/prompt", request)).result).toEqual(done);
+  first.connection.close();
+  const again = await connect(token);
+  await again.init();
+  await again.request("session/load", { ...workspace, sessionId });
+  const replay = () => again.request("session/prompt", request);
+  expect((await replay()).result).toEqual(done);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(JSON.stringify(again.updates.at(-1))).toContain("synthetic response");
+  expect((await other.request("session/prompt", request)).error?.code).toBe(-32002);
+  expect((await again.request("session/prompt", ask("client:1", "changed"))).error?.code).toBe(
+    -32602,
+  );
+  for (const bad of ["", "one two", "x".repeat(129), "bad\n", null, 42]) {
+    expect(
+      (await again.request("session/prompt", { ...request, _meta: { clientMessageId: bad } })).error
+        ?.code,
+    ).toBe(-32602);
+  }
+  expect((await again.request("session/prompt", ask("client:2", "same words"))).result).toEqual(
+    done,
+  );
+  await again.request("session/load", { ...workspace, sessionId: secondId });
+  expect(
+    (await again.request("session/prompt", ask("client:1", "same words", secondId))).result,
+  ).toEqual(done);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  const { store, engine, multiAgent } = app.services;
+  const plan = vi.spyOn(engine, "planForReview");
+  const promote = () =>
+    again.request("session/prompt", ask("client:3", "#project update greeting"));
+  expect((await promote()).result).toEqual(done);
+  expect((await promote()).result).toEqual(done);
+  expect((await replay()).result).toEqual(done);
+  expect(plan).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledTimes(3);
+  const execute = vi.spyOn(multiAgent, "executeReadyTasks");
+  const run = () => again.request("session/prompt", ask("client:4", "#run"));
+  expect((await run()).error?.code).toBe(-32602);
+  await engine.resolveApproval(sessionId, true, store.currentPlanSeq(sessionId));
+  expect((await run()).result).toEqual(done);
+  expect((await run()).result).toEqual(done);
+  expect(execute).toHaveBeenCalledOnce();
+  expect(store.sessionMessages(sessionId).messages).toHaveLength(8);
+});
+
+it("[acp.context] folds only identical, explicitly sourced background and never interprets it as a command", async () => {
+  const { app, issue, connect } = await setup();
+  const c = await connect((await issue("demo")).token);
+  await c.init();
+  const sessionId = await c.create();
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () =>
+      Response.json({ choices: [{ message: { content: "synthetic" } }] }),
+    );
+  const user = (text: string) => ({ type: "text", text });
+  const context = (text: string, sourceId = "source") => ({
+    ...user(text),
+    _meta: { scrapyardContext: { kind: "skill", sourceId } },
+  });
+  const send = (...prompt: Record<string, unknown>[]) =>
+    c.request("session/prompt", { sessionId, prompt });
+  const bg = context("same");
+  expect((await send(bg, bg, context("same", "other"), user("same"), user("same"))).result).toEqual(
+    { stopReason: "end_turn" },
+  );
+  expect(app.services.store.sessionMessages(sessionId).messages[0]?.payload.content).toBe(
+    "same\nsame\nsame\nsame",
+  );
+  for (const blocks of [
+    [bg],
+    [bg, user("   ")],
+    [bg, context("changed"), user("hello")],
+    [context("bad", ""), user("hello")],
+    [context("#project hidden"), user("hello")],
+    [bg, user("#run")],
+    [user("#status"), bg],
+    [bg, user("/approve 1")],
+  ])
+    expect((await send(...blocks)).error?.code).toBe(-32602);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(app.services.store.getConversation(sessionId).executionMode).toBe("CHAT_ONLY");
+  expect(app.services.store.sessionMessages(sessionId).messages).toHaveLength(2);
+  // An untagged transport has no replay identity. Matching prose is not a retry.
+  await send(user("identical"));
+  await send(user("identical"));
+  expect(fetch).toHaveBeenCalledTimes(3);
 });

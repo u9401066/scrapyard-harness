@@ -257,3 +257,27 @@ it("[attachments.images] opts in to native image parts, verifies encoded contain
   expect((await post(id, { content: "Next" })).statusCode).toBe(200);
   expect(JSON.stringify(calls[1])).not.toContain("image_url");
 });
+
+it("[attachments.projection] removes only exact repeats in one upload while retaining original receipts and retry identity", async () => {
+  await app.close();
+  fixture.settings.modelImages = true;
+  app = make();
+  const { engine, store } = app.services;
+  const { id } = await engine.createSession();
+  const another = { ...note, name: "another.ts" };
+  const changed = { ...note, data: "second version" };
+  const item = upload(note, note, another, changed);
+  expect((await post(id, item)).statusCode).toBe(200);
+  const prompt = String(calls[0]?.messages.at(-1)?.content);
+  expect(prompt.split("example")).toHaveLength(3);
+  expect(prompt).toContain(another.name);
+  expect(prompt).toContain(changed.data);
+  expect(store.sessionMessages(id).messages[0]?.payload.attachments).toHaveLength(4);
+  expect((await post(id, { ...item, attachments: [note, another, changed] })).statusCode).toBe(409);
+  expect((await post(id, item)).statusCode).toBe(200);
+  expect(calls).toHaveLength(1);
+  expect((await post(id, upload(image, image))).statusCode).toBe(200);
+  expect(calls[1]?.messages.at(-1)?.content).toHaveLength(2);
+  expect((await post(id, upload(note))).statusCode).toBe(200);
+  expect(calls[2]?.messages.at(-1)?.content).toContain("example");
+});

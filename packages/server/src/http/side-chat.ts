@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   type SideChat,
   type SideChatRequest,
@@ -24,7 +25,6 @@ function recent(messages: Message[], budget: number) {
 }
 
 export class SideChats {
-  private readonly pending = new Set<string>();
   constructor(private readonly store: EventStore) {}
 
   list(sessionId?: string): SideChatSummary[] {
@@ -58,10 +58,9 @@ export class SideChats {
 
   async ask(
     request: SideChatRequest,
-    model: Pick<OpenAiCompatibilityGateway, "explain">,
+    model: Pick<OpenAiCompatibilityGateway, "explain" | "modelTimeoutMs">,
   ): Promise<SideChat> {
     const { sessionId, sideId, sourceSeq, excerpt, messageId, content, previousTurns } = request;
-    const key = sessionId + "/" + sideId;
     const thread = this.get(sessionId, sideId) ?? {
       sessionId,
       sideId,
@@ -79,7 +78,6 @@ export class SideChats {
     }
     if (thread.turns.length !== previousTurns)
       throw new WorkflowConflictError("Side chat changed. Reopen it to refresh.");
-    if (this.pending.has(key)) throw new WorkflowConflictError("Side chat is already answering");
 
     // Only visible transcript events through the selected turn. This also supports
     // asking about a user turn while its answer is still being produced.
@@ -93,15 +91,47 @@ export class SideChats {
     )
       throw new WorkflowConflictError("Invalid side chat source");
     const parent: Message[] = [];
-    for (const { payload } of messages) {
-      if (!payload.failed && (payload.role === "user" || payload.role === "assistant"))
-        parent.push({ role: payload.role, content: String(payload.content) });
+    for (const { seq, payload } of messages) {
+      if (payload.failed || (payload.role !== "user" && payload.role !== "assistant")) continue;
+      // The full selection travels with the question even if the source falls
+      // outside the window. Replace only its first occurrence in that event.
+      const text = String(payload.content);
+      parent.push({
+        role: payload.role,
+        content:
+          seq === sourceSeq && excerpt ? text.replace(excerpt, "[selected passage below]") : text,
+      });
     }
     const history = thread.turns.flatMap<Message>((t) => [
       { role: "user", content: t.question },
       { role: "assistant", content: t.answer },
     ]);
-    this.pending.add(key);
+    // Reserve only after validating the visible source. Keep the write
+    // lock for one statement and leave no prompt data in crash recovery.
+    const db = this.store.database;
+    const owner = randomUUID();
+    const now = Date.now();
+    db.prepare("DELETE FROM side_chat_leases WHERE expires_at <= ?").run(now);
+    const reserved = db
+      .prepare(
+        `INSERT INTO side_chat_leases(session_id, side_id, owner, expires_at)
+       SELECT ?, ?, ?, ? WHERE NOT EXISTS (
+         SELECT 1 FROM side_chat_turns WHERE session_id = ? AND side_id = ? AND turn > ?
+       ) ON CONFLICT(session_id, side_id) DO NOTHING`,
+      )
+      .run(
+        sessionId,
+        sideId,
+        owner,
+        now + model.modelTimeoutMs + 15_000,
+        sessionId,
+        sideId,
+        previousTurns,
+      );
+    if (!reserved.changes)
+      throw new WorkflowConflictError(
+        "Side chat is already answering or changed. Reopen it to refresh.",
+      );
     try {
       const answer = await model
         .explain(sessionId, [
@@ -120,17 +150,35 @@ export class SideChats {
           });
         });
       if (!answer.trim()) throw new ModelError("Chat model returned no answer");
-      // A failed model call never leaves an orphan question. The composite key
-      // serializes concurrent writers even across separate server processes.
-      this.store.database
+      // A late response cannot overwrite or release a successor's reservation.
+      const saved = db
         .prepare(
           `INSERT INTO side_chat_turns (session_id, side_id, turn, message_id, source_seq, excerpt, question, answer)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (
+           SELECT 1 FROM side_chat_leases WHERE session_id = ? AND side_id = ? AND owner = ? AND expires_at > ?
+         )`,
         )
-        .run(sessionId, sideId, previousTurns + 1, messageId, sourceSeq, excerpt, content, answer);
+        .run(
+          sessionId,
+          sideId,
+          previousTurns + 1,
+          messageId,
+          sourceSeq,
+          excerpt,
+          content,
+          answer,
+          sessionId,
+          sideId,
+          owner,
+          Date.now(),
+        );
+      if (!saved.changes)
+        throw new WorkflowConflictError("Side chat reservation expired. Reopen it to refresh.");
       return { ...thread, turns: [...thread.turns, { messageId, question: content, answer }] };
     } finally {
-      this.pending.delete(key);
+      db.prepare(
+        "DELETE FROM side_chat_leases WHERE session_id = ? AND side_id = ? AND owner = ?",
+      ).run(sessionId, sideId, owner);
     }
   }
 }

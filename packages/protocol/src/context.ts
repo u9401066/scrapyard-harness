@@ -91,6 +91,9 @@ export const contextMeterSchema = z.strictObject({
   estimated: count,
   tokenized: count.positive().optional(),
   strategy: strategySchema.optional(),
+  refinement: z
+    .strictObject({ skillReferences: count, readReferences: count, namesOnly: count })
+    .optional(),
   cached: count.optional(),
   firstDeltaMs: count.optional(),
   actual: count.positive().optional(),

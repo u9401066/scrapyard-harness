@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { estimateTokens } from "../src/context/budget.js";
 import { createApp } from "../src/http/app.js";
 import type { ChatModelMessage } from "../src/http/attachments.js";
+import { EventStore } from "../src/store/event-store.js";
 import { FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
 const budget = {
@@ -394,4 +395,72 @@ it("[model.accounting] meters chat once per provider reply, deduplicates deliver
   expect(
     store.listEvents(id).find((e) => e.eventType === "BUDGET_EXCEEDED")?.payload.usedTokens,
   ).toBe(102);
+});
+
+it("[context.chatidentity] reserves one turn per session and ID, preserving independent identical requests", async () => {
+  const request = randomUUID();
+  let release!: (response: Response) => void;
+  model.mockReturnValueOnce(
+    new Promise<Response>((resolve) => {
+      release = resolve;
+    }),
+  );
+  const pending = Promise.resolve(post("same question", request));
+  try {
+    await vi.waitFor(() => expect(model).toHaveBeenCalledTimes(1));
+    expect((await post("same question", request)).statusCode).toBe(409);
+    expect((await post("different question", request)).statusCode).toBe(409);
+    const other = new EventStore(fixture.settings.databasePath);
+    try {
+      const claim = other.beginChatTurn(id, other.getOrchestratorRunId(id), "VSCODE", {
+        messageId: request,
+        content: "same question",
+      });
+      expect(claim.previous).toHaveLength(1);
+      expect(claim.user).toBeUndefined();
+    } finally {
+      other.close();
+    }
+    expect(app.services.store.findChatTurn(id, request)).toHaveLength(1);
+  } finally {
+    release(Response.json({ choices: [{ message: { content: "Answer" } }] }));
+  }
+  expect((await pending).statusCode).toBe(200);
+  expect((await post("same question", request)).json()).toEqual({ content: "Answer" });
+  expect((await post("different question", request)).statusCode).toBe(409);
+  expect(app.services.store.findChatTurn(id, request)).toHaveLength(2);
+  expect((await post("same question")).statusCode).toBe(200);
+  expect(
+    sent(1)
+      .slice(-3)
+      .map((m) => m.content),
+  ).toEqual(["same question", "Answer", "same question"]);
+  id = (await app.services.engine.createSession()).id;
+  expect((await post("same question", request)).statusCode).toBe(200);
+  expect(model).toHaveBeenCalledTimes(3);
+  expect(sent(2)).toHaveLength(2);
+});
+
+it("[context.chatrecall] merges only covered quotes from the same recalled event and keeps unseen lines", async () => {
+  const { store } = app.services;
+  const early = turn(
+    "Please remember MARIGOLD. Please keep ORANGE " + "x".repeat(104) + " tail-visible.",
+    "Decision: use CRIMSON.\n" + "x".repeat(250) + "\nBudget: unseen",
+  );
+  for (let i = 0; i < 30; i++) turn("filler " + i, "z".repeat(180));
+  store.changeContext(id, {
+    action: "set",
+    version: 0,
+    profile: "balanced",
+    inherit: true,
+    recall: true,
+    pins: [early.assistant],
+  });
+  expect((await post("next question")).statusCode).toBe(200);
+  const projection = JSON.stringify(sent(0));
+  for (const token of ["MARIGOLD", "ORANGE", "tail-visible", "CRIMSON", "unseen"])
+    expect(projection.split(token)).toHaveLength(2);
+  expect(store.sessionMessages(id, early.assistant + 1).messages.at(-1)?.payload.content).toContain(
+    "CRIMSON",
+  );
 });

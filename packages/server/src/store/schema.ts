@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -137,6 +137,15 @@ CREATE TABLE IF NOT EXISTS events (
   FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
 );
 
+CREATE TABLE IF NOT EXISTS side_chat_leases (
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE RESTRICT,
+  side_id TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (session_id, side_id)
+);
+CREATE INDEX IF NOT EXISTS idx_side_chat_expiry ON side_chat_leases (expires_at);
+
 CREATE TABLE IF NOT EXISTS side_chat_turns (
   session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE RESTRICT,
   side_id TEXT NOT NULL,
@@ -248,6 +257,12 @@ CREATE TABLE IF NOT EXISTS steering_messages (
   consumed_at INTEGER,
   created_at INTEGER NOT NULL,
   FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS steering_skills (
+  steering_id TEXT PRIMARY KEY REFERENCES steering_messages(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  source TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS evolution_proposals (

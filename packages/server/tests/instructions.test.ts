@@ -25,6 +25,65 @@ describe("InstructionLoader", () => {
     expect(loaded.content).not.toContain("Outside the worktree");
   });
 
+  it("[instructions.alias] repeats the scope in order without repeating an aliased body", async () => {
+    const fixture = await fixtureWorkspace();
+    cleanup.push(fixture.cleanup);
+    const root = fixture.repoPath;
+    const source = path.join(root, "AGENTS.md");
+    const nested = path.join(root, "pkg", "src");
+    await fs.mkdir(path.join(nested, "sub"), { recursive: true });
+    const original = "Preserve intentional repetition.\n".repeat(10);
+    await fs.writeFile(source, original);
+    await fs.writeFile(path.join(root, "pkg", "AGENTS.md"), "Local override");
+    await fs.symlink(source, path.join(nested, "AGENTS.md"));
+    await fs.link(source, path.join(nested, "sub", "AGENTS.md"));
+    const loader = new InstructionLoader();
+    const loaded = loader.load(root, "pkg/src/sub");
+    expect(loaded.content.split(original)).toHaveLength(2);
+    expect(loaded.content).toMatch(
+      /Local override[\s\S]*pkg\/src\/AGENTS\.md[\s\S]*pkg\/src\/sub\/AGENTS\.md/,
+    );
+    expect(loaded.content.match(/Reapply instructions from section 1/g)).toHaveLength(2);
+    expect(loaded.content).not.toContain(root);
+    expect(loader.load(root, "pkg/src/sub")).toEqual(loaded);
+    await fs.writeFile(source, "Updated rule");
+    expect(loader.load(root, "pkg/src/sub").content.split("Updated rule")).toHaveLength(2);
+  });
+
+  it("[instructions.distinct] preserves independent scopes and literal text without expanding other files", async () => {
+    const fixture = await fixtureWorkspace();
+    cleanup.push(fixture.cleanup);
+    const root = fixture.repoPath;
+    const nested = path.join(root, "pkg");
+    const rule = "Repeat here.\nRepeat here.\n@CLAUDE.md";
+    await fs.mkdir(nested);
+    await fs.writeFile(path.join(root, "AGENTS.md"), rule);
+    await fs.writeFile(path.join(nested, "AGENTS.md"), rule);
+    await fs.writeFile(path.join(root, "CLAUDE.md"), "Not a project instruction source.");
+    const loaded = new InstructionLoader().load(root, "pkg");
+    expect(loaded.files).toEqual(["AGENTS.md", "pkg/AGENTS.md"]);
+    expect(loaded.content.split(rule)).toHaveLength(3);
+    expect(loaded.content).not.toContain("Not a project instruction source.");
+  });
+
+  it("[instructions.protected] excludes protected targets before indexing and rejects traversal", async () => {
+    const fixture = await fixtureWorkspace();
+    cleanup.push(fixture.cleanup);
+    const root = fixture.repoPath;
+    const hidden = path.join(root, ".aws");
+    const nested = path.join(root, "pkg");
+    await fs.mkdir(hidden);
+    await fs.mkdir(nested);
+    const source = path.join(hidden, "AGENTS.md");
+    await fs.writeFile(source, "Synthetic protected path");
+    await fs.symlink(source, path.join(root, "AGENTS.md"));
+    await fs.writeFile(path.join(nested, "AGENTS.md"), "Local only");
+    const loader = new InstructionLoader();
+    expect(loader.load(root, ".aws").files).toEqual([]);
+    expect(loader.load(root, "../pkg").files).toEqual([]);
+    expect(loader.load(root, "pkg").files).toEqual(["pkg/AGENTS.md"]);
+  });
+
   it("[instructions.scoped] loads AGENTS.md from repo root through the scoped operation path", async () => {
     const fixture = await fixtureWorkspace();
     cleanup.push(fixture.cleanup);

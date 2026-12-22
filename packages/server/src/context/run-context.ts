@@ -6,12 +6,16 @@ import { ModelError } from "../errors.js";
 import { buildStableMessages } from "../model/openai-agent.js";
 import type { AgentToolDescriptor } from "../model/types.js";
 import type { AgentMessageCodec } from "../plugins/agent-messages.js";
+import type { SkillCatalogEntry } from "../skills/runtime.js";
 import type { EventStore } from "../store/event-store.js";
 import { type ContextBudget, estimateTokens, policyBudget } from "./budget.js";
 import { retainEvidence } from "./evidence.js";
+import { refineEvidenceCards } from "./input-refinement.js";
 import { cleanObservation, ObservationMemory, reasoningNotes } from "./memory.js";
 import type { WorkingStateProjection } from "./projection.js";
+import { ContextRefinement } from "./refinement-pipeline.js";
 import type { RunReview } from "./review.js";
+import { withoutSkillHints } from "./skill-context.js";
 import { planInputWindow } from "./usage-planner.js";
 
 export class ContextCapacityError extends ModelError {}
@@ -30,6 +34,8 @@ function batches(observations: ToolObservation[], start: number) {
 }
 
 type Options = {
+  skillCatalog?: () => SkillCatalogEntry[];
+  skillSteering?: ReadonlyMap<number, string>;
   budget: ContextBudget;
   management?: ContextManagement;
   freezePrefix?: boolean;
@@ -49,6 +55,7 @@ type Options = {
 // trial phase checks and policy continue to see all original observations.
 export class RunContext {
   private readonly memory: ObservationMemory;
+  private catalog?: SkillCatalogEntry[];
   private readonly views = new WeakMap<
     ToolObservation,
     { normal: ToolObservation; brief?: ToolObservation }
@@ -96,15 +103,21 @@ export class RunContext {
   private view(obs: ToolObservation, aged: boolean) {
     let stored = this.views.get(obs);
     if (!stored) {
-      const clean = cleanObservation(obs);
+      const scoped = withoutSkillHints(obs);
+      const clean = cleanObservation(scoped);
       const normal =
-        clean !== obs || this.codec.truncated(clean)
+        clean !== scoped || this.codec.truncated(clean)
           ? this.memory.excerpt(obs, clean, false)
           : clean;
       stored = { normal };
       this.views.set(obs, stored);
     }
-    if (!aged || this.codec.observation(stored.normal).length < 800) return stored.normal;
+    if (
+      !aged ||
+      obs.name === "skills.activate" ||
+      this.codec.observation(stored.normal).length < 800
+    )
+      return stored.normal;
     if (!stored.brief) {
       const candidate = this.memory.excerpt(obs, stored.normal, true);
       stored.brief =
@@ -185,9 +198,21 @@ export class RunContext {
       }
       return i < pruneAt ? this.view(raw[i]!, true) : obs;
     });
+    const countedTools = turn.artifacts.forceAnswerNow === true ? [] : tools;
+    const canActivate = countedTools.some((tool) => tool.name === "skills.activate");
+    if (canActivate) this.catalog ??= this.options.skillCatalog?.() ?? [];
+    const pipeline = new ContextRefinement({
+      policy: management?.refinement ?? {},
+      codec: this.codec,
+      catalog: canActivate ? (this.catalog ?? []) : [],
+      budget,
+      turn,
+      observations,
+      skillSteering: this.options.skillSteering ?? new Map(),
+    });
     const view = (checkpoint: Record<string, unknown>): KernelTurn => {
-      const candidate = { ...turn, observations, artifacts: { ...turn.artifacts, ...checkpoint } };
       const cut = checkpoint.midLoopProjectionCutoff;
+      const candidate = pipeline.project(checkpoint);
       const memory = checkpoint.midLoopMemory;
       if (review && typeof cut === "number" && memory && typeof memory === "object") {
         const quotes = review.quotes(cut);
@@ -198,7 +223,6 @@ export class RunContext {
       }
       return candidate;
     };
-    const countedTools = turn.artifacts.forceAnswerNow === true ? [] : tools;
     const fixed = estimateTokens(countedTools) + 64;
     const cost = async (candidate: KernelTurn) => {
       const messages = buildStableMessages(this.definition, candidate, this.codec, true);
@@ -208,6 +232,7 @@ export class RunContext {
         : { source: "estimate" as const };
       const meter: ContextMeter = {
         ...metering,
+        refinement: pipeline.counts(candidate),
         strategy,
         estimated,
         window: budget.contextWindow,
@@ -242,9 +267,14 @@ export class RunContext {
         0,
       );
     const inputWindow = planInputWindow(budget, softLimit);
-    const chars = normal
-      .slice(this.cutoff)
-      .reduce((sum, obs) => sum + this.codec.observation(obs).length, 0);
+    // Ordinary reads trigger on their pre-aging size, even after excerpts.
+    // Repeated skill bodies, however, are absent from the request itself.
+    const chars = normal.reduce((sum, obs, index) => {
+      if (index < this.cutoff) return sum;
+      const refined = visible.observations[index];
+      const shown = refined && refined !== observations[index] ? refined : obs;
+      return sum + this.codec.observation(shown).length;
+    }, 0);
     const request = this.store.pendingCompact(sessionId);
     let manual = request !== undefined && groups.length > 0;
     const auto =
@@ -280,7 +310,7 @@ export class RunContext {
       : Math.min(budget.keepRecentTokens, Math.floor(Math.max(0, hard - fixed) * 0.6));
     for (let i = groups.length - 1; i >= 1; i--) {
       const group = groups[i]!;
-      const cost = observations
+      const cost = visible.observations
         .slice(group.start, group.end)
         .reduce(
           (n, o) =>
@@ -297,19 +327,20 @@ export class RunContext {
       if (groups.length <= retain) return reject("policy");
       target = Math.min(target, groups.at(-retain)!.start);
     }
-    // Never fold a just-retrieved page back into a pointer before the
-    // model has seen the answer to its lookup.
+    // A lookup or activation needs at least one delivery. Keep the entire
+    // native call batch, including during a lean or overflow retry.
     const latest = groups.at(-1);
-    const lookup =
+    const protectLatest =
       latest &&
       raw
         .slice(latest.start)
         .some(
           (o) =>
-            o.name === "filesystem.read_file" &&
-            String(o.arguments?.path).startsWith("evidence://"),
+            (o.ok && o.name === "skills.activate") ||
+            (o.name === "filesystem.read_file" &&
+              String(o.arguments?.path).startsWith("evidence://")),
         );
-    if (lookup && latest) {
+    if (protectLatest && latest) {
       if (latest.start === this.cutoff) return reject("no-gain");
       target = Math.min(target, latest.start);
     }
@@ -349,6 +380,18 @@ export class RunContext {
       const memory = {
         ...(canRead ? { lookup: hints } : {}),
         ...index,
+        sources: refineEvidenceCards(
+          index.sources,
+          (position) => {
+            const item = raw[position - 1];
+            if (!item) return;
+            const { ref } = this.memory.note(item);
+            return "uri" in ref
+              ? JSON.stringify([item.name, item.arguments, ref.digest])
+              : undefined;
+          },
+          management?.refinement,
+        ),
         ...(notes.length ? { checkpoints: notes } : {}),
       };
       const checkpoint = {
@@ -362,7 +405,10 @@ export class RunContext {
     let chosen = await proposal(target, emergency);
     const ceiling = emergency ? Math.min(hard, base - 1) : Math.min(hard, before - 1);
     if (chosen.after > ceiling || (!emergency && chosen.after >= base && target < raw.length)) {
-      const lean = await proposal(lookup || (applyRules && retain > 0) ? target : raw.length, true);
+      const lean = await proposal(
+        protectLatest || (applyRules && retain > 0) ? target : raw.length,
+        true,
+      );
       if (lean.after < chosen.after) chosen = lean;
     }
     if (stale() || (manual && this.store.pendingCompact(sessionId) !== request)) return renew();

@@ -53,6 +53,7 @@ export function createToonCodec(
     handoff(agent, turn) {
       const { midLoopProjection, midLoopProjectionCutoff, midLoopMemory, ...artifacts } =
         turn.artifacts;
+      if (artifacts.taskTitle === turn.objective) delete artifacts.taskTitle;
       const task = encodeContext({
         agent: agent.name,
         role: agent.role,

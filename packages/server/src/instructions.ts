@@ -1,5 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import { isSensitiveFile, relativePath } from "./code-search/workspace.js";
+import { VisibleInputIndex } from "./context/input-refinement.js";
 
 export type LoadedInstructions = {
   files: string[];
@@ -21,18 +23,28 @@ export class InstructionLoader {
     }
     const files: string[] = [];
     const sections: string[] = [];
+    const visible = new VisibleInputIndex();
     for (const directory of locations) {
       const candidate = path.join(directory, "AGENTS.md");
-      if (!existsSync(candidate)) {
+      const scope = relativePath(root, candidate);
+      if (isSensitiveFile(scope.toLowerCase()) || !existsSync(candidate)) {
         continue;
       }
       const resolved = realpathSync(candidate);
-      if (!isContained(root, resolved) || !statSync(resolved).isFile()) {
-        continue;
-      }
-      files.push(path.relative(root, resolved));
+      const source = relativePath(root, resolved);
+      if (!isContained(root, resolved) || isSensitiveFile(source.toLowerCase())) continue;
+      const info = statSync(resolved, { bigint: true });
+      if (!info.isFile()) continue;
+      const body = readFileSync(resolved, "utf8");
+      // A link can reassert an earlier rule after a local override. Keep
+      // that position and scope. Separate files may intentionally agree.
+      const identity = info.ino === 0n ? source : `inode:${info.dev}:${info.ino}`;
+      const prior = visible.first(identity, body, `${sections.length + 1} (${source})`);
+      files.push(source);
       sections.push(
-        `# ${path.relative(root, resolved) || "AGENTS.md"}\n\n${readFileSync(resolved, "utf8")}`,
+        prior === undefined
+          ? `# ${source}\n\n${body}`
+          : `# ${scope}\n\nReapply instructions from section ${prior} here.`,
       );
     }
     return {
@@ -47,7 +59,7 @@ function safeSegments(operationPath: string): string[] {
     return [];
   }
   const normalized = path.posix.normalize(operationPath);
-  if (normalized === ".") {
+  if (normalized === "." || normalized === ".." || normalized.startsWith("../")) {
     return [];
   }
   return normalized.split("/").filter((segment) => segment && segment !== "..");

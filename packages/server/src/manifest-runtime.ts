@@ -49,6 +49,7 @@ export async function loadRuntimeManifestOverrides(
     overrides.contextManagement = {
       ...(policy.batch_size ? { batch_size: policy.batch_size } : {}),
       ...(policy.mode ? { mode: policy.mode } : {}),
+      ...(policy.refinement ? { refinement: policy.refinement } : {}),
       ...(policy.brief_min_chars ? { brief_min_chars: policy.brief_min_chars } : {}),
     };
   }

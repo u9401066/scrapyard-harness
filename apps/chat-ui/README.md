@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.65.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.1) · Web v0.62.1 · [VSIX v0.40.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.1/scrapyard-vscode-client-0.40.1.vsix)
+[Harness Server / Client v0.66.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.0) · Web v0.63.0 · [VSIX v0.41.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.0/scrapyard-vscode-client-0.41.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.63.0**　重試沿用同一則訊息的 ID。重新輸入同一句話會建立新回合。相同附件只在送給模型時合併，歷史仍保留原清單。詳見[上下文與重送](../../docs/input-refinement.md)。
 
 **Web v0.62.1**　在專案對話中可以要求「只搜尋 `src/**/index.ts`」。Server 會包含 `src/index.ts` 和深層檔案，排除同名前綴的目錄。搜尋範圍與限制見[操作範例](../../docs/search-scope.md)。
 

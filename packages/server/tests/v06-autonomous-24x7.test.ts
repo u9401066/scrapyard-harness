@@ -304,7 +304,7 @@ hooks:
                 id: randomUUID(),
                 name: "filesystem.read_file",
                 group: "filesystem",
-                arguments: { path: "big.txt" },
+                arguments: { path: `big-${coderStep}.txt` },
               },
             },
             promptTokens: 20,
@@ -329,11 +329,14 @@ hooks:
     cleanups.push(async () => services.store.close());
 
     const session = await services.engine.createSession("demo");
-    await fs.writeFile(
-      path.join(session.worktreePath, "big.txt"),
-      `${"A".repeat(2_500)}\n`,
-      "utf8",
-    );
+    // Distinct inputs must still trigger compaction after exact repeats
+    // are refined. The paired case is covered by [input.beforecompact].
+    for (const part of [1, 2, 3])
+      await fs.writeFile(
+        path.join(session.worktreePath, `big-${part}.txt`),
+        `${String(part).repeat(2_500)}\n`,
+        "utf8",
+      );
     await services.engine.generatePlan(session.id, "Read big file then patch");
     await services.engine.resolveApproval(
       session.id,
