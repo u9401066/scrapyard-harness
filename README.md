@@ -308,7 +308,7 @@ Web 可從輸入區開啟「側邊提問」，與 VS Code 共用同一主對話�
 
 1. **挑零件**。對照[來源清單](references/upstreams.yaml)確認哪些檔案可移植，哪些只參考操作。先讓使用者能走完一次流程。
 2. **補缺口**。遇到功能倒退，先加能重現問題的測試，再補 patch。提交前在本機跑 `npm run precommit`，自動選出核心 smoke 和受影響的測試。
-3. **告一段落就發版**。可用功能升 minor，完成一批修正升 patch。用本機工具更新 main、附註 tag 和 GitHub Release。重要變更才手動啟動完整 CI。詳見[開發與發版條款](CONTRIBUTING.md)。
+3. **告一段落就發版**。可用功能升 minor，完成一批修正升 patch。用本機工具更新 main、附註 tag 和 GitHub Release。開發與發版預設只跑本機檢查，完整 CI 僅依使用者對本次變更的明確要求手動啟動。詳見[開發與發版條款](CONTRIBUTING.md)。
 
 ## Monorepo
 
@@ -548,7 +548,8 @@ your changes and run `git hook run pre-commit` or commit normally. The hook
 runs `npm run precommit` for core smoke tests and affected checks. Install
 Chromium once with `npx playwright install chromium` for browser checks.
 Publish [milestone and patch releases](CONTRIBUTING.md) locally when the
-work is ready. Full CI is available by manual dispatch for important changes.
+work is ready. Use local checks for all changes and releases. Run full CI only
+when the user explicitly requests it for the current change.
 
 Register repositories below a server-owned root:
 

@@ -92,10 +92,12 @@ or release runs every protected case. Recording a source grants no new rights.
   affected checks. A staged Svelte component or release also runs the Web
   Svelte type check after compilation. Include staged YAML ledgers and workflows in the Biome
   check. Fix failures and rerun the hook. Report the actual scope.
-- Reserve full CI for important changes such as migrations, trust boundaries,
-  breaking contracts or broad upgrades. Dispatch it manually. No automatic
-  Actions on push, PR, tag, release or schedule. Skip routine full suites,
-  benchmarks, repository-wide checks and pre-push test loops.
+- Use local precommit and the selected smoke and regression checks for
+  development and releases. Run or rerun full CI only when the user explicitly
+  requests it for the current change. This also applies to migrations, trust
+  boundaries, breaking contracts and broad upgrades. Never trigger Actions
+  automatically on push, PR, tag, release or schedule. Skip routine full
+  suites, benchmarks, repository-wide checks and pre-push test loops.
 - At a usable feature milestone or completed fix batch, update main, publish
   an annotated version tag and create a GitHub Release from the local checkout
   per CONTRIBUTING.md. Bump minor for features and patch for fixes. Group related
