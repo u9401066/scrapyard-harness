@@ -69,6 +69,7 @@ export const clientFlows = [
 	"environment.save",
 	"environment.plan",
 	"board.retry",
+	"goals.web",
 	"context.web",
 	"context.planner",
 	"harness2.web",

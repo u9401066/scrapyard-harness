@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.66.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.0) · Web v0.63.0 · [VSIX v0.41.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.0/scrapyard-vscode-client-0.41.0.vsix)
+[Harness Server / Client v0.66.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.1) · Web v0.63.1 · [VSIX v0.41.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.1/scrapyard-vscode-client-0.41.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.66.1**　[目標與組裝](../docs/long-running.md)驗證兩次重啟後角色和核准條件。原期限和待派佇列可恢復，未知副作用不重送。優先級仍屬中繼資料，目標需獨立驗收。
 
 **v0.66.0**　[輸入精煉與驗證](../docs/input-refinement.md)涵蓋回合重送、技能、工具、交接與證據。保留每份原始輸入和權限。不同版本、不同人類回合及無來源標記的引文不自動合併。
 

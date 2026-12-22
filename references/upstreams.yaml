@@ -744,6 +744,12 @@ references:
       - packages/server/src/agents/tool-router.ts
       - packages/server/src/agents/multi-agent.ts
       - packages/server/src/goals/service.ts
+      - packages/server/src/goals/verification.ts
+      - packages/server/src/agents/definitions.ts
+      - packages/server/src/plugins/capabilities.ts
+      - packages/server/src/http/workspace.ts
+      - packages/server/src/http/workflow.ts
+      - apps/chat-ui/src/lib/components/ScrapyardOperations.svelte
       - packages/server/src/plugins/integration-access.ts
       - packages/server/src/plugins/assembly.ts
       - packages/server/src/http/integrations.ts
@@ -776,6 +782,12 @@ references:
             recipes.conditions,
             integrations.plugins,
             integrations.goals,
+            recipes.project,
+            recipes.boundary,
+            gateway.goal.readonly,
+            gateway.goal.catalog,
+            gateway.goal.approval,
+            goals.web,
           ]
       activation.retry:
         upstream: 依伺服器建議和有限次數等待重試
@@ -1248,6 +1260,12 @@ references:
       - packages/server/src/persistence/gateway-health.ts
       - packages/server/src/persistence/gateway-soak.ts
       - packages/server/src/persistence/continuous-runner.ts
+      - packages/server/src/goals/option-deadlines.ts
+      - packages/server/src/goals/dependencies.ts
+      - packages/server/src/goals/service.ts
+      - packages/server/src/goals/verification.ts
+      - packages/server/src/store/schema.ts
+      - packages/server/src/http/task-center.ts
       - packages/server/src/server.ts
       - packages/server/src/http/app.ts
       - packages/server/src/control/service.ts
@@ -1268,9 +1286,38 @@ references:
         tests: [gateway.service, gateway.health, gateway.drain, gateway.maintenance, gateway.soak]
       gateway.resume:
         upstream: 啟動後辨識中斷工作，保留需要人工決定的狀態
-        retained: 以工作樹、單一父提交、樹雜湊和收據核對已驗證的輸出，保留暫停與審批
+        retained: 以工作樹、單一父提交、樹雜湊和收據核對已驗證的輸出。隔離不確定寫入，恢復核准的佇列和有效的目標期限，保留暫停、授權和修訂
         tests:
-          [gateway.recovery, gateway.uncertain, gateway.mismatch, gateway.snapshots, gateway.pause]
+          [
+            gateway.recovery,
+            gateway.uncertain,
+            gateway.mismatch,
+            gateway.snapshots,
+            gateway.pause,
+            gateway.ownership,
+            gateway.independent,
+            gateway.followup,
+            gateway.cancelled,
+            gateway.goal.deadline,
+            gateway.goal.guard,
+            gateway.goal.abort,
+            gateway.goal.choice,
+            gateway.goal.race,
+            gateway.goal.batch,
+            gateway.goal.heartbeat,
+            gateway.goal.expired,
+            gateway.goal.stale,
+            gateway.goal.atomic,
+            gateway.goal.interrupt,
+            goal.graph,
+            goal.identity,
+            goal.scope,
+            goal.drafts,
+            goal.lineage,
+            goal.mixed,
+            goal.resume,
+            goal.retired,
+          ]
     gaps:
       gateway.platforms:
         difference: 常駐服務管理限定 Linux systemd 使用者單元

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.66.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.0) · Web v0.63.0 · [VSIX v0.41.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.0/scrapyard-vscode-client-0.41.0.vsix)
+[Harness Server / Client v0.66.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.1) · Web v0.63.1 · [VSIX v0.41.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.1/scrapyard-vscode-client-0.41.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.66.1**　[長任務](../../docs/long-running.md)可從可核對的工作邊界繼續。SQLite v17 記錄目標選項期限，子目標驗證拒收過時結果。未決寫入保持受阻。待追蹤長期採樣、目標排序與自動驗收。
 
 **v0.66.0**　[上下文管理](../../docs/input-refinement.md)先依授權、來源與可見範圍建立模型投影。技能目錄依實際可呼叫的工具提供。SQLite v16 記錄技能來源與側聊短租約。未標示來源的既有文字仍按一般指示處理。
 

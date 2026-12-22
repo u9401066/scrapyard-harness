@@ -27,21 +27,26 @@ afterEach(async () => {
   await app.close();
   await f.cleanup();
 });
-async function approved() {
+async function approved(independent = false) {
   const { store, engine } = app.services;
   const session = await engine.createSession("demo");
-  await engine.generatePlan(session.id, "Append scrapyard");
+  if (independent) {
+    const plan = createPlan();
+    plan.tasks.push({ id: randomUUID(), title: "Independent task", verification: "check" });
+    await engine.submitPlan(session.id, plan);
+  } else await engine.generatePlan(session.id, "Append scrapyard");
   await engine.resolveApproval(session.id, true, store.currentPlanSeq(session.id));
   return session;
 }
-function runner(terminalLogsDir?: string) {
+function runner(terminalLogsDir?: string, maxConcurrentSessions = 4) {
   const { store, multiAgent } = app.services;
   return new ContinuousRunner(store, multiAgent, {
     intervalMs: 5000,
+    maxConcurrentSessions,
     onError: (err) => {
       throw err;
     },
-    terminalLogsDir,
+    ...(terminalLogsDir !== undefined ? { terminalLogsDir } : {}),
   });
 }
 function expire() {
@@ -130,8 +135,8 @@ it("[gateway.recovery] reopens the database at the Git/SQLite boundary and recon
   expect(await readFile(join(f.repoPath, "hello.txt"), "utf8")).toBe("hello\n");
 });
 
-async function claim() {
-  const session = await approved();
+async function claim(independent = false) {
+  const session = await approved(independent);
   const { store } = app.services;
   const owner = store.createAgentRun({
     sessionId: session.id,
@@ -153,6 +158,107 @@ async function claim() {
   });
   return { session, task, owner, coderId };
 }
+
+it("[gateway.ownership] never commits a previous owner's edits through an independent task before or after lease expiry", async () => {
+  const other = await approved();
+  const { session, task } = await claim(true);
+  const id = session.id;
+  const before = await app.services.backend.headSha(session.worktreePath);
+  const unfinished = join(session.worktreePath, "unfinished.txt");
+  app.services.store.markTaskEffect(task);
+  await writeFile(unfinished, "pending review");
+  app.services.controls.enqueue(id, "queued after the plan", "WEB");
+  await app.close();
+  app = createApp({ ...f.settings, executionProfile: "fast" }, new FakePlanningModel(), model);
+  const { store, backend, multiAgent } = app.services;
+  const dispatch = vi.spyOn(multiAgent, "executeReadyTasks");
+  const scan = runner(undefined, 1);
+  const claimAgain = () => store.claimReadyTask(id, store.getOrchestratorRunId(id), 60000, true);
+  const states = () =>
+    store
+      .listTasks(id)
+      .map((item) => item.status)
+      .sort();
+  await scan.tick();
+  expect(store.listTasks(other.id)[0]?.status).toBe("DONE");
+  expect(states()).toEqual(["IN_PROGRESS", "PENDING"]);
+  expect(claimAgain()).toBeNull();
+  expire();
+  await scan.tick();
+  await scan.tick();
+  expect(dispatch.mock.calls.map(([sid]) => sid)).toEqual([other.id]);
+  expect(states()).toEqual(["BLOCKED", "PENDING"]);
+  expect(claimAgain()).toBeNull();
+  expect(store.listQueuedPrompts(id)).toHaveLength(1);
+  expect(await backend.headSha(session.worktreePath)).toBe(before);
+  expect(await readFile(unfinished, "utf8")).toBe("pending review");
+  // An explicit review and retry releases the recovery hold.
+  store.resetBlockedTasks(id, task.id);
+  expect(store.nextReadyTaskId(id)).toBeDefined();
+});
+
+it("[gateway.independent] still allows independent work after an ordinary task rejection", async () => {
+  const { session, task, owner } = await claim(true);
+  const { store } = app.services;
+  store.updateTask(task.id, session.id, "BLOCKED", owner, { error: "candidate rejected" });
+  expect(
+    store.claimReadyTask(session.id, store.getOrchestratorRunId(session.id), 60000)?.title,
+  ).toBe("Independent task");
+});
+
+async function queuedAfterCompletion() {
+  const { id } = await approved();
+  const { store, controls } = app.services;
+  const owner = store.getOrchestratorRunId(id);
+  const task = store.claimReadyTask(id, owner, 60000);
+  if (!task) throw Error("Missing first task");
+  const queued = controls.enqueue(id, "Follow up", "WEB");
+  store.updateTask(task.id, id, "DONE", owner);
+  return { id, owner, task, queued };
+}
+
+it("[gateway.followup] resumes an approved queued prompt once if shutdown splits completion from dequeue", async () => {
+  const { id, owner, task, queued } = await queuedAfterCompletion();
+  app.services.controls.pause(id);
+  await app.close();
+  app = createApp({ ...f.settings, executionProfile: "fast" }, new FakePlanningModel(), model);
+  const fresh = app.services;
+  const scan = runner();
+  const dispatch = vi.spyOn(fresh.multiAgent, "executeReadyTasks");
+  await scan.tick();
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(fresh.store.listQueuedPrompts(id)).toEqual([queued]);
+  fresh.controls.resume(id);
+  expect(fresh.store.nextReadyTaskId(id)).toBeUndefined();
+  expect(fresh.store.claimReadyTask(id, owner, 60000, false)).toBeNull();
+  await scan.tick();
+  await scan.tick();
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(fresh.store.listQueuedPrompts(id, false)).toMatchObject([
+    { id: queued.id, status: "dispatched" },
+  ]);
+  expect(fresh.store.listTasks(id)).toMatchObject([
+    { id: task.id, status: "DONE", attempt: 1 },
+    { title: "Follow up", status: "DONE", attempt: 1 },
+  ]);
+  expect(fresh.store.listEvents(id).filter((e) => e.eventType === "PROMPT_DEQUEUED")).toHaveLength(
+    1,
+  );
+});
+
+it("[gateway.cancelled] does not revive a stopped session to consume a queued prompt", async () => {
+  const { id, owner } = await queuedAfterCompletion();
+  app.services.store.appendEvent(id, owner, "SESSION_CANCELLED", { reason: "user_requested" });
+  await app.close();
+  app = createApp({ ...f.settings, executionProfile: "fast" }, new FakePlanningModel(), model);
+  const fresh = app.services;
+  const dispatch = vi.spyOn(fresh.multiAgent, "executeReadyTasks");
+  await runner().tick();
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(fresh.store.listQueuedPrompts(id)).toHaveLength(1);
+  expect((await fresh.multiAgent.continueExecution(id)).dequeuedPrompts).toBe(1);
+  expect(fresh.store.listQueuedPrompts(id)).toHaveLength(0);
+});
 
 it("[gateway.uncertain] blocks ambiguous effects, fences stale owners and never resends a mutation", async () => {
   const { session, task, owner } = await claim();

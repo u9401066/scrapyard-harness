@@ -24,6 +24,7 @@ it("[harness2.web] separates trial results, worktree promotion and transfer on a
 			nodes: 0,
 			approvals: [],
 			goals: null,
+			goalVerifiers: [],
 			queue: [],
 			proposals: [],
 			refinement: {
@@ -79,6 +80,70 @@ it("[harness2.web] separates trial results, worktree promotion and transfer on a
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth);
 	} finally {
 		confirm.mockRestore();
+		await page.viewport(...size);
+	}
+});
+
+it("[goals.web] lists the project's actual verifiers and submits the selected specialist", async () => {
+	const size = [innerWidth, innerHeight] as const;
+	try {
+		await page.viewport(360, 810);
+		const sid = crypto.randomUUID();
+		const state: WorkspaceWorkbench = {
+			controls: {
+				sessionId: sid,
+				paused: false,
+				thinkingLevel: "medium",
+				thinkingBudgetBoostChars: 0,
+				answerNowRequested: false,
+				ultracode: false,
+				queuedCount: 0,
+			},
+			nodes: 0,
+			approvals: [],
+			queue: [],
+			proposals: [],
+			goals: [],
+			goalVerifiers: ["verifier", "test-verifier", "security-verifier", "project-check"],
+		};
+		const operate = vi.fn().mockResolvedValue([]);
+		const props = { sid, state, mode: "ACT", status: "RUNNING", blocked: false, operate };
+		const view = await render(ScrapyardOperations, props);
+		await page.getByText(/目標與驗證/).click();
+		const select = page.getByLabelText("驗證者");
+		const add = page.getByRole("button", { name: "新增目標" });
+		expect(
+			[...document.querySelectorAll(".operations select option")].some(
+				(o) => o.textContent === "reviewer",
+			),
+		).toBe(false);
+		await select.selectOptions("project-check");
+		await page.getByLabelText("新目標").fill("確認中斷後仍能續跑");
+		await expect.element(select).toHaveValue("project-check");
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth);
+		await add.click();
+		expect(operate).toHaveBeenLastCalledWith(
+			"goals/revise",
+			expect.objectContaining({
+				operations: [
+					{ op: "add", goal: { title: "確認中斷後仍能續跑", verifierAgent: "project-check" } },
+				],
+				syncTasks: true,
+			}),
+			"POST",
+		);
+		await expect.element(page.getByRole("status")).toHaveTextContent("操作完成");
+		await page.viewport(1080, 760);
+		await view.rerender({ ...props, state: { ...state, goalVerifiers: ["verifier"] } });
+		await page.getByLabelText("新目標").fill("再次確認");
+		await expect.element(add).toBeDisabled();
+		await select.selectOptions("verifier");
+		await expect.element(add).toBeEnabled();
+		await view.rerender({ ...props, status: "WAITING_APPROVAL" });
+		await expect.element(page.getByText(/計畫等待核准/)).toBeVisible();
+		await expect.element(add).toBeDisabled();
+		expect(operate).toHaveBeenCalledTimes(1);
+	} finally {
 		await page.viewport(...size);
 	}
 });

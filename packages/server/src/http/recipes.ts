@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createHash, randomUUID } from "node:crypto";
 import {
+  type AgentDefinition,
   contextPolicySchema,
   type RecipeBook,
   type RecipeRequest,
@@ -15,12 +16,22 @@ import { projectRoot, publicDescription, publicId } from "./integration-guard.js
 const digest = (input: unknown) => createHash("sha256").update(JSON.stringify(input)).digest("hex");
 const stale = () => new WorkflowConflictError("配方或對話設定已變更，請重新整理。");
 
-function project(services: Services, sessionId: string): RecipeBook {
-  const { store, integrations } = services;
-  const session = store.getConversation(sessionId);
+function activeSession(services: Services, sessionId: string) {
+  const session = services.store.getConversation(sessionId);
   if (!projectRoot(session, services.backend.worktreeRoot) || session.status === "COMPLETED")
     throw new WorkflowConflictError("需要進行中的專案對話。");
-  const report = services.inspectPlugins();
+  return session;
+}
+
+function project(
+  services: Services,
+  sessionId: string,
+  definitions: readonly AgentDefinition[],
+): RecipeBook {
+  const { store, integrations } = services;
+  const session = activeSession(services, sessionId);
+  const report = services.inspectPlugins(undefined, definitions);
+  const routes = services.multiAgent.modelRoutes(definitions);
   const disabled = integrations.state(sessionId);
   // Session MCP opt-outs survive every recipe and are reflected in the role preview.
   const controls = integrations
@@ -42,6 +53,13 @@ function project(services: Services, sessionId: string): RecipeBook {
     report.tools,
     report.agents.map((a) => [a.name, a.eligible]),
     minimalTools,
+    // Preserve catalogs without overrides. Do not hash prompts, descriptions or host model IDs.
+    ...(definitions.length
+      ? [
+          report.agents.map((a) => [a.name, a.role, a.provider]),
+          routes.map((r) => [r.agent, r.route, r.fallback]),
+        ]
+      : []),
   ]);
   const policy = store.contextPolicy(sessionId);
   const conditions = store.activationRules(sessionId);
@@ -79,8 +97,7 @@ function project(services: Services, sessionId: string): RecipeBook {
         current: store.workExecution(sessionId),
         editable: session.workflowMode === "PLAN" && session.status === "WAITING_APPROVAL",
         strongAvailable: services.multiAgent.strongCoderAvailable(),
-        roles: services.multiAgent
-          .modelRoutes()
+        roles: routes
           .filter((r) => publicId(r.agent) && publicId(r.route))
           .map(({ agent, route, fallback }) => ({ agent, route, fallback })),
       }
@@ -106,16 +123,21 @@ function project(services: Services, sessionId: string): RecipeBook {
     catalog,
   });
 }
-export function recipes(
+export async function recipes(
   services: Services,
   input: RecipeRequest,
   source: "WEB" | "VSCODE",
-): RecipeBook {
+): Promise<RecipeBook> {
   const { sessionId } = input;
-  if (input.action === "list") return project(services, sessionId);
+  // Load once before entering the SQLite transaction. Recheck mutable session
+  // state and the revision inside commitRecipe using this same role snapshot.
+  const session = activeSession(services, sessionId);
+  const definitions = await services.agentDefinitions.loadProjectDefinitions(session.worktreePath);
+  const read = () => project(services, sessionId, definitions);
+  if (input.action === "list") return read();
   const { store } = services;
   store.commitRecipe(sessionId, source, () => {
-    const book = project(services, sessionId);
+    const book = read();
     if (input.revision !== book.revision) throw stale();
     if (input.action === "save") {
       const title = input.title.normalize("NFC");
@@ -196,5 +218,5 @@ export function recipes(
       { type: "AGENT_RECIPE_APPLIED", payload: { id: item.id, conditions: spec.conditions ?? [] } },
     ];
   });
-  return project(services, sessionId);
+  return read();
 }

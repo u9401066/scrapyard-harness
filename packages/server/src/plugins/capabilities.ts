@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { AgentPluginRegistry, PluginBus } from "@scrapyard/plugins";
-import type { PluginInspection } from "@scrapyard/protocol";
+import type { AgentDefinition, PluginInspection } from "@scrapyard/protocol";
 import type { AgentDefinitionRegistry } from "../agents/definitions.js";
 import { ToolRouter } from "../agents/tool-router.js";
 
@@ -10,13 +10,14 @@ function roles(value: readonly string[] | undefined) {
 }
 
 // Compute from the same registry, definitions and role filter used by the scheduler.
-// This is a server-wide preview. It never starts an MCP server or grants execution.
+// Omit project overrides for the global catalog. Inspection never grants execution.
 export function inspectPlugins(
   registry: AgentPluginRegistry,
   bus: PluginBus,
   definitions: AgentDefinitionRegistry,
   flags: Flags,
   objective = "",
+  project: readonly AgentDefinition[] = [],
 ): PluginInspection {
   const loaded = registry.list();
   const plugins = loaded.map((p) => ({
@@ -61,7 +62,8 @@ export function inspectPlugins(
     };
   });
   const router = new ToolRouter();
-  const agents = definitions.list().map((d) => {
+  const agents = definitions.list(project).map((d) => {
+    const provider = project.includes(d) ? "project" : definitions.providerFor(d.name);
     const scope = {
       sessionId: "preview",
       agentRunId: "preview",
@@ -86,7 +88,7 @@ export function inspectPlugins(
     }
     return {
       name: d.name,
-      ...(definitions.providerFor(d.name) ? { provider: definitions.providerFor(d.name) } : {}),
+      ...(provider ? { provider } : {}),
       role: d.role,
       eligible: allowed.list().map((t) => t.name),
       selected: bus

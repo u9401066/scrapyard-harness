@@ -6,13 +6,16 @@ import type { Services } from "../services.js";
 import { projectRoot } from "./integration-guard.js";
 
 // Preview the configured Coder ceiling only. Do not start processes, activate skills or probe networks.
-export function readiness(services: Services, sessionId: string) {
+export async function readiness(services: Services, sessionId: string) {
+  const dir = projectRoot(services.store.getConversation(sessionId), services.backend.worktreeRoot);
+  if (!dir) throw new WorkflowConflictError("請先加入專案。");
+  const definitions = await services.agentDefinitions.loadProjectDefinitions(dir);
   const disabled = services.integrations.state(sessionId);
   const minimal = services.store.contextPolicy(sessionId).minimal;
-  const report = services.inspectPlugins();
+  const report = services.inspectPlugins(undefined, definitions);
   const tools = new Set(
     report.agents
-      .find((a) => a.name === "coder")
+      .find((a) => a.role === "coder")
       ?.eligible.filter((t) => !disabled.tools.has(t) && (!minimal || minimalTool(t))),
   );
   const servers = services.mcpHub.overview(disabled.mcp).filter((s) => s.enabled);
@@ -50,13 +53,15 @@ export function readiness(services: Services, sessionId: string) {
   });
   return { capabilities, mcp };
 }
-export function workflow(
+export async function workflow(
   services: Services,
   input: WorkflowRequest,
   source: "WEB" | "VSCODE",
-): WorkflowBoard {
+): Promise<WorkflowBoard> {
   const { sessionId } = input;
   const { store } = services;
+  // A malformed project definition must fail before a gate or guidance write.
+  const preview = await readiness(services, sessionId);
   const session = store.getConversation(sessionId);
   if (!projectRoot(session, services.backend.worktreeRoot))
     throw new WorkflowConflictError("請先加入專案。");
@@ -103,6 +108,6 @@ export function workflow(
     mode: session.workflowMode,
     notes: notes.filter((n) => byId.has(n.taskId)),
     nodes,
-    ...readiness(services, sessionId),
+    ...preview,
   });
 }

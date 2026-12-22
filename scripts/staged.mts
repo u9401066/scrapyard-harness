@@ -35,7 +35,11 @@ const webRules: [RegExp, string][] = [
     /OrcaWorkbench|orcaWorkbench|orcaRenderer|WorkbenchLinks|WorktreeTerminal|src\/scrapyard\/routes\/orca|lib\/server\/orca|terminal\/inspect/,
     "orca.shell orca.fallback orca.console",
   ],
-  [/ScrapyardOperations/, "board.retry"],
+  [/ScrapyardOperations/, "board.retry goals.web"],
+  [
+    /server\/src\/(?:goals\/|http\/workspace\.ts|agents\/definitions\.ts)|protocol\/src\/(?:index|tools\/goals)\.ts/,
+    "goals.web",
+  ],
   [
     /ScrapyardWorkBoard|WorkEnvironment|WorkAgent|WorkGitHub|github-work|work-app|work-handoffs|work-environments|work-board|ScrapyardTaskCenter/,
     "desk.promote desk.nav work.ui work.order work.device work.agent hub.archived hub.web hub.group",
@@ -174,6 +178,17 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     )
   ) {
     tests.add("packages/server/tests/gateway.test.ts");
+  }
+  if (
+    paths.some((path) =>
+      /packages\/server\/src\/(?:store\/|goals\/|persistence\/|agents\/definitions|http\/(?:workspace|app)|plugins\/goal-mode)|plugins\/scrapyard-goal-mode|packages\/protocol\/src\/(?:index|tools\/goals)/.test(
+        path,
+      ),
+    )
+  ) {
+    tests.add("packages/server/tests/goal-continuity.test.ts");
+    tests.add("packages/server/tests/goal-dependencies.test.ts");
+    tests.add("packages/server/tests/goal-verifier-continuity.test.ts");
   }
   if (
     milestone ||

@@ -53,20 +53,29 @@ export function registerIntegrationRoutes(
       return recipes(services, req.body, "WEB");
     },
   );
-  const context = (sessionId?: string) => {
+  const context = async (sessionId?: string) => {
     const session = sessionId ? store.getConversation(sessionId) : undefined;
     const dir = projectRoot(session, worktreeRoot);
-    return { dir, canActivate: !!dir && session?.status !== "COMPLETED" };
+    const definitions = dir ? await services.agentDefinitions.loadProjectDefinitions(dir) : [];
+    // Reading untrusted files yields. Recheck the scope before allowing a write.
+    const current = sessionId && dir ? store.getConversation(sessionId) : session;
+    if (dir && projectRoot(current, worktreeRoot) !== dir)
+      throw new WorkflowConflictError("對話工作樹已變更，請重新整理。");
+    return { dir, definitions, canActivate: !!dir && current?.status !== "COMPLETED" };
   };
-  async function project(sessionId?: string, objective?: string): Promise<WorkspaceIntegrations> {
-    const { dir, canActivate } = context(sessionId);
-    const report = services.inspectPlugins(objective);
+  async function project(
+    sessionId?: string,
+    objective?: string,
+    snapshot?: Awaited<ReturnType<typeof context>>,
+  ): Promise<WorkspaceIntegrations> {
+    const { dir, definitions, canActivate } = snapshot ?? (await context(sessionId));
+    const report = services.inspectPlugins(objective, definitions);
     const disabled = integrations.state(sessionId);
     const minimal = sessionId && store.contextPolicy(sessionId).minimal;
     const excluded = (t: string) => disabled.tools.has(t) || (minimal && !minimalTool(t));
     const allowed = (tools: string[]) => tools.filter((t) => !excluded(t) && publicId(t));
     const signals = activationSignals({ objective: objective ?? "", taskTitle: objective ?? "" });
-    const routes = services.multiAgent.modelRoutes();
+    const routes = services.multiAgent.modelRoutes(definitions);
     const previews = report.agents.map((a) => {
       const agent = label(a.name);
       const route = routes.find((r) => r.agent === a.name);
@@ -210,7 +219,8 @@ export function registerIntegrationRoutes(
       reply.header("cache-control", "private, no-store");
       const input = req.body;
       if (input.action === "preview") return project(input.sessionId, input.objective);
-      const { dir, canActivate } = context(input.sessionId);
+      const snapshot = await context(input.sessionId);
+      const { dir, canActivate } = snapshot;
       if ("id" in input && !visibleServer(input.id))
         throw new WorkflowConflictError("這個 MCP 伺服器不在可管理的清單。");
       if (input.action === "check-mcp") {
@@ -220,7 +230,7 @@ export function registerIntegrationRoutes(
         if (!server?.enabled || server.status === "unsupported")
           throw new WorkflowConflictError("這個 MCP 伺服器不在可檢查的清單。");
         await mcpHub.catalog((id) => id === input.id);
-        return project(input.sessionId);
+        return project(input.sessionId, undefined, snapshot);
       }
       if (!canActivate || !dir)
         throw new WorkflowConflictError("請選擇尚未完成且已加入專案的對話。");
@@ -245,7 +255,7 @@ export function registerIntegrationRoutes(
       } else if (input.action === "set-plugin")
         integrations.set(input.sessionId, "plugin", input.name, input.enabled);
       else integrations.set(input.sessionId, "mcp", input.id, input.enabled);
-      return project(input.sessionId);
+      return project(input.sessionId, undefined, snapshot);
     },
   );
 }

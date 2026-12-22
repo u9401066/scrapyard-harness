@@ -47,10 +47,14 @@ export class GatewayHealth {
     private services: Services,
     private runner: ContinuousRunner | null,
     private probe: () => Promise<boolean>,
+    private reportFailure: (error: Error) => void = (error) => {
+      throw error;
+    },
   ) {}
 
   start() {
-    if (this.stopping) return;
+    if (this.stopping || this.started) return;
+    this.services.goals?.resumeOptionDeadlines(this.reportFailure);
     this.runner?.start();
     this.started = true;
   }
@@ -88,6 +92,7 @@ export class GatewayHealth {
   }
 
   drain() {
+    if (!this.stopping) this.services.goals?.suspendOptionWaits();
     this.stopping ??= Promise.all([this.services.multiAgent.drain(), this.runner?.stop()]).then(
       () => undefined,
     );

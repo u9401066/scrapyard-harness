@@ -229,3 +229,7 @@ Web 的 desk.approval 與 IDE 的 ide.side 驗證核准按鈕帶入當次計畫�
 ## Orca 原生 Agent Chat
 
 獨立 fork 以一般 ACP 啟動 CLI。聊天、明確指定專案、跨端審核、已核准的工作和裝置內重連由 `acp.grant`、`acp.boundary`、`acp.roundtrip`、`acp.cancel` 和 `acp.edit` 保護。Adapter 的 `adapter.acp` 用真實子程序驗證交接。[Linux 桌面實測](orca-luna.md) 包含重啟後原 ID 及檢查點。跨裝置換發、附件、桌面自行核准和手機均未開放。
+
+## 任務看板的目標驗證者
+
+Web 和 Orca Web 的「任務看板 → 目標與驗證」從 Server 取得目前可用的驗證者，只顯示公開名稱。專案角色撤回後須重新選擇。無可用驗證者時保留暫停和停止操作。`goals.web` 及 `gateway.goal.catalog` 驗證提交的名稱、待核准限制及無效定義。`recipes.project` 和 `recipes.boundary` 比較 Web、IDE 共用配方與實際派工邊界。VS Code 仍沒有對等的完整目標編輯器。

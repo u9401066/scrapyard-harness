@@ -10,7 +10,7 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { WorkflowConflictError } from "../errors.js";
 import type { Services } from "../services.js";
-import { readyTaskSql } from "../store/event-store.js";
+import { readyTaskSql, retiredGoalSql } from "../store/event-store.js";
 import { ProjectStore } from "../store/projects.js";
 import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
 import { pendingApprovalCounts } from "./workspace-updates.js";
@@ -74,7 +74,7 @@ export function taskCenter(services: Services): TaskCenter {
    SELECT session_id, count(*) AS total, sum(status='DONE') AS done,
      min(CASE WHEN status='IN_PROGRESS' THEN substr(title,1,140) END) AS active,
      min(CASE WHEN status='BLOCKED' THEN substr(title,1,140) END) AS blocked
-   FROM tasks GROUP BY session_id
+   FROM tasks WHERE NOT ${retiredGoalSql("tasks")} GROUP BY session_id
  )
  SELECT (SELECT json_extract(payload_json,'$.archived') FROM events WHERE session_id=s.id AND event_type='SESSION_ORGANIZED' ORDER BY session_seq DESC LIMIT 1) archived, wp.name AS projectName, wi.id AS workId, s.id, s.repo_id AS repoId, s.status, s.workflow_mode AS mode, s.updated_at AS updatedAt,
    coalesce(p.total,0) AS total, coalesce(p.done,0) AS done, p.active, p.blocked,

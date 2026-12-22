@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.66.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.0) · Web v0.63.0 · [VSIX v0.41.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.0/scrapyard-vscode-client-0.41.0.vsix)
+[Harness Server / Client v0.66.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.1) · Web v0.63.1 · [VSIX v0.41.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.1/scrapyard-vscode-client-0.41.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.41.1**　組裝與工作流程的角色預覽會反映專案覆寫，配方若已過期請重新檢閱。預排指引及暫停會隨伺服器工作階段保留。新增和驗證多目標可從 Web 任務看板操作，詳見[長任務說明](https://github.com/u9401066/scrapyard-harness/blob/v0.66.1/docs/long-running.md)。
 
 **v0.41.0**　跨 Web 與 VS Code 啟用同一份待處理技能只排一次。側聊引文依來源去重，兩個視窗同時提問時請先查看原討論串的回答。[輸入精煉](https://github.com/u9401066/scrapyard-harness/blob/v0.66.0/docs/input-refinement.md)由伺服器執行。
 

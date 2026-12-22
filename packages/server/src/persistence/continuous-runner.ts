@@ -1,6 +1,5 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { Session } from "@scrapyard/protocol";
 import type { MultiAgentScheduler } from "../agents/multi-agent.js";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
 import { sessionBranchName } from "../git-workflow/service.js";
@@ -107,7 +106,7 @@ export class ContinuousRunner {
         this.progressAt = performance.now();
       }
       const maxConcurrent = this.options.maxConcurrentSessions ?? 4;
-      const sessions = this.store.listSessions().filter(isRunnableSession);
+      const sessions = this.store.listSessions();
       for (const session of sessions) {
         if (this.stopped) {
           break;
@@ -118,7 +117,7 @@ export class ContinuousRunner {
         if (this.inFlightSessions.size >= maxConcurrent) {
           break;
         }
-        if (!this.store.nextReadyTaskId(session.id) || this.store.isSessionPaused(session.id)) {
+        if (!this.store.hasDispatchableWork(session)) {
           continue;
         }
         const job = this.multiAgent
@@ -242,8 +241,4 @@ export class ContinuousRunner {
 
     return { removedWorktrees, removedLogs };
   }
-}
-
-function isRunnableSession(session: Session): boolean {
-  return session.workflowMode === "ACT" && session.status === "RUNNING" && session.plan !== null;
 }

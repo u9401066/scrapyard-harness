@@ -999,7 +999,7 @@ export class MultiAgentScheduler {
     return definition;
   }
 
-  // Report installed definitions without exposing a provider object or dispatching a model call.
+  // Report configured routes without exposing a provider object or dispatching a model call.
   strongCoderAvailable() {
     return this.model instanceof RoutedAgentModel && this.model.hasRoute("coder_strong");
   }
@@ -1008,8 +1008,8 @@ export class MultiAgentScheduler {
       ? this.model.profileForRoute(route)?.maxTools
       : undefined;
   }
-  modelRoutes() {
-    return this.definitions.list().map((definition) => ({
+  modelRoutes(project: readonly AgentDefinition[] = []) {
+    return this.definitions.list(project).map((definition) => ({
       agent: definition.name,
       route: definition.modelRoute,
       model: this.modelIdFor(definition),

@@ -11,7 +11,7 @@ import type { LivingGoalService } from "../goals/service.js";
 export function registerGoalModePlugin(bus: PluginBus, service: LivingGoalService): void {
   bus.register({
     name: "scrapyard.goals",
-    version: "0.10.0",
+    version: "0.10.1",
     tools: [
       {
         name: "goals.inspect",
@@ -41,7 +41,7 @@ export function registerGoalModePlugin(bus: PluginBus, service: LivingGoalServic
         implementation: "scrapyard.goals.propose_options",
         group: "search",
         description:
-          "Present structured goal option groups (single/multi-choice with recommended defaults and custom fine-tuning) for batch user calibration; pauses interactively and auto-selects recommended options on 24/7 timeout",
+          "Present structured goal option groups (single/multi-choice with recommended defaults and custom fine-tuning) for batch user calibration; only unambiguous recommendations can apply at the deadline, subject to the unchanged plan and human approval gates",
         readOnly: false,
         roles: ["explorer", "coder", "verifier"],
         inputSchema: z.toJSONSchema(proposeGoalOptionsInputSchema) as Record<string, unknown>,

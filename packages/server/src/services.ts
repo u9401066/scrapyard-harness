@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { AgentPluginRegistry, PluginBus } from "@scrapyard/plugins";
+import type { AgentDefinition } from "@scrapyard/protocol";
 import { AgentDefinitionRegistry } from "./agents/definitions.js";
 import { MultiAgentScheduler } from "./agents/multi-agent.js";
 import { InteractiveApprovalGate } from "./approvals/gate.js";
@@ -68,7 +69,10 @@ export type Services = {
   hookRunner: HookRunner;
   pluginBus: PluginBus;
   agentPlugins: AgentPluginRegistry;
-  inspectPlugins: (objective?: string) => ReturnType<typeof inspectPlugins>;
+  inspectPlugins: (
+    objective?: string,
+    project?: readonly AgentDefinition[],
+  ) => ReturnType<typeof inspectPlugins>;
   messageCodec: AgentMessageCodec;
   capabilityRouter: CapabilityRouter;
   multiAgent: MultiAgentScheduler;
@@ -313,13 +317,14 @@ export function createServices(
   const hasMcpServers =
     agentPlugins.list().some((plugin) => plugin.mcpServers.length > 0) ||
     (settings.mcpServersJson.trim() !== "" && settings.mcpServersJson.trim() !== "[]");
-  const inspect = (objective?: string) =>
+  const inspect = (objective?: string, project?: readonly AgentDefinition[]) =>
     inspectPlugins(
       agentPlugins,
       pluginBus,
       agentDefinitions,
       { githubEnabled: settings.githubEnabled, hasMcpServers },
       objective,
+      project,
     );
   const inventory = inspect();
   const integrations = new IntegrationAccess(store, inventory, mcpHub.listServers());

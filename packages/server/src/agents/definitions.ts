@@ -1,7 +1,8 @@
-import { promises as fs, readFileSync } from "node:fs";
+import { constants, promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 import { type AgentDefinition, type AgentRole, agentDefinitionSchema } from "@scrapyard/protocol";
 import { parse } from "yaml";
+import { WorkflowConflictError } from "../errors.js";
 
 const DEFAULT_DEFINITIONS: AgentDefinition[] = [
   {
@@ -145,29 +146,47 @@ export class AgentDefinitionRegistry {
   }
 
   async loadProjectDefinitions(worktreePath: string): Promise<AgentDefinition[]> {
-    const directory = path.join(worktreePath, ".scrapyard", "agents");
-    let entries: import("node:fs").Dirent<string>[];
     try {
-      entries = await fs.readdir(directory, {
-        withFileTypes: true,
-        encoding: "utf8",
-      });
-    } catch (error) {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-        return [];
+      if (!(await fs.lstat(worktreePath)).isDirectory()) throw Error("Invalid worktree");
+      let directory = await fs.realpath(worktreePath);
+      for (const component of [".scrapyard", "agents"]) {
+        directory = path.join(directory, component);
+        try {
+          if (
+            !(await fs.lstat(directory)).isDirectory() ||
+            (await fs.realpath(directory)) !== directory
+          )
+            throw Error("Invalid agent directory");
+        } catch (error) {
+          if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+          throw error;
+        }
       }
-      throw error;
-    }
-    const definitions: AgentDefinition[] = [];
-    for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.endsWith(".md")) {
-        continue;
+      const definitions: AgentDefinition[] = [];
+      for (const name of (await fs.readdir(directory)).sort()) {
+        if (!name.endsWith(".md")) continue;
+        const file = path.join(directory, name);
+        const expected = await fs.lstat(file);
+        if (!expected.isFile() || (await fs.realpath(file)) !== file)
+          throw Error("Invalid agent file");
+        const fd = await fs.open(
+          file,
+          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+        );
+        try {
+          const actual = await fd.stat();
+          if (!actual.isFile() || actual.dev !== expected.dev || actual.ino !== expected.ino)
+            throw Error("Agent file changed");
+          definitions.push(parseDefinition(await fd.readFile("utf8"), name));
+        } finally {
+          await fd.close();
+        }
       }
-      const content = await fs.readFile(path.join(directory, entry.name), "utf8");
-      const parsed = parseDefinition(content, entry.name);
-      definitions.push(parsed);
+      return definitions;
+    } catch {
+      // YAML/Zod diagnostics and filesystem errors may contain private prompt text or paths.
+      throw new WorkflowConflictError("無法安全載入專案 Agent 定義，請檢查角色檔案與格式。");
     }
-    return definitions;
   }
 
   private readonly providers = new Map<string, string>();

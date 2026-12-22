@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.66.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.0) · Web v0.63.0 · [VSIX v0.41.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.0/scrapyard-vscode-client-0.41.0.vsix)
+[Harness Server / Client v0.66.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.1) · Web v0.63.1 · [VSIX v0.41.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.1/scrapyard-vscode-client-0.41.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.66.1**　[長任務與多目標](docs/long-running.md)涵蓋重啟續跑、未完成寫入隔離、目標期限和專職驗證。組裝圖、配方與流程會讀取專案實際角色。服務可長期待命，有核准的可執行工作時才派工。
 
 **v0.66.0**　[輸入精煉](docs/input-refinement.md)在計量前辨認重複技能、檔案、日誌、交接與證據。可用專案設定選擇處理來源，並從模型實際收到的請求驗證成效。[Orca 整合表](docs/orca.md)列出瀏覽器、桌面與原生對話的權限和重送行為。
 
@@ -434,7 +436,7 @@ keep their existing contracts. See [format and limits](docs/agent-plugin-compati
   sessions support multiple concurrent, simplified sub-goal specs
   (`POST /v1/sessions/:id/goals`) plus structured batch option groups
   (`POST /v1/sessions/:id/goals/options`, `goals.propose_options`) with
-  interactive pause and 24/7 timeout auto-selection of `recommended` defaults.
+  durable timeouts for unambiguous `recommended` choices. Changed scope or missing recommendations require human selection.
   Both users (`POST /v1/sessions/:id/goals/revise`) and autonomous agents
   (`goals.propose_revision`) can add, refine, or supersede sub-goals with
   immutable audit lineage (`GOAL_CREATED`, `GOAL_REVISED`, `GOAL_SUPERSEDED`).
@@ -470,7 +472,7 @@ keep their existing contracts. See [format and limits](docs/agent-plugin-compati
   recovers expired leases, runs TTL Disk GC for stale `COMPLETED`/`FAILED`
   worktrees & terminal logs (`WORKTREE_GC`), retries transient HTTP 429/5xx
   model errors with abortable exponential backoff, and continues independent
-  ready tasks even if one task becomes `BLOCKED`.
+  ready tasks after ordinary failures. An unresolved write blocks its entire worktree until reviewed.
 - **[Layered context compaction](docs/context-compaction.md)** preserves the stable task prefix,
   complete tool batches and active steering. It folds terminal formatting,
   indexes eligible evidence within the current run, and projects Git and verification

@@ -19,6 +19,7 @@ import { z } from "zod";
 import { isSensitiveFile } from "../code-search/workspace.js";
 import { ModelError, StoreError, WorkflowConflictError } from "../errors.js";
 import type { Services } from "../services.js";
+import { projectRoot, publicId } from "./integration-guard.js";
 import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
 import type { JsonRpcHost } from "./rpc.js";
 import { workspaceDiagnostics, workspaceUpdates } from "./workspace-updates.js";
@@ -245,10 +246,28 @@ export function registerWorkspaceRoutes(
   app.get(
     "/v1/sessions/:sessionId/workbench",
     { schema: { params: sessionParamsSchema } },
-    (req) => {
+    async (req) => {
       const id = req.params.sessionId;
-      services.engine.getSession(id);
+      const session = services.engine.getSession(id);
+      let goalVerifiers: string[] = [];
+      if (services.goals && session.status !== "COMPLETED" && session.status !== "FAILED") {
+        // A broken definition must not take away pause/stop controls.
+        // Empty choices disable submission and show a dedicated warning.
+        try {
+          const dir = projectRoot(session, services.backend.worktreeRoot);
+          if (dir) {
+            const project = await services.agentDefinitions.loadProjectDefinitions(dir);
+            goalVerifiers = services.agentDefinitions
+              .list(project)
+              .filter((d) => d.role === "verifier" && publicId(d.name))
+              .map((d) => d.name);
+          }
+        } catch {
+          req.log.warn("Project verifier inventory unavailable");
+        }
+      }
       return {
+        goalVerifiers,
         refinement: services.store.refinementReport(id),
         controls: services.controls.getState(id),
         queue: services.controls.listQueue(id),

@@ -65,3 +65,11 @@ npx --no-install vitest run --config packages/server/vitest.config.ts packages/s
 ```
 
 `gateway.recovery` 在提交與完成事件之間保存 SQLite 快照並重開，檢查下游指引只送一次。`gateway.mismatch` 修改樹與收據，`gateway.uncertain` 重複掃描不明寫入，`gateway.pause` 驗證人工暫停，`gateway.snapshots` 核對相同內容仍能保存兩份。長測的時間邊界由離線模擬驗證，正式觀測另計。
+
+## v0.66.1 的工作樹與目標復原
+
+在 v0.66.0 的隔離工作樹重現兩個獨立步驟。第一步在寫入中斷後留下尚未提交的變更，預期重新開啟資料庫時第二步必須等待。舊版在租約仍有效及過期但效果不明的兩個斷點，都可能讓另一個步驟把先前的修改一起提交。新版在掃描及交易領取時都檢查當前持有者和不確定的寫入，其他會話仍可派工。核對不明寫入後才可明確重試。回歸為 `gateway.ownership` 與 `gateway.independent`。
+
+另一斷點是最後一步已完成，尚未領取第一項後續要求便結束程序。舊版只辨識已建成的待執行節點。新版可恢復已核准、未暫停、未停止且無待處理節點的 ACT 佇列。`gateway.followup` 和 `gateway.cancelled` 分別驗證重啟只取一次和停止後不自行取件。
+
+目標模式使用 SQLite v17。升級前備份，等待已開始的工作結束。舊版開放選項無法推知自選意願，不補造期限。另見[目標的期限、驗證與組裝](long-running.md)。

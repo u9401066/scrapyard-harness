@@ -28,6 +28,9 @@ import type { AgentModel } from "../model/types.js";
 import { RunUsage } from "../model/usage.js";
 import type { ScopeAgentTools } from "../plugins/integration-access.js";
 import type { EventStore } from "../store/event-store.js";
+import { requireNewGoalId } from "./dependencies.js";
+import { GoalDeadlines, recommendations } from "./option-deadlines.js";
+import { verifierLeaseMs, verifierTools, watchVerifier } from "./verification.js";
 
 export type SubGoalVerificationResult = {
   goalId: string;
@@ -47,8 +50,8 @@ export type GoalOptionSetResolution = {
 };
 
 type PendingOptionSetWaiter = {
+  sessionId: string;
   resolve: (result: GoalOptionSetResolution) => void;
-  reject: (error: Error) => void;
 };
 
 /**
@@ -62,6 +65,8 @@ type PendingOptionSetWaiter = {
  * - detects stale/obsolete goals during verification and emits GOAL_REVISION_PROPOSED
  */
 export class LivingGoalService {
+  private readonly deadlines: GoalDeadlines;
+  private stopping = false;
   private readonly pendingOptionSets = new Map<string, PendingOptionSetWaiter>();
 
   constructor(
@@ -73,7 +78,86 @@ export class LivingGoalService {
     private readonly structuralDiff: StructuralDiffService | null,
     private readonly approvals: InteractiveApprovalGate,
     private readonly maxTokensPerSession?: number,
-  ) {}
+  ) {
+    this.deadlines = new GoalDeadlines(store);
+  }
+
+  // Called before the first dispatcher scan. Timers outlive the original
+  // request, but an interrupted model turn or a tool call is never replayed.
+  resumeOptionDeadlines(onError: (error: Error) => void) {
+    for (const { sessionId, optionId, dueAt } of this.deadlines.list()) {
+      if (dueAt <= Date.now()) this.expireOption(sessionId, optionId);
+      else
+        this.deadlines.arm(optionId, dueAt, () => {
+          try {
+            this.expireOption(sessionId, optionId);
+          } catch {
+            onError(new Error("Failed to recover goal selection deadline"));
+          }
+        });
+    }
+  }
+
+  suspendOptionWaits() {
+    this.stopping = true;
+    this.deadlines.stop();
+    for (const [id, waiter] of this.pendingOptionSets)
+      waiter.resolve(this.snapshot(waiter.sessionId, id));
+  }
+
+  private snapshot(sessionId: string, id: string): GoalOptionSetResolution {
+    const optionSet = this.store.getGoalOptionSet(sessionId, id);
+    return {
+      optionSet,
+      applied: optionSet.status === "applied",
+      autoSelected: optionSet.autoSelected,
+      goals: this.store.listGoals(sessionId),
+    };
+  }
+
+  private expireOption(sessionId: string, id: string) {
+    try {
+      return this.store.goalTransaction(() => {
+        const [deadline] = this.deadlines.list(id);
+        if (!deadline || deadline.sessionId !== sessionId || deadline.dueAt > Date.now())
+          return this.snapshot(sessionId, id);
+        const set = this.store.getGoalOptionSet(sessionId, id);
+        const active = new Set(
+          this.store
+            .listGoals(sessionId)
+            .filter((g) => g.status === "ACTIVE")
+            .map((g) => g.id),
+        );
+        const selections = recommendations(set, active);
+        if (!selections || !this.deadlines.unchanged(deadline)) {
+          this.deadlines.defer(set, selections ? "context-changed" : "requires-selection");
+          return this.snapshot(sessionId, id);
+        }
+        return this.applyOptionSetLocked(
+          sessionId,
+          id,
+          {
+            selections,
+            customNotes: {},
+            extraGoals: [],
+            reason: "Selected recommended goal options after timeout",
+            syncTasks: true,
+          },
+          true,
+        );
+      });
+    } catch (error) {
+      if (!(error instanceof WorkflowConflictError)) throw error;
+      // Invalidated dependencies are a human decision. The failed batch
+      // has already rolled back, including any proposed partial writes.
+      return this.store.goalTransaction(() => {
+        const result = this.snapshot(sessionId, id);
+        if (result.optionSet.status === "open" && this.deadlines.list(id).length)
+          this.deadlines.defer(result.optionSet, "invalid-selection");
+        return result;
+      });
+    }
+  }
 
   listGoals(sessionId: string, includeSuperseded = true): SubGoal[] {
     this.store.getSession(sessionId);
@@ -113,7 +197,7 @@ export class LivingGoalService {
    * Publishes a structured GoalOptionSet (multiple single/multi-choice option groups)
    * so the user can batch-select and fine-tune living goals in one round-trip.
    * When `waitForSelection` is true, pauses interactively until user submission, or
-   * auto-applies `recommended` options on timeout so 24/7 unattended loops never stall.
+   * applies unambiguous recommendations only while the original scope is still valid.
    */
   async proposeOptionSet(
     sessionId: string,
@@ -124,6 +208,8 @@ export class LivingGoalService {
   ): Promise<GoalOptionSetResolution> {
     this.store.getSession(sessionId);
     validateOptionGroups(input.groups);
+    if (options.signal?.aborted || this.stopping)
+      throw new WorkflowConflictError("goal option set selection cancelled");
 
     const optionSet: GoalOptionSet = {
       id: randomUUID(),
@@ -139,89 +225,59 @@ export class LivingGoalService {
       createdAt: Date.now(),
       resolvedAt: null,
     };
-    this.store.upsertGoalOptionSet(optionSet);
-    this.store.appendEvent(sessionId, agentRunId, "GOAL_OPTIONS_PROPOSED", {
-      optionSetId: optionSet.id,
-      title: optionSet.title,
-      proposedBy,
-      groupCount: optionSet.groups.length,
-      waitForSelection: input.waitForSelection,
+    const dueAt = optionSet.createdAt + input.timeoutMs;
+    const automatic = input.waitForSelection && input.autoSelectRecommendedOnTimeout;
+    this.store.goalTransaction(() => {
+      this.store.upsertGoalOptionSet(optionSet);
+      const event = this.store.appendEvent(sessionId, agentRunId, "GOAL_OPTIONS_PROPOSED", {
+        optionSetId: optionSet.id,
+        title: optionSet.title,
+        proposedBy,
+        groupCount: optionSet.groups.length,
+        waitForSelection: input.waitForSelection,
+        ...(automatic ? { autoSelectAt: dueAt } : {}),
+      });
+      if (automatic) this.deadlines.save(optionSet.id, event.seq, dueAt);
     });
-
-    if (!input.waitForSelection) {
-      return {
-        optionSet,
-        applied: false,
-        autoSelected: false,
-        goals: this.store.listGoals(sessionId),
-      };
-    }
+    const current = this.snapshot(sessionId, optionSet.id);
+    if (!input.waitForSelection || current.optionSet.status !== "open" || this.stopping)
+      return current;
 
     return new Promise<GoalOptionSetResolution>((resolve, reject) => {
+      const id = optionSet.id;
       const cleanup = () => {
-        clearTimeout(timer);
+        this.deadlines.clear(id);
         options.signal?.removeEventListener("abort", onAbort);
-        this.pendingOptionSets.delete(optionSet.id);
+        this.pendingOptionSets.delete(id);
       };
-
-      const timer = setTimeout(() => {
-        if (!this.pendingOptionSets.has(optionSet.id)) {
-          return;
-        }
-        cleanup();
-        if (!input.autoSelectRecommendedOnTimeout) {
-          resolve({
-            optionSet: this.store.getGoalOptionSet(sessionId, optionSet.id),
-            applied: false,
-            autoSelected: false,
-            goals: this.store.listGoals(sessionId),
-          });
-          return;
-        }
-        try {
-          const selections = buildRecommendedSelections(optionSet.groups);
-          const applied = this.applyOptionSet(
-            sessionId,
-            optionSet.id,
-            {
-              selections,
-              customNotes: {},
-              extraGoals: [],
-              reason: `Auto-selected recommended goal options for "${optionSet.title}" after interactive timeout`,
-              syncTasks: true,
-            },
-            { autoSelected: true },
-          );
-          resolve(applied);
-        } catch (error) {
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
-      }, input.timeoutMs);
-      timer.unref();
-
       const onAbort = () => {
-        if (!this.pendingOptionSets.has(optionSet.id)) {
-          return;
-        }
         cleanup();
-        reject(new Error("goal option set selection cancelled"));
+        try {
+          this.store.goalTransaction(() => {
+            const set = this.store.getGoalOptionSet(sessionId, id);
+            if (set.status === "open") this.deadlines.defer(set, "cancelled");
+          });
+          reject(new WorkflowConflictError("goal option set selection cancelled"));
+        } catch (error) {
+          reject(error);
+        }
       };
-
-      if (options.signal?.aborted) {
-        onAbort();
-        return;
-      }
-      options.signal?.addEventListener("abort", onAbort, { once: true });
-
-      this.pendingOptionSets.set(optionSet.id, {
+      this.pendingOptionSets.set(id, {
+        sessionId,
         resolve: (result) => {
           cleanup();
           resolve(result);
         },
-        reject: (error) => {
-          cleanup();
+      });
+      if (options.signal?.aborted) return onAbort();
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+      this.deadlines.arm(id, dueAt, () => {
+        cleanup();
+        try {
+          resolve(automatic ? this.expireOption(sessionId, id) : this.snapshot(sessionId, id));
+        } catch (error) {
           reject(error);
-        },
+        }
       });
     });
   }
@@ -234,7 +290,20 @@ export class LivingGoalService {
     sessionId: string,
     optionSetId: string,
     request: ApplyGoalOptionsRequest,
-    options: { autoSelected?: boolean } = {},
+  ): GoalOptionSetResolution {
+    const result = this.store.goalTransaction(() =>
+      this.applyOptionSetLocked(sessionId, optionSetId, request, false),
+    );
+    this.deadlines.clear(optionSetId);
+    this.pendingOptionSets.get(optionSetId)?.resolve(result);
+    return result;
+  }
+
+  private applyOptionSetLocked(
+    sessionId: string,
+    optionSetId: string,
+    request: ApplyGoalOptionsRequest,
+    autoSelected: boolean,
   ): GoalOptionSetResolution {
     this.store.getSession(sessionId);
     const optionSet = this.store.getGoalOptionSet(sessionId, optionSetId);
@@ -253,12 +322,14 @@ export class LivingGoalService {
       }
     }
 
-    const normalizedSelections: Record<string, string[]> = {};
-    const normalizedNotes: Record<string, string> = {};
+    const normalizedSelections: Record<string, string[]> = Object.create(null);
+    const normalizedNotes: Record<string, string> = Object.create(null);
     const compiledOperations: GoalRevisionOp[] = [];
 
     for (const group of optionSet.groups) {
-      const rawSelected = request.selections[group.id] ?? [];
+      const rawSelected = Object.hasOwn(request.selections, group.id)
+        ? (request.selections[group.id] ?? [])
+        : [];
       const uniqueSelected = [...new Set(rawSelected)];
       if (group.required && uniqueSelected.length === 0) {
         throw new WorkflowConflictError(
@@ -297,7 +368,6 @@ export class LivingGoalService {
       compiledOperations.push({ op: "add", goal: extraGoal });
     }
 
-    const autoSelected = options.autoSelected === true;
     const reason =
       request.reason?.trim() ||
       `Applied structured goal option set "${optionSet.title}" (${autoSelected ? "auto-selected recommended" : "user batch fine-tune"})`;
@@ -320,6 +390,7 @@ export class LivingGoalService {
       autoSelected,
       resolvedAt: Date.now(),
     };
+    this.deadlines.remove(optionSetId);
     this.store.upsertGoalOptionSet(resolvedSet);
     this.store.appendEvent(
       sessionId,
@@ -344,10 +415,6 @@ export class LivingGoalService {
       autoSelected,
       goals: updatedGoals,
     };
-    const waiter = this.pendingOptionSets.get(optionSetId);
-    if (waiter) {
-      waiter.resolve(resolution);
-    }
     return resolution;
   }
 
@@ -355,6 +422,19 @@ export class LivingGoalService {
     sessionId: string,
     optionSetId: string,
     reason = "dismissed by user",
+  ): GoalOptionSetResolution {
+    const result = this.store.goalTransaction(() =>
+      this.dismissOptionSetLocked(sessionId, optionSetId, reason),
+    );
+    this.deadlines.clear(optionSetId);
+    this.pendingOptionSets.get(optionSetId)?.resolve(result);
+    return result;
+  }
+
+  private dismissOptionSetLocked(
+    sessionId: string,
+    optionSetId: string,
+    reason: string,
   ): GoalOptionSetResolution {
     this.store.getSession(sessionId);
     const optionSet = this.store.getGoalOptionSet(sessionId, optionSetId);
@@ -368,6 +448,7 @@ export class LivingGoalService {
       status: "dismissed",
       resolvedAt: Date.now(),
     };
+    this.deadlines.remove(optionSetId);
     this.store.upsertGoalOptionSet(dismissed);
     this.store.appendEvent(
       sessionId,
@@ -386,10 +467,6 @@ export class LivingGoalService {
       autoSelected: false,
       goals: this.store.listGoals(sessionId),
     };
-    const waiter = this.pendingOptionSets.get(optionSetId);
-    if (waiter) {
-      waiter.resolve(resolution);
-    }
     return resolution;
   }
 
@@ -398,12 +475,20 @@ export class LivingGoalService {
     request: SetGoalsRequest,
     authoredBy: "user" | "agent" = "user",
   ): SubGoal[] {
+    return this.store.goalTransaction(() => this.setGoalsLocked(sessionId, request, authoredBy));
+  }
+
+  private setGoalsLocked(
+    sessionId: string,
+    request: SetGoalsRequest,
+    authoredBy: "user" | "agent",
+  ): SubGoal[] {
     const session = this.store.getSession(sessionId);
     if (request.syncTasks && session.status === "WAITING_APPROVAL")
       throw new WorkflowConflictError("計畫等待核准，請先退回計畫再同步目標任務。");
     const orchestratorRunId = this.store.getOrchestratorRunId(sessionId);
     const now = Date.now();
-    const created: SubGoal[] = [];
+    const created = new Set<string>();
     for (const [index, item] of request.goals.entries()) {
       const goal: SubGoal = {
         id: item.id ?? randomUUID(),
@@ -421,6 +506,7 @@ export class LivingGoalService {
         createdAt: now + index,
         updatedAt: now + index,
       };
+      requireNewGoalId(this.store.database, goal.id);
       this.store.upsertGoal(goal);
       this.store.appendEvent(sessionId, orchestratorRunId, "GOAL_CREATED", {
         goalId: goal.id,
@@ -429,21 +515,23 @@ export class LivingGoalService {
         verifierAgent: goal.verifierAgent,
         authoredBy,
       });
-      created.push(goal);
+      created.add(goal.id);
     }
-    if (request.syncTasks) {
-      this.store.syncGoalTasks(sessionId, this.store.listGoals(sessionId));
-    }
-    return this.store.listGoals(sessionId);
+    return this.store.syncGoalTasks(sessionId, created, request.syncTasks);
   }
 
   reviseGoals(sessionId: string, request: ReviseGoalsRequest): SubGoal[] {
+    return this.store.goalTransaction(() => this.reviseGoalsLocked(sessionId, request));
+  }
+
+  private reviseGoalsLocked(sessionId: string, request: ReviseGoalsRequest): SubGoal[] {
     const session = this.store.getSession(sessionId);
     if (request.syncTasks && session.status === "WAITING_APPROVAL")
       throw new WorkflowConflictError("計畫等待核准，請先退回計畫再同步目標任務。");
     const orchestratorRunId = this.store.getOrchestratorRunId(sessionId);
     const now = Date.now();
 
+    const changed = new Set<string>();
     for (const [index, op] of request.operations.entries()) {
       if (op.op === "add") {
         const goal: SubGoal = {
@@ -462,6 +550,8 @@ export class LivingGoalService {
           createdAt: now + index,
           updatedAt: now + index,
         };
+        requireNewGoalId(this.store.database, goal.id);
+        changed.add(goal.id);
         this.store.upsertGoal(goal);
         this.store.appendEvent(sessionId, orchestratorRunId, "GOAL_CREATED", {
           goalId: goal.id,
@@ -472,6 +562,7 @@ export class LivingGoalService {
         continue;
       }
 
+      changed.add(op.goalId);
       if (op.op === "refine") {
         const existing = this.store.getGoal(sessionId, op.goalId);
         const refined: SubGoal = {
@@ -515,6 +606,8 @@ export class LivingGoalService {
             createdAt: now + index,
             updatedAt: now + index,
           };
+          requireNewGoalId(this.store.database, replacement.id);
+          changed.add(replacement.id);
           this.store.upsertGoal(replacement);
           this.store.appendEvent(sessionId, orchestratorRunId, "GOAL_CREATED", {
             goalId: replacement.id,
@@ -541,11 +634,7 @@ export class LivingGoalService {
       }
     }
 
-    const updated = this.store.listGoals(sessionId);
-    if (request.syncTasks) {
-      this.store.syncGoalTasks(sessionId, updated);
-    }
-    return updated;
+    return this.store.syncGoalTasks(sessionId, changed, request.syncTasks);
   }
 
   /**
@@ -617,6 +706,7 @@ export class LivingGoalService {
     input: GoalVerifyInput = {},
     signal?: AbortSignal,
   ): Promise<SubGoalVerificationResult[]> {
+    signal?.throwIfAborted();
     const session = this.store.getSession(sessionId);
     const allGoals = this.store.listGoals(sessionId);
     const targetIds = input.goalIds ? new Set(input.goalIds) : null;
@@ -636,7 +726,7 @@ export class LivingGoalService {
     const parentRunId = this.store.getOrchestratorRunId(sessionId);
     const dispatch = candidates.map((goal) => {
       const definition = available.get(goal.verifierAgent);
-      if (!definition || definition.role !== "verifier") {
+      if (definition?.role !== "verifier") {
         const reason = definition ? "wrong-role" : "missing-definition";
         this.store.appendEvent(sessionId, parentRunId, "GOAL_VERIFICATION_BLOCKED", {
           goalId: goal.id,
@@ -702,56 +792,58 @@ export class LivingGoalService {
       modelId: this.model.modelId,
       parentRunId,
       worktreePath,
-      leaseDurationMs: 60_000,
+      leaseDurationMs: verifierLeaseMs,
     });
     this.store.appendEvent(sessionId, runId, "SUBAGENT_DISPATCHED", {
       definition: definition.name,
       role: "verifier",
       goalId: goal.id,
       goalTitle: goal.title,
+      revision: goal.revision,
     });
-
-    const scope: ToolScope = {
-      sessionId,
-      agentRunId: runId,
-      role: definition.role,
-      groups: definition.toolGroups,
-      toolNames: this.store.contextPolicy(sessionId).minimal
-        ? definition.toolNames.filter(minimalTool)
-        : definition.toolNames,
-    };
-    const tools = this.scopeAgentTools(
-      scope,
-      activationSignals({ objective: goal.title, taskTitle: goal.title }),
-    );
 
     const ledger = new RunUsage(this.store, sessionId, runId, this.maxTokensPerSession);
     const usage = ledger.total;
     const started = performance.now();
-    const stepModel: StepModel = {
-      next: async (turn, stepSignal) => {
-        const limit =
-          this.model instanceof RoutedAgentModel
-            ? this.model.profileForRoute(definition.modelRoute)?.maxTools
-            : undefined;
-        const selected = tools.descriptors().slice(0, limit);
-        const submitted = tools.recordSelection(selected);
-        const generation = await ledger.measure(() =>
-          this.model.step(
-            definition,
-            turn,
-            submitted,
-            stepSignal,
-            (rejection) => ledger.recordRejection(definition.role, rejection),
-            ledger,
-          ),
-        );
-        return generation.step;
-      },
-    };
-
+    const lease = watchVerifier(this.store, runId, goal, signal);
     try {
-      const outcome = await new MicroKernel(stepModel, tools, {
+      const scope: ToolScope = {
+        sessionId,
+        agentRunId: runId,
+        role: definition.role,
+        groups: definition.toolGroups,
+        toolNames: this.store.contextPolicy(sessionId).minimal
+          ? definition.toolNames.filter(minimalTool)
+          : definition.toolNames,
+      };
+      const scoped = this.scopeAgentTools(
+        scope,
+        activationSignals({ objective: goal.title, taskTitle: goal.title }),
+      );
+
+      const tools = verifierTools(scoped, lease.check);
+      const stepModel: StepModel = {
+        next: async (turn, stepSignal) => {
+          const limit =
+            this.model instanceof RoutedAgentModel
+              ? this.model.profileForRoute(definition.modelRoute)?.maxTools
+              : undefined;
+          const submitted = tools.select(limit);
+          const generation = await ledger.measure(() =>
+            this.model.step(
+              definition,
+              turn,
+              submitted,
+              stepSignal,
+              (rejection) => ledger.recordRejection(definition.role, rejection),
+              ledger,
+            ),
+          );
+          return generation.step;
+        },
+      };
+
+      const outcome = await new MicroKernel(stepModel, tools.executor, {
         maxSteps: 8,
         onToolSuccess: (tool) => {
           this.store.appendEvent(sessionId, runId, "PLUGIN_TOOL_SUCCEEDED", { tool });
@@ -765,7 +857,7 @@ export class LivingGoalService {
             completionTokens: usage.completionTokens,
           });
         },
-        ...(signal ? { signal } : {}),
+        signal: lease.signal,
       }).run({
         sessionId,
         agentRunId: runId,
@@ -780,8 +872,8 @@ export class LivingGoalService {
           structuralDiff,
         },
       });
-      const approved = outcome.artifact?.approved === true;
       const staleGoal = outcome.artifact?.staleGoal === true;
+      const approved = !staleGoal && outcome.artifact?.approved === true;
       const reason =
         typeof outcome.artifact?.reason === "string" ? outcome.artifact.reason : outcome.content;
       const suggestedRevision =
@@ -789,67 +881,86 @@ export class LivingGoalService {
           ? outcome.artifact.suggestedRevision
           : undefined;
 
-      this.store.finishAgentRun(runId, {
-        status: approved ? "completed" : "failed",
-        wallTimeMs: Math.round(performance.now() - started),
-        ...usage,
-      });
+      return this.store.goalTransaction(() => {
+        lease.check();
+        this.store.finishAgentRun(runId, {
+          status: approved ? "completed" : "failed",
+          wallTimeMs: Math.round(performance.now() - started),
+          ...usage,
+        });
 
-      if (approved) {
-        const verified: SubGoal = {
-          ...goal,
-          status: "VERIFIED",
-          verificationNote: reason,
-          updatedAt: Date.now(),
-        };
-        this.store.upsertGoal(verified);
-        this.store.appendEvent(sessionId, runId, "GOAL_VERIFIED", {
+        if (approved) {
+          const verified: SubGoal = {
+            ...goal,
+            status: "VERIFIED",
+            verificationNote: reason,
+            updatedAt: Date.now(),
+          };
+          this.store.upsertGoal(verified);
+          this.store.appendEvent(sessionId, runId, "GOAL_VERIFIED", {
+            goalId: goal.id,
+            verifierAgent: definition.name,
+            reason,
+          });
+        } else if (staleGoal) {
+          this.store.appendEvent(sessionId, runId, "GOAL_REVISION_PROPOSED", {
+            goalId: goal.id,
+            verifierAgent: definition.name,
+            staleGoal: true,
+            reason,
+            ...(suggestedRevision ? { suggestedRevision } : {}),
+          });
+        }
+        this.store.appendEvent(sessionId, runId, "SUBAGENT_RESULT", {
+          definition: definition.name,
+          role: "verifier",
           goalId: goal.id,
-          verifierAgent: definition.name,
+          ok: approved,
+          staleGoal,
           reason,
         });
-      } else if (staleGoal) {
-        this.store.appendEvent(sessionId, runId, "GOAL_REVISION_PROPOSED", {
+
+        return {
           goalId: goal.id,
+          title: goal.title,
           verifierAgent: definition.name,
-          staleGoal: true,
+          approved,
+          staleGoal,
           reason,
           ...(suggestedRevision ? { suggestedRevision } : {}),
-        });
-      }
-      this.store.appendEvent(sessionId, runId, "SUBAGENT_RESULT", {
-        definition: definition.name,
-        role: "verifier",
-        goalId: goal.id,
-        ok: approved,
-        staleGoal,
-        reason,
+        };
       });
-
-      return {
-        goalId: goal.id,
-        title: goal.title,
-        verifierAgent: definition.name,
-        approved,
-        staleGoal,
-        reason,
-        ...(suggestedRevision ? { suggestedRevision } : {}),
-      };
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      this.store.finishAgentRun(runId, {
-        status: "failed",
-        wallTimeMs: Math.round(performance.now() - started),
-        ...usage,
+      return this.store.goalTransaction(() => {
+        const blocked = lease.invalid();
+        if (blocked === "lease-lost") {
+          this.store.recoverExpiredAgentRun(runId);
+        } else {
+          this.store.finishAgentRun(runId, {
+            status: "failed",
+            wallTimeMs: Math.round(performance.now() - started),
+            ...usage,
+          });
+          if (blocked) {
+            this.store.appendEvent(sessionId, runId, "GOAL_VERIFICATION_BLOCKED", {
+              goalId: goal.id,
+              revision: goal.revision,
+              verifierAgent: definition.name,
+              reason: blocked,
+            });
+          }
+        }
+        return {
+          goalId: goal.id,
+          title: goal.title,
+          verifierAgent: definition.name,
+          approved: false,
+          staleGoal: blocked === "goal-changed",
+          reason: blocked ?? (error instanceof Error ? error.message : String(error)),
+        };
       });
-      return {
-        goalId: goal.id,
-        title: goal.title,
-        verifierAgent: definition.name,
-        approved: false,
-        staleGoal: false,
-        reason,
-      };
+    } finally {
+      lease.stop();
     }
   }
 }
@@ -871,24 +982,6 @@ function validateOptionGroups(groups: readonly GoalOptionGroup[]): void {
       optionIds.add(option.id);
     }
   }
-}
-
-function buildRecommendedSelections(groups: readonly GoalOptionGroup[]): Record<string, string[]> {
-  const selections: Record<string, string[]> = {};
-  for (const group of groups) {
-    const recommended = group.options.filter((opt) => opt.recommended).map((opt) => opt.id);
-    if (group.selectionMode === "single") {
-      const picked = recommended[0] ?? (group.required ? group.options[0]?.id : undefined);
-      selections[group.id] = picked ? [picked] : [];
-    } else if (recommended.length > 0) {
-      selections[group.id] = recommended;
-    } else if (group.required && group.options[0]) {
-      selections[group.id] = [group.options[0].id];
-    } else {
-      selections[group.id] = [];
-    }
-  }
-  return selections;
 }
 
 function attachFineTuneNote(op: GoalRevisionOp, groupTitle: string, note: string): GoalRevisionOp {

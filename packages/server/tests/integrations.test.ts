@@ -557,6 +557,177 @@ it("[assembly.probe] replays the published search ablation on scoped DSH tools w
 
 const recipe = (payload: object) =>
   app.inject({ url: "/v1/workspace/recipes", method: "POST", headers, payload });
+const board = (sessionId: string) =>
+  app.inject({
+    url: "/v1/workspace/workflow",
+    method: "POST",
+    headers,
+    payload: { action: "read", sessionId },
+  });
+
+it("[recipes.project] uses the scheduler's project role, route and tool ceiling in each preview and invalidates stale recipes", async () => {
+  const { engine, store, multiAgent, mcpHub, skills } = app.services;
+  const { id: sessionId, worktreePath } = await engine.createSession("demo");
+  const other = await engine.createSession("demo");
+  const list = () => recipe({ sessionId, action: "list" });
+  const original = (await list()).json();
+  const directory = path.join(worktreePath, ".scrapyard", "agents");
+  await fs.mkdir(directory, { recursive: true });
+  const write = (modelRoute: string) =>
+    fs.writeFile(
+      path.join(directory, "coder.md"),
+      `---
+name: coder
+role: coder
+description: private-description
+toolGroups: [filesystem]
+toolNames: [filesystem.read_file, /private-tool]
+modelRoute: ${modelRoute}
+---
+private-instructions
+`,
+    );
+  await write("project-coder");
+  const step = vi.spyOn(model, "step");
+  const activate = vi.spyOn(skills, "activate");
+  const connect = vi.spyOn(mcpHub, "catalog");
+  const request = await post({ action: "preview", objective: "Run tests", sessionId });
+  const report = workspaceIntegrationsSchema.parse(request.json());
+  const local = report.agents.find((a) => a.name === "coder");
+  expect(local).toMatchObject({
+    role: "coder",
+    provider: "project",
+    eligible: ["filesystem.read_file"],
+    selected: ["filesystem.read_file"],
+  });
+  expect(report.modelRoutes).toContainEqual(
+    expect.objectContaining({ agent: "coder", route: "project-coder", fallback: true }),
+  );
+  const workflow = await board(sessionId);
+  expect(workflow.json().capabilities).toContainEqual({
+    name: "test",
+    provider: null,
+    state: "unavailable",
+  });
+  const book = (await list()).json();
+  expect(book.roles).toContainEqual({ name: "coder", tools: local?.eligible });
+  expect(book.catalog).not.toBe(original.catalog);
+  expect(JSON.stringify([book, workflow.json(), report])).not.toMatch(
+    /private-description|private-instructions|private-tool|coder\.md/,
+  );
+  for (const scope of [undefined, other.id]) {
+    expect((await read(scope)).agents.find((a) => a.name === "coder")?.eligible).toContain(
+      "terminal.exec",
+    );
+  }
+  const saved = (
+    await recipe({
+      action: "save",
+      sessionId,
+      revision: book.revision,
+      title: "Local",
+      spec: book.current,
+    })
+  ).json();
+  await write("project-alt");
+  const next = (await list()).json();
+  expect(next.catalog).not.toBe(saved.catalog);
+  expect(next.revision).not.toBe(saved.revision);
+  expect(
+    (
+      await recipe({
+        action: "apply",
+        sessionId,
+        id: saved.items[0].id,
+        revision: next.revision,
+        approved: true,
+      })
+    ).statusCode,
+  ).toBe(409);
+  expect(step).not.toHaveBeenCalled();
+  expect(activate).not.toHaveBeenCalled();
+  expect(connect).not.toHaveBeenCalled();
+  await engine.submitPlan(sessionId, createPlan());
+  await engine.resolveApproval(sessionId, true, store.currentPlanSeq(sessionId));
+  await multiAgent.executeReadyTasks(sessionId, { profile: "fast" });
+  const coder = step.mock.calls.find(([d]) => d.role === "coder");
+  expect(coder?.[0].modelRoute).toBe("project-alt");
+  expect(coder?.[2].map((tool) => tool.name)).toEqual(local?.selected);
+});
+
+it("[recipes.boundary] refuses unsafe and invalid role files without revealing their contents or recording a change", async () => {
+  const { engine, store } = app.services;
+  const { id: sessionId, worktreePath } = await engine.createSession("demo");
+  await engine.submitPlan(sessionId, createPlan());
+  const [task] = store.listTasks(sessionId);
+  if (!task) throw Error("Missing test task");
+  const original = (await recipe({ sessionId, action: "list" })).json();
+  const root = path.join(worktreePath, ".scrapyard");
+  const directory = path.join(root, "agents");
+  const file = path.join(directory, "coder.md");
+  const outside = path.join(f.root, "outside");
+  await fs.mkdir(path.join(outside, "agents"), { recursive: true });
+  const target = path.join(outside, "agents", "coder.md");
+  // A valid outside file would be accepted if any path component were followed.
+  await fs.writeFile(
+    target,
+    "---\nname: coder\nrole: coder\ndescription: private-marker\ntoolGroups: [filesystem]\nmodelRoute: outside\n---\nprivate-instructions",
+  );
+  const before = store.listEvents(sessionId).length;
+  const denied = async () => {
+    for (const response of [
+      await get(sessionId),
+      await board(sessionId),
+      await post({
+        action: "set-plugin",
+        name: "scrapyard-code-search",
+        sessionId,
+        enabled: false,
+        approved: true,
+      }),
+      await app.inject({
+        url: "/v1/workspace/workflow",
+        method: "POST",
+        headers,
+        payload: {
+          action: "gate",
+          sessionId,
+          taskId: task.id,
+          planSeq: store.currentPlanSeq(sessionId),
+          version: 0,
+          attempt: 0,
+          held: true,
+        },
+      }),
+      await recipe({
+        action: "save",
+        title: "Unsafe",
+        sessionId,
+        spec: original.current,
+        revision: original.revision,
+      }),
+    ]) {
+      expect(response.statusCode).toBe(409);
+      expect(response.body).not.toMatch(/private-marker|private-instructions|outside|coder\.md/);
+      expect(response.body).not.toContain(f.root);
+    }
+    expect(store.listEvents(sessionId)).toHaveLength(before);
+  };
+  await fs.symlink(outside, root);
+  await denied();
+  await fs.unlink(root);
+  await fs.mkdir(root);
+  await fs.symlink(path.join(outside, "agents"), directory);
+  await denied();
+  await fs.unlink(directory);
+  await fs.mkdir(directory);
+  await fs.symlink(target, file);
+  await denied();
+  await fs.unlink(file);
+  await fs.writeFile(file, "---\nname: [private-marker\n---\nprivate-instructions");
+  await denied();
+});
+
 it("[recipes.atomic] compares project presets, preserves private memory and rolls back the entire application when recording fails", async () => {
   const { engine, store } = app.services;
   const a = await engine.createSession("demo"),

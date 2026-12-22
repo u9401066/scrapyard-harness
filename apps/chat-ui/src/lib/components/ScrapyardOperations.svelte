@@ -23,10 +23,14 @@
 	let contextOpen = $state(false);
 	let followup = $state(""),
 		goal = $state(""),
-		verifier = $state("verifier"),
+		verifier = $state(""),
 		busy = $state(false),
 		notice = $state(""),
 		problem = $state("");
+	const available = $derived(bench.goalVerifiers ?? []);
+	const selected = $derived(verifier || available[0] || "");
+	const valid = $derived(available.includes(selected));
+	const pending = $derived(status === "WAITING_APPROVAL");
 	async function run(path: string, body: object = {}, method: "POST" | "DELETE" = "POST") {
 		if (busy) return;
 		busy = true;
@@ -170,23 +174,40 @@
 				<label>新目標<input bind:value={goal} maxlength="300" /></label>
 				<div class="row">
 					<label
-						>驗證者 <select bind:value={verifier}
-							><option>verifier</option><option>reviewer</option></select
-						></label
-					>
+						>驗證者
+						<select
+							value={valid ? selected : ""}
+							disabled={!available.length}
+							onchange={(e) => (verifier = e.currentTarget.value)}
+						>
+							{#if !valid}<option value="" disabled
+									>{available.length ? "請重新選擇" : "目前無可用驗證者"}</option
+								>{/if}
+							{#each available as name (name)}<option value={name}>{name}</option>{/each}
+						</select>
+					</label>
 					<button
-						disabled={!goal.trim()}
+						disabled={!goal.trim() || !valid || pending}
 						onclick={() =>
 							run("goals/revise", {
-								operations: [{ op: "add", goal: { title: goal.trim(), verifierAgent: verifier } }],
+								operations: [{ op: "add", goal: { title: goal.trim(), verifierAgent: selected } }],
 								reason: "從任務看板新增目標",
 								syncTasks: true,
 							})}>新增目標</button
 					>
-					<button disabled={!bench.goals.length} onclick={() => run("goals/verify")}
-						>驗證目標</button
+					<button
+						disabled={!available.length ||
+							!bench.goals.some(
+								(item) => item.status !== "VERIFIED" && item.status !== "SUPERSEDED"
+							)}
+						onclick={() => run("goals/verify")}>驗證目標</button
 					>
 				</div>
+				{#if pending}
+					<small>計畫等待核准。若要調整目標，請先退回計畫。</small>
+				{:else if !available.length && status === "RUNNING"}
+					<small role="alert">無法取得可用的驗證者，請檢查專案角色設定。</small>
+				{/if}
 			</fieldset>
 		</details>{/if}
 	<details>
@@ -292,6 +313,11 @@
 		flex-wrap: wrap;
 		gap: 0.5rem;
 		margin: 0.5rem 0;
+	}
+	label,
+	select {
+		min-width: 0;
+		max-width: 100%;
 	}
 	label {
 		display: grid;

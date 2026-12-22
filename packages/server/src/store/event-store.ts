@@ -59,14 +59,37 @@ import {
 } from "@scrapyard/protocol";
 import { z } from "zod";
 import { StaleSessionError, StoreError, WorkflowConflictError } from "../errors.js";
+import { validateGoalDependencies } from "../goals/dependencies.js";
 import { plannedInbox, prepareChange } from "./planned-guidance.js";
 import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema.js";
 import { prepareBranch } from "./session-branch.js";
 
-// Keep the task center and dispatcher on one dependency and hold predicate.
+// Preserve the receipt for a deliberately retired goal without treating it
+// as a recoverable failure. An ambiguous effect always remains a blocker.
+export function retiredGoalSql(alias: "t" | "tasks") {
+  return `(${alias}.status IN ('PENDING','BLOCKED')
+    AND (${alias}.status='PENDING' OR ${alias}.error IS 'goal superseded')
+    AND EXISTS (SELECT 1 FROM goals g WHERE g.id=${alias}.id
+      AND g.session_id=${alias}.session_id AND g.status='SUPERSEDED'
+      AND json_extract(${alias}.artifact_json,'$.goalId')=g.id))`;
+}
+
+// One session owns one worktree. Even independent nodes must wait for the
+// existing lease to be reconciled. A blocked, uncertain effect can still be
+// in the tree, so an unrelated commit must not absorb it before review.
 export function readyTaskSql(key: "?" | "s.id") {
   return `SELECT t.id FROM tasks t
        WHERE t.session_id=${key} AND t.status='PENDING'
+         AND NOT ${retiredGoalSql("t")}
+         AND NOT EXISTS (
+           SELECT 1 FROM tasks owner WHERE owner.session_id=t.session_id AND (
+             owner.status='IN_PROGRESS' OR (owner.status='BLOCKED' AND EXISTS (
+               SELECT 1 FROM events r WHERE r.session_id=owner.session_id
+                 AND r.agent_run_id=owner.assigned_run_id AND r.event_type='AGENT_RECOVERED'
+                 AND json_extract(r.payload_json,'$.reason')='effect_uncertain'
+             ))
+           )
+         )
          AND NOT EXISTS (
            SELECT 1 FROM task_dependencies td JOIN tasks dependency ON dependency.id=td.depends_on
            WHERE td.task_id=t.id AND dependency.status!='DONE'
@@ -79,6 +102,25 @@ export function readyTaskSql(key: "?" | "s.id") {
             ORDER BY seq DESC LIMIT 1
          ),0)=0
        ORDER BY t.updated_at,t.id LIMIT 1`;
+}
+
+// A follow-up is not a task until its receipt and first lease commit together.
+// Background pickup must not undo a stop. Explicit continue can still dequeue.
+export function queuedFollowUpSql(key: "?" | "s.id", automatic = true) {
+  const stopped = automatic
+    ? `AND COALESCE((
+         SELECT event_type FROM events WHERE session_id=q.session_id AND event_type IN
+           ('SESSION_CANCELLED','SESSION_RESUMED','PLAN_APPROVED','TASK_RETRIED','TASK_CLAIMED')
+         ORDER BY session_seq DESC LIMIT 1
+       ),'') <> 'SESSION_CANCELLED'`
+    : "";
+  return `SELECT q.id FROM queued_prompts q
+       WHERE q.session_id=${key} AND q.status='queued'
+         AND EXISTS (SELECT 1 FROM tasks WHERE session_id=q.session_id AND status='DONE')
+         AND NOT EXISTS (SELECT 1 FROM tasks WHERE session_id=q.session_id AND status<>'DONE'
+           AND NOT ${retiredGoalSql("tasks")})
+         ${stopped}
+       ORDER BY q.created_at,q.rowid LIMIT 1`;
 }
 
 // The model gateway's archive belongs to its own session namespace.
@@ -1671,6 +1713,24 @@ export class EventStore {
     return row ? String(row.id) : undefined;
   }
 
+  hasDispatchableWork(session: Session): boolean {
+    return this.nextDispatch(session, "automatic") !== null;
+  }
+
+  private nextDispatch(session: Session, followUps: "automatic" | "explicit" | "none") {
+    if (session.workflowMode !== "ACT" || session.status !== "RUNNING" || !session.plan)
+      return null;
+    if (this.isSessionPaused(session.id)) return null;
+    const id = this.nextReadyTaskId(session.id);
+    if (id) return { kind: "task" as const, id };
+    if (
+      followUps !== "none" &&
+      this.database.prepare(queuedFollowUpSql("?", followUps === "automatic")).get(session.id)
+    )
+      return { kind: "queued" as const };
+    return null;
+  }
+
   claimReadyTask(
     sessionId: string,
     runId: string,
@@ -1678,24 +1738,16 @@ export class EventStore {
     followUps = false,
   ): TaskRecord | null {
     return this.transaction(() => {
-      const session = this.getSession(sessionId);
-      if (session.workflowMode !== "ACT" || session.status !== "RUNNING" || !session.plan)
-        return null;
-      if (this.isSessionPaused(sessionId)) return null;
-      let id = this.nextReadyTaskId(sessionId);
+      const next = this.nextDispatch(this.getSession(sessionId), followUps ? "explicit" : "none");
+      if (!next) return null;
+      let id: string;
       // A hold or blocked prerequisite must not dispatch queued work. Consume the
       // prompt, materialize the step and lease it in this same transaction.
-      if (
-        !id &&
-        followUps &&
-        !this.database
-          .prepare("SELECT 1 FROM tasks WHERE session_id=? AND status<>'DONE' LIMIT 1")
-          .get(sessionId)
-      ) {
+      if (next.kind === "queued") {
         const queued = this.dequeueLocked(sessionId);
-        if (queued) id = this.appendFollowUpLocked(sessionId, queued.content);
-      }
-      if (!id) return null;
+        if (!queued) return null;
+        id = this.appendFollowUpLocked(sessionId, queued.content);
+      } else id = next.id;
       this.database
         .prepare(
           `UPDATE tasks
@@ -1743,7 +1795,7 @@ export class EventStore {
         `SELECT * FROM agent_runs
          WHERE status = 'running'
            AND lease_expires_at IS NOT NULL
-           AND lease_expires_at < ?
+           AND lease_expires_at <= ?
          ORDER BY lease_expires_at`,
       )
       .all(now) as AgentRunRow[];
@@ -1826,7 +1878,7 @@ export class EventStore {
     this.transaction(() => {
       const row = this.database
         .prepare(
-          "SELECT * FROM agent_runs WHERE id = ? AND status = 'running' AND lease_expires_at < ?",
+          "SELECT * FROM agent_runs WHERE id = ? AND status = 'running' AND lease_expires_at <= ?",
         )
         .get(runId, Date.now()) as AgentRunRow | undefined;
       if (!row) return;
@@ -2008,7 +2060,18 @@ export class EventStore {
     return event;
   }
 
+  // A goal revision, its task mirror and its audit events are one synchronous
+  // unit. Nested store writes publish only after the outer commit succeeds.
+  goalTransaction<T>(operation: () => T): T {
+    return this.transaction(() => {
+      const value = operation();
+      if (value instanceof Promise) throw new StoreError("Goal writes must be synchronous");
+      return value;
+    });
+  }
+
   private transaction<T>(operation: () => T): T {
+    if (this.pendingEmits !== null) return operation();
     this.database.exec("BEGIN IMMEDIATE");
     this.pendingEmits = [];
     try {
@@ -2207,17 +2270,22 @@ export class EventStore {
     return goal;
   }
 
-  /**
-   * Non-destructively mirrors active living sub-goals into the runnable `tasks`
-   * queue without touching already-DONE tasks.
-   */
-  syncGoalTasks(sessionId: string, goals: readonly SubGoal[]): void {
-    this.transaction(() => {
-      const existingTasks = new Map(this.listTasks(sessionId).map((task) => [task.id, task]));
+  // Check the final graph even for drafts. Only this batch may opt in to
+  // dispatch. Other drafts, claimed tasks and completed receipts stay intact.
+  syncGoalTasks(sessionId: string, changed: ReadonlySet<string>, syncTasks: boolean): SubGoal[] {
+    return this.transaction(() => {
+      const updated = this.listGoals(sessionId);
+      const tasks = this.listTasks(sessionId);
+      validateGoalDependencies(updated, tasks, changed, syncTasks);
+      if (!syncTasks) return updated;
+      const goals = updated.filter((goal) => changed.has(goal.id));
+      const existingTasks = new Map(tasks.map((task) => [task.id, task]));
       const now = Date.now();
       for (const [index, goal] of goals.entries()) {
         const existing = existingTasks.get(goal.id);
         if (goal.status === "SUPERSEDED") {
+          if (existing?.status === "IN_PROGRESS")
+            throw new WorkflowConflictError("請等目前步驟結束後再取代目標。");
           if (existing && existing.status === "PENDING") {
             this.database
               .prepare(
@@ -2248,31 +2316,24 @@ export class EventStore {
             );
         } else if (existing.status === "PENDING") {
           this.database
-            .prepare("UPDATE tasks SET title = ?, artifact_json = ?, updated_at = ? WHERE id = ?")
-            .run(
-              goal.title,
-              canonicalJson({ verification, goalId: goal.id, verifierAgent: goal.verifierAgent }),
-              now + index,
-              goal.id,
-            );
+            .prepare(
+              `UPDATE tasks SET title = ?, artifact_json = json_set(artifact_json,
+                 '$.verification', ?, '$.verifierAgent', ?), updated_at = ?
+               WHERE id = ? AND session_id = ? AND status = 'PENDING'`,
+            )
+            .run(goal.title, verification, goal.verifierAgent, now + index, goal.id, sessionId);
         }
       }
-      const taskIds = new Set(this.listTasks(sessionId).map((t) => t.id));
+      const link = this.database.prepare(
+        "INSERT OR IGNORE INTO task_dependencies (task_id, depends_on) VALUES (?, ?)",
+      );
       for (const goal of goals) {
-        if (!taskIds.has(goal.id)) {
-          continue;
-        }
-        this.database.prepare("DELETE FROM task_dependencies WHERE task_id = ?").run(goal.id);
-        for (const dep of goal.dependsOn) {
-          if (taskIds.has(dep) && dep !== goal.id) {
-            this.database
-              .prepare(
-                "INSERT OR IGNORE INTO task_dependencies (task_id, depends_on) VALUES (?, ?)",
-              )
-              .run(goal.id, dep);
-          }
-        }
+        const existing = existingTasks.get(goal.id);
+        if (existing && existing.status !== "PENDING") continue;
+        if (goal.status === "VERIFIED" || goal.status === "SUPERSEDED") continue;
+        for (const dep of goal.dependsOn) link.run(goal.id, dep);
       }
+      return updated;
     });
   }
 
@@ -2399,7 +2460,7 @@ export class EventStore {
       .prepare(
         `SELECT * FROM queued_prompts
          WHERE session_id = ? ${onlyQueued ? "AND status = 'queued'" : ""}
-         ORDER BY created_at`,
+         ORDER BY created_at, rowid`,
       )
       .all(sessionId) as {
       id: string;
@@ -2489,8 +2550,14 @@ export class EventStore {
 
   resetBlockedTasks(sessionId: string, taskId?: string): TaskRecord[] {
     return this.transaction(() => {
+      const retired = new Set(
+        this.listGoals(sessionId)
+          .filter((g) => g.status === "SUPERSEDED")
+          .map((g) => g.id),
+      );
       const candidates = this.listTasks(sessionId).filter(
-        (task) => task.status === "BLOCKED" && (!taskId || task.id === taskId),
+        (task) =>
+          task.status === "BLOCKED" && !retired.has(task.id) && (!taskId || task.id === taskId),
       );
       const now = Date.now();
       for (const [index, task] of candidates.entries()) {

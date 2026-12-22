@@ -261,7 +261,12 @@ export function createApp(
     .setSerializerCompiler(serializerCompiler)
     .withTypeProvider<ZodTypeProvider>();
   app.decorate("services", services);
-  const gateway = new GatewayHealth(services, continuousRunner, () => probeLocalModel(settings));
+  const gateway = new GatewayHealth(
+    services,
+    continuousRunner,
+    () => probeLocalModel(settings),
+    (error) => app.log.error(error),
+  );
   app.decorate("gateway", gateway);
   const probes = new Set(["/healthz", "/startupz", "/readyz"]);
   const webAccess = new WebAccess(services.store.database);

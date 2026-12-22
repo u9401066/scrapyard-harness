@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -324,6 +324,12 @@ CREATE TABLE IF NOT EXISTS goal_option_sets (
   created_at INTEGER NOT NULL,
   resolved_at INTEGER,
   FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS goal_option_deadlines (
+  option_id TEXT PRIMARY KEY REFERENCES goal_option_sets(id) ON DELETE CASCADE,
+  proposal_seq INTEGER NOT NULL REFERENCES events(seq),
+  due_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS queued_prompts (
