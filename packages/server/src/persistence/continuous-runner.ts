@@ -28,6 +28,16 @@ export type ContinuousRunnerOptions = {
 export class ContinuousRunner {
   private timer: NodeJS.Timeout | null = null;
   private scanning = false;
+  private progressAt = performance.now();
+  private scanFailed = false;
+
+  responsive(now = performance.now()) {
+    return !this.stopped && now - this.progressAt <= Math.max(60_000, this.options.intervalMs * 3);
+  }
+
+  healthy() {
+    return this.responsive() && !this.scanFailed && this.timer !== null;
+  }
   private stopped = false;
   private lastEvolutionAt = 0;
   private lastCleanupAt = 0;
@@ -44,6 +54,7 @@ export class ContinuousRunner {
       return;
     }
     this.stopped = false;
+    this.progressAt = performance.now();
     void this.tick({ awaitJobs: false });
     this.timer = setInterval(() => {
       void this.tick({ awaitJobs: false });
@@ -77,8 +88,23 @@ export class ContinuousRunner {
     this.scanning = true;
     const dispatched: Promise<void>[] = [];
     try {
-      for (const run of this.store.listExpiredAgentRuns()) {
-        this.store.recoverExpiredAgentRun(run.id);
+      // Recover owners first. Their verified children must not be failed
+      // merely because both leases expired at the same instant.
+      const expired = this.store.listExpiredAgentRuns();
+      for (const run of expired.sort(
+        (a, b) => Number(b.role === "orchestrator") - Number(a.role === "orchestrator"),
+      )) {
+        if (this.stopped) return;
+        let proof: { seq: number; sha: string } | undefined;
+        if (this.store.pendingTaskEffect(run.id)?.eventType === "TASK_COMMIT_INTENT") {
+          try {
+            proof = await this.multiAgent.inspectExpiredCommit(run.id, run.sessionId);
+          } catch (error) {
+            this.options.onError(error);
+          }
+        }
+        this.store.recoverExpiredAgentRun(run.id, proof);
+        this.progressAt = performance.now();
       }
       const maxConcurrent = this.options.maxConcurrentSessions ?? 4;
       const sessions = this.store.listSessions().filter(isRunnableSession);
@@ -92,7 +118,7 @@ export class ContinuousRunner {
         if (this.inFlightSessions.size >= maxConcurrent) {
           break;
         }
-        if (!this.store.nextReadyTaskId(session.id)) {
+        if (!this.store.nextReadyTaskId(session.id) || this.store.isSessionPaused(session.id)) {
           continue;
         }
         const job = this.multiAgent
@@ -107,6 +133,8 @@ export class ContinuousRunner {
         this.inFlightSessions.set(session.id, job);
         dispatched.push(job);
       }
+      this.scanFailed = false;
+      this.progressAt = performance.now();
       if (awaitJobs && dispatched.length > 0) {
         await Promise.allSettled(dispatched);
       }
@@ -118,6 +146,8 @@ export class ContinuousRunner {
       ) {
         this.lastEvolutionAt = Date.now();
         for (const session of this.store.listSessions()) {
+          if (this.stopped) break;
+          this.progressAt = performance.now();
           if (session.status === "RUNNING" && session.plan) {
             try {
               await this.options.metaHarness.analyzeAndEvolve(session);
@@ -130,6 +160,7 @@ export class ContinuousRunner {
 
       const retentionMs = this.options.worktreeRetentionMs;
       if (
+        !this.stopped &&
         this.options.backend &&
         retentionMs !== undefined &&
         Date.now() - this.lastCleanupAt >= Math.min(retentionMs, 60_000)
@@ -138,8 +169,10 @@ export class ContinuousRunner {
         await this.runDiskGc(retentionMs);
       }
     } catch (error) {
+      this.scanFailed = true;
       this.options.onError(error);
     } finally {
+      this.progressAt = performance.now();
       this.scanning = false;
     }
   }
@@ -161,10 +194,15 @@ export class ContinuousRunner {
         ) {
           continue;
         }
+        // Manual cleanup remains available after the dispatch loop has stopped.
+        this.progressAt = performance.now();
         const exists = await fs
           .stat(session.worktreePath)
           .then(() => true)
-          .catch(() => false);
+          .catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== "ENOENT") throw error;
+            return false;
+          });
         if (!exists) {
           continue;
         }
@@ -188,14 +226,17 @@ export class ContinuousRunner {
             continue;
           }
           const fullPath = path.join(this.options.terminalLogsDir, entry.name);
-          const stat = await fs.stat(fullPath).catch(() => null);
+          const stat = await fs.stat(fullPath).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== "ENOENT") throw error;
+            return null;
+          });
           if (stat && stat.mtimeMs <= cutoff) {
             await fs.rm(fullPath, { force: true });
             removedLogs += 1;
           }
         }
-      } catch {
-        // Logs directory may not exist yet.
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
     }
 

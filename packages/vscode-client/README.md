@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.64.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.1) · Web v0.61.1 · [VSIX v0.39.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.1/scrapyard-vscode-client-0.39.1.vsix)
+[Harness Server / Client v0.65.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.0) · Web v0.62.0 · [VSIX v0.40.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.0/scrapyard-vscode-client-0.40.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.40.0**　搭配 v0.65.0 Server，關閉編輯器後可繼續已核准的任務。重新連線後在原對話檢查結果。中斷的寫入若被暫停審查，先用差異編輯器和工具收據核對。[常駐服務與診斷](https://github.com/u9401066/scrapyard-harness/blob/v0.65.0/docs/gateway.md)
 
 **VSIX v0.39.1**　連到 v0.64.1 的 Server 後可在模組檔執行搜尋與改寫。用差異編輯器核對檔案，並檢查是否出現新診斷。[九項整合驗收](https://github.com/u9401066/scrapyard-harness/blob/v0.64.1/docs/local-subagent.md)
 

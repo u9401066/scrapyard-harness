@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.64.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.1) · Web v0.61.1 · [VSIX v0.39.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.1/scrapyard-vscode-client-0.39.1.vsix)
+[Harness Server / Client v0.65.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.0) · Web v0.62.0 · [VSIX v0.40.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.0/scrapyard-vscode-client-0.40.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.62.0**　重新連線後請在原對話查看任務。暫停與待核准狀態會保留。若中斷的寫入顯示 `BLOCKED`，先核對工作樹和工具結果，再決定是否重試。[Gateway 診斷與故障恢復](../../docs/gateway.md)
 
 **Web v0.61.1**　在專案對話指定 .mts、.cts、.mjs 或 .cjs 檔案，可請 Agent 先預覽 AST 改寫。核准後從程式碼變更核對實際差異。[本機 Agent 的交付與驗收](../../docs/local-subagent.md)
 

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.64.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.1) · Web v0.61.1 · [VSIX v0.39.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.1/scrapyard-vscode-client-0.39.1.vsix)
+[Harness Server / Client v0.65.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.0) · Web v0.62.0 · [VSIX v0.40.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.0/scrapyard-vscode-client-0.40.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.65.0**　Gateway 以租約和 Git 收據判斷是否可恢復。中斷前尚未寫入才可重新派工，證據不全則保留工作樹、禁止自動重送。三個獨立程序中斷情境和一次凍結測試均符合預期。實際長測需另讀觀測紀錄。後續追蹤跨主機開機、外部工具對帳與模型路由可用性。
 
 **v0.64.1**　維護者派工給本機 Scrapyard。三個種子同一修改，只算一案。挑選 8ad6dd9 後共用模組分類，補齊寫入前診斷。九項回放通過。背景實驗與正式服務分開，不可自動合併。後續測不同問題與模組解析設定。
 

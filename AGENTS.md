@@ -184,3 +184,7 @@ Keep the deployment-only files out of Harness Git. Preserve the paired ChatLayou
 and ChatWindow and the lightweight /workspaces fallback. For a renderer change
 run the two-profile synthetic journey in docs/orca.md against the published bytes.
 Keep arbitrary terminal commands and PTY operations outside Web grants.
+
+## Gateway supervision
+
+Run failure injection only against disposable databases, worktrees and service units. Preserve manual pauses and approval gates across shutdown. Verify an idle deployment and a SQLite backup before switching managed services. Check `gateway doctor` and dependent listeners after the switch. Report elapsed soak time, gaps and failures separately from offline checks.

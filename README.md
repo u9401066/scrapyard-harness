@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.64.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.1) · Web v0.61.1 · [VSIX v0.39.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.1/scrapyard-vscode-client-0.39.1.vsix)
+[Harness Server / Client v0.65.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.0) · Web v0.62.0 · [VSIX v0.40.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.0/scrapyard-vscode-client-0.40.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.65.0 · [Gateway 常駐與重啟恢復](docs/gateway.md)**　關掉 Web 或 VS Code，Server 仍能執行已核准的工作。程序中斷後會核對 Git 與 SQLite，已完成的提交不重做，無法確認的寫入先交給人審查。用 `scrapyard gateway doctor` 區分服務、排程及模型狀態。[故障注入結果](releases/v0.65.0.md)
 
 **v0.64.1 · [把 Scrapyard 當作本機執行代理](docs/local-subagent.md)**　同一組九題，原版通過一題，單套 Glimmer 的修改通過三題，補上搜尋、格式檢查、結構審查和診斷後九題全過。附可重跑的測例、失敗紀錄與用量。
 

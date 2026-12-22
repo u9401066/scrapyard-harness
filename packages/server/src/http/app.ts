@@ -112,6 +112,7 @@ import { thinkingFields } from "../model/thinking.js";
 import type { AgentModel, PlanningModel } from "../model/types.js";
 import { chargeResponse, RunUsage } from "../model/usage.js";
 import { ContinuousRunner } from "../persistence/continuous-runner.js";
+import { GatewayHealth, probeLocalModel } from "../persistence/gateway-health.js";
 import { createServices, type Services } from "../services.js";
 import { worktreeInspector } from "../terminal/inspect.js";
 import { registerDraftRoutes } from "./draft.js";
@@ -153,6 +154,7 @@ const resumeSchema = z
 declare module "fastify" {
   interface FastifyInstance {
     services: Services;
+    gateway: GatewayHealth;
   }
 }
 
@@ -258,6 +260,9 @@ export function createApp(
     .setSerializerCompiler(serializerCompiler)
     .withTypeProvider<ZodTypeProvider>();
   app.decorate("services", services);
+  const gateway = new GatewayHealth(services, continuousRunner, () => probeLocalModel(settings));
+  app.decorate("gateway", gateway);
+  const probes = new Set(["/healthz", "/startupz", "/readyz"]);
   const webAccess = new WebAccess(services.store.database);
   const devicePath = "/v1/web/device";
   const bearerOf = (header: string | undefined) =>
@@ -284,6 +289,7 @@ export function createApp(
     if (observerPaths.has(request.routeOptions.url ?? "")) return;
     if (bearer?.startsWith("sydv_")) return reply.code(401).send(unauthorized);
     if (
+      probes.has(pathname) ||
       pathname === "/health" ||
       pathname === "/monitor" ||
       pathname === "/" ||
@@ -348,8 +354,11 @@ export function createApp(
       });
     }
   }
+  app.addHook("preClose", async () => {
+    void gateway.drain();
+  });
   app.addHook("onClose", async () => {
-    await continuousRunner?.stop();
+    await gateway.drain();
     rpc.close();
     await services.mcpHub.close();
     await services.lspProviders.close();
@@ -357,7 +366,23 @@ export function createApp(
     services.store.close();
   });
   app.addHook("onReady", async () => {
-    continuousRunner?.start();
+    gateway.start();
+  });
+  app.get("/healthz", async (_, reply) =>
+    reply.header("cache-control", "no-store").send({ status: "alive" }),
+  );
+  app.get("/startupz", async (_, reply) =>
+    reply
+      .header("cache-control", "no-store")
+      .code(gateway.startup ? 200 : 503)
+      .send({ status: gateway.startup ? "started" : "unavailable" }),
+  );
+  app.get("/readyz", async (_, reply) => {
+    const body = await gateway.readiness();
+    return reply
+      .header("cache-control", "no-store")
+      .code(body.status === "ready" ? 200 : 503)
+      .send(body);
   });
   registerErrorHandler(app);
   registerWorkspaceRoutes(app, services, openAiGateway, rpc);

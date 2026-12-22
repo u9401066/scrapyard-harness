@@ -34,7 +34,7 @@ export class SessionControlService {
   ) {}
 
   isPaused(id: string) {
-    return this.states.get(id)?.paused ?? false;
+    return this.states.get(id)?.paused ?? this.store.isSessionPaused(id);
   }
 
   getState(sessionId: string): SessionControlState {
@@ -287,7 +287,7 @@ export class SessionControlService {
     if (!runtime) {
       const thinking = readThinking(this.store, sessionId);
       runtime = {
-        paused: false,
+        paused: this.store.isSessionPaused(sessionId),
         thinkingLevel: thinking.level,
         thinkingBudgetBoostChars: thinking.boostChars,
         answerNowRequested: false,

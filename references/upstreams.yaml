@@ -1182,6 +1182,49 @@ references:
         difference: 以 TypeScript 分析器實作，沒有上游完整語言支援
         acceptance: 逐語言加入格式、行為改動與解析失敗樣本，不能把語意變動標成純格式
 
+  - name: OpenClaw Gateway
+    repository: https://github.com/openclaw/openclaw
+    revision: 8f69e0db7df622c46b7779889f3a664964b1e33b
+    license: MIT
+    source_policy: public-reference-only-no-copy
+    adaptation_decision: independent-typescript-implementation
+    extraction_scope: [常駐服務生命週期, 重啟恢復, 健康診斷]
+    current_adaptation:
+      - packages/server/src/persistence/gateway-cli.ts
+      - packages/server/src/persistence/gateway-health.ts
+      - packages/server/src/persistence/gateway-soak.ts
+      - packages/server/src/persistence/continuous-runner.ts
+      - packages/server/src/server.ts
+      - packages/server/src/http/app.ts
+      - packages/server/src/control/service.ts
+      - packages/server/src/agents/multi-agent.ts
+      - packages/server/src/backends/git-worktree.ts
+      - packages/server/src/store/event-store.ts
+      - packages/protocol/src/index.ts
+      - docs/gateway.md
+    contract:
+      input: 本機使用者指定的服務根目錄、已核准任務、租約與工作樹檢查點
+      output: 本機服務狀態、健康摘要、復原事件、長時觀測計數
+      roles: 本機操作者管理服務，排程器確認租約，Git 與事件庫共同核對結果
+      permissions: 不開放遠端啟停，不擴張 ACT 授權，不重送未知效果，不複製上游原始碼
+    capabilities:
+      gateway.lifecycle:
+        upstream: 常駐 Gateway 的啟停、狀態、診斷及服務監督
+        retained: Linux 使用者服務、事件迴圈和排程進度監督、關機排空、獨立存活與就緒探針
+        tests: [gateway.service, gateway.health, gateway.drain, gateway.maintenance, gateway.soak]
+      gateway.resume:
+        upstream: 啟動後辨識中斷工作，保留需要人工決定的狀態
+        retained: 以工作樹、單一父提交、樹雜湊和收據核對已驗證的輸出，保留暫停與審批
+        tests:
+          [gateway.recovery, gateway.uncertain, gateway.mismatch, gateway.snapshots, gateway.pause]
+    gaps:
+      gateway.platforms:
+        difference: 常駐服務管理限定 Linux systemd 使用者單元
+        acceptance: 另以原生服務管理器驗證登入、登出、重新開機、排空與卡死復原
+      gateway.external:
+        difference: 任意終端命令與外部工具無法由本機 Git 證明遠端副作用是否完成
+        acceptance: 各提供者可查詢冪等識別碼和終態後，才能開放逐項自動對帳
+
   - name: google-research-harness2
     repository: https://github.com/google-research/harness2
     revision: 6868817518876de8fd170c6a8354daca273b6191
@@ -1237,7 +1280,7 @@ references:
       harness2.worktree:
         upstream: 驗證執行器的實際修改，再以同一題核對成效
         retained: 授權後依宣告範圍讀寫，檢查實際差異並防止重複套用，隔離分支與審查分支不覆寫同名分支
-        tests: [tools.symbol, tools.replay, git.commit, git.collision, git.review]
+        tests: [tools.symbol, tools.replay, git.commit, git.collision, git.review, gateway.lines]
     gaps:
       harness2.visibility:
         difference: 先前只有事件記錄，使用者難以在工作台核對失敗與跨題學習

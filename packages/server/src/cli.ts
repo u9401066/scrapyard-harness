@@ -7,10 +7,12 @@ import { AcpAccess } from "./acp/access.js";
 import { RepositoryRegistry } from "./backends/repository-registry.js";
 import { loadSettings } from "./config.js";
 import { WebAccess } from "./http/web-access.js";
+import { registerGateway } from "./persistence/gateway-cli.js";
 import { createServices, type Services } from "./services.js";
 
 const program = new Command();
 program.name("scrapyard").description("Durable control plane for coding-agent sessions");
+registerGateway(program);
 
 program
   .command("approve-acp <code>")

@@ -61,6 +61,44 @@ export class GitWorktreeBackend {
     return (await this.git(worktreePath, ["rev-parse", "HEAD"])).stdout.trim();
   }
 
+  // A receipt is valid only on the expected session ref, with exactly one
+  // parent and the tree reviewed before Git ran the repository's hooks.
+  async verifyTaskCommit(
+    repo: string,
+    worktree: string,
+    checkpoint: CheckpointRecord,
+    nonce: string,
+  ): Promise<string | null> {
+    const ref = `refs/heads/scrapyard/session/${checkpoint.sessionId}`;
+    if (
+      path.resolve(this.worktreeRoot, checkpoint.sessionId) !== worktree ||
+      (await fs.realpath(worktree)) !== worktree
+    )
+      return null;
+    const read = async (...args: string[]) =>
+      (
+        await this.git(worktree, ["--no-replace-objects", "-c", "core.fsmonitor=false", ...args])
+      ).stdout.trimEnd();
+    if ((await read("symbolic-ref", "HEAD")) !== ref) return null;
+    const [sha, parent, tree, ...message] = (
+      await read("show", "-s", "--no-show-signature", "--format=%H%n%P%n%T%n%B", "HEAD")
+    ).split("\n");
+    if (
+      !sha ||
+      parent !== checkpoint.parentSha ||
+      tree !== checkpoint.treeSha ||
+      message.at(-1) !== `Scrapyard-Receipt: ${nonce}` ||
+      (await read("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"))
+    )
+      return null;
+    const tip = (await this.git(repo, ["rev-parse", "--verify", ref])).stdout.trim();
+    return tip === sha &&
+      (await this.headSha(worktree)) === sha &&
+      (await read("symbolic-ref", "HEAD")) === ref
+      ? sha
+      : null;
+  }
+
   async commitWorktree(worktreePath: string, message: string): Promise<string> {
     const environment = {
       GIT_AUTHOR_NAME: "scrapyard-harness",
@@ -142,15 +180,24 @@ export class GitWorktreeBackend {
         await this.git(worktreePath, ["write-tree"], undefined, environment)
       ).stdout.trim();
       const parentSha = (await this.git(worktreePath, ["rev-parse", "HEAD"])).stdout.trim();
+      // Git timestamps have second precision. Retry snapshots may have the
+      // same tree, parent and label, but must keep distinct immutable IDs.
+      const id = randomUUID();
       const sha = (
         await this.git(
           worktreePath,
-          ["commit-tree", treeSha, "-p", parentSha, "-m", `scrapyard checkpoint: ${label}`],
+          [
+            "commit-tree",
+            treeSha,
+            "-p",
+            parentSha,
+            "-m",
+            `scrapyard checkpoint: ${label}\n\nCheckpoint-ID: ${id}`,
+          ],
           undefined,
           environment,
         )
       ).stdout.trim();
-      const id = randomUUID();
       await this.git(worktreePath, [
         "update-ref",
         `refs/scrapyard/checkpoints/${sessionId}/${id}`,

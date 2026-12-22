@@ -167,6 +167,16 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   const milestone = paths.some((path) => /^releases\/v\d+\.\d+\.\d+\.md$/.test(path));
   if (
     milestone ||
+    paths.some((path) =>
+      /^packages\/server\/(?:src\/(?:persistence\/|server\.ts|cli\.ts|agents\/multi-agent|backends\/git-worktree|store\/event-store|code-search\/read-symbol|http\/app)|tests\/gateway)/.test(
+        path,
+      ),
+    )
+  ) {
+    tests.add("packages/server/tests/gateway.test.ts");
+  }
+  if (
+    milestone ||
     paths.some((p) =>
       /^packages\/server\/(?:src\/(?:agents\/(?:multi-agent|candidate-review)|model\/openai-agent|context\/run-context)|tests\/candidate-review\.test)\.ts$/.test(
         p,

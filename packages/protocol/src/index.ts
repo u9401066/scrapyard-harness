@@ -25,7 +25,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.64.1" as const;
+export const HARNESS_VERSION = "0.65.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -124,6 +124,8 @@ export const eventTypeSchema = z.enum([
   "WORKTREE_GC",
   "LEASE_RENEWED",
   "AGENT_RECOVERED",
+  "TASK_EFFECT_STARTED",
+  "TASK_COMMIT_INTENT",
   "HARNESS2_TRIAL",
   "HARNESS2_ADOPTED",
   "EVOLUTION_PROPOSED",

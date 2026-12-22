@@ -1320,13 +1320,15 @@ export class EventStore {
       const dependencyRows = this.database
         .prepare("SELECT depends_on FROM task_dependencies WHERE task_id = ? ORDER BY depends_on")
         .all(row.id) as { depends_on: string }[];
+      const artifact = row.artifact_json ? JSON.parse(row.artifact_json) : null;
+      if (artifact) delete artifact._pendingHandoffs;
       return taskSchema.parse({
         id: row.id,
         sessionId: row.session_id,
         assignedRunId: row.assigned_run_id,
         title: row.title,
         status: row.status,
-        artifact: row.artifact_json ? JSON.parse(row.artifact_json) : null,
+        artifact,
         attempt: row.attempt,
         error: row.error,
         dependencies: dependencyRows.map(({ depends_on }) => depends_on),
@@ -1393,6 +1395,7 @@ export class EventStore {
       const existingArtifact = current.artifact_json
         ? (JSON.parse(current.artifact_json) as Record<string, unknown>)
         : {};
+      delete existingArtifact._pendingHandoffs;
       const mergedArtifact =
         options.artifact || Object.keys(existingArtifact).length > 0
           ? { ...existingArtifact, ...(options.artifact ?? {}) }
@@ -1586,6 +1589,15 @@ export class EventStore {
     return this.agentRunFromRow(row);
   }
 
+  isSessionPaused(sessionId: string) {
+    const last = this.database
+      .prepare(`SELECT event_type FROM events WHERE session_id=?
+      AND event_type IN ('SESSION_PAUSED','SESSION_RESUMED','SESSION_CANCELLED','ANSWER_NOW_REQUESTED')
+      ORDER BY session_seq DESC LIMIT 1`)
+      .get(sessionId);
+    return last?.event_type === "SESSION_PAUSED";
+  }
+
   nextReadyTaskId(sessionId: string): string | undefined {
     const row = this.database.prepare(readyTaskSql("?")).get(sessionId);
     return row ? String(row.id) : undefined;
@@ -1601,6 +1613,7 @@ export class EventStore {
       const session = this.getSession(sessionId);
       if (session.workflowMode !== "ACT" || session.status !== "RUNNING" || !session.plan)
         return null;
+      if (this.isSessionPaused(sessionId)) return null;
       let id = this.nextReadyTaskId(sessionId);
       // A hold or blocked prerequisite must not dispatch queued work. Consume the
       // prompt, materialize the step and lease it in this same transaction.
@@ -1669,34 +1682,160 @@ export class EventStore {
     return rows.map((row) => this.agentRunFromRow(row));
   }
 
-  recoverExpiredAgentRun(runId: string): void {
+  // Effects are fenced by the owning lease. The journal contains identifiers
+  // only, never arguments, patches or unvalidated handoff text.
+  markTaskEffect(
+    task: TaskRecord,
+    commit?: { checkpoint: CheckpointRecord; coderId: string; handoffs?: unknown },
+  ) {
+    return this.transaction(() => {
+      const owner = task.assignedRunId;
+      const session = this.getSession(task.sessionId);
+      if (
+        !owner ||
+        session.workflowMode !== "ACT" ||
+        session.status !== "RUNNING" ||
+        !this.database
+          .prepare(`SELECT 1 FROM tasks t JOIN agent_runs a ON a.id=t.assigned_run_id
+            WHERE t.id=? AND t.session_id=? AND t.status='IN_PROGRESS' AND a.status='running'
+            AND a.id=? AND t.attempt=? AND min(t.lease_expires_at,a.lease_expires_at)>?`)
+          .get(task.id, task.sessionId, owner, task.attempt, Date.now())
+      )
+        throw new StoreError("Task lease was lost");
+      const previous = this.pendingTaskEffect(owner);
+      if (!commit && previous?.eventType === "TASK_EFFECT_STARTED") return;
+      const scope = {
+        taskId: task.id,
+        attempt: task.attempt,
+        planSeq: this.currentPlanSeq(task.sessionId),
+      };
+      if (!commit) {
+        this.appendEventLocked(task.sessionId, owner, "TASK_EFFECT_STARTED", scope);
+        return;
+      }
+      const coder = this.getAgentRun(commit.coderId);
+      if (
+        coder.sessionId !== task.sessionId ||
+        coder.parentRunId !== owner ||
+        coder.role !== "coder" ||
+        commit.checkpoint.sessionId !== task.sessionId
+      )
+        throw new StoreError("Invalid commit owner");
+      if (commit.handoffs !== undefined) {
+        const parsed = handoffsSchema.safeParse(commit.handoffs);
+        this.database
+          .prepare(`UPDATE tasks SET artifact_json=json_set(coalesce(artifact_json,'{}'),
+          '$._pendingHandoffs',json(?)) WHERE id=?`)
+          .run(canonicalJson(parsed.success ? parsed.data : null), task.id);
+      } else {
+        this.database
+          .prepare(
+            "UPDATE tasks SET artifact_json=json_remove(artifact_json,'$._pendingHandoffs') WHERE id=?",
+          )
+          .run(task.id);
+      }
+      const nonce = randomUUID();
+      this.appendEventLocked(task.sessionId, owner, "TASK_COMMIT_INTENT", {
+        ...scope,
+        nonce,
+        checkpoint: commit.checkpoint.sha,
+        coderId: coder.id,
+        steering: this.listSteering(task.sessionId, true).map((m) => m.id),
+      });
+      return nonce;
+    });
+  }
+
+  pendingTaskEffect(runId: string) {
+    const row = this.database
+      .prepare(`SELECT * FROM events WHERE session_id=(SELECT session_id FROM agent_runs WHERE id=?) AND agent_run_id=?
+      AND event_type IN ('TASK_EFFECT_STARTED','TASK_COMMIT_INTENT') ORDER BY session_seq DESC LIMIT 1`)
+      .get(runId, runId) as EventRow | undefined;
+    return row ? this.eventFromRow(row) : undefined;
+  }
+
+  recoverExpiredAgentRun(runId: string, proof?: { seq: number; sha: string }): void {
     this.transaction(() => {
       const row = this.database
         .prepare(
           "SELECT * FROM agent_runs WHERE id = ? AND status = 'running' AND lease_expires_at < ?",
         )
         .get(runId, Date.now()) as AgentRunRow | undefined;
-      if (!row) {
-        return;
+      if (!row) return;
+      const sessionId = row.session_id;
+      const task = this.database
+        .prepare("SELECT * FROM tasks WHERE assigned_run_id=? AND status='IN_PROGRESS'")
+        .get(runId) as TaskRow | undefined;
+      const effect = task && this.pendingTaskEffect(runId);
+      const payload = effect?.payload;
+      const session = this.getSession(sessionId);
+      const verified = !!(
+        effect &&
+        effect.eventType === "TASK_COMMIT_INTENT" &&
+        proof?.seq === effect.seq &&
+        payload?.taskId === task?.id &&
+        payload?.attempt === task?.attempt &&
+        payload?.planSeq === this.currentPlanSeq(sessionId) &&
+        session.workflowMode === "ACT" &&
+        session.status === "RUNNING"
+      );
+      // A crash after TASK_UPDATED but before finishAgentRun is bookkeeping only.
+      const done =
+        verified ||
+        !!this.database
+          .prepare("SELECT 1 FROM tasks WHERE assigned_run_id=? AND status='DONE'")
+          .get(runId);
+      this.database
+        .prepare("UPDATE agent_runs SET status=?, lease_expires_at=NULL WHERE id=?")
+        .run(done ? "completed" : "failed", runId);
+      if (task) {
+        const status = verified ? "DONE" : effect ? "BLOCKED" : "PENDING";
+        const error = verified
+          ? null
+          : effect
+            ? "Interrupted effect requires review before retry"
+            : "recovered after expired lease";
+        const artifact = JSON.parse(task.artifact_json ?? "{}");
+        const handoffs = artifact._pendingHandoffs;
+        delete artifact._pendingHandoffs;
+        if (verified && payload && proof) {
+          artifact.recoveredCommit = proof.sha;
+          const coderId = String(payload.coderId);
+          this.database
+            .prepare(`UPDATE agent_runs SET status='completed',lease_expires_at=NULL
+            WHERE id=? AND session_id=? AND parent_run_id=? AND role='coder' AND status IN ('running','completed')`)
+            .run(coderId, sessionId, runId);
+          this.consumeSteering((payload.steering as string[]) ?? []);
+          if (handoffs !== undefined) this.deliverHandoffs(sessionId, task.id, coderId, handoffs);
+        }
+        this.database
+          .prepare(`UPDATE tasks SET status=?, assigned_run_id=?, lease_expires_at=NULL,
+          error=?,artifact_json=?,updated_at=? WHERE id=? AND assigned_run_id=? AND status='IN_PROGRESS'`)
+          .run(
+            status,
+            status === "PENDING" ? null : runId,
+            error,
+            Object.keys(artifact).length ? canonicalJson(artifact) : null,
+            Date.now(),
+            task.id,
+            runId,
+          );
+        this.appendEventLocked(sessionId, runId, "TASK_UPDATED", {
+          taskId: task.id,
+          status,
+          recovered: true,
+          ...(error ? { error } : {}),
+        });
       }
-      this.database
-        .prepare(
-          `UPDATE agent_runs
-           SET status = 'failed', lease_expires_at = NULL
-           WHERE id = ?`,
-        )
-        .run(runId);
-      this.database
-        .prepare(
-          `UPDATE tasks
-           SET status = 'PENDING', assigned_run_id = NULL, lease_expires_at = NULL,
-             error = 'recovered after expired lease', updated_at = ?
-           WHERE assigned_run_id = ? AND status = 'IN_PROGRESS'`,
-        )
-        .run(Date.now(), runId);
-      this.appendEventLocked(row.session_id, runId, "AGENT_RECOVERED", {
+      this.appendEventLocked(sessionId, runId, "AGENT_RECOVERED", {
         previousStatus: "running",
-        reason: "lease_expired",
+        reason: verified
+          ? "commit_verified"
+          : effect
+            ? "effect_uncertain"
+            : done
+              ? "task_completed"
+              : "lease_expired",
       });
     });
   }

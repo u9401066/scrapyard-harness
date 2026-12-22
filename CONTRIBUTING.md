@@ -106,3 +106,7 @@ Orca 的 MIT fork 與 scrapyard-orca-adapter 各自維護。依 [Orca 接入說�
 ### 交付 Orca Web
 
 在獨立 fork 發布 renderer 後，核對提交、tag、程式與兩份授權的摘要。同步 Web NOTICE、來源清單及 `src/lib/server/orca.ts`。依 [工作台部署](docs/orca.md) 從 Release 取回三個檔案，用 `npm run orca:web -- <目錄>` 驗證，再執行 `npm run test:orca:web -- <目錄>`。平常的 hook 使用離線介面測試。發行目錄另裝已核對的模組，`release:verify` 加上 `--orca=<目錄>`。測首頁、配對、輕量回退與 VSIX 下載。不可將獨立產物加入 Harness Git。
+
+## 常駐服務交付
+
+依 [Gateway 操作說明](docs/gateway.md)，使用隔離的 SQLite 和工作樹驗證中斷，禁止凍結或強制終止正式服務做測試。切換前確認沒有執行中任務並備份。切換後核對既有事件、核准與裝置授權，執行 `node packages/server/dist/cli.js gateway doctor`。若有已啟用的轉送器，核對它在 Gateway 重啟後仍能連線。長時觀測另記起點、漏測和失敗，不能把啟動觀測當作通過。

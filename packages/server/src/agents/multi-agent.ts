@@ -7,6 +7,7 @@ import type { ContextManagement, ToolScope } from "@scrapyard/plugins";
 import type {
   ActRequest,
   AgentDefinition,
+  CheckpointRecord,
   ExecutionProfile,
   Harness2Options,
   HookRunResult,
@@ -274,11 +275,37 @@ export class MultiAgentScheduler {
     };
   }
 
+  private draining = false;
+
+  async drain() {
+    this.draining = true;
+    // A paused waiter has no next step to finish. Leave the pause durable
+    // instead of treating shutdown as permission to resume.
+    for (const [id, controller] of this.activeControllers)
+      if (this.controls?.isPaused(id)) controller.abort(new Error("Gateway stopped during pause"));
+    await Promise.allSettled([...this.activeRuns.values()]);
+  }
+
+  async inspectExpiredCommit(runId: string, sessionId: string) {
+    const effect = this.store.pendingTaskEffect(runId);
+    if (effect?.eventType !== "TASK_COMMIT_INTENT") return;
+    const session = this.store.getSession(sessionId);
+    const checkpoint = this.store.getCheckpoint(sessionId, String(effect.payload.checkpoint));
+    const sha = await this.backend.verifyTaskCommit(
+      session.repoPath,
+      session.worktreePath,
+      checkpoint,
+      String(effect.payload.nonce),
+    );
+    if (sha) return { seq: effect.seq, sha };
+  }
+
   isExecuting(sessionId: string) {
     return this.activeRuns.has(sessionId);
   }
 
   executeReadyTasks(sessionId: string, requestOptions: ActRequest = {}): Promise<MultiAgentResult> {
+    if (this.draining) return Promise.reject(new WorkflowConflictError("Gateway draining"));
     const active = this.activeRuns.get(sessionId);
     if (active) return active;
     const run = this.runReadyTasks(sessionId, requestOptions).finally(() => {
@@ -316,8 +343,14 @@ export class MultiAgentScheduler {
     let escalations = 0;
 
     try {
-      while (!controller.signal.aborted) {
-        await this.controls?.waitIfPaused(sessionId, controller.signal);
+      while (!controller.signal.aborted && !this.draining) {
+        try {
+          await this.controls?.waitIfPaused(sessionId, controller.signal);
+        } catch (error) {
+          if (this.draining && controller.signal.aborted) break;
+          throw error;
+        }
+        if (this.draining || controller.signal.aborted) break;
         const orchestratorRunId = this.store.createAgentRun({
           sessionId,
           role: "orchestrator",
@@ -693,6 +726,7 @@ export class MultiAgentScheduler {
             (o) => o.ok && ["apply_patch", "ast_rewrite", "lsp_refactor"].includes(o.name),
           );
         if (extractedArtifactPatch && !ignoredFinalPatch) {
+          this.store.markTaskEffect(task);
           patch = extractedArtifactPatch;
           this.policy.validatePatch(patch);
           const preHooks = await this.hookRunner.run(
@@ -720,6 +754,7 @@ export class MultiAgentScheduler {
           throw new Error("coder did not produce any file modifications or apply_patch diff");
         }
 
+        this.store.markTaskEffect(task);
         const onStopHooks = await this.hookRunner.run(session.worktreePath, "on_stop", "on_stop", {
           sessionId: session.id,
           agentRunId: runId,
@@ -769,9 +804,13 @@ export class MultiAgentScheduler {
         // Verifier approval precedes Git hooks. A failed commit must yield
         // one failed receipt, never a transient successful coder result.
         if (verification.approved) {
-          await this.backend.commitWorktree(
-            session.worktreePath,
-            `scrapyard(task): ${task.title.slice(0, 120)}`,
+          signal.throwIfAborted();
+          await this.commitVerified(
+            session,
+            task,
+            checkpoint,
+            runId,
+            generated.result.artifact?.handoffs,
           );
         }
         const wallTimeMs = Math.round(performance.now() - started);
@@ -815,6 +854,13 @@ export class MultiAgentScheduler {
         }
         lastFailure = `verifier rejected candidate: ${verification.reason}`;
       } catch (error) {
+        // Never restore the old tree or enter a repair round after a Git
+        // commit that may already have taken effect.
+        if (this.store.pendingTaskEffect(parentRunId)?.eventType === "TASK_COMMIT_INTENT") {
+          if ((await this.backend.headSha(session.worktreePath)) !== preTaskCheckpoint.parentSha)
+            throw error;
+          this.store.markTaskEffect(task);
+        }
         const message = errorMessage(error);
         lastFailure = message;
         this.store.finishAgentRun(runId, {
@@ -906,6 +952,7 @@ export class MultiAgentScheduler {
         .join("; ");
       throw new Error(`no verified candidate passed: ${reasons}`);
     }
+    this.store.markTaskEffect(task);
     const applied = await this.workflow.applyPatch(session.id, winner.diff);
     if (!applied.ok) {
       const mergedPatch = await this.mergeCandidateChanges(session, winner);
@@ -916,13 +963,39 @@ export class MultiAgentScheduler {
         );
       }
     }
-    await this.backend.commitWorktree(
-      session.worktreePath,
-      `scrapyard(task): ${task.title.slice(0, 120)}`,
+    const checkpoint = this.store.saveCheckpoint(
+      await this.backend.createCheckpoint(session.worktreePath, session.id, "verified-promotion"),
+      parentRunId,
     );
+    signal.throwIfAborted();
+    await this.commitVerified(session, task, checkpoint, winner.agentRunId, winner.handoffs);
     const allPending = this.store.listSteering(session.id, true);
     this.store.consumeSteering(allPending.map((message) => message.id));
     return { winner, candidatesTried: attempts.length };
+  }
+
+  private async commitVerified(
+    session: Session,
+    task: TaskRecord,
+    checkpoint: CheckpointRecord,
+    coderId: string,
+    handoffs: unknown,
+  ) {
+    const nonce = this.store.markTaskEffect(task, { checkpoint, coderId, handoffs });
+    if (!nonce) throw new WorkflowConflictError("Missing task commit intent");
+    const sha = await this.backend.commitWorktree(
+      session.worktreePath,
+      `scrapyard(task): ${task.title.slice(0, 120)}\n\nScrapyard-Receipt: ${nonce}`,
+    );
+    if (
+      (await this.backend.verifyTaskCommit(
+        session.repoPath,
+        session.worktreePath,
+        checkpoint,
+        nonce,
+      )) !== sha
+    )
+      throw new WorkflowConflictError("Committed tree differs from the verified checkpoint");
   }
 
   private escalatedCoderDefinition(definition: AgentDefinition): AgentDefinition {
@@ -1134,6 +1207,7 @@ export class MultiAgentScheduler {
           throw new WorkflowConflictError(
             "Steering changed during Harness² trials. Run the task again.",
           );
+        this.store.markTaskEffect(task);
         const result = await this.workflow.applyPatch(session.id, winner.diff, {
           baseTree: base.treeSha,
           resultTree: winner.verifiedTree,
@@ -1217,12 +1291,14 @@ export class MultiAgentScheduler {
         )
           throw new Error("Candidate patch outside agent scope");
         patch = extractPatch(generated.result);
+        this.store.markTaskEffect(task);
         const result = await this.workflow.applyPatchForRun(session.id, runId, worktreePath, patch);
         if (!result.ok) throw new Error(result.error ?? "Isolated candidate patch failed");
         hooks.push(...result.hooks);
       } else if (!mutatedViaTools) {
         patch = extractPatch(generated.result);
         this.policy.validatePatch(patch);
+        this.store.markTaskEffect(task);
         const preHooks = await this.hookRunner.run(worktreePath, "pre_tool_use", "apply_patch", {
           sessionId: session.id,
           toolCallId: runId,
@@ -1236,6 +1312,7 @@ export class MultiAgentScheduler {
         });
         hooks.push(...postHooks);
       }
+      this.store.markTaskEffect(task);
       const onStopHooks = await this.hookRunner.run(worktreePath, "on_stop", "on_stop", {
         sessionId: session.id,
         agentRunId: runId,
@@ -1847,37 +1924,48 @@ export class MultiAgentScheduler {
       },
     };
     try {
-      const result = await new MicroKernel(stepModel, tools, {
-        maxSteps: 16,
-        signal,
-        onToolSuccess: (tool) => {
-          this.store.appendEvent(session.id, runId, "PLUGIN_TOOL_SUCCEEDED", { tool });
+      const result = await new MicroKernel(
+        stepModel,
+        {
+          has: (name) => tools.has(name),
+          isReadOnly: (name) => tools.isReadOnly?.(name) === true,
+          execute: (call, turn) => {
+            if (!tools.isReadOnly?.(call.name)) this.store.markTaskEffect(task);
+            return tools.execute(call, turn);
+          },
         },
-        onFailure: (failure) => {
-          this.store.appendEvent(session.id, runId, "KERNEL_FAILURE", {
-            ...failure,
-            role: definition.role,
-            bundles: routeDecision.activatedBundles,
-            promptTokens: usage.promptTokens,
-            completionTokens: usage.completionTokens,
-          });
+        {
+          maxSteps: 16,
+          signal,
+          onToolSuccess: (tool) => {
+            this.store.appendEvent(session.id, runId, "PLUGIN_TOOL_SUCCEEDED", { tool });
+          },
+          onFailure: (failure) => {
+            this.store.appendEvent(session.id, runId, "KERNEL_FAILURE", {
+              ...failure,
+              role: definition.role,
+              bundles: routeDecision.activatedBundles,
+              promptTokens: usage.promptTokens,
+              completionTokens: usage.completionTokens,
+            });
+          },
+          onBeforeStep: async () => {
+            await this.controls?.waitIfPaused(session.id, signal);
+            // Broadcast-safe steering: track seen IDs per run instead of destructively
+            // consuming steering while parallel candidates may still be active.
+            const pendingSteering = this.store
+              .listSteering(session.id, true)
+              .filter((item) => !seenSteeringIds.has(item.id));
+            if (pendingSteering.length === 0) {
+              return undefined;
+            }
+            for (const item of pendingSteering) {
+              seenSteeringIds.add(item.id);
+            }
+            return pendingSteering.map((item) => item.content);
+          },
         },
-        onBeforeStep: async () => {
-          await this.controls?.waitIfPaused(session.id, signal);
-          // Broadcast-safe steering: track seen IDs per run instead of destructively
-          // consuming steering while parallel candidates may still be active.
-          const pendingSteering = this.store
-            .listSteering(session.id, true)
-            .filter((item) => !seenSteeringIds.has(item.id));
-          if (pendingSteering.length === 0) {
-            return undefined;
-          }
-          for (const item of pendingSteering) {
-            seenSteeringIds.add(item.id);
-          }
-          return pendingSteering.map((item) => item.content);
-        },
-      }).run({
+      ).run({
         sessionId: session.id,
         agentRunId: runId,
         objective: taskTitle,

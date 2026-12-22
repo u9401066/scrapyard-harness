@@ -29,3 +29,5 @@ Build and test the native ACP CLI separately from the read-only panel. Check ter
 For the optional Orca Web renderer, follow [the paired browser journey](../../../docs/orca.md) with the pinned release and both notices. Keep the renderer outside Harness Git. Verify both surfaces preserve the same session, draft and approval boundaries. Run the offline contract cases in hooks and the published-byte journey when shipping the integration.
 
 Use the local inference boundary in `docs/local-inference.md`. Keep Agent and DSH work off hosted agents, including experiments. Check the Linux network namespace prerequisite before tool tests. Preserve explicit denial on isolation failure.
+
+For managed Gateway changes, follow [the supervision runbook](../../../docs/gateway.md). Inject faults only in disposable services. Check the idle state and backup before switching versions, then verify `gateway doctor` and existing grants. Report a running soak separately from a completed observation.

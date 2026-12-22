@@ -18,7 +18,7 @@ export async function readSymbol(
 ): Promise<ReadSymbolResult> {
   const filePath = await resolveWorkspacePath(worktreePath, input.filePath);
   const text = await fs.readFile(filePath, "utf8");
-  const lines = text.split("\n");
+  const lines = text.split(/\r?\n/);
   if (input.symbolName && !isScriptFile(filePath))
     throw Error("Use startLine and endLine for this language");
   if (input.symbolName) {
