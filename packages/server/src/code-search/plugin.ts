@@ -55,7 +55,7 @@ function codeSearchPlugin(service: CodeSearchService): DshPlugin {
         implementation: "scrapyard.code_search.read_symbol",
         group: "filesystem",
         description:
-          "Read a complete function/class/method block or a precise line range with nearby context",
+          "Read a function, class or ClassName.method in JS/TS, or a precise line range. Line numbers and | are display only.",
         readOnly: true,
         inputSchema: z.toJSONSchema(readSymbolInputSchema) as Record<string, unknown>,
         execute: async (arguments_, scope) =>

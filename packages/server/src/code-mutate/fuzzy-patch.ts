@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { ApplyPatchInput } from "@scrapyard/protocol";
 import * as ts from "typescript";
+import { findNamedDeclaration, isTypeScriptFile } from "../code-search/read-symbol.js";
 import { resolveWorkspacePath } from "../code-search/workspace.js";
 import { createUnifiedPatch } from "./unified-diff.js";
 
@@ -16,6 +17,8 @@ export async function prepareFuzzyPatch(
   worktreePath: string,
   input: ApplyPatchInput,
 ): Promise<PreparedPatch> {
+  if (input.targetSymbol && (input.action !== "update" || isUnifiedPatch(input.patch ?? "")))
+    throw Error("targetSymbol requires a SEARCH/REPLACE update");
   const filePath = await resolveOptionalWorkspacePath(
     worktreePath,
     input.filePath,
@@ -165,10 +168,6 @@ function locateHunk(
   if (scoped.length === 1) {
     return { ...(scoped[0] as { start: number; end: number }), reindent: false };
   }
-  if (direct.length === 1) {
-    return { ...(direct[0] as { start: number; end: number }), reindent: false };
-  }
-
   const lines = content.split("\n");
   const searchLines = search.split("\n");
 
@@ -219,54 +218,19 @@ function scanLineMatches(
   return matches;
 }
 
-function resolveSymbolSpan(
-  filePath: string,
-  content: string,
-  targetSymbol: string,
-): { start: number; end: number } | null {
-  const ext = path.extname(filePath).toLowerCase();
-  if ([".ts", ".tsx", ".js", ".jsx"].includes(ext)) {
-    const source = ts.createSourceFile(
-      filePath,
-      content,
-      ts.ScriptTarget.Latest,
-      true,
-      ext.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-    );
-    let span: { start: number; end: number } | null = null;
-    const visit = (node: ts.Node): void => {
-      if (span) {
-        return;
-      }
-      if (
-        (ts.isFunctionDeclaration(node) ||
-          ts.isClassDeclaration(node) ||
-          ts.isInterfaceDeclaration(node) ||
-          ts.isTypeAliasDeclaration(node) ||
-          ts.isEnumDeclaration(node) ||
-          ts.isMethodDeclaration(node)) &&
-        node.name?.getText(source) === targetSymbol
-      ) {
-        span = { start: node.getStart(source), end: node.getEnd() };
-        return;
-      }
-      if (
-        ts.isVariableDeclaration(node) &&
-        ts.isIdentifier(node.name) &&
-        node.name.text === targetSymbol
-      ) {
-        span = { start: node.getStart(source), end: node.getEnd() };
-        return;
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(source);
-    if (span) {
-      return span;
-    }
-  }
-  const index = content.indexOf(targetSymbol);
-  return index >= 0 ? { start: index, end: content.length } : null;
+function resolveSymbolSpan(filePath: string, content: string, targetSymbol: string) {
+  if (!isTypeScriptFile(filePath))
+    throw new Error("Scoped replacement requires a JS/TS declaration");
+  const source = ts.createSourceFile(
+    filePath,
+    content,
+    ts.ScriptTarget.Latest,
+    true,
+    filePath.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  const node = findNamedDeclaration(source, targetSymbol);
+  if (!node) throw Error("Target symbol not found. Read the declaration first.");
+  return { start: node.getStart(source), end: node.getEnd() };
 }
 
 function adjustIndentation(matchedText: string, searchText: string, replaceText: string): string {

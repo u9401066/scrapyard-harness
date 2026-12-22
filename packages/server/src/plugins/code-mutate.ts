@@ -13,7 +13,7 @@ export function registerCodeMutationPlugin(bus: PluginBus, service: CodeMutation
         implementation: "scrapyard.code_mutate.apply_patch",
         group: "filesystem",
         description:
-          "Atomically create, fuzzy-update, or delete one tracked file with checkpoint, formatter, and diagnostic hooks",
+          "Edit one file. For update pass filePath and patch: <<<<<<< SEARCH\nexact old lines\n=======\nnew lines\n>>>>>>> REPLACE. Omit line-number prefixes. targetSymbol may be Class.method. Checkpoints and diagnostics run automatically.",
         readOnly: false,
         roles: ["coder"],
         inputSchema: z.toJSONSchema(applyPatchInputSchema) as Record<string, unknown>,

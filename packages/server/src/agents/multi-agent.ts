@@ -466,7 +466,7 @@ export class MultiAgentScheduler {
         task,
         parentRunId,
         trialDefinition(coderDefinition),
-        trialDefinition(verifierDefinition),
+        verifierDefinition,
         options,
         signal,
       );
@@ -1301,6 +1301,7 @@ export class MultiAgentScheduler {
         structuralDiff,
         verifierDefinition,
         signal,
+        !!trial,
       );
       if (trial) trial.outcome = verification.approved ? "approved" : "verifier-rejected";
       const wallTimeMs = Math.round(performance.now() - started);
@@ -1407,8 +1408,9 @@ export class MultiAgentScheduler {
     structuralDiff: StructuralDiffReport,
     verifierDefinition: AgentDefinition,
     signal: AbortSignal,
+    isolatedReview = false,
   ): Promise<{ approved: boolean; reason: string }> {
-    const definition = verifierDefinition;
+    const definition = isolatedReview ? trialDefinition(verifierDefinition) : verifierDefinition;
     const runId = this.store.createAgentRun({
       sessionId: session.id,
       role: "verifier",
@@ -1440,7 +1442,10 @@ export class MultiAgentScheduler {
           structuralDiff,
         },
         signal,
-        { review: reviewPatch(diff, structuralDiff, this.policy) },
+        {
+          review: reviewPatch(diff, structuralDiff, this.policy),
+          reviewRole: isolatedReview ? verifierDefinition : undefined,
+        },
       );
       const approved =
         generation.result.artifact?.approved === true &&
@@ -1480,7 +1485,15 @@ export class MultiAgentScheduler {
     definition: AgentDefinition,
     artifacts: Record<string, unknown>,
     signal: AbortSignal,
-    { trial, review: patchForReview }: { trial?: HarnessTrial; review?: string | undefined } = {},
+    {
+      trial,
+      review: patchForReview,
+      reviewRole,
+    }: {
+      trial?: HarnessTrial;
+      review?: string | undefined;
+      reviewRole?: AgentDefinition | undefined;
+    } = {},
   ): Promise<{
     result: KernelResult;
     usage: {
@@ -1491,7 +1504,7 @@ export class MultiAgentScheduler {
   }> {
     const taskTitle = String(artifacts.taskTitle ?? session.plan?.objective ?? "execute task");
     const routeDecision = await this.toolRouter.route({
-      definition,
+      definition: reviewRole ?? definition,
       objective: session.plan?.objective ?? taskTitle,
       taskTitle,
       verification: typeof artifacts.verification === "string" ? artifacts.verification : null,
@@ -1510,7 +1523,26 @@ export class MultiAgentScheduler {
       groups: definition.toolGroups,
       toolNames: routedToolNames,
     };
-    const tools = this.scopeAgentTools(scope, routeDecision.signals, definition.toolNames);
+    // A trial verifier can see an already authorized, immutable checkpoint.
+    // Its execution scope never acquires Git, shell, MCP or installation tools.
+    const reviewRights = reviewRole
+      ? this.scopeAgentTools(
+          {
+            ...scope,
+            toolNames: routedToolNames.filter(
+              (n) => n === "git.diff" || n === "filesystem.read_file",
+            ),
+          },
+          routeDecision.signals,
+        )
+      : undefined;
+    const tools = this.scopeAgentTools(
+      reviewRole
+        ? { ...scope, toolNames: routedToolNames.filter((n) => definition.toolNames.includes(n)) }
+        : scope,
+      routeDecision.signals,
+      definition.toolNames,
+    );
     const manifestOverrides = await loadRuntimeManifestOverrides(worktreePath);
     const routeProfile =
       this.model instanceof RoutedAgentModel
@@ -1640,7 +1672,8 @@ export class MultiAgentScheduler {
         const selected = routeProfile?.maxTools ? visible.slice(0, routeProfile.maxTools) : visible;
         if (
           definition.role === "coder" &&
-          (artifacts.executionTier === "tier-1-fast" ||
+          (trial ||
+            artifacts.executionTier === "tier-1-fast" ||
             artifacts.executionTier === "tier-2-self-repair") &&
           !answerNow?.requested &&
           (!style || style === "auto") &&
@@ -1650,7 +1683,7 @@ export class MultiAgentScheduler {
             "Stay with the files named by the task. Do not guess other paths. For a small update, read the target once, " +
             'then call apply_patch with the exact same filePath, action "update" and patch in this format:\n' +
             "<<<<<<< SEARCH\noriginal lines\n=======\nnew lines\n>>>>>>> REPLACE\n" +
-            "Do not replay a successful edit. Verify with available tools and finish briefly. Report any missing checks.";
+            "Omit the line numbers and | column from read_symbol. Use exact source text. Do not replay a successful edit. Verify with available tools and finish briefly. Report any missing checks.";
         const canReplace =
           style === "whole-file" &&
           !trial &&
@@ -1668,13 +1701,20 @@ export class MultiAgentScheduler {
         // A short, authorized checkpoint diff can be judged before spending
         // requests reading the same files. Never put it into the event store.
         const evidence =
-          definition.role === "verifier" && !answerNow?.requested && canReviewPatch(selected)
+          definition.role === "verifier" &&
+          !answerNow?.requested &&
+          (reviewRights
+            ? selected.some((t) => t.name === "filesystem.read_file" && t.readOnly) &&
+              canReviewPatch(reviewRights.descriptors())
+            : canReviewPatch(selected))
             ? patchForReview
             : undefined;
-        // Only the single-worktree fast path starts with a decision. Parallel
-        // candidates and Harness² keep their scoped verifier tools from step one.
+        // Start with a decision on complete evidence. Inspection still uses
+        // the restricted trial scope, even after a context retry.
         const firstReview =
-          !!evidence && worktreePath === session.worktreePath && turn.observations.length === 0;
+          !!evidence &&
+          (!!reviewRole || worktreePath === session.worktreePath) &&
+          turn.observations.length === 0;
         const generate = async (emergency: boolean, decide: boolean, includePatch = true) => {
           const offered = decide ? [] : selected;
           const withEvidence =
@@ -1692,7 +1732,8 @@ export class MultiAgentScheduler {
           stepSignal?.throwIfAborted();
           if (
             withEvidence !== input &&
-            (this.store.contextPolicy(session.id).minimal || !canReviewPatch(tools.descriptors()))
+            (this.store.contextPolicy(session.id).minimal ||
+              !canReviewPatch((reviewRights ?? tools).descriptors()))
           )
             throw new WorkflowConflictError("Review access changed during preparation");
           const submitted = tools.recordSelection(offered);

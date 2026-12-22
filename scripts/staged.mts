@@ -275,6 +275,24 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     tests.add("packages/server/tests/harness2.test.ts");
   }
   if (
+    paths.some((p) =>
+      /^(?:\.scrapyard\/agents\/verifier\.md|packages\/server\/src\/agents\/(?:candidate-review|multi-agent)\.ts)$/.test(
+        p,
+      ),
+    )
+  ) {
+    tests.add("packages/server/tests/harness2.test.ts");
+    tests.add("packages/server/tests/candidate-review.test.ts");
+  }
+  if (
+    paths.some((p) =>
+      /^packages\/server\/src\/(?:code-(?:mutate|search)\/|plugins\/code-mutate\.ts)/.test(p),
+    )
+  ) {
+    tests.add("packages/server/tests/code-mutate.test.ts");
+    tests.add("packages/server/tests/code-search.test.ts");
+  }
+  if (
     paths.some((path) => /^packages\/server\/src\/http\/(?:openai-gateway|monitor)\.ts$/.test(path))
   )
     tests.add("packages/server/tests/v09-user-controls.test.ts");

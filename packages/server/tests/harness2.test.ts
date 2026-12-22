@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { randomUUID } from "node:crypto";
-import { readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { actRequestSchema } from "@scrapyard/protocol";
 import { expect, it, onTestFinished } from "vitest";
@@ -480,3 +480,60 @@ it("[harness2.recovery] accepts a recovered identical edit without learning and 
     }
   }
 }, 15000);
+
+it.each(["both", "git.diff", "filesystem.read_file"])(
+  "[harness2.review] respects project grants without a callable Git tool, granting %s",
+  async (permission) => {
+    const fx = await fixtureWorkspace();
+    const real = new FakeAgentModel();
+    const evidence: unknown[] = [];
+    const offered: string[] = [];
+    const agent: AgentModel = {
+      modelId: "fixture",
+      async step(def, turn, tools) {
+        if (def.role === "verifier") {
+          evidence.push(turn.artifacts.candidatePatch);
+          offered.push(...tools.map((t) => t.name));
+        }
+        return real.step(def, turn, tools);
+      },
+    };
+    const app = createApp(fx.settings, new FakePlanningModel(), agent);
+    onTestFinished(async () => {
+      await app.close();
+      await fx.cleanup();
+    });
+    const { engine, store, multiAgent } = app.services;
+    const s = await engine.createSession("demo");
+    const dir = join(s.worktreePath, ".scrapyard", "agents");
+    await mkdir(dir, { recursive: true });
+    const project = await readFile(
+      new URL("../../../.scrapyard/agents/verifier.md", import.meta.url),
+      "utf8",
+    );
+    const profile =
+      permission === "both"
+        ? project
+        : project.replace(
+            permission === "git.diff" ? "  - filesystem.read_file" : "  - git.diff",
+            "",
+          );
+    await writeFile(join(dir, "verifier.md"), profile);
+    await engine.submitPlan(s.id, createPlan());
+    await engine.resolveApproval(s.id, true, store.currentPlanSeq(s.id));
+    const result = await multiAgent.executeReadyTasks(s.id, {
+      profile: "harness2",
+      harness2: { mode: "sequential", k: 1, seed: 401 },
+    });
+    expect(result.completedTaskIds).toHaveLength(1);
+    expect(evidence.length).toBeGreaterThan(0);
+    for (const value of evidence) {
+      if (permission === "both") expect(value).toContain("diff --git a/hello.txt b/hello.txt");
+      else expect(value).toBeUndefined();
+    }
+    expect(offered.some((name) => name.startsWith("git."))).toBe(false);
+    expect(
+      JSON.stringify(store.listEvents(s.id).filter((e) => e.eventType.startsWith("HARNESS2_"))),
+    ).not.toContain("diff --git");
+  },
+);

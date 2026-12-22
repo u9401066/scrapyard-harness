@@ -10,6 +10,7 @@ toolGroups:
   - lsp
 toolNames:
   - git.diff
+  - filesystem.read_file
   - code_search.symbol_nav
   - lsp_check
   - terminal.exec

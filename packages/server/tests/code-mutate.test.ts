@@ -362,3 +362,43 @@ export function entry(): number {
     await app.close();
   });
 });
+
+it("[tools.symbol] uses the same unambiguous method boundary for read and repair and never widens a failed target", async () => {
+  const fixture = await fixtureWorkspace();
+  try {
+    const { readSymbol } = await import("../src/code-search/read-symbol.js");
+    const { prepareFuzzyPatch } = await import("../src/code-mutate/fuzzy-patch.js");
+    const filePath = "work.ts";
+    const source =
+      "export class First {\n  run() { return 1; }\n}\nexport class Second {\n  run() { return 2; }\n}\n";
+    await fs.writeFile(path.join(fixture.repoPath, filePath), source);
+    const read = (symbolName: string) =>
+      readSymbol(fixture.repoPath, { filePath, symbolName, includeContext: false });
+    expect((await read("Second.run")).content).toContain("return 2;");
+    await expect(read("run")).rejects.toThrow(/ambiguous/i);
+    await expect(read("Wrong.run")).rejects.toThrow(/not found/);
+    const patch = (targetSymbol: string, search: string) =>
+      prepareFuzzyPatch(fixture.repoPath, {
+        filePath,
+        action: "update",
+        targetSymbol,
+        patch: "<<<<<<< SEARCH\n" + search + "\n=======\nreturn 3;\n>>>>>>> REPLACE",
+      });
+    await expect(patch("Second.run", "return 1;")).rejects.toThrow();
+    await expect(patch("Unknown", "return 1;")).rejects.toThrow();
+    await expect(patch("run", "return 1;")).rejects.toThrow();
+    expect((await patch("Second.run", "return 2;")).newContent).toEqual(
+      source.replace("return 2;", "return 3;"),
+    );
+    await expect(
+      prepareFuzzyPatch(fixture.repoPath, {
+        action: "update",
+        filePath,
+        targetSymbol: "First.run",
+        patch: "--- a/work.ts\n+++ b/work.ts\n@@ -5 +5 @@\n-return 2;\n+return 3;\n",
+      }),
+    ).rejects.toThrow();
+  } finally {
+    await fixture.cleanup();
+  }
+});

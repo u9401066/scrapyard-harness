@@ -19,7 +19,9 @@ export async function readSymbol(
   const filePath = await resolveWorkspacePath(worktreePath, input.filePath);
   const text = await fs.readFile(filePath, "utf8");
   const lines = text.split("\n");
-  if (input.symbolName && isTypeScriptFile(filePath)) {
+  if (input.symbolName && !isTypeScriptFile(filePath))
+    throw Error("Use startLine and endLine for this language");
+  if (input.symbolName) {
     const source = ts.createSourceFile(
       filePath,
       text,
@@ -56,28 +58,36 @@ export async function readSymbol(
   };
 }
 
-function findNamedDeclaration(source: ts.SourceFile, symbolName: string): ts.Node | undefined {
-  let match: ts.Node | undefined;
-  const visit = (node: ts.Node): void => {
-    if (match) {
-      return;
-    }
+// Read and mutation must resolve to the same declaration. Never select the
+// first method in source order when several classes use the same name.
+export function findNamedDeclaration(
+  source: ts.SourceFile,
+  symbolName: string,
+): ts.Node | undefined {
+  const matches: ts.Node[] = [];
+  function visit(node: ts.Node) {
     if (
-      (ts.isFunctionDeclaration(node) ||
-        ts.isClassDeclaration(node) ||
-        ts.isInterfaceDeclaration(node) ||
-        ts.isTypeAliasDeclaration(node) ||
-        ts.isEnumDeclaration(node) ||
-        ts.isMethodDeclaration(node)) &&
-      node.name?.getText(source) === symbolName
+      ts.isFunctionDeclaration(node) ||
+      ts.isClassDeclaration(node) ||
+      ts.isInterfaceDeclaration(node) ||
+      ts.isTypeAliasDeclaration(node) ||
+      ts.isEnumDeclaration(node) ||
+      ts.isMethodDeclaration(node) ||
+      (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name))
     ) {
-      match = node;
-      return;
+      const name = node.name?.getText(source);
+      const owner =
+        ts.isMethodDeclaration(node) && ts.isClassLike(node.parent)
+          ? node.parent.name?.text
+          : undefined;
+      if (name === symbolName || (owner && owner + "." + name === symbolName)) matches.push(node);
     }
     ts.forEachChild(node, visit);
-  };
+  }
   visit(source);
-  return match;
+  if (matches.length > 1)
+    throw new Error("Ambiguous symbol. Use ClassName.method or an explicit line range.");
+  return matches[0];
 }
 
 function contextLines(
@@ -94,6 +104,8 @@ function contextLines(
     .join("\n");
 }
 
-function isTypeScriptFile(filePath: string): boolean {
-  return [".ts", ".tsx", ".js", ".jsx"].includes(path.extname(filePath));
+export function isTypeScriptFile(filePath: string): boolean {
+  return [".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"].includes(
+    path.extname(filePath),
+  );
 }
