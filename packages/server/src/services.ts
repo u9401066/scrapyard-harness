@@ -30,6 +30,7 @@ import { McpHub } from "./mcp/hub.js";
 import { MetaHarness } from "./meta-harness.js";
 import { OpenAICompatiblePlanningModel } from "./model/openai.js";
 import { OpenAICompatibleAgentModel } from "./model/openai-agent.js";
+import { outputPolicy } from "./model/output-budget.js";
 import { RoutedAgentModel } from "./model/router.js";
 import type { AgentModel, PlanningModel } from "./model/types.js";
 import { type AgentMessageCodec, loadAgentMessages } from "./plugins/agent-messages.js";
@@ -115,6 +116,7 @@ export function createServices(
       settings.modelApiKey,
       settings.modelTimeoutSeconds,
       modelContext,
+      outputPolicy(settings),
     );
   const codeHygiene = new CodeHygieneService(backend);
   const hookRunner = new HookRunner(backend, settings.manifestMaxBytes, codeHygiene);
@@ -233,6 +235,7 @@ export function createServices(
         reasoningAssist ?? undefined,
         controls,
         messageCodec,
+        outputPolicy(settings),
       ),
       settings.modelRoutesJson,
       settings,

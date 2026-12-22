@@ -97,7 +97,25 @@ export const contextMeterSchema = z.strictObject({
   createdAt: count,
 });
 export type ContextMeter = z.infer<typeof contextMeterSchema>;
+// Numeric planning evidence only. No prompt fragments or provider payloads.
+export const contextWindowPlanSchema = z.strictObject({
+  phase: z.enum(["chat", "plan", "act", "edit", "review"]),
+  basis: z.enum(["phase", "profile", "history", "length"]),
+  inputSource: z.enum(["estimate", "tokenizer", "provider"]),
+  inputTokens: count,
+  windowTokens: count.positive(),
+  reserveTokens: count.positive(),
+  maxTokens: count.positive(),
+  remainingTokens: count.optional(),
+  targetTokens: count.positive(),
+  outputTokens: count,
+  limitedBy: z.enum(["target", "route", "reserve", "window", "session"]),
+  attempt: count.positive(),
+});
+export type ContextWindowPlan = z.infer<typeof contextWindowPlanSchema>;
 export const contextReportSchema = z.strictObject({
+  plan: contextWindowPlanSchema.optional(),
+  truncations: count.optional(),
   memory: z.array(memoryCardSchema).max(516).optional(),
   meter: contextMeterSchema.optional(),
   cache: z

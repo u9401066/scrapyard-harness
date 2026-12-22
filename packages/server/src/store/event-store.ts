@@ -1658,6 +1658,12 @@ export class EventStore {
     if (!session) throw new StoreError(`session ${JSON.stringify(sessionId)} was not found`);
     if (
       session.execution_mode === "CHAT_ONLY" &&
+      !(eventType === "CONTEXT_USAGE_PLANNED" && payload.phase === "chat") &&
+      !(
+        eventType === "MODEL_RESPONSE_REJECTED" &&
+        payload.role === "orchestrator" &&
+        payload.kind === "output-limit"
+      ) &&
       ![
         "SESSION_CHAT",
         "SESSION_CREATED",

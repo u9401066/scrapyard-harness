@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { KernelTurn, ToolObservation } from "@scrapyard/kernel";
 import { type AgentDefinition, type KernelStep, kernelStepSchema } from "@scrapyard/protocol";
 import { z } from "zod";
+import { estimateTokens } from "../context/budget.js";
 import type { ILlamaContextEngine } from "../context/llama.js";
 import { SummaryWorker, type SummaryWorkerOptions } from "../context/summary-worker.js";
 import { countLlamaPrompt } from "../context/tokenizer.js";
@@ -14,6 +15,7 @@ import {
   encodeContext,
 } from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
+import { OutputBudget, outputPolicy, wasTruncated } from "./output-budget.js";
 import { retryAfterMs, retryWindowMs } from "./retry-after.js";
 import type {
   AgentModel,
@@ -109,6 +111,7 @@ type StreamContext = {
 
 type DecodedCompletion = z.infer<typeof responseSchema> & {
   reasoningAbortHint?: string;
+  truncated?: boolean;
   interruptedForAnswerNow?: boolean;
 };
 
@@ -126,6 +129,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     private readonly reasoningAssist?: ReasoningAssistService,
     private readonly controls?: SessionControlService,
     private readonly codec: AgentMessageCodec = createToonCodec(),
+    private readonly output: ReturnType<typeof outputPolicy> = outputPolicy(),
   ) {
     this.modelId = modelId;
   }
@@ -214,6 +218,20 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     let totalCompletionTokens = 0;
     let lastError = "invalid agent model output";
     let textTools = false;
+    const edited = turn.observations.some(
+      (o) => o.ok && nameToDescriptor.get(o.name)?.readOnly === false,
+    );
+    const preparingEdit =
+      definition.role === "coder" &&
+      !forceAnswerNow &&
+      turn.artifacts.requiresWorkspaceEdit === true &&
+      !edited &&
+      turn.observations.some((o) => o.ok && o.name === "filesystem.read_file");
+    const budget = new OutputBudget(
+      this.output,
+      meter,
+      preparingEdit || thinkingLevel === "high" || thinkingLevel === "max" ? 2048 : 1024,
+    );
 
     for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
       const effectiveTools = forceAnswerNow || textTools ? [] : openAiTools;
@@ -226,6 +244,11 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         temperature: definition.role === "verifier" ? 0 : 0.15,
         ...(this.context?.requestFields(definition.role, turn.agentRunId) ?? {}),
         ...thinkingFields,
+        ...budget.fields(
+          estimateTokens(messages) + estimateTokens(effectiveTools) + 64,
+          preparingEdit ? "edit" : definition.role === "verifier" ? "review" : "act",
+          attempt + 1,
+        ),
         stream: this.streaming,
         ...(this.streaming ? { stream_options: { include_usage: true } } : {}),
         messages,
@@ -252,6 +275,11 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       totalPromptTokens += decoded.usage?.prompt_tokens ?? 0;
       totalCachedTokens += decoded.usage?.prompt_tokens_details?.cached_tokens ?? 0;
       totalCompletionTokens += decoded.usage?.completion_tokens ?? 0;
+
+      if (decoded.truncated) {
+        budget.truncated(decoded.usage, attempt + 1, MAX_REPAIR_ATTEMPTS + 1, onRejected);
+        continue;
+      }
 
       if (decoded.interruptedForAnswerNow && attempt < MAX_REPAIR_ATTEMPTS) {
         forceAnswerNow = true;
@@ -285,9 +313,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
           turn.artifacts.requiresWorkspaceEdit === true &&
           step.type === "final" &&
           !forceAnswerNow &&
-          !turn.observations.some(
-            (o) => o.ok && nameToDescriptor.get(o.name)?.readOnly === false,
-          ) &&
+          !edited &&
           step.artifact?.replacement === undefined &&
           tools.length > 0 &&
           !(typeof step.artifact?.patch === "string" && step.artifact.patch.trim()) &&
@@ -295,6 +321,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         ) {
           throw new MissingEditError("A coder must supply an edit after reading the workspace");
         }
+        budget.accepted(decoded.usage?.completion_tokens);
         return {
           step,
           ...(singleCachedTokens !== undefined ? { singleCachedTokens } : {}),
@@ -478,7 +505,11 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         throw new ModelError(`agent model returned invalid JSON: ${errorMessage(error)}`);
       }
       unregisterAbort?.();
-      chargeResponse(body, meter);
+      const usage = chargeResponse(body, meter);
+      // A truncated function can lack even its name or arguments. Check the
+      // envelope before validating, emitting or interpreting any partial edit.
+      if (wasTruncated(body))
+        return { choices: [{ message: {} }], truncated: true, ...(usage ? { usage } : {}) };
       const payload = responseSchema.safeParse(body);
       if (!payload.success) {
         throw new ModelError(`agent model response is invalid: ${payload.error.message}`);
@@ -591,6 +622,7 @@ async function readSseCompletion(
 ): Promise<DecodedCompletion> {
   let content = "";
   let reasoning = "";
+  let truncated = false;
   let inThinkTag = false;
   let tagCarry = "";
   let lastInspectedReasoningChars = 0;
@@ -702,6 +734,8 @@ async function readSseCompletion(
     if (isRecord(chunk.usage)) {
       usage = chunk.usage as z.infer<typeof responseSchema>["usage"];
     }
+    if (wasTruncated(chunk)) truncated = true;
+    if (truncated) return false;
     const choices = Array.isArray(chunk.choices) ? chunk.choices : [];
     const delta = isRecord(choices[0]) && isRecord(choices[0].delta) ? choices[0].delta : null;
     if (!delta) {
@@ -802,6 +836,13 @@ async function readSseCompletion(
       publishText(tagCarry);
     }
   }
+
+  if (truncated)
+    return {
+      choices: [{ message: {} }],
+      truncated: true,
+      usage: providerUsage.optional().parse(usage),
+    };
 
   const orderedCalls = [...toolCalls.entries()]
     .sort(([left], [right]) => left - right)

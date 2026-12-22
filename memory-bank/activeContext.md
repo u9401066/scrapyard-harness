@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.61.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.1) · Web v0.58.1 · [VSIX v0.36.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.1/scrapyard-vscode-client-0.36.1.vsix)
+[Harness Server / Client v0.62.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.62.0) · Web v0.59.0 · [VSIX v0.37.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.62.0/scrapyard-vscode-client-0.37.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.62.0 · [視窗規劃與實測](../docs/failure-evidence.md)**　聊天、規劃、執行共用限制，明示截斷才調高。種子 401 的六題全數通過，三題變慢。下一輪需用新題和其他種子確認成本與失敗率。
 
 **v0.61.1 · [候選修改審查](../docs/failure-evidence.md)**　單檔檢查點可直接送審，明確要求補查才恢復原有工具。未核准不交付。已用合成題與真實模型對照，正式模型路由維持原設定。尚無大型專案或其他模型的泛化證據。
 

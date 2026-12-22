@@ -1,11 +1,15 @@
 import type { KernelTurn } from "@scrapyard/kernel";
 import type {
   AgentDefinition,
+  ContextMeter,
+  ContextWindowPlan,
   KernelStep,
   ModelResponseRejection,
   PlannerGuidance,
   PlanSpec,
 } from "@scrapyard/protocol";
+
+import type { OutputHistory, OutputRejection } from "./output-budget.js";
 
 export type PlanGeneration = {
   plan: PlanSpec;
@@ -17,7 +21,12 @@ export type PlanGeneration = {
 
 export type ModelUsage = Pick<PlanGeneration, "promptTokens" | "cachedTokens" | "completionTokens">;
 export interface ModelMeter {
-  beforeRequest(): void;
+  readonly outputHistory?: OutputHistory;
+  remainingTokens?(): number | undefined;
+  recordOutputLimit?(rejection: OutputRejection): void;
+  readonly promptMeter?: ContextMeter | undefined;
+  recordPlan?(plan: ContextWindowPlan): void;
+  beforeRequest(inputTokens?: number): void;
   charge(usage: ModelUsage): void;
 }
 

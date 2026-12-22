@@ -1,6 +1,6 @@
 {
   "name": "scrapyard-harness",
-  "version": "0.61.1",
+  "version": "0.62.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",

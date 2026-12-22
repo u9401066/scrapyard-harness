@@ -120,7 +120,7 @@ export async function attempt(
   const profile = {
     seed,
     temperature: 0.15,
-    max_tokens: 1024,
+    ...(arm === "direct" ? { max_tokens: 1024 } : {}),
     chat_template_kwargs: { enable_thinking: false },
   };
   const stats = {
@@ -143,14 +143,14 @@ export async function attempt(
   let timer: AbortSignal;
   const agent: AgentModel = {
     modelId,
-    async step(def, turn, tools, signal, onRejected) {
+    async step(def, turn, tools, signal, onRejected, meter) {
       currentRole = def.role;
       if (def.role !== "coder" && def.role !== "verifier") throw Error("Unsupported role");
       const allowed = tools.filter(
         (t) =>
           t.name === "filesystem.read_file" || (def.role === "coder" && t.name === "apply_patch"),
       );
-      const generated = await adapter.step(def, turn, allowed, signal, onRejected);
+      const generated = await adapter.step(def, turn, allowed, signal, onRejected, meter);
       const s = generated.step;
       if (s.type === "tool") {
         for (const c of s.calls ?? [s.call]) {
@@ -261,7 +261,7 @@ export async function attempt(
       stats.cached += data.usage?.prompt_tokens_details?.cached_tokens ?? 0;
       if (data.choices?.[0]?.finish_reason === "length") {
         stats.truncated++;
-        throw Error("Truncated answer");
+        if (arm === "direct") throw Error("Truncated answer");
       }
       if (currentRole === "verifier") candidate = await read();
       return response;
@@ -335,7 +335,7 @@ export async function attempt(
     }
     for (const event of events.filter((e) => e.eventType === "MODEL_RESPONSE_REJECTED")) {
       if (event.payload.kind === "unknown-tool") stats.unknown++;
-      else stats.invalid++;
+      else if (event.payload.kind === "invalid-response") stats.invalid++;
     }
     const review = events
       .filter((e) => e.eventType === "SUBAGENT_RESULT" && e.payload.role === "verifier")

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.61.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.1) · Web v0.58.1 · [VSIX v0.36.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.1/scrapyard-vscode-client-0.36.1.vsix)
+[Harness Server / Client v0.62.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.62.0) · Web v0.59.0 · [VSIX v0.37.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.62.0/scrapyard-vscode-client-0.37.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.62.0 · [視窗規劃器](../../docs/context-compaction.md)**　整合輸入、壓縮、回覆預留、用量及截斷處理。保留每次請求的數字證據。實驗只用合成題，預算依已入帳用量計算，並行請求沒有預先鎖定額度。
 
 **v0.61.1 · [Inkling-2 Mini 的交付實測](../../docs/failure-evidence.md)**　覆核短小、一般檔案的修改時，先用實際 checkpoint 差異和最終 hook 結果。模型回饋只形成待驗證假設。保留失敗、重試與故意漏掉下限的負對照。接著追蹤 Coder 的範圍誤判和跨檔工作。
 

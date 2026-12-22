@@ -53,8 +53,8 @@ const webRules: [RegExp, string][] = [
   ],
   [/ScrapyardBranchTree/, "context.tree context.inherit branches.web branches.regenerate"],
   [
-    /ScrapyardContext|protocol\/src\/context/,
-    "lab.compare context.web context.tree context.inherit board.retry mobile.shortcuts",
+    /ScrapyardContext|protocol\/src\/context|usage-planner|output-budget|context\/report/,
+    "lab.compare context.web context.planner context.tree context.inherit board.retry mobile.shortcuts",
   ],
   [/SharedDraft|\/draft\.ts/, "drafts.web"],
   [/BranchConversation|ChatIme/, "branches.web branches.regenerate chat.ime"],
@@ -212,11 +212,12 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     milestone ||
     paths.some((p) =>
-      /^packages\/server\/src\/(?:model\/(?:usage|openai|openai-agent|router|types)|agents\/multi-agent|http\/(?:app|openai-gateway)|goals\/service|store\/event-store|workflow\/engine)\.ts$/.test(
+      /^packages\/server\/src\/(?:model\/(?:usage|openai|openai-agent|output-budget|router|types)|config|services|agents\/multi-agent|http\/(?:app|openai-gateway)|goals\/service|store\/event-store|workflow\/engine)\.ts$/.test(
         p,
       ),
     )
   ) {
+    tests.add("packages/server/tests/output-budget.test.ts");
     tests.add("packages/server/tests/v04-plugins-and-loop.test.ts");
     tests.add("packages/server/tests/http.test.ts");
     tests.add("packages/server/tests/chat-memory.test.ts");
@@ -373,6 +374,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   ) {
     for (const suite of [
       "context-compaction",
+      "output-budget",
       "live-context",
       "tokenizer",
       "context-policy",

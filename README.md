@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.61.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.1) · Web v0.58.1 · [VSIX v0.36.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.1/scrapyard-vscode-client-0.36.1.vsix)
+[Harness Server / Client v0.62.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.62.0) · Web v0.59.0 · [VSIX v0.37.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.62.0/scrapyard-vscode-client-0.37.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.62.0 · [上下文視窗規劃器](docs/context-compaction.md)**　先保留輸出空間，再依讀檔、寫入或審查階段分配單次上限。可在「任務看板 → 上下文」查看預算與限制原因。Inkling-2 Mini 同種子六題從 5 題通過到 6 題通過，另有三題變慢。查看[逐題耗用與限制](docs/failure-evidence.md)。
 
 **v0.61.1 · [Inkling-2 Mini 實測與審查修正](docs/failure-evidence.md)**　小型修改先讓 Verifier 看實際差異，缺少資料時才申請查驗。分開計算寫對、完成交付、工具遭拒和 token 用量。
 
@@ -437,7 +439,7 @@ keep their existing contracts. See [format and limits](docs/agent-plugin-compati
   conversations and optionally one project. Review plans and approve tools separately.
 - **ZCode-style Model-Native Harness Profiles:** `RoutedAgentModel` supports
   per-route `harnessProfile` tuning (`maxTools`, `patchStyle`,
-  `maxRepairRounds`, `compactionTriggerRatio`) so small and frontier models each
+  `maxRepairRounds`, `outputBudget`, `compactionTriggerRatio`) so small and frontier models each
   receive their optimal tool budget, compaction threshold, and repair loop depth.
 - **[Harness²](docs/harness2.md)** runs fresh reference, general, domain and
   composed candidates on the same snapshot. Verified outcomes feed an

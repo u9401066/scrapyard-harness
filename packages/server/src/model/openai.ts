@@ -1,8 +1,10 @@
 import { PLAN_SPEC_JSON_SCHEMA } from "@scrapyard/protocol";
 import { z } from "zod";
+import { estimateTokens } from "../context/budget.js";
 import type { ILlamaContextEngine } from "../context/llama.js";
 import { ModelError } from "../errors.js";
 import { remapGeneration } from "../workflow/plan.js";
+import { OutputBudget, outputPolicy, wasTruncated } from "./output-budget.js";
 import { fetchCompletion } from "./retry-after.js";
 import type { ModelMeter, PlanGeneration, PlanningModel } from "./types.js";
 import { chargeResponse, providerUsage } from "./usage.js";
@@ -42,6 +44,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
     private readonly apiKey: string,
     private readonly timeoutSeconds: number,
     private readonly context?: ILlamaContextEngine,
+    private readonly output: ReturnType<typeof outputPolicy> = outputPolicy(),
   ) {
     this.modelId = modelId;
   }
@@ -100,8 +103,10 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
     let totalCachedTokens = 0;
     let totalCompletionTokens = 0;
     let lastError = "invalid PlanSpec";
+    const budget = new OutputBudget(this.output, meter, 2048);
 
     for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
+      const fields = budget.fields(estimateTokens(messages) + 64, "plan", attempt + 1);
       let response: Response;
       try {
         response = await fetchCompletion(
@@ -120,6 +125,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
               model: this.modelId,
               temperature: 0.2,
               ...(this.context?.requestFields("orchestrator") ?? {}),
+              ...fields,
               stream: false,
               messages,
             }),
@@ -140,14 +146,18 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
       } catch (error) {
         throw new ModelError(`planning model returned invalid JSON: ${errorMessage(error)}`);
       }
-      chargeResponse(decoded, meter);
+      const usage = chargeResponse(decoded, meter);
+      totalPromptTokens += usage?.prompt_tokens ?? 0;
+      totalCachedTokens += usage?.prompt_tokens_details?.cached_tokens ?? 0;
+      totalCompletionTokens += usage?.completion_tokens ?? 0;
+      if (wasTruncated(decoded)) {
+        budget.truncated(usage, attempt + 1, MAX_REPAIR_ATTEMPTS + 1);
+        continue;
+      }
       const parsed = responseSchema.safeParse(decoded);
       if (!parsed.success) {
         throw new ModelError(`planning model response is invalid: ${parsed.error.message}`);
       }
-      totalPromptTokens += parsed.data.usage?.prompt_tokens ?? 0;
-      totalCachedTokens += parsed.data.usage?.prompt_tokens_details?.cached_tokens ?? 0;
-      totalCompletionTokens += parsed.data.usage?.completion_tokens ?? 0;
 
       const rawContent = parsed.data.choices[0]?.message.content ?? "";
       try {

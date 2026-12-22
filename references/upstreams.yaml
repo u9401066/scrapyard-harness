@@ -53,8 +53,8 @@ web_client:
       tests: [lab.compare, context.eval, dynamic.adaptive, dynamic.history]
     hf.context:
       upstream: 在對話中檢視狀態，壓縮操作與數據由 Harness 實作
-      retained: 看板按需載入估計用量及原文可查筆數，顯示排隊、跳過及授權錯誤，切換對話保留草稿
-      tests: [context.web]
+      retained: 看板按需載入視窗規劃、估計用量及原文可查筆數，顯示排隊、跳過及授權錯誤，切換對話保留草稿
+      tests: [context.web, context.planner]
     hf.drafts:
       upstream: 按對話保存編輯中的訊息
       retained: 切換對話取回文字與重試 ID，舊回條不清除新稿
@@ -635,6 +635,8 @@ references:
     current_adaptation:
       - packages/server/src/context/budget.ts
       - packages/server/src/model/usage.ts
+      - packages/server/src/context/usage-planner.ts
+      - packages/server/src/model/output-budget.ts
       - packages/server/src/context/chat-memory.ts
       - packages/server/src/store/session-branch.ts
       - apps/chat-ui/src/lib/components/ScrapyardBranchTree.svelte
@@ -660,9 +662,22 @@ references:
         tests: [context.lineage, context.branchcut]
       pi.window:
         upstream: 依視窗預算保留近期回合，支持自動和手動壓縮
-        retained: 各路由可配置預算，套用指令時保留整批工具與呼叫配對，重複壓縮回到原始觀察。無法編碼的內容視為超過視窗，依供應者用量檢查後續請求
+        retained: 各路由可配置預算，套用指令時保留整批工具與呼叫配對，重複壓縮回到原始觀察。無法編碼的內容視為超過視窗，依供應者用量檢查後續請求。Scrapyard 另以明確截斷訊號在預留範圍內調整單次輸出
         tests:
-          [context.budget, context.manual, context.repeated, context.unencodable, model.accounting]
+          [
+            context.budget,
+            context.manual,
+            context.repeated,
+            context.unencodable,
+            model.accounting,
+            model.output,
+            model.outputstream,
+            model.outputbounds,
+            model.outputstop,
+            model.outputchat,
+            context.planning,
+            context.constraints,
+          ]
       pi.recovery:
         upstream: 模型明確拒絕超長上下文時縮短並重試
         retained: 寫程式時最多重送一次模型請求，既有工具和核准不重跑
@@ -949,7 +964,7 @@ references:
       ide.sidechat:
         upstream: 從選取內容或 /btw 開啟並排追問
         retained: 固定來源回合、獨立重試、重開歷史及草稿帶回
-        tests: [ide.side, side.return, side.context, side.access, side.retry]
+        tests: [ide.side, side.return, side.context, side.access, side.retry, side.output]
     gaps:
       ide.host:
         difference: 使用穩定版 Webview API，原生選單及並排位置只有模擬主機驗證

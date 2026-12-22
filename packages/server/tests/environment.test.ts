@@ -246,8 +246,10 @@ it("[environment.wire] exercises the same fast ACT path with a fixed native read
     },
   ];
   const tools: string[][] = [];
+  const limits: number[] = [];
   const request: typeof fetch = async (_url, options) => {
     const body = JSON.parse(String(options?.body));
+    limits.push(body.max_tokens);
     tools.push((body.tools ?? []).map((t: { function: { name: string } }) => t.function.name));
     return Response.json({ choices: [{ message: messages.shift(), finish_reason: "stop" }] });
   };
@@ -278,6 +280,7 @@ it("[environment.wire] exercises the same fast ACT path with a fixed native read
   });
   expect(final).toContain("Number.isInteger");
   expect(final).not.toContain("TODO");
+  expect(limits).toEqual([1024, 2048, 1024, 1024, 1024]);
   expect(tools[0]?.sort()).toEqual(["apply_patch", "filesystem__read_file"]);
   expect(tools.at(-2)).toEqual([]);
   expect(tools.at(-1)).toEqual(["filesystem__read_file"]);

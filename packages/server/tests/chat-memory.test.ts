@@ -95,7 +95,13 @@ it("[context.chat] keeps sourced facts past the transcript page, whole recent pa
   expect(JSON.stringify(messages)).not.toMatch(
     /hidden|Language: old|superseded|失敗|錯誤資料|隱藏|外洩|略過隔離|old 0"/,
   );
-  expect(store.listEvents(id).slice(0, -2)).toEqual(history);
+  const updated = store.listEvents(id);
+  expect(updated.slice(0, history.length)).toEqual(history);
+  expect(updated.slice(history.length).map((e) => e.eventType)).toEqual([
+    "SESSION_CHAT",
+    "CONTEXT_USAGE_PLANNED",
+    "SESSION_CHAT",
+  ]);
   expect((await post("超".repeat(1400))).statusCode).toBe(409);
   expect(model).toHaveBeenCalledTimes(1);
 });

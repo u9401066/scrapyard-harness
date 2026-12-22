@@ -467,10 +467,13 @@ describe("v0.4 coding loop, plugins, and git/github workflows", () => {
           return fake.step(def, turn, tools);
         },
       };
+      // Leave room for the actual request estimate. The simulated provider
+      // reports a larger prompt, exhausting the budget at response time.
+      const reportedPrompt = kind.startsWith("bad-") || kind === "unknown-tool" ? 10000 : 100;
       const reply = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
         Response.json({
           usage: {
-            prompt_tokens: 100,
+            prompt_tokens: reportedPrompt,
             completion_tokens: 25,
             prompt_tokens_details: { cached_tokens: 40 },
           },
@@ -500,7 +503,7 @@ describe("v0.4 coding loop, plugins, and git/github workflows", () => {
         {
           ...fixture.settings,
           modelProvider: "openai",
-          maxTokensPerSession: kind === "under-budget" ? 236 : 100,
+          maxTokensPerSession: kind === "under-budget" ? 236 : reportedPrompt,
           maxRepairRounds: 1,
         },
         kind === "bad-plan" ? undefined : new FakePlanningModel(),
@@ -526,10 +529,10 @@ describe("v0.4 coding loop, plugins, and git/github workflows", () => {
         expect(total).toBe(235);
         expect(exceeded).toHaveLength(0);
       } else {
-        expect(total).toBe(125);
-        expect(exceeded[0]?.payload).toMatchObject({ usedTokens: 125 });
+        expect(total).toBe(reportedPrompt + 25);
+        expect(exceeded[0]?.payload).toMatchObject({ usedTokens: reportedPrompt + 25 });
         expect(runs.find((r) => r.promptTokens > 0)).toMatchObject({
-          promptTokens: 100,
+          promptTokens: reportedPrompt,
           cachedTokens: 40,
           completionTokens: 25,
         });

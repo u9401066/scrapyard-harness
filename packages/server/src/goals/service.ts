@@ -742,14 +742,7 @@ export class LivingGoalService {
             turn,
             submitted,
             stepSignal,
-            ({ kind, attempt, limit }) => {
-              this.store.appendEvent(sessionId, runId, "MODEL_RESPONSE_REJECTED", {
-                role: definition.role,
-                kind,
-                attempt,
-                limit,
-              });
-            },
+            (rejection) => ledger.recordRejection(definition.role, rejection),
             ledger,
           ),
         );

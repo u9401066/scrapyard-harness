@@ -7,11 +7,12 @@ import { buildStableMessages } from "../model/openai-agent.js";
 import type { AgentToolDescriptor } from "../model/types.js";
 import type { AgentMessageCodec } from "../plugins/agent-messages.js";
 import type { EventStore } from "../store/event-store.js";
-import { type ContextBudget, estimateTokens, policyBudget, triggerTokens } from "./budget.js";
+import { type ContextBudget, estimateTokens, policyBudget } from "./budget.js";
 import { retainEvidence } from "./evidence.js";
 import { cleanObservation, ObservationMemory, reasoningNotes } from "./memory.js";
 import type { WorkingStateProjection } from "./projection.js";
 import type { RunReview } from "./review.js";
+import { planInputWindow } from "./usage-planner.js";
 
 export class ContextCapacityError extends ModelError {}
 
@@ -118,6 +119,7 @@ export class RunContext {
   delivered(turn: KernelTurn) {
     this.currentMeter = this.meters.get(turn);
     if (this.reviewed.has(turn)) this.options.review?.delivered();
+    return this.currentMeter;
   }
 
   async prepare(
@@ -239,14 +241,15 @@ export class RunContext {
               ),
         0,
       );
-    const used = Math.max(base, this.lastUsage + base - this.lastEstimate);
+    const inputWindow = planInputWindow(budget, softLimit);
     const chars = normal
       .slice(this.cutoff)
       .reduce((sum, obs) => sum + this.codec.observation(obs).length, 0);
     const request = this.store.pendingCompact(sessionId);
     let manual = request !== undefined && groups.length > 0;
-    const auto = used >= Math.min(triggerTokens(budget), softLimit) || chars >= triggerChars;
-    const hard = budget.contextWindow - budget.reserveTokens;
+    const auto =
+      inputWindow.needsCompaction(base, this.lastEstimate, this.lastUsage) || chars >= triggerChars;
+    const hard = inputWindow.inputLimit;
     if (!emergency && !manual && !auto) {
       this.lastEstimate = base;
       return visible;

@@ -23,7 +23,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.61.1" as const;
+export const HARNESS_VERSION = "0.62.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -114,6 +114,7 @@ export const eventTypeSchema = z.enum([
   "REPAIR_ATTEMPTED",
   "ESCALATED",
   "CONTEXT_PROJECTED",
+  "CONTEXT_USAGE_PLANNED",
   "CONTEXT_POLICY_CHANGED",
   "CONTEXT_SUMMARY_STATUS",
   "CONTEXT_COMPACT_REQUESTED",
@@ -665,10 +666,12 @@ export const kernelStepSchema = z.discriminatedUnion("type", [
 export type KernelStep = z.infer<typeof kernelStepSchema>;
 
 export type ModelResponseRejection = {
-  kind: "unknown-tool" | "invalid-response";
   attempt: number;
   limit: number;
-};
+} & (
+  | { kind: "unknown-tool" | "invalid-response" }
+  | { kind: "output-limit"; outputTokens: number | null; nextOutputTokens: number | null }
+);
 
 // A failed attempt can be followed by a successful step in the same run.
 // Deliberately exclude tool arguments, model output and arbitrary exception text.

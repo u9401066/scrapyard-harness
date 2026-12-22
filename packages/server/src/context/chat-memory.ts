@@ -3,8 +3,9 @@ import { type BranchMemory, branchMemorySchema, type EventRecord } from "@scrapy
 import { WorkflowConflictError } from "../errors.js";
 import type { ChatModelMessage } from "../http/attachments.js";
 import type { EventStore } from "../store/event-store.js";
-import { type ContextBudget, estimateTokens, policyBudget, triggerTokens } from "./budget.js";
+import { type ContextBudget, estimateTokens, policyBudget } from "./budget.js";
 import { memoryCards, rankCards } from "./memory-map.js";
+import { planInputWindow } from "./usage-planner.js";
 
 type Note = {
   sourceSessionId?: string;
@@ -162,6 +163,10 @@ function messageTokens(message: ChatModelMessage) {
   );
 }
 
+export function chatInputTokens(messages: readonly ChatModelMessage[]) {
+  return messages.reduce((total, message) => total + messageTokens(message) + 1, 3);
+}
+
 export function chatContext(
   store: EventStore,
   sessionId: string,
@@ -179,7 +184,8 @@ export function chatContext(
       : "Answer conversationally. No coding workspace is attached. Treat this as a chat-only turn and do not run tools or claim file changes.",
   };
   const base = messageTokens(system) + (current ? messageTokens(current) : 0) + 3;
-  const limit = budget.contextWindow - budget.reserveTokens;
+  const inputWindow = planInputWindow(budget);
+  const limit = inputWindow.inputLimit;
   if (base > limit)
     throw new WorkflowConflictError("當次訊息超出上下文上限，請縮短訊息或減少附件。");
   const room = retryAfterTokens
@@ -232,7 +238,7 @@ export function chatContext(
     const tokens = estimateTokens(messages) + 1;
     recent.push({ question, answer: event, messages, tokens });
     used += tokens;
-    if (base + used > triggerTokens(budget)) compact = true;
+    if (inputWindow.needsCompaction(base + used)) compact = true;
     while (recent.length && used > (compact ? keep : room)) fold();
   }
 

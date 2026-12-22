@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
+import {
+  type AgentRole,
+  type ContextMeter,
+  type ContextWindowPlan,
+  contextWindowPlanSchema,
+  type ModelResponseRejection,
+} from "@scrapyard/protocol";
 import { z } from "zod";
 import { reviewUsage } from "../context/report.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { EventStore } from "../store/event-store.js";
+import type { OutputHistory, OutputRejection } from "./output-budget.js";
 import type { ModelMeter, ModelUsage } from "./types.js";
 
 export const providerUsage = z.object({
@@ -17,13 +25,14 @@ const reported = z.object({ usage: providerUsage.nullish() });
 // Usage is independent of the answer envelope. A malformed answer can still cost tokens.
 export function chargeResponse(body: unknown, meter?: ModelMeter) {
   const result = reported.safeParse(body);
-  if (!result.success || !result.data.usage || !meter) return;
+  if (!result.success || !result.data.usage) return;
   const usage = result.data.usage;
-  meter.charge({
+  meter?.charge({
     promptTokens: usage.prompt_tokens ?? 0,
     completionTokens: usage.completion_tokens ?? 0,
     cachedTokens: usage.prompt_tokens_details?.cached_tokens ?? 0,
   });
+  return usage;
 }
 
 // Keep one ledger per run. The provider can reject a step after consuming tokens.
@@ -36,6 +45,8 @@ export class RunUsage implements ModelMeter {
     private readonly sessionId: string,
     private readonly runId: string,
     private readonly limit?: number,
+    // Side questions share the spend ceiling, never the project event stream.
+    private readonly surface: "main" | "side" = "main",
   ) {}
 
   spent() {
@@ -49,16 +60,51 @@ export class RunUsage implements ModelMeter {
     );
   }
 
-  beforeRequest() {
+  readonly outputHistory: OutputHistory = { short: 0 };
+  remainingTokens() {
+    return this.limit === undefined ? undefined : this.limit - this.spent();
+  }
+  promptMeter: ContextMeter | undefined;
+  recordPlan(plan: ContextWindowPlan) {
+    if (this.surface === "side") return;
+    this.store.appendEvent(
+      this.sessionId,
+      this.runId,
+      "CONTEXT_USAGE_PLANNED",
+      contextWindowPlanSchema.parse(plan),
+    );
+  }
+  recordOutputLimit(rejection: OutputRejection) {
+    this.recordRejection("orchestrator", rejection);
+  }
+  recordRejection(role: AgentRole, rejection: ModelResponseRejection) {
+    if (this.surface === "side") return;
+    const { kind, attempt, limit } = rejection;
+    this.store.appendEvent(this.sessionId, this.runId, "MODEL_RESPONSE_REJECTED", {
+      role,
+      kind,
+      attempt,
+      limit,
+      ...(rejection.kind === "output-limit"
+        ? { outputTokens: rejection.outputTokens, nextOutputTokens: rejection.nextOutputTokens }
+        : {}),
+    });
+  }
+
+  beforeRequest(inputTokens = 0) {
     if (this.limit === undefined) return;
     const usedTokens = this.spent();
-    if (usedTokens < this.limit) return;
-    this.store.appendEvent(this.sessionId, this.runId, "BUDGET_EXCEEDED", {
-      usedTokens,
-      maxTokensPerSession: this.limit,
-    });
+    if (usedTokens + inputTokens < this.limit) return;
+    if (this.surface === "main")
+      this.store.appendEvent(this.sessionId, this.runId, "BUDGET_EXCEEDED", {
+        usedTokens,
+        maxTokensPerSession: this.limit,
+        ...(inputTokens ? { inputTokens } : {}),
+      });
     throw new WorkflowConflictError(
-      `session token budget exceeded (${usedTokens}/${this.limit} tokens)`,
+      inputTokens && usedTokens < this.limit
+        ? `session token budget exceeded (${usedTokens} used + ${inputTokens} input leaves no response space within ${this.limit} tokens)`
+        : `session token budget exceeded (${usedTokens}/${this.limit} tokens)`,
     );
   }
 

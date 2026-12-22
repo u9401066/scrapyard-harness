@@ -8,6 +8,7 @@ import type { DeltaBus } from "../http/delta-bus.js";
 import type { AgentMessageCodec } from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
 import { OpenAICompatibleAgentModel } from "./openai-agent.js";
+import { outputBudgetSchema, outputPolicy } from "./output-budget.js";
 import type {
   AgentModel,
   AgentStepGeneration,
@@ -18,6 +19,7 @@ import type {
 
 const harnessProfileSchema = z
   .object({
+    outputBudget: outputBudgetSchema.optional(),
     tokenizer: z.enum(["estimate", "llama-cpp"]).optional(),
     reviewModel: z.string().trim().min(1).max(200).optional(),
     maxTools: z.number().int().min(4).max(24).optional(),
@@ -85,6 +87,7 @@ export class RoutedAgentModel implements AgentModel {
           reasoningAssist,
           controls,
           codec,
+          outputPolicy(settings, target.harnessProfile),
         ),
       );
       if (target.harnessProfile) {

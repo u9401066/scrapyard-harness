@@ -92,6 +92,7 @@ import { z } from "zod";
 import { registerAcp } from "../acp/transport.js";
 import type { Settings } from "../config.js";
 import { contextBudget } from "../context/budget.js";
+import { chatInputTokens } from "../context/chat-memory.js";
 import { memoryCards } from "../context/memory-map.js";
 import { contextReport } from "../context/report.js";
 import {
@@ -105,6 +106,7 @@ import {
   StoreError,
   WorkflowConflictError,
 } from "../errors.js";
+import { OutputBudget, outputPolicy, wasTruncated } from "../model/output-budget.js";
 import { fetchCompletion } from "../model/retry-after.js";
 import type { AgentModel, PlanningModel } from "../model/types.js";
 import { chargeResponse, RunUsage } from "../model/usage.js";
@@ -166,36 +168,50 @@ export function createApp(
     services.multiAgent,
     services.controls,
     services.goals,
-    async (sessionId, messages, signal) => {
+    async (sessionId, messages, signal, surface) => {
       const ledger = new RunUsage(
         services.store,
         sessionId,
         services.store.getOrchestratorRunId(sessionId),
         settings.maxTokensPerSession,
+        surface,
       );
-      const response = await fetchCompletion(
-        settings.modelBaseUrl.replace(/\/$/, "") + "/chat/completions",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: "Bearer " + settings.modelApiKey,
+      const budget = new OutputBudget(outputPolicy(settings), ledger, 2048);
+      const inputTokens = chatInputTokens(messages);
+      const deadline = AbortSignal.any([
+        AbortSignal.timeout(settings.modelTimeoutSeconds * 1000),
+        ...(signal ? [signal] : []),
+      ]);
+      let decoded: unknown;
+      for (let attempt = 1; ; attempt++) {
+        const response = await fetchCompletion(
+          settings.modelBaseUrl.replace(/\/$/, "") + "/chat/completions",
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: "Bearer " + settings.modelApiKey,
+            },
+            redirect: "error",
+            body: JSON.stringify({
+              model: settings.modelName,
+              stream: false,
+              messages,
+              ...budget.fields(inputTokens, "chat", attempt),
+            }),
+            signal: deadline,
           },
-          redirect: "error",
-          body: JSON.stringify({ model: settings.modelName, stream: false, messages }),
-          signal: AbortSignal.any([
-            AbortSignal.timeout(settings.modelTimeoutSeconds * 1000),
-            ...(signal ? [signal] : []),
-          ]),
-        },
-        ledger,
-      );
-      if (!response.ok) {
-        checkContextOverflow(response.status, await response.text());
-        throw new Error(`Chat model returned HTTP ${response.status}`);
+          ledger,
+        );
+        if (!response.ok) {
+          checkContextOverflow(response.status, await response.text());
+          throw new Error(`Chat model returned HTTP ${response.status}`);
+        }
+        decoded = await response.json();
+        const usage = chargeResponse(decoded, ledger);
+        if (!wasTruncated(decoded)) break;
+        budget.truncated(usage, attempt, 3);
       }
-      const decoded: unknown = await response.json();
-      chargeResponse(decoded, ledger);
       const data = z
         .object({
           choices: z

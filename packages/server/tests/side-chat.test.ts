@@ -219,3 +219,32 @@ it("[side.webapi] scopes browser side chats, shares RPC retries and rejects revo
   expect((await post(body)).statusCode).toBe(401);
   expect(app.services.store.listEvents(id)).toEqual(events);
 });
+
+it("[side.output] meters the truncated side answer without changing the parent event stream", async () => {
+  await attach();
+  const { store } = app.services;
+  const initial = store.listEvents(sessionId);
+  const side = request();
+  for (const [finish_reason, content, completion_tokens] of [
+    ["length", "partial", 2048],
+    ["stop", "Complete", 12],
+  ] as const)
+    model.mockResolvedValueOnce(
+      Response.json({
+        choices: [{ finish_reason, message: { content } }],
+        usage: { prompt_tokens: 110, completion_tokens },
+      }),
+    );
+  const answer = sideChatSchema.parse(await ask(side));
+  expect(answer.turns).toEqual([
+    { messageId: side.messageId, question: side.content, answer: "Complete" },
+  ]);
+  expect(model.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).max_tokens)).toEqual([
+    2048, 4096,
+  ]);
+  expect(store.listEvents(sessionId)).toEqual(initial);
+  expect(store.getAgentRun(store.getOrchestratorRunId(sessionId))).toMatchObject({
+    promptTokens: 220,
+    completionTokens: 2060,
+  });
+});

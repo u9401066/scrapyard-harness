@@ -1,4 +1,4 @@
-<!-- On-demand, session-scoped context statistics. Apache-2.0. -->
+<!-- Scrapyard modification: session-scoped usage planning and context statistics. Apache-2.0. -->
 <script lang="ts">
 	import { contextReportSchema, type ContextChange, type ContextReport } from "@scrapyard/protocol";
 	import { base } from "#lib/base";
@@ -11,6 +11,21 @@
 	const root = base + "/workspaces/api/sessions/" + encodeURIComponent(owner) + "/";
 	const lifetime = new AbortController();
 	const labels = { auto: "自動壓縮", manual: "手動壓縮", overflow: "溢位壓縮", repair: "修復" };
+	const phases = { chat: "聊天", plan: "規劃", act: "執行", edit: "準備修改", review: "審查" };
+	const bases = {
+		phase: "依任務階段",
+		profile: "依模型設定",
+		history: "依本次執行用量",
+		length: "上次輸出遭截斷",
+	};
+	const limits = {
+		target: "符合需求",
+		route: "模型設定限制",
+		reserve: "回覆預留限制",
+		window: "視窗空間不足",
+		session: "對話預算限制",
+	};
+	const sources = { estimate: "估算", tokenizer: "分詞", provider: "模型回報" };
 	const reviewLabels = {
 		disabled: "未開啟",
 		idle: "等待資料",
@@ -212,6 +227,40 @@
 					{/if}
 				</fieldset>
 			{/if}
+			{#if report.plan}
+				{@const plan = report.plan}
+				<div class="sample" role="group" aria-label="最近一次視窗規劃">
+					<div class="line">
+						<h4>最近一次視窗規劃</h4>
+						<span>{phases[plan.phase]} · 第 {plan.attempt} 次請求</span>
+					</div>
+					<div class="line">
+						<strong class:warn={!plan.outputTokens}
+							>{plan.outputTokens
+								? "輸出上限 " + number.format(plan.outputTokens) + " tokens"
+								: "空間不足，未送出"}</strong
+						>
+						<span>{limits[plan.limitedBy]}</span>
+					</div>
+					<div class="allocation" aria-hidden="true">
+						<i style:width={Math.min(100, (100 * plan.inputTokens) / plan.windowTokens) + "%"}></i>
+						<i style:width={(100 * plan.outputTokens) / plan.windowTokens + "%"}></i>
+					</div>
+					<p>
+						輸入{sources[plan.inputSource]}
+						{number.format(plan.inputTokens)} · 視窗 {number.format(plan.windowTokens)}
+						· 預留 {number.format(plan.reserveTokens)} tokens
+					</p>
+					<p>
+						{bases[plan.basis]}，目標 {number.format(plan.targetTokens)} tokens。此對話累計截斷 {number.format(
+							report.truncations ?? 0
+						)} 次。
+					</p>
+					{#if plan.remainingTokens !== undefined}
+						<p>送出前對話餘額 {number.format(plan.remainingTokens)} tokens，含本次輸入與輸出。</p>
+					{/if}
+				</div>
+			{/if}
 			{#if report.meter}
 				{@const meter = report.meter}
 				<div class="sample">
@@ -387,6 +436,19 @@
 	}
 	strong {
 		font-size: 16px;
+	}
+	.allocation {
+		display: flex;
+		height: 7px;
+		overflow: hidden;
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--sy-muted) 18%, transparent);
+	}
+	.allocation i:first-child {
+		background: color-mix(in srgb, var(--sy-muted) 72%, transparent);
+	}
+	.allocation i:last-child {
+		background: var(--sy-accent);
 	}
 	progress {
 		display: block;

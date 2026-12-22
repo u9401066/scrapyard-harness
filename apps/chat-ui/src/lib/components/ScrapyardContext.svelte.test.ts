@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import WorkspaceHost from "./__tests__/WorkspaceHost.svelte";
+import ScrapyardContext from "./ScrapyardContext.svelte";
 
 const viewport = [innerWidth, innerHeight] as const;
 afterEach(async () => {
@@ -214,4 +215,51 @@ it("[context.web] requests public measures on demand, handles actual compact rec
 	await page.viewport(1280, 840);
 	await page.getByRole("link", { name: first.title }).click();
 	await expect.element(draft).toHaveValue("尚未送出的主對話");
+});
+
+it("[context.planner] explains the numeric cap and a blocked dispatch on a narrow screen", async () => {
+	await page.viewport(360, 740);
+	const sid = crypto.randomUUID();
+	const report: ContextReport = {
+		sessionId: sid,
+		pending: false,
+		truncations: 1,
+		totals: { auto: 0, manual: 0, overflow: 0, repair: 0 },
+		plan: {
+			phase: "edit",
+			basis: "length",
+			attempt: 2,
+			inputSource: "provider",
+			inputTokens: 1800,
+			windowTokens: 16000,
+			reserveTokens: 4096,
+			maxTokens: 4096,
+			remainingTokens: 3300,
+			targetTokens: 2048,
+			outputTokens: 1500,
+			limitedBy: "session",
+		},
+	};
+	vi.stubGlobal(
+		"fetch",
+		vi
+			.fn()
+			.mockResolvedValueOnce(Response.json(report))
+			.mockResolvedValueOnce(
+				Response.json({
+					...report,
+					plan: { ...report.plan, remainingTokens: 1800, outputTokens: 0 },
+				}),
+			),
+	);
+	await render(ScrapyardContext, { sid, disabled: false });
+	const group = page.getByRole("group", { name: "最近一次視窗規劃" });
+	await expect.element(group).toHaveTextContent("輸出上限 1,500 tokens");
+	await expect.element(group).toHaveTextContent("對話預算限制");
+	await expect.element(group).toHaveTextContent("上次輸出遭截斷");
+	await expect.element(group).toHaveTextContent("輸入模型回報 1,800");
+	expect(group.element().scrollWidth).toBeLessThanOrEqual(group.element().clientWidth);
+	await page.getByRole("button", { name: "重新整理上下文" }).click();
+	await expect.element(group).toHaveTextContent("空間不足，未送出");
+	await expect.element(group).not.toHaveTextContent("1,500");
 });

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.61.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.1) · Web v0.58.1 · [VSIX v0.36.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.1/scrapyard-vscode-client-0.36.1.vsix)
+[Harness Server / Client v0.62.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.62.0) · Web v0.59.0 · [VSIX v0.37.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.62.0/scrapyard-vscode-client-0.37.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.62.0 · [最近一次視窗規劃](../../docs/context-compaction.md)**　在「任務看板 → 上下文」查看本次目標、送模上限、限制原因與累計截斷。上限代表可用空間，實際用量以模型回報為準。按重新整理即可更新。
 
 **v0.61.1 · [工作台的修改審查](../../docs/failure-evidence.md)**　核准計畫後，伺服器會把符合權限與大小限制的單檔差異交給 Verifier。可在任務看板確認是否完成，再從程式碼變更查看實際交付內容。HTTP 成功只表示伺服器已回覆。
 

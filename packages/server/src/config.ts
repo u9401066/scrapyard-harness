@@ -6,11 +6,14 @@ import { executionProfileSchema } from "@scrapyard/protocol";
 import { z } from "zod";
 import { contextBudgetSchema } from "./context/budget.js";
 
+import { outputBudgetSchema } from "./model/output-budget.js";
+
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_DEFAULT_PLUGINS_DIR = path.resolve(MODULE_DIR, "../../../plugins");
 
 const settingsSchema = z.object({
   contextBudget: contextBudgetSchema.optional(),
+  outputBudget: outputBudgetSchema.optional(),
   contextReview: z
     .enum(["true", "false"])
     .transform((v) => v === "true")
@@ -116,6 +119,9 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     modelName: environment.SCRAPYARD_MODEL_NAME,
     modelApiKey: environment.SCRAPYARD_MODEL_API_KEY,
     modelRoutesJson: environment.SCRAPYARD_MODEL_ROUTES_JSON,
+    outputBudget: environment.SCRAPYARD_OUTPUT_BUDGET_JSON
+      ? JSON.parse(environment.SCRAPYARD_OUTPUT_BUDGET_JSON)
+      : undefined,
     maxTokensPerSession: environment.SCRAPYARD_MAX_TOKENS_PER_SESSION || undefined,
     executionProfile: environment.SCRAPYARD_EXECUTION_PROFILE,
     maxRepairRounds: environment.SCRAPYARD_MAX_REPAIR_ROUNDS,

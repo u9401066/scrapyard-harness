@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.61.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.1) · Web v0.58.1 · [VSIX v0.36.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.1/scrapyard-vscode-client-0.36.1.vsix)
+[Harness Server / Client v0.62.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.62.0) · Web v0.59.0 · [VSIX v0.37.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.62.0/scrapyard-vscode-client-0.37.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.62.0 · [自適應輸出與視窗規劃](https://github.com/u9401066/scrapyard-harness/blob/v0.62.0/docs/context-compaction.md)**　由 Harness 統一分配對話、規劃和執行預算。IDE 沿用同一個對話與審核，詳細數字在 Web 任務看板的「上下文」。安裝 VSIX 後請重新載入擴充宿主。
 
 **v0.61.1 · [單檔修改的審查與用量](https://github.com/u9401066/scrapyard-harness/blob/v0.61.1/docs/failure-evidence.md)**　VS Code 和 Web 沿用相同的伺服器審查結果。缺少必要證據時，Verifier 可在原有範圍內再查驗。安裝此版 VSIX 後重新載入擴充宿主。
 

@@ -24,6 +24,16 @@ export function contextReport(
   const conversation = store.getConversation(sessionId);
   const policy = store.contextPolicy(sessionId);
   const review = reviewUsage(store, sessionId);
+  const plan = store.database
+    .prepare(
+      "SELECT payload_json FROM events WHERE session_id=? AND event_type='CONTEXT_USAGE_PLANNED' ORDER BY session_seq DESC LIMIT 1",
+    )
+    .get(sessionId);
+  const truncations = store.database
+    .prepare(
+      "SELECT COUNT(*) total FROM events WHERE session_id=? AND event_type='MODEL_RESPONSE_REJECTED' AND json_extract(payload_json,'$.kind')='output-limit'",
+    )
+    .get(sessionId);
   const sample = store.database
     .prepare(`SELECT json_extract(payload_json,'$.contextMeter') meter FROM events
     WHERE session_id=? AND event_type='LEASE_RENEWED' AND json_type(payload_json,'$.contextMeter')='object'
@@ -60,6 +70,9 @@ export function contextReport(
   const cards = policy.recall ? memoryCards(store, sessionId, undefined, policy.pins) : undefined;
   return contextReportSchema.parse({
     ...(cards ? { memory: cards } : {}),
+    ...(plan
+      ? { plan: JSON.parse(String(plan.payload_json)), truncations: truncations?.total }
+      : {}),
     sessionId,
     ...(cache?.samples ? { cache } : {}),
     ...(sample ? { meter: JSON.parse(String(sample.meter)) } : {}),

@@ -33,6 +33,7 @@ import { InstructionLoader } from "../instructions.js";
 import type { DiagnosticVerifier } from "../lsp-verify/diagnostic-diff.js";
 import { loadRuntimeManifestOverrides } from "../manifest-runtime.js";
 import { OpenAICompatibleAgentModel } from "../model/openai-agent.js";
+import { OutputLimitError } from "../model/output-budget.js";
 import { RoutedAgentModel } from "../model/router.js";
 import type { AgentModel, AgentStepGeneration } from "../model/types.js";
 import { RunUsage } from "../model/usage.js";
@@ -815,7 +816,11 @@ export class MultiAgentScheduler {
           singleWorktree: true,
         });
         // Budget exceeded or abort should halt immediately without repair or escalation
-        if (signal.aborted || /token budget exceeded/i.test(message)) {
+        if (
+          signal.aborted ||
+          error instanceof OutputLimitError ||
+          /token budget exceeded/i.test(message)
+        ) {
           await this.backend.restoreCheckpoint(session.worktreePath, preTaskCheckpoint.sha);
           throw error;
         }
@@ -1691,21 +1696,14 @@ export class MultiAgentScheduler {
           )
             throw new WorkflowConflictError("Review access changed during preparation");
           const submitted = tools.recordSelection(offered);
-          context.delivered(candidate);
+          ledger.promptMeter = context.delivered(candidate);
           return ledger.measure(() =>
             this.model.step(
               definition,
               candidate,
               submitted,
               stepSignal,
-              ({ kind, attempt, limit }) => {
-                this.store.appendEvent(session.id, runId, "MODEL_RESPONSE_REJECTED", {
-                  role: definition.role,
-                  kind,
-                  attempt,
-                  limit,
-                });
-              },
+              (rejection) => ledger.recordRejection(definition.role, rejection),
               ledger,
             ),
           );
