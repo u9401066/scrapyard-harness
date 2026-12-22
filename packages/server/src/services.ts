@@ -48,7 +48,6 @@ import { registerSmartTerminalPlugin } from "./plugins/smart-terminal.js";
 import { ToolPolicy } from "./policy.js";
 import { PromptRegistry } from "./prompts/registry.js";
 import { ReasoningAssistService } from "./reasoning/service.js";
-import { SystemOneReasoningAdvisor } from "./reasoning/systemone-advisor.js";
 import { SkillRuntime } from "./skills/runtime.js";
 import { EventStore } from "./store/event-store.js";
 import { RemoteTerminalBackend } from "./terminal/backend.js";
@@ -139,9 +138,8 @@ export function createServices(
     throw new Error("Invalid scrapyard-context configuration");
   const store = new EventStore(settings.databasePath);
   store.initialize();
-  // Tier 2 (User-Level Agent Plugins, e.g. ~/.scrapyard/plugins/{pubmed-search,nsforge-mcp,asset-aware-mcp}):
-  // loaded automatically if present; silently skipped if not yet created.
-  if (settings.userPluginDir && existsSync(settings.userPluginDir)) {
+  // Only load explicitly installed, operator-selected plugins.
+  if (settings.userPluginDir) {
     agentPlugins.loadLocation(settings.userPluginDir);
   }
   const structuralDiff = agentPlugins
@@ -194,18 +192,10 @@ export function createServices(
   }
   const policy = new ToolPolicy();
   const approvals = new InteractiveApprovalGate(store);
-  const controls = new SessionControlService(store, deltaBus);
-  const reasoningAdvisor = settings.reasoningCriticUrl
-    ? new SystemOneReasoningAdvisor({
-        criticUrl: settings.reasoningCriticUrl,
-        ...(settings.reasoningCriticModel ? { model: settings.reasoningCriticModel } : {}),
-        ...(settings.reasoningChecksJson ? { checksJson: settings.reasoningChecksJson } : {}),
-      })
-    : undefined;
+  const controls = new SessionControlService(store, deltaBus, settings.maxReasoningChars);
   const reasoningAssist = agentPlugins.get("scrapyard-reasoning-assist")
     ? new ReasoningAssistService(store, deltaBus, {
         maxReasoningChars: settings.maxReasoningChars,
-        ...(reasoningAdvisor ? { advisor: reasoningAdvisor } : {}),
       })
     : null;
   if (reasoningAssist) {

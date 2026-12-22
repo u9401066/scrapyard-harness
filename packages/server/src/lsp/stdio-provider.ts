@@ -27,6 +27,8 @@ import {
   ShutdownRequest,
 } from "vscode-languageserver-protocol";
 import type { EventStore } from "../store/event-store.js";
+import { sanitizedChildEnv } from "../terminal/env.js";
+import { offlineCommand } from "../terminal/offline.js";
 import type { LspProvider } from "./registry.js";
 
 const PLUGIN_ROOT_TOKEN = "$" + "{PLUGIN_ROOT}";
@@ -128,26 +130,26 @@ export class StdioLspProvider implements LspProvider {
     }
     await fs.mkdir(this.options.pluginDataDir, { recursive: true });
     const command = resolveCommand(this.options.pluginRoot, this.options.command);
-    const child = spawn(
+    const [program, ...args] = offlineCommand(
       command,
       this.options.args.map((argument) =>
         expandPluginPlaceholders(argument, this.options.pluginRoot, this.options.pluginDataDir),
       ),
-      {
-        cwd: worktreePath,
-        env: {
-          ...process.env,
-          ...expandedEnvironment(
-            this.options.environment,
-            this.options.pluginRoot,
-            this.options.pluginDataDir,
-          ),
-          PLUGIN_ROOT: this.options.pluginRoot,
-          PLUGIN_DATA: this.options.pluginDataDir,
-        },
-        stdio: ["pipe", "pipe", "pipe"],
-      },
     );
+    const child = spawn(program, args, {
+      cwd: worktreePath,
+      env: {
+        ...sanitizedChildEnv(),
+        ...expandedEnvironment(
+          this.options.environment,
+          this.options.pluginRoot,
+          this.options.pluginDataDir,
+        ),
+        PLUGIN_ROOT: this.options.pluginRoot,
+        PLUGIN_DATA: this.options.pluginDataDir,
+      },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
     const connection = createMessageConnection(
       new StreamMessageReader(child.stdout),
       new StreamMessageWriter(child.stdin),

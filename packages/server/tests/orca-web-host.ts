@@ -39,6 +39,15 @@ export async function pairedWeb(
       page.on("console", (message) => {
         if (message.type() === "error") errors++;
       });
+      await page.route("**/*", async (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin === origin || ["blob:", "data:"].includes(url.protocol)) {
+          await route.continue();
+          return;
+        }
+        errors++;
+        await route.abort();
+      });
       const target = new URL(path, origin);
       assert.equal(target.origin, origin);
       await page.goto(target.href);

@@ -71,6 +71,8 @@ export const clientFlows = [
 	"board.retry",
 	"context.web",
 	"context.planner",
+	"thinking.web",
+	"privacy.media",
 	"context.tree",
 	"context.inherit",
 	"mobile.shortcuts",

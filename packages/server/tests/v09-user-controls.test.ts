@@ -277,7 +277,8 @@ describe("v0.9 complete user control plane (steer, queue, pause, continue, stop,
     const liveSession = await services.engine.createSession("demo");
     const runId = services.store.getOrchestratorRunId(liveSession.id);
 
-    const requestBodies: { tools?: unknown[]; reasoning_effort?: string }[] = [];
+    const requestBodies: { tools?: unknown[]; max_tokens?: number; reasoning_effort?: string }[] =
+      [];
     let fetchCount = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
       fetchCount += 1;
@@ -356,10 +357,12 @@ describe("v0.9 complete user control plane (steer, queue, pause, continue, stop,
     const stepResult = await stepPromise;
     expect(fetchCount).toBe(2);
     expect(requestBodies[0]?.reasoning_effort).toBe("high");
+    expect(requestBodies.map((body) => body.max_tokens)).toEqual([2048, 1024]);
     expect(requestBodies[0]?.tools).toHaveLength(1);
     // Second call (after Answer Now) disabled tools and switched reasoning_effort to "none"!
     expect(requestBodies[1]?.tools).toBeUndefined();
     expect(requestBodies[1]?.reasoning_effort).toBe("none");
+    expect(services.controls.isAnswerNowPending(liveSession.id)).toBe(false);
     expect(stepResult.step.type).toBe("final");
     if (stepResult.step.type === "final") {
       expect(stepResult.step.content).toContain("Immediate synthesized answer!");

@@ -132,11 +132,8 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     parameters: Record<string, unknown>,
     scope: ToolScope,
   ): Promise<unknown> {
-    return this.callNode(
-      scope.sessionId,
-      capability === "lsp" ? "node.ide_query" : "node.exec_sandbox",
-      { ...parameters, method },
-    );
+    if (capability !== "lsp") throw new Error("MCP runs only through the server hub");
+    return this.callNode(scope.sessionId, "node.ide_query", { ...parameters, method });
   }
 
   async callNode(
@@ -467,6 +464,17 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       }
       return snapshot;
     }
+    if (method === "session.controls") {
+      return this.services.controls.getState(sessionId);
+    }
+    if (method === "session.set_thinking") {
+      const level = setThinkingLevelRequestSchema.parse({ level: params.level }).level;
+      return this.services.controls.setThinkingLevel(sessionId, level);
+    }
+    if (method === "session.more_thinking") {
+      const note = typeof params.note === "string" ? params.note : undefined;
+      return this.services.controls.moreThinking(sessionId, note);
+    }
     this.services.store.getSession(sessionId);
     if (method === "session.plan") {
       const objective = requiredString(params, "objective");
@@ -484,9 +492,6 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     if (method === "session.cancel" || method === "session.stop") {
       return this.services.multiAgent.cancel(sessionId);
     }
-    if (method === "session.controls") {
-      return this.services.controls.getState(sessionId);
-    }
     if (method === "session.pause") {
       const reason = typeof params.reason === "string" ? params.reason : undefined;
       return this.services.controls.pause(sessionId, reason);
@@ -503,14 +508,6 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     if (method === "session.answer_now") {
       const note = typeof params.note === "string" ? params.note : undefined;
       return this.services.controls.requestAnswerNow(sessionId, note);
-    }
-    if (method === "session.set_thinking") {
-      const level = setThinkingLevelRequestSchema.parse({ level: params.level }).level;
-      return this.services.controls.setThinkingLevel(sessionId, level);
-    }
-    if (method === "session.more_thinking") {
-      const note = typeof params.note === "string" ? params.note : undefined;
-      return this.services.controls.moreThinking(sessionId, note);
     }
     if (method === "session.ultracode") {
       return this.services.controls.setUltracode(sessionId, params.enabled !== false);

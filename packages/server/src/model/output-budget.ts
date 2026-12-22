@@ -4,6 +4,7 @@ import { z } from "zod";
 import { type ContextOptions, contextBudget } from "../context/budget.js";
 import { planOutputWindow } from "../context/usage-planner.js";
 import { ContextOverflowError, ModelError } from "../errors.js";
+import { reasoningReserve, reasoningShare, type Thinking, thinkingDemand } from "./thinking.js";
 import type { ModelMeter, RejectionListener } from "./types.js";
 
 const tokens = z.number().int().positive().max(1_048_576);
@@ -44,7 +45,7 @@ export function outputPolicy(
   };
 }
 
-export type OutputHistory = { target?: number; short: number };
+export type OutputHistory = { target?: number; short: number; level?: string; observed?: number };
 export type OutputRejection = Extract<ModelResponseRejection, { kind: "output-limit" }>;
 export class OutputLimitError extends ModelError {
   override name = "OutputLimitError";
@@ -60,6 +61,8 @@ export function wasTruncated(body: unknown) {
 export class OutputBudget {
   private readonly history: OutputHistory;
   private readonly initial: number;
+  private reasoning: number;
+  private observed: number | undefined;
   private target: number;
   private current = 0;
   private phase: ContextWindowPlan["phase"] = "act";
@@ -72,9 +75,20 @@ export class OutputBudget {
     private readonly policy: ReturnType<typeof outputPolicy>,
     private readonly meter?: ModelMeter,
     start = 1024,
+    private readonly thinking: Thinking | undefined = meter?.thinking,
   ) {
     this.history = meter?.outputHistory ?? { short: 0 };
-    this.initial = policy ? (policy.initial ?? start) : 0;
+    const key = thinking ? thinking.level + "/" + thinking.boostChars : "";
+    if (this.history.level !== key) {
+      this.history.level = key;
+      this.history.short = 0;
+      delete this.history.target;
+      delete this.history.observed;
+    }
+    this.observed = this.history.observed;
+    const demand = thinkingDemand(start, thinking, this.observed);
+    this.reasoning = demand.reasoning;
+    this.initial = policy ? (policy.initial ?? demand.target) : 0;
     this.target = Math.max(this.initial, this.history.target ?? 0);
     this.basis =
       this.target > this.initial ? "history" : policy && policy.initial ? "profile" : "phase";
@@ -97,7 +111,7 @@ export class OutputBudget {
     });
   }
 
-  fields(estimate = 0, phase: ContextWindowPlan["phase"] = "act", attempt = 1) {
+  fields(estimate = 0, phase: ContextWindowPlan["phase"] = "act", attempt = 1, llama = false) {
     if (!this.policy) return {};
     this.phase = phase;
     const tokenized = this.meter?.promptMeter?.tokenized ?? 0;
@@ -116,6 +130,16 @@ export class OutputBudget {
     this.retryPrompt = undefined;
     const plan = this.allocation(attempt);
     if (!plan) return {};
+    if (this.thinking) {
+      const reasoningTokens = reasoningShare(plan.outputTokens, this.reasoning);
+      plan.thinking = {
+        level: this.thinking.level,
+        ...(llama && plan.outputTokens > 0 ? { requestedCap: "llama-cpp" as const } : {}),
+        reasoningTokens,
+        answerTokens: plan.outputTokens - reasoningTokens,
+        ...(this.observed === undefined ? {} : { observedTokens: this.observed }),
+      };
+    }
     this.meter?.recordPlan?.(plan);
     this.current = plan.outputTokens;
     if (!this.current) {
@@ -125,7 +149,30 @@ export class OutputBudget {
       }
       throw new ContextOverflowError("The input leaves no room in the model context window");
     }
-    return { [this.policy.field]: this.current };
+    return {
+      [this.policy.field]: this.current,
+      ...(llama && plan.thinking ? { reasoning_budget_tokens: plan.thinking.reasoningTokens } : {}),
+    };
+  }
+
+  observe(usage?: {
+    completion_tokens?: number | undefined;
+    completion_tokens_details?: { reasoning_tokens?: number | null | undefined } | null | undefined;
+  }) {
+    if (!this.policy || !this.thinking || this.thinking.level === "off") return;
+    const measured = usage?.completion_tokens_details?.reasoning_tokens;
+    if (
+      measured == null ||
+      !Number.isSafeInteger(measured) ||
+      measured < 0 ||
+      measured > Math.min(this.current, usage?.completion_tokens ?? 0)
+    ) {
+      delete this.history.observed;
+      this.observed = undefined;
+    } else {
+      this.history.observed = this.observed = measured;
+    }
+    this.reasoning = reasoningReserve(this.thinking, this.observed);
   }
 
   // The caller has already charged this response. Reuse the exact same input,

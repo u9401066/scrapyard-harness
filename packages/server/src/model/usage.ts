@@ -11,11 +11,16 @@ import { reviewUsage } from "../context/report.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { EventStore } from "../store/event-store.js";
 import type { OutputHistory, OutputRejection } from "./output-budget.js";
+import { readThinking } from "./thinking.js";
 import type { ModelMeter, ModelUsage } from "./types.js";
 
 export const providerUsage = z.object({
   prompt_tokens: z.number().int().nonnegative().optional(),
   completion_tokens: z.number().int().nonnegative().optional(),
+  completion_tokens_details: z
+    .object({ reasoning_tokens: z.number().int().nonnegative().nullish() })
+    .nullish()
+    .catch(undefined),
   prompt_tokens_details: z
     .object({ cached_tokens: z.number().int().nonnegative().optional() })
     .nullish(),
@@ -60,6 +65,9 @@ export class RunUsage implements ModelMeter {
     );
   }
 
+  get thinking() {
+    return readThinking(this.store, this.sessionId);
+  }
   readonly outputHistory: OutputHistory = { short: 0 };
   remainingTokens() {
     return this.limit === undefined ? undefined : this.limit - this.spent();

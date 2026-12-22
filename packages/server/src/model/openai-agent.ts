@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { KernelTurn, ToolObservation } from "@scrapyard/kernel";
-import { type AgentDefinition, type KernelStep, kernelStepSchema } from "@scrapyard/protocol";
+import {
+  type AgentDefinition,
+  type KernelStep,
+  kernelStepSchema,
+  thinkingLevelSchema,
+} from "@scrapyard/protocol";
 import { z } from "zod";
 import { estimateTokens } from "../context/budget.js";
 import type { ILlamaContextEngine } from "../context/llama.js";
@@ -9,6 +14,7 @@ import { countLlamaPrompt } from "../context/tokenizer.js";
 import type { SessionControlService } from "../control/service.js";
 import { checkContextOverflow, ModelError } from "../errors.js";
 import type { DeltaBus } from "../http/delta-bus.js";
+import { localFetch } from "../local-network.js";
 import {
   type AgentMessageCodec,
   createToonCodec,
@@ -17,6 +23,7 @@ import {
 import type { ReasoningAssistService } from "../reasoning/service.js";
 import { OutputBudget, outputPolicy, wasTruncated } from "./output-budget.js";
 import { retryAfterMs, retryWindowMs } from "./retry-after.js";
+import { answerNow, thinkingFields, watchdogLimit } from "./thinking.js";
 import type {
   AgentModel,
   AgentStepGeneration,
@@ -115,6 +122,11 @@ type DecodedCompletion = z.infer<typeof responseSchema> & {
   interruptedForAnswerNow?: boolean;
 };
 
+function turnThinking(turn: KernelTurn) {
+  const level = thinkingLevelSchema.safeParse(turn.artifacts.thinkingLevel);
+  return level.success ? { level: level.data, boostChars: 0 } : undefined;
+}
+
 export class OpenAICompatibleAgentModel implements AgentModel {
   readonly modelId: string;
 
@@ -140,19 +152,14 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     turn: KernelTurn,
     signal: AbortSignal,
   ) {
-    const level =
-      turn.artifacts.forceAnswerNow === true
-        ? "off"
-        : typeof turn.artifacts.thinkingLevel === "string"
-          ? turn.artifacts.thinkingLevel
-          : undefined;
+    const thinking = turn.artifacts.forceAnswerNow === true ? answerNow : turnThinking(turn);
     return countLlamaPrompt(
       this.baseUrl,
       this.apiKey,
       {
         model: this.modelId,
         messages,
-        ...buildThinkingRequestFields(level, Boolean(this.context)),
+        ...thinkingFields(thinking, Boolean(this.context)),
         ...(tools.length
           ? {
               tools: tools.map((tool) => nativeTool(tool, encodeToolName(tool.name))),
@@ -172,6 +179,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       ...options,
       enabled: true,
       baseUrl: this.baseUrl,
+      llama: Boolean(this.context),
       model: this.modelId,
       apiKey: this.apiKey,
       encodeContext,
@@ -196,12 +204,13 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     });
 
     const messages = buildStableMessages(definition, turn, this.codec);
-    const thinkingLevel =
-      typeof turn.artifacts.thinkingLevel === "string" ? turn.artifacts.thinkingLevel : undefined;
+    const thinking = meter?.thinking ?? turnThinking(turn);
     const maxReasoningChars =
       typeof turn.artifacts.maxReasoningChars === "number"
         ? turn.artifacts.maxReasoningChars
-        : undefined;
+        : thinking
+          ? watchdogLimit(thinking, Infinity)
+          : undefined;
     let forceAnswerNow = turn.artifacts.forceAnswerNow === true;
     const streamContext: StreamContext = {
       sessionId: turn.sessionId,
@@ -227,27 +236,29 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       turn.artifacts.requiresWorkspaceEdit === true &&
       !edited &&
       turn.observations.some((o) => o.ok && o.name === "filesystem.read_file");
-    const budget = new OutputBudget(
+    let budget = new OutputBudget(
       this.output,
       meter,
-      preparingEdit || thinkingLevel === "high" || thinkingLevel === "max" ? 2048 : 1024,
+      preparingEdit ? 2048 : 1024,
+      forceAnswerNow ? answerNow : thinking,
     );
 
     for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
       const effectiveTools = forceAnswerNow || textTools ? [] : openAiTools;
-      const thinkingFields = buildThinkingRequestFields(
-        forceAnswerNow ? "off" : thinkingLevel,
-        Boolean(this.context),
-      );
       const request: Record<string, unknown> = {
         model: this.modelId,
         temperature: definition.role === "verifier" ? 0 : 0.15,
         ...(this.context?.requestFields(definition.role, turn.agentRunId) ?? {}),
-        ...thinkingFields,
+        ...thinkingFields(forceAnswerNow ? answerNow : thinking, Boolean(this.context)),
         ...budget.fields(
           estimateTokens(messages) + estimateTokens(effectiveTools) + 64,
-          preparingEdit ? "edit" : definition.role === "verifier" ? "review" : "act",
+          preparingEdit && !forceAnswerNow
+            ? "edit"
+            : definition.role === "verifier"
+              ? "review"
+              : "act",
           attempt + 1,
+          Boolean(this.context),
         ),
         stream: this.streaming,
         ...(this.streaming ? { stream_options: { include_usage: true } } : {}),
@@ -276,13 +287,16 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       totalCachedTokens += decoded.usage?.prompt_tokens_details?.cached_tokens ?? 0;
       totalCompletionTokens += decoded.usage?.completion_tokens ?? 0;
 
+      budget.observe(decoded.usage);
       if (decoded.truncated) {
         budget.truncated(decoded.usage, attempt + 1, MAX_REPAIR_ATTEMPTS + 1, onRejected);
         continue;
       }
 
       if (decoded.interruptedForAnswerNow && attempt < MAX_REPAIR_ATTEMPTS) {
+        this.controls?.consumeAnswerNow(turn.sessionId);
         forceAnswerNow = true;
+        budget = new OutputBudget(this.output, meter, 1024, answerNow);
         messages.push({
           role: "user",
           content:
@@ -424,10 +438,10 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         : AbortSignal.any([timeoutSignal, localAbort.signal]);
       let response: Response;
       try {
-        response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+        response = await localFetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
           method: "POST",
           headers: {
-            authorization: `Bearer ${this.apiKey}`,
+            ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}),
             "content-type": "application/json",
           },
           signal: combinedSignal,
@@ -522,28 +536,6 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     }
     throw lastError ?? new ModelError("agent model request failed");
   }
-}
-
-function buildThinkingRequestFields(
-  level: string | undefined,
-  isLlamaCpp: boolean,
-): Record<string, unknown> {
-  if (!level) {
-    return {};
-  }
-  if (level === "off") {
-    return {
-      reasoning_effort: "none",
-      ...(isLlamaCpp ? { chat_template_kwargs: { enable_thinking: false } } : {}),
-    };
-  }
-  if (level === "low" || level === "medium" || level === "high" || level === "max") {
-    return {
-      reasoning_effort: level === "max" ? "high" : level,
-      ...(isLlamaCpp ? { chat_template_kwargs: { enable_thinking: true } } : {}),
-    };
-  }
-  return {};
 }
 
 async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
@@ -642,7 +634,11 @@ async function readSseCompletion(
       chunk,
       timestamp: Date.now(),
     });
-    if (streamContext.reasoningAssist && reasoning.length - lastInspectedReasoningChars >= 256) {
+    if (
+      streamContext.reasoningAssist &&
+      (reasoning.length - lastInspectedReasoningChars >= 256 ||
+        (streamContext.maxReasoningChars && reasoning.length >= streamContext.maxReasoningChars))
+    ) {
       lastInspectedReasoningChars = reasoning.length;
       const verdict = streamContext.reasoningAssist.inspectLiveReasoning(
         streamContext.sessionId,

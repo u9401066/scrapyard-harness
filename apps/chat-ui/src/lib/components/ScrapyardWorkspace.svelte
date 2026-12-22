@@ -1,6 +1,7 @@
 <!-- Scrapyard workspace and checkpoint review, Apache-2.0. -->
 <script lang="ts">
 	import type { WorkbenchIntent, WorkbenchHost } from "#lib/utils/orcaWorkbench";
+	import ScrapyardThinking from "./ScrapyardThinking.svelte";
 	import WorktreeTerminal from "./WorktreeTerminal.svelte";
 	import WorkspaceCommands, { type WorkspaceCommand } from "./WorkspaceCommands.svelte";
 	import VerifyIcon from "~icons/lucide/clipboard-check";
@@ -907,6 +908,20 @@
 		if (sid === previous) await select(session.id, keepDraft);
 		return session.id;
 	}
+	// Keep Send disabled through both creation and the first controls write.
+	// The keyed menu can remount on selection, so the workspace owns write errors.
+	async function saveThinking(update: (id: string) => Promise<void>) {
+		if (sending) return;
+		await action(async () => {
+			const owner = sid || (await startSession(undefined, true));
+			if (owner !== sid) return;
+			try {
+				await update(owner);
+			} catch {
+				if (owner === sid) throw Error("思考強度未確認，請重新開啟選單核對。");
+			}
+		});
+	}
 	async function create() {
 		if (ready && !sending) await startSession();
 	}
@@ -1375,6 +1390,14 @@
 				onclick={positionTools}><MoreTools /></button
 			>
 			<div id="composer-tools" class="composer-menu" popover="auto" bind:this={toolPopup}>
+				{#if !current?.repoId}
+					{#key sid}<ScrapyardThinking
+							{sid}
+							{api}
+							disabled={working || sending}
+							save={saveThinking}
+						/>{/key}
+				{/if}
 				<button
 					type="button"
 					disabled={working || sending}

@@ -1668,6 +1668,7 @@ export class EventStore {
         "SESSION_CHAT",
         "SESSION_CREATED",
         "SESSION_ORGANIZED",
+        "THINKING_UPDATED",
         "NODE_ACTIVITY",
         "CONTEXT_POLICY_CHANGED",
         "BUDGET_EXCEEDED",

@@ -8,8 +8,8 @@ import type {
   PlannerGuidance,
   PlanSpec,
 } from "@scrapyard/protocol";
-
 import type { OutputHistory, OutputRejection } from "./output-budget.js";
+import type { Thinking } from "./thinking.js";
 
 export type PlanGeneration = {
   plan: PlanSpec;
@@ -21,6 +21,7 @@ export type PlanGeneration = {
 
 export type ModelUsage = Pick<PlanGeneration, "promptTokens" | "cachedTokens" | "completionTokens">;
 export interface ModelMeter {
+  readonly thinking?: Thinking;
   readonly outputHistory?: OutputHistory;
   remainingTokens?(): number | undefined;
   recordOutputLimit?(rejection: OutputRejection): void;

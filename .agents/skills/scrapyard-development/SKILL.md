@@ -27,3 +27,5 @@ Test the independent Orca desktop plugin using the separate fork and synthetic d
 Build and test the native ACP CLI separately from the read-only panel. Check terminal and Desktop against an isolated Harness, verify the plan gate and reloading, then pin the adapter release entry in the fork. Never put live model calls in hooks.
 
 For the optional Orca Web renderer, follow [the paired browser journey](../../../docs/orca.md) with the pinned release and both notices. Keep the renderer outside Harness Git. Verify both surfaces preserve the same session, draft and approval boundaries. Run the offline contract cases in hooks and the published-byte journey when shipping the integration.
+
+Use the local inference boundary in `docs/local-inference.md`. Keep Agent and DSH work off hosted agents, including experiments. Check the Linux network namespace prerequisite before tool tests. Preserve explicit denial on isolation failure.

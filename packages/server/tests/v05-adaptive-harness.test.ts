@@ -124,7 +124,7 @@ describe("v0.5 adaptive reflex harness, KV-cache purity, self-repair, and atomic
     });
 
     const adapter = new OpenAICompatibleAgentModel(
-      "https://example.test/v1",
+      "https://127.0.0.1/v1",
       "test-model",
       "test-key",
       10,
@@ -169,7 +169,7 @@ describe("v0.5 adaptive reflex harness, KV-cache purity, self-repair, and atomic
 
     // SSE streaming mode
     const streamingAdapter = new OpenAICompatibleAgentModel(
-      "https://example.test/v1",
+      "https://127.0.0.1/v1",
       "test-model",
       "test-key",
       10,

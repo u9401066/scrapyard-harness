@@ -256,6 +256,15 @@
 							report.truncations ?? 0
 						)} 次。
 					</p>
+					{#if plan.thinking && plan.outputTokens}
+						<p>
+							思考強度 {plan.thinking.level} · 預估推理 {number.format(
+								plan.thinking.reasoningTokens
+							)}，回答 {number.format(plan.thinking.answerTokens)} tokens。{#if plan.thinking.requestedCap === "llama-cpp"}另向
+								llama.cpp 指定推理上限。{:else}模型共用輸出上限。{/if}{#if plan.thinking.observedTokens !== undefined}
+								上次回報推理 {number.format(plan.thinking.observedTokens)} tokens。{/if}
+						</p>
+					{/if}
 					{#if plan.remainingTokens !== undefined}
 						<p>送出前對話餘額 {number.format(plan.remainingTokens)} tokens，含本次輸入與輸出。</p>
 					{/if}

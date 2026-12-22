@@ -84,6 +84,7 @@ it("[summary.worker] uses independent loopback requests, TOON data and a private
       expect(r.url).toBe("/v1/chat/completions");
       expect(r.auth).toBe(true);
       expect(r.body.max_tokens).toBe(384);
+      expect(r.body).toMatchObject({ reasoning_effort: "none" });
       expect(r.body).not.toHaveProperty("tools");
       expect(r.body.messages.map((m) => m.role)).toEqual(["system", "user"]);
       expect(decode(r.body.messages[1]?.content ?? "")).toEqual(

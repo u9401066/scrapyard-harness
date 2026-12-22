@@ -13,7 +13,6 @@ export interface HfHubMention {
 	end: number;
 }
 
-const HUB_QUICKSEARCH_URL = "https://huggingface.co/api/quicksearch";
 const RESULTS_PER_TYPE = 5;
 const REPO_ID_CHARS = "A-Za-z0-9._/-";
 // Built once: `findHfHubMention` runs from every textarea event that can move
@@ -85,21 +84,4 @@ export function parseHfHubQuicksearch(payload: unknown): HfHubResource[] {
 	}
 
 	return resources;
-}
-
-export async function searchHfHub(
-	query: string,
-	signal?: AbortSignal,
-	fetcher: typeof fetch = fetch,
-): Promise<HfHubResource[]> {
-	const url = new URL(HUB_QUICKSEARCH_URL);
-	url.searchParams.set("q", query);
-	url.searchParams.set("limit", String(RESULTS_PER_TYPE));
-
-	const response = await fetcher(url, { signal });
-	if (!response.ok) {
-		throw new Error(`Hugging Face Hub search failed with status ${response.status}`);
-	}
-
-	return parseHfHubQuicksearch(await response.json());
 }

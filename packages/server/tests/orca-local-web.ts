@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { createApp } from "../src/http/app.js";
+import { offlineCommand } from "../src/terminal/offline.js";
 import { pairedWeb } from "./orca-web-host.js";
 
 const files = ["clamp.ts", "clamp.test.mjs", "hello.txt", "scrapyard.manifest.yaml"];
@@ -20,7 +21,8 @@ async function snapshot(root: string) {
   return Promise.all(files.map((name) => readFile(join(root, name), "utf8")));
 }
 function checks(root: string) {
-  const test = spawnSync(process.execPath, ["--test", "clamp.test.mjs"], {
+  const [program, ...args] = offlineCommand(process.execPath, ["--test", "clamp.test.mjs"]);
+  const test = spawnSync(program, args, {
     cwd: root,
     encoding: "utf8",
     timeout: 15000,
@@ -33,7 +35,11 @@ function checks(root: string) {
   };
 }
 
-export async function lunaBrowser(app: ReturnType<typeof createApp>, source: string, repo: string) {
+export async function localBrowser(
+  app: ReturnType<typeof createApp>,
+  source: string,
+  repo: string,
+) {
   const baseline = await snapshot(repo);
   const initial = checks(repo);
   assert.deepEqual(initial, { passed: 3, failed: 3 });
@@ -89,5 +95,5 @@ export async function lunaBrowser(app: ReturnType<typeof createApp>, source: str
       .first()
       .waitFor();
   });
-  console.log("Verified Luna worktree, tests and Web diff");
+  console.log("Verified local model worktree, tests and Web diff");
 }

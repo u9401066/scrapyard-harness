@@ -407,7 +407,7 @@ it("[integrations.models] uses the scheduler's configured role routes and withho
   f.settings.modelRoutesJson = JSON.stringify({
     coder: {
       model: "organization/revision/Inkling-2-Mini-UD-IQ4_XS.gguf",
-      baseUrl: "https://synthetic.invalid/v1",
+      baseUrl: "https://127.0.0.1:9021/v1",
       apiKey: "private-route-key",
     },
     verifier: { model: "/outside/private-model.gguf" },

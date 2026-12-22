@@ -9,6 +9,7 @@ import ts from "typescript";
 import { z } from "zod";
 import { ToolRouter } from "../src/agents/tool-router.js";
 import { createApp } from "../src/http/app.js";
+import { localFetch } from "../src/local-network.js";
 import { OpenAICompatibleAgentModel } from "../src/model/openai-agent.js";
 import { createPlan, FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
@@ -18,7 +19,7 @@ if (!base || !/^https?:\/\/[^/?#@\\\s]+\/v1$/.test(base))
 const endpoint: string = base;
 const fetchReal = globalThis.fetch;
 const model = "Inkling-2-Mini-UD-IQ4_XS.gguf";
-const response = await fetchReal(endpoint + "/models", {
+const response = await localFetch(endpoint + "/models", {
   redirect: "error",
   signal: AbortSignal.timeout(5000),
 });

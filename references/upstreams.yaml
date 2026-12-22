@@ -54,7 +54,11 @@ web_client:
     hf.context:
       upstream: 在對話中檢視狀態，壓縮操作與數據由 Harness 實作
       retained: 看板按需載入視窗規劃、估計用量及原文可查筆數，顯示排隊、跳過及授權錯誤，切換對話保留草稿
-      tests: [context.web, context.planner]
+      tests: [context.web, context.planner, thinking.web]
+    hf.media:
+      upstream: Markdown 可呈現圖片和媒體
+      retained: 只載入獲允許的本機內容，移除遠端圖片、影片、封面與音訊
+      tests: [privacy.media]
     hf.drafts:
       upstream: 按對話保存編輯中的訊息
       retained: 切換對話取回文字與重試 ID，舊回條不清除新稿
@@ -197,6 +201,29 @@ mobile_ui:
       acceptance: 在 iOS 和 Android 實機檢查鍵盤、旋轉、背景重開及通知權限
 
 runtime_dependencies:
+  - name: Undici
+    repository: https://github.com/nodejs/undici
+    package: undici
+    version: "7.30.5"
+    license: MIT
+    source_policy: npm-dependency
+    current_adaptation: packages/server/src/local-network.ts
+    extraction_scope:
+      - 使用官方 Agent 直接連線，將名稱檢查與實際 socket 綁在一起
+    contract:
+      input: 已設定的推論服務、本機 MCP 來源與 HTTP 請求
+      output: 通過位址與來源檢查的回應，或拒絕派送
+      roles: 模型介面、分詞、摘要、MCP SDK 與本機評估
+      permissions: 模型限迴路與私有網路，HTTP MCP 限迴路同來源，不跟隨重新導向，不繼承代理或跨來源預設金鑰
+    capabilities:
+      undici.local:
+        upstream: 自訂連線、DNS 查詢和 Fetch dispatcher
+        retained: 直接連線，拒絕外站和重新導向，DSH 評議只用本機規則
+        tests: [privacy.local, privacy.redirect, privacy.key, privacy.critique]
+    gaps:
+      undici.relay:
+        difference: 客戶端無法保證獲准的本機服務不會再轉送
+        acceptance: 由部署端限制這些服務的出站網路，另以主機層流量紀錄驗證
   - name: TOON
     repository: https://github.com/toon-format/toon
     package: "@toon-format/toon"
@@ -637,6 +664,7 @@ references:
       - packages/server/src/model/usage.ts
       - packages/server/src/context/usage-planner.ts
       - packages/server/src/model/output-budget.ts
+      - packages/server/src/model/thinking.ts
       - packages/server/src/context/chat-memory.ts
       - packages/server/src/store/session-branch.ts
       - apps/chat-ui/src/lib/components/ScrapyardBranchTree.svelte
@@ -665,6 +693,9 @@ references:
         retained: 各路由可配置預算，套用指令時保留整批工具與呼叫配對，重複壓縮回到原始觀察。無法編碼的內容視為超過視窗，依供應者用量檢查後續請求。Scrapyard 另以明確截斷訊號在預留範圍內調整單次輸出
         tests:
           [
+            thinking.levels,
+            thinking.wire,
+            thinking.reserve,
             context.budget,
             context.manual,
             context.repeated,
@@ -835,10 +866,12 @@ references:
     revision: 0e66caddc718cfabf35b7c04c4097a8cfa26eb4e
     license: MIT
     source_policy: reference-only
-    extraction_scope: [伺服器的對話模板與分詞 HTTP 契約]
+    extraction_scope: [伺服器的對話模板、分詞與推理預算 HTTP 契約]
     current_adaptation:
       - packages/server/src/context/tokenizer.ts
       - packages/server/src/context/run-context.ts
+      - packages/server/src/model/thinking.ts
+      - packages/server/src/model/output-budget.ts
       - packages/server/src/model/openai-agent.ts
       - apps/chat-ui/src/lib/components/ScrapyardContext.svelte
     contract:
@@ -847,11 +880,18 @@ references:
       roles: 程式任務 Agent 及可檢視同一對話的已配對使用者
       permissions: 同一路由、禁止轉址、不新增工具，事件僅記數值與計量方式
     capabilities:
+      llama.thinking:
+        upstream: 對支援的模板分開指定推理 token 限額與總輸出上限
+        retained: 依供應端和視窗裁切預留，關閉時明確傳零，分開顯示指定預算與實際回報，限制一次離群值的影響
+        tests: [thinking.llama, thinking.wire, thinking.reserve, context.planner]
       llama.measure:
         upstream: 伺服器渲染對話模板及分詞
         retained: 個別路由自願啟用兩個端點，保守判斷壓縮門檻，失效時明示估算，分開顯示重試前的輸入用量
         tests: [context.tokenizer, context.fallback, context.meter, context.web]
     gaps:
+      llama.feedback:
+        difference: 模板可忽略指定上限，有些服務只回報總量
+        acceptance: 以相同合成題驗證各路由關閉推理的效果與回報欄位，缺少數值時不得冒充實測
       llama.calibration:
         difference: 以模擬回應驗證傳輸與決策，服務端實際模板、特殊 token 和工具編碼可能有差異
         acceptance: 對核准模型進行多語言、多工具與超限測試，按路由報告分詞和供應端回報差距
@@ -1102,8 +1142,8 @@ references:
     capabilities:
       mcp.lifecycle:
         upstream: stdio 與 Streamable HTTP 客戶端及工具註冊
-        retained: 載入 stdio 外掛、提供 HTTP 工具並經 DSH 呼叫指定工具
-        tests: [mcp.stdio, mcp.http, mcp.scope]
+        retained: 顯式啟用使用者外掛，stdio 隔離網路，HTTP 限同來源迴路，經 DSH 呼叫指定工具
+        tests: [mcp.stdio, mcp.http, mcp.scope, privacy.tools]
       mcp.discovery:
         upstream: 透過工具目錄探索可呼叫的工具
         retained: Explorer 僅可檢索。配置工具允許清單時只索引已授權項目，呼叫時再驗證

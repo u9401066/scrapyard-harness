@@ -5,6 +5,7 @@ import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { AgentDefinitionRegistry } from "../src/agents/definitions.js";
 import { loadSettings } from "../src/config.js";
 import { contextBudget } from "../src/context/budget.js";
+import { LlamaContextEngine } from "../src/context/llama.js";
 import { planInputWindow, planOutputWindow } from "../src/context/usage-planner.js";
 import { createApp } from "../src/http/app.js";
 import { OpenAICompatiblePlanningModel } from "../src/model/openai.js";
@@ -415,5 +416,238 @@ it("[context.constraints] composes independent limits without turning cached inp
     inputTokens: 700,
     limitedBy: "session",
     outputTokens: 300,
+  });
+});
+
+it("[thinking.wire] persists chat controls, carries them through PLAN and isolates the side channel and coding privileges", async () => {
+  const fixture = await fixtureWorkspace();
+  const settings = {
+    ...fixture.settings,
+    modelProvider: "llama-cpp" as const,
+    maxReasoningChars: 3000,
+  };
+  let app = createApp(settings);
+  onTestFinished(async () => {
+    await app.close();
+    await fixture.cleanup();
+  });
+  const chat = await app.services.engine.createSession();
+  const path = "/v1/sessions/" + chat.id;
+  const post = (suffix: string, payload: object) =>
+    app.inject({ method: "POST", url: path + "/" + suffix, payload });
+  const bodies = capture([
+    ok,
+    ok,
+    () => Response.json({ choices: [{ message: { content: JSON.stringify(createPlan()) } }] }),
+    ok,
+  ]);
+  expect((await post("thinking", { level: "high" })).statusCode).toBe(200);
+  expect((await post("thinking/more", {})).json()).toMatchObject({
+    thinkingLevel: "max",
+    thinkingBudgetBoostChars: 8000,
+  });
+  expect(app.services.controls.effectiveReasoningBudget(chat.id)).toBe(3000);
+  expect(() => app.services.controls.pause(chat.id)).toThrow();
+  expect(() => app.services.controls.setUltracode(chat.id)).toThrow();
+  await app.close();
+  app = createApp(settings);
+  expect((await app.inject({ url: path + "/controls" })).json()).toMatchObject({
+    thinkingLevel: "max",
+    thinkingBudgetBoostChars: 8000,
+  });
+  expect((await post("chat", { messageId: randomUUID(), content: "hello" })).statusCode).toBe(200);
+  expect(bodies[0]).toMatchObject({
+    reasoning_effort: "high",
+    chat_template_kwargs: { enable_thinking: true },
+    reasoning_budget_tokens: 2560,
+    max_tokens: 4608,
+  });
+  expect((await app.inject({ url: path + "/context" })).json().plan.thinking).toEqual({
+    level: "max",
+    requestedCap: "llama-cpp",
+    reasoningTokens: 2560,
+    answerTokens: 2048,
+  });
+  expect((await post("thinking", { level: "off" })).json().thinkingBudgetBoostChars).toBe(0);
+  expect((await post("chat", { messageId: randomUUID(), content: "next" })).statusCode).toBe(200);
+  expect(bodies[1]).toMatchObject({
+    reasoning_effort: "none",
+    chat_template_kwargs: { enable_thinking: false },
+    reasoning_budget_tokens: 0,
+    max_tokens: 2048,
+  });
+  const project = await app.services.engine.createSession("demo");
+  const { controls, engine, store } = app.services;
+  controls.setThinkingLevel(project.id, "high");
+  await engine.generatePlan(project.id, "test");
+  expect(bodies[2]).toMatchObject({
+    reasoning_effort: "high",
+    reasoning_budget_tokens: 1024,
+    max_tokens: 3072,
+  });
+  const sourceSeq = store.appendEvent(
+    project.id,
+    store.getOrchestratorRunId(project.id),
+    "SESSION_CHAT",
+    { role: "user", content: "question" },
+  ).seq;
+  const version = store.getConversation(project.id).version;
+  const asked = await app.inject({
+    method: "POST",
+    url: "/v1/sessions/" + project.id + "/side-chats",
+    payload: {
+      sideId: randomUUID(),
+      messageId: randomUUID(),
+      sourceSeq,
+      excerpt: "",
+      previousTurns: 0,
+      content: "hello",
+    },
+  });
+  expect(asked.statusCode).toBe(200);
+  expect(bodies[3]).toMatchObject({
+    reasoning_effort: "high",
+    reasoning_budget_tokens: 1024,
+    max_tokens: 3072,
+  });
+  expect(store.getConversation(project.id).version).toBe(version);
+  controls.setUltracode(project.id);
+  expect(controls.setUltracode(project.id, false)).toMatchObject({
+    thinkingLevel: "medium",
+    thinkingBudgetBoostChars: 0,
+  });
+});
+
+it("[thinking.reserve] adapts only from numeric reasoning usage, preserves an answer share and resets on level changes", async () => {
+  const recordPlan = vi.fn();
+  const ledger = { ...meter(), recordPlan, thinking: { level: "medium" as const, boostChars: 0 } };
+  const withUsage = (n: number) => () =>
+    Response.json({
+      choices: [{ finish_reason: "stop", message: { content: "ok" } }],
+      usage: { ...usage(900), completion_tokens_details: { reasoning_tokens: n } },
+    });
+  const bodies = capture([withUsage(800), withUsage(9999), ok, ok]);
+  const agent = model();
+  await agent.step(definition, turn, [], undefined, undefined, ledger);
+  await agent.step(definition, turn, [], undefined, undefined, ledger);
+  expect(recordPlan.mock.calls[1]?.[0].thinking).toEqual({
+    level: "medium",
+    reasoningTokens: 320,
+    answerTokens: 768,
+    observedTokens: 800,
+  });
+  await agent.step(
+    definition,
+    { ...turn, artifacts: { forceAnswerNow: true } },
+    [],
+    undefined,
+    undefined,
+    ledger,
+  );
+  await agent.step(definition, turn, [], undefined, undefined, ledger);
+  expect(bodies.map((b) => b.max_tokens)).toEqual([1024, 1088, 1024, 1024]);
+  expect(bodies[2]?.reasoning_effort).toBe("none");
+  expect(recordPlan.mock.calls[2]?.[0].thinking).toEqual({
+    level: "off",
+    reasoningTokens: 0,
+    answerTokens: 1024,
+  });
+  const small = new OutputBudget(outputPolicy({ outputBudget: { maxTokens: 91 } }), ledger, 1024, {
+    level: "max",
+    boostChars: 64000,
+  });
+  expect(small.fields(0, "act", 1, true)).toEqual({ max_tokens: 91, reasoning_budget_tokens: 45 });
+  expect(recordPlan.mock.calls.at(-1)?.[0].thinking).toEqual({
+    level: "max",
+    requestedCap: "llama-cpp",
+    reasoningTokens: 45,
+    answerTokens: 46,
+  });
+});
+
+it("[thinking.levels] sends each effort, including with an explicitly unmanaged output cap", async () => {
+  const calls = capture([ok, ok, ok, ok, ok, ok]);
+  const agent = model();
+  for (const level of ["off", "low", "medium", "high", "max"] as const) {
+    await agent.step(definition, turn, [], undefined, undefined, {
+      ...meter(),
+      thinking: { level, boostChars: 0 },
+    });
+  }
+  expect(calls.map((b) => [b.reasoning_effort, b.max_tokens])).toEqual([
+    ["none", 1024],
+    ["low", 1024],
+    ["medium", 1024],
+    ["high", 2048],
+    ["high", 3072],
+  ]);
+  const unmanaged = new OpenAICompatibleAgentModel(
+    "http://localhost/v1",
+    "fixture",
+    "local",
+    1,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    false,
+  );
+  await unmanaged.step(definition, turn, [], undefined, undefined, {
+    ...meter(),
+    thinking: { level: "low", boostChars: 0 },
+  });
+  expect(calls.every((b) => !("reasoning_budget_tokens" in b))).toBe(true);
+  expect(calls[5]?.reasoning_effort).toBe("low");
+  expect(calls[5]).not.toHaveProperty("max_tokens");
+});
+
+it("[thinking.llama] sends a bounded reasoning cap, forgets unreported samples and never compounds outliers", async () => {
+  const ledger = { ...meter(), thinking: { level: "medium" as const, boostChars: 0 } };
+  const next = () => new OutputBudget(outputPolicy(), ledger);
+  for (let i = 0; i < 10; i++) {
+    const budget = next();
+    expect(budget.fields(200, "act", 1, true)).toEqual({
+      max_tokens: 1024,
+      reasoning_budget_tokens: 256,
+    });
+    budget.observe({
+      completion_tokens: 900,
+      completion_tokens_details: { reasoning_tokens: 895 },
+    });
+    const enlarged = next();
+    expect(enlarged.fields(200, "act", 1, true)).toEqual({
+      max_tokens: 1088,
+      reasoning_budget_tokens: 320,
+    });
+    enlarged.observe(
+      i % 2
+        ? { completion_tokens: 20, completion_tokens_details: { reasoning_tokens: 999 } }
+        : { completion_tokens: 100 },
+    );
+  }
+  const bodies = capture([ok, ok]);
+  const agent = new OpenAICompatibleAgentModel(
+    "http://localhost/v1",
+    "fixture",
+    "local",
+    1,
+    new LlamaContextEngine("http://localhost"),
+  );
+  await agent.step(definition, turn, [], undefined, undefined, ledger);
+  await agent.step(
+    definition,
+    { ...turn, artifacts: { forceAnswerNow: true } },
+    [],
+    undefined,
+    undefined,
+    ledger,
+  );
+  expect(bodies[0]).toMatchObject({ reasoning_budget_tokens: 256, max_tokens: 1024 });
+  expect(bodies[1]).toMatchObject({
+    reasoning_effort: "none",
+    reasoning_budget_tokens: 0,
+    max_tokens: 1024,
   });
 });

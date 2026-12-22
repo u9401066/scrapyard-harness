@@ -6,6 +6,7 @@ import { ModelError } from "../errors.js";
 import { remapGeneration } from "../workflow/plan.js";
 import { OutputBudget, outputPolicy, wasTruncated } from "./output-budget.js";
 import { fetchCompletion } from "./retry-after.js";
+import { thinkingFields } from "./thinking.js";
 import type { ModelMeter, PlanGeneration, PlanningModel } from "./types.js";
 import { chargeResponse, providerUsage } from "./usage.js";
 
@@ -103,10 +104,16 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
     let totalCachedTokens = 0;
     let totalCompletionTokens = 0;
     let lastError = "invalid PlanSpec";
-    const budget = new OutputBudget(this.output, meter, 2048);
+    const thinking = meter?.thinking;
+    const budget = new OutputBudget(this.output, meter, 2048, thinking);
 
     for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
-      const fields = budget.fields(estimateTokens(messages) + 64, "plan", attempt + 1);
+      const fields = budget.fields(
+        estimateTokens(messages) + 64,
+        "plan",
+        attempt + 1,
+        Boolean(this.context),
+      );
       let response: Response;
       try {
         response = await fetchCompletion(
@@ -125,6 +132,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
               model: this.modelId,
               temperature: 0.2,
               ...(this.context?.requestFields("orchestrator") ?? {}),
+              ...thinkingFields(thinking, Boolean(this.context)),
               ...fields,
               stream: false,
               messages,
@@ -150,6 +158,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
       totalPromptTokens += usage?.prompt_tokens ?? 0;
       totalCachedTokens += usage?.prompt_tokens_details?.cached_tokens ?? 0;
       totalCompletionTokens += usage?.completion_tokens ?? 0;
+      budget.observe(usage);
       if (wasTruncated(decoded)) {
         budget.truncated(usage, attempt + 1, MAX_REPAIR_ATTEMPTS + 1);
         continue;

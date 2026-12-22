@@ -9,5 +9,5 @@ Use this skill when a coding task involves tricky root-cause analysis, multi-fil
 
 ## Workflow
 1. Before applying a non-trivial fix, call `reasoning.checkpoint` to commit your current hypothesis, concrete evidence, explicit assumptions, and the single next verification check.
-2. If a prior fix attempt failed or touches sensitive/architectural paths, call `reasoning.critique` to run the deterministic + optional sentinel review before editing files.
+2. If a prior fix attempt failed or touches sensitive/architectural paths, call `reasoning.critique` to run the in-process deterministic review before editing files.
 3. Keep inner reasoning concise and grounded in observed tool outputs; avoid repeating the same hypothesis without gathering new evidence.

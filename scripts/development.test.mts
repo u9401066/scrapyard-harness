@@ -37,6 +37,7 @@ test("staged server and plugin files select deduplicated, bounded checks", () =>
   ]);
   assert.deepEqual(plan.tests, [
     ...smokeTests,
+    "packages/server/tests/local-boundary.test.ts",
     "packages/server/tests/plugin-capabilities.test.ts",
     "packages/server/tests/mcp-hub.test.ts",
     "packages/server/tests/integrations.test.ts",

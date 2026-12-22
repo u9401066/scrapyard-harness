@@ -57,12 +57,13 @@ it("[context.evalguard] rejects implicit or credential-bearing targets, counts r
     undefined,
     "missing",
     "https://example.invalid/",
+    "https://example.invalid/v1",
     "https://name@example.invalid/v1",
     "https://example.invalid/v1?token=x",
     "https://example.invalid/api/v1",
   ])
     expect(() => liveTarget(base, "example")).toThrow();
-  const base = "https://example.invalid/v1";
+  const base = "https://127.0.0.1/v1";
   expect(() => liveTarget(base, undefined)).toThrow();
   expect(() => liveTarget(base, " ")).toThrow();
   const target = liveTarget(base, "synthetic-model");

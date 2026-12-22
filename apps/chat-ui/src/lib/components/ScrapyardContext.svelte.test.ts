@@ -237,6 +237,13 @@ it("[context.planner] explains the numeric cap and a blocked dispatch on a narro
 			remainingTokens: 3300,
 			targetTokens: 2048,
 			outputTokens: 1500,
+			thinking: {
+				level: "high",
+				reasoningTokens: 1024,
+				answerTokens: 476,
+				observedTokens: 882,
+				requestedCap: "llama-cpp",
+			},
 			limitedBy: "session",
 		},
 	};
@@ -248,7 +255,12 @@ it("[context.planner] explains the numeric cap and a blocked dispatch on a narro
 			.mockResolvedValueOnce(
 				Response.json({
 					...report,
-					plan: { ...report.plan, remainingTokens: 1800, outputTokens: 0 },
+					plan: {
+						...report.plan,
+						remainingTokens: 1800,
+						outputTokens: 0,
+						thinking: { level: "high", reasoningTokens: 0, answerTokens: 0 },
+					},
 				}),
 			),
 	);
@@ -256,10 +268,85 @@ it("[context.planner] explains the numeric cap and a blocked dispatch on a narro
 	const group = page.getByRole("group", { name: "最近一次視窗規劃" });
 	await expect.element(group).toHaveTextContent("輸出上限 1,500 tokens");
 	await expect.element(group).toHaveTextContent("對話預算限制");
+	await expect.element(group).toHaveTextContent("預估推理 1,024，回答 476 tokens");
+	await expect.element(group).toHaveTextContent("另向 llama.cpp 指定推理上限");
+	await expect.element(group).toHaveTextContent("上次回報推理 882 tokens");
 	await expect.element(group).toHaveTextContent("上次輸出遭截斷");
 	await expect.element(group).toHaveTextContent("輸入模型回報 1,800");
 	expect(group.element().scrollWidth).toBeLessThanOrEqual(group.element().clientWidth);
 	await page.getByRole("button", { name: "重新整理上下文" }).click();
 	await expect.element(group).toHaveTextContent("空間不足，未送出");
 	await expect.element(group).not.toHaveTextContent("1,500");
+});
+
+it("[thinking.web] updates thinking without binding a repository or sending the chat draft", async () => {
+	await page.viewport(360, 740);
+	const id = crypto.randomUUID();
+	const session = { id, title: "測試對話", repoId: null, updatedAt: Date.now() };
+	const writes: unknown[] = [];
+	const state = {
+		sessionId: id,
+		paused: false,
+		thinkingLevel: "medium",
+		thinkingBudgetBoostChars: 0,
+		answerNowRequested: false,
+		ultracode: false,
+		queuedCount: 0,
+	};
+	vi.stubGlobal(
+		"EventSource",
+		class {
+			close() {}
+		},
+	);
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "sessions?approvals=counts") return Response.json([session]);
+		if (path === "models") return Response.json({ data: [] });
+		if (path.endsWith("/messages")) return Response.json({ messages: [], more: false });
+		if (path === "sessions/" + id + "/controls") return Response.json(state);
+		if (init?.method === "POST") {
+			const body = JSON.parse(String(init.body));
+			writes.push([path, body]);
+			if (path.endsWith("/thinking")) state.thinkingLevel = body.level;
+			if (path.endsWith("/more")) {
+				state.thinkingLevel = "max";
+				state.thinkingBudgetBoostChars = 8000;
+			}
+			return Response.json(state);
+		}
+		throw Error("Unexpected request");
+	});
+	await render(WorkspaceHost);
+	const draft = page.getByPlaceholder("輸入訊息…");
+	await draft.fill("保留草稿");
+	await page.getByRole("button", { name: "更多對話工具" }).click();
+	await page.getByText("思考強度", { exact: true }).click();
+	const select = page.getByRole("combobox", { name: "一般對話思考強度" });
+	await expect.element(select).toBeEnabled();
+	await select.selectOptions("high");
+	await expect.element(page.getByText("下一次回覆 · 高")).toBeVisible();
+	await page.getByRole("button", { name: "增加思考預算" }).click();
+	await expect.element(page.getByText("下一次回覆 · 最高 · 已加強")).toBeVisible();
+	await expect.element(draft).toHaveValue("保留草稿");
+	expect(writes).toEqual([
+		["sessions/" + id + "/thinking", { level: "high" }],
+		["sessions/" + id + "/thinking/more", {}],
+	]);
+	const panel = document.querySelector("#composer-tools")!;
+	expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+});
+it("[privacy.media] strips external images, video, posters and audio before rendering Markdown", async () => {
+	const { processTokensSync } = await import("#lib/utils/marked");
+	const renderText = (raw: string) =>
+		processTokensSync(raw, [])
+			.map((t) => (t.type === "text" ? t.html : ""))
+			.join("");
+	const html = renderText(
+		'![圖](https://outside.invalid/pixel.png)\n\n![影片](//outside.invalid/a.mp4)\n\n<video poster="//outside.invalid/photo"><source src="https://outside.invalid/private"></video>\n\n<audio src="//outside.invalid/file"></audio>',
+	);
+	expect(html).not.toContain("outside.invalid");
+	expect(html).not.toContain("src=");
+	expect(renderText("![本機](/image.png)")).toContain('src="/image.png"');
+	expect(renderText("[手動開啟](https://outside.invalid/)")).toContain('rel="noreferrer"');
 });

@@ -4,7 +4,6 @@ import {
 	type HfHubMention,
 	type HfHubResource,
 	replaceHfHubMention,
-	searchHfHub,
 } from "#lib/utils/hfHubSearch";
 
 /**
@@ -33,11 +32,12 @@ export type HubSearchStatus = "loading" | "success" | "error" | null;
 export const MIN_QUERY_LENGTH = 1;
 const DEBOUNCE_MS = 250;
 
+type Search = (query: string, signal?: AbortSignal) => Promise<HfHubResource[]>;
 export interface HubMentionOptions {
 	/** Off for self-hosted deployments, which must not call huggingface.co. */
 	enabled: boolean;
 	/** Injectable for tests. */
-	search?: typeof searchHfHub;
+	search?: Search;
 	debounceMs?: number;
 }
 
@@ -54,7 +54,7 @@ export class HubMentionState {
 	chosen = $state(false);
 
 	#enabled: boolean;
-	#search: typeof searchHfHub;
+	#search: Search;
 	#debounceMs: number;
 	#timeout: ReturnType<typeof setTimeout> | null = null;
 	#abort: AbortController | null = null;
@@ -68,8 +68,8 @@ export class HubMentionState {
 	#suppressed: string | null = null;
 
 	constructor(options: HubMentionOptions) {
-		this.#enabled = options.enabled;
-		this.#search = options.search ?? searchHfHub;
+		this.#enabled = options.enabled && !!options.search;
+		this.#search = options.search ?? (async () => []);
 		this.#debounceMs = options.debounceMs ?? DEBOUNCE_MS;
 	}
 

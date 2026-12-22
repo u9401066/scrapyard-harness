@@ -8,6 +8,7 @@ import { z } from "zod";
 import { createUnifiedPatch } from "../src/code-mutate/unified-diff.js";
 import { nodeImage, verifyNodeProject } from "../src/environment.js";
 import { createApp } from "../src/http/app.js";
+import { localFetch } from "../src/local-network.js";
 import { OpenAICompatibleAgentModel } from "../src/model/openai-agent.js";
 import type { AgentModel } from "../src/model/types.js";
 import {
@@ -94,6 +95,12 @@ export function classifyExerciseError(error: unknown) {
   if (/Truncated answer/.test(value)) return { phase: "request", reason: "truncated" };
   return { phase: "coder", reason: "other" };
 }
+// Capture before the exercise installs its own request meter.
+function captureLocalTransport() {
+  const send = globalThis.fetch;
+  return (url: Parameters<typeof fetch>[0], init: RequestInit) =>
+    localFetch(url, init, undefined, send);
+}
 export async function attempt(
   e: Exercise,
   arm: Arm,
@@ -109,7 +116,7 @@ export async function attempt(
     url: Parameters<typeof fetch>[0],
     init: RequestInit,
     context: { role: string; read: () => Promise<string> },
-  ) => Promise<Response> = globalThis.fetch,
+  ) => Promise<Response> = captureLocalTransport(),
 ) {
   const fetchReal = globalThis.fetch;
   const fixture = await fixtureWorkspace();
@@ -388,12 +395,11 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const output = await mkdtemp(join(root, "exercises-"));
   console.error(output);
   const cacheDir = join(output, "cache");
-  const fetchReal = globalThis.fetch;
   if (!controlsOnly && (!endpoint || !/^https?:\/\/[^/?#@\\\s]+\/v1$/.test(endpoint)))
     throw Error("Set EVAL_BASE to an approved /v1 API");
   await preflight(output, cacheDir);
   if (!controlsOnly && endpoint) {
-    const list = await fetchReal(endpoint + "/models", {
+    const list = await localFetch(endpoint + "/models", {
       redirect: "error",
       signal: AbortSignal.timeout(5000),
     });

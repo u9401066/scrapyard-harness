@@ -168,12 +168,7 @@ it("[hub.live] notifies other sessions of step changes without sending their con
 it("[hub.isolation] allocates different task keys when the planner repeats the same UUID across worktrees", async () => {
   await app.close();
   const plan = createPlan("Same task");
-  const planner = new OpenAICompatiblePlanningModel(
-    "http://localhost.invalid",
-    "fixture",
-    "local",
-    10,
-  );
+  const planner = new OpenAICompatiblePlanningModel("http://127.0.0.1", "fixture", "local", 10);
   app = createApp(f.settings, planner);
   const input = await target();
   vi.stubGlobal("fetch", async () =>

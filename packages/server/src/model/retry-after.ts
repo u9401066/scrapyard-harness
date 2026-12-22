@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { localFetch } from "../local-network.js";
 // Only an explicit rejection is safe to retry here. Never replay a stream or tool batch.
 export const retryWindowMs = 30_000;
 export function retryAfterMs(response: Response, now = Date.now()): number | undefined {
@@ -40,7 +41,7 @@ export async function fetchCompletion(
   for (let attempt = 0; ; attempt++) {
     init.signal?.throwIfAborted();
     meter?.beforeRequest();
-    const response = await fetch(url, init);
+    const response = await localFetch(url, init);
     if (attempt >= 2 || (response.status !== 429 && response.status !== 503)) return response;
     const delay = retryAfterMs(response);
     if (delay === undefined) return response;

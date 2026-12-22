@@ -1,11 +1,11 @@
 import { existsSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { executionProfileSchema } from "@scrapyard/protocol";
 import { z } from "zod";
 import { contextBudgetSchema } from "./context/budget.js";
 
+import { validModelUrl } from "./local-network.js";
 import { outputBudgetSchema } from "./model/output-budget.js";
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -21,7 +21,10 @@ const settingsSchema = z.object({
   repositoryRoot: z.string().min(1).default("/repos"),
   dataDir: z.string().min(1).default("/data"),
   modelProvider: z.enum(["auto", "openai", "llama-cpp"]).default("auto"),
-  modelBaseUrl: z.string().url().default("http://llama-server:8081/v1"),
+  modelBaseUrl: z
+    .string()
+    .refine(validModelUrl, "A local inference address is required")
+    .default("http://llama-server:8081/v1"),
   modelName: z.string().min(1).default("inking2-mini-26b"),
   modelApiKey: z.string().min(1).default("local"),
   modelRoutesJson: z.string().default("{}"),
@@ -30,9 +33,6 @@ const settingsSchema = z.object({
   maxRepairRounds: z.coerce.number().int().min(0).max(5).default(2),
   compactionTriggerChars: z.coerce.number().int().min(4_000).max(500_000).default(48_000),
   maxReasoningChars: z.coerce.number().int().min(500).max(200_000).default(12_000),
-  reasoningCriticUrl: z.string().url().optional(),
-  reasoningCriticModel: z.string().min(1).optional(),
-  reasoningChecksJson: z.string().optional(),
   modelImages: z
     .union([z.boolean(), z.enum(["true", "false"])])
     .transform((value) => value === true || value === "true")
@@ -65,13 +65,7 @@ const settingsSchema = z.object({
   userPluginDir: z
     .string()
     .optional()
-    .transform((value) =>
-      value === ""
-        ? undefined
-        : value
-          ? path.resolve(value)
-          : path.join(os.homedir(), ".scrapyard", "plugins"),
-    ),
+    .transform((value) => (value ? path.resolve(value) : undefined)),
   pluginPaths: z
     .string()
     .optional()
@@ -84,7 +78,10 @@ const settingsSchema = z.object({
         .map((entry) => entry.trim())
         .filter(Boolean);
     }),
-  llamaCppEndpoint: z.string().url().default("http://llama-server:8081"),
+  llamaCppEndpoint: z
+    .string()
+    .refine(validModelUrl, "A local inference address is required")
+    .default("http://llama-server:8081"),
   llamaOrchestratorSlot: z.coerce.number().int().nonnegative().default(0),
   llamaSubagentSlots: z
     .string()
@@ -104,6 +101,12 @@ export type Settings = z.infer<typeof settingsSchema> & {
 };
 
 export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Settings {
+  if (
+    environment.SCRAPYARD_REASONING_CRITIC_URL ||
+    environment.SCRAPYARD_REASONING_CRITIC_MODEL ||
+    environment.SCRAPYARD_REASONING_CHECKS_JSON
+  )
+    throw new Error("External reasoning advisors were removed. Unset the legacy critic settings.");
   const parsed = settingsSchema.parse({
     contextReview: environment.SCRAPYARD_CONTEXT_REVIEW,
     contextBudget: {
@@ -127,9 +130,6 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     maxRepairRounds: environment.SCRAPYARD_MAX_REPAIR_ROUNDS,
     compactionTriggerChars: environment.SCRAPYARD_COMPACTION_TRIGGER_CHARS,
     maxReasoningChars: environment.SCRAPYARD_MAX_REASONING_CHARS,
-    reasoningCriticUrl: environment.SCRAPYARD_REASONING_CRITIC_URL || undefined,
-    reasoningCriticModel: environment.SCRAPYARD_REASONING_CRITIC_MODEL || undefined,
-    reasoningChecksJson: environment.SCRAPYARD_REASONING_CHECKS_JSON || undefined,
     modelImages: environment.SCRAPYARD_MODEL_IMAGES ?? "false",
     modelStreaming: environment.SCRAPYARD_MODEL_STREAMING,
     projectGithub: environment.SCRAPYARD_PROJECT_GITHUB === "1",

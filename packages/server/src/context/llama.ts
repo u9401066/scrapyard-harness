@@ -1,5 +1,6 @@
 import type { AgentRole } from "@scrapyard/protocol";
 import { z } from "zod";
+import { localFetch } from "../local-network.js";
 
 const slotSchema = z
   .object({
@@ -82,7 +83,7 @@ export class LlamaContextEngine implements ILlamaContextEngine {
   }
 
   async inspectSlotHealth(slotId: number): Promise<LlamaSlotHealth> {
-    const response = await fetch(`${this.endpoint.replace(/\/$/, "")}/slots`, {
+    const response = await localFetch(`${this.endpoint.replace(/\/$/, "")}/slots`, {
       method: "GET",
       signal: AbortSignal.timeout(10_000),
     });

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
+import { thinkingLevelSchema } from "./tools/controls.js";
 
 const count = z.number().int().nonnegative();
 export const contextMeasureSchema = z.strictObject({
@@ -109,6 +110,15 @@ export const contextWindowPlanSchema = z.strictObject({
   remainingTokens: count.optional(),
   targetTokens: count.positive(),
   outputTokens: count,
+  thinking: z
+    .strictObject({
+      level: thinkingLevelSchema,
+      reasoningTokens: count,
+      answerTokens: count,
+      observedTokens: count.optional(),
+      requestedCap: z.literal("llama-cpp").optional(),
+    })
+    .optional(),
   limitedBy: z.enum(["target", "route", "reserve", "window", "session"]),
   attempt: count.positive(),
 });

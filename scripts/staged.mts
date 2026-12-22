@@ -24,6 +24,14 @@ export const smokeTests = [
 
 const webRules: [RegExp, string][] = [
   [
+    /ScrapyardThinking|ScrapyardWorkspace|ScrapyardContext|http\/web-access|model\/thinking/,
+    "thinking.web context.planner",
+  ],
+  [
+    /marked\.ts|workflowSpace|WorkflowPane|SidePaneHost|hfHubSearch|hubMention|vite\.config|ScrapyardContext\.svelte\.test/,
+    "privacy.media",
+  ],
+  [
     /OrcaWorkbench|orcaWorkbench|orcaRenderer|WorkbenchLinks|WorktreeTerminal|src\/scrapyard\/routes\/orca|lib\/server\/orca|terminal\/inspect/,
     "orca.shell orca.fallback orca.console",
   ],
@@ -212,7 +220,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     milestone ||
     paths.some((p) =>
-      /^packages\/server\/src\/(?:model\/(?:usage|openai|openai-agent|output-budget|router|types)|config|services|agents\/multi-agent|http\/(?:app|openai-gateway)|goals\/service|store\/event-store|workflow\/engine)\.ts$/.test(
+      /^packages\/server\/src\/(?:model\/(?:usage|openai|openai-agent|output-budget|router|types|thinking)|config|services|agents\/multi-agent|http\/(?:app|openai-gateway)|goals\/service|store\/event-store|workflow\/engine)\.ts$/.test(
         p,
       ),
     )
@@ -225,6 +233,25 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (smoke) {
     for (const test of smokeTests) tests.add(test);
     device = true;
+  }
+  if (
+    milestone ||
+    paths.some((path) =>
+      /^packages\/server\/src\/(?:local-network|terminal\/|lsp\/|mcp\/|model\/|reasoning\/|backends\/|services|config|context\/(?:llama|tokenizer|summary-worker))/.test(
+        path,
+      ),
+    )
+  )
+    tests.add("packages/server/tests/local-boundary.test.ts");
+  if (
+    paths.some((path) =>
+      /^packages\/server\/src\/(?:model\/(?:thinking|openai-agent)|control\/service)\.ts$/.test(
+        path,
+      ),
+    )
+  ) {
+    tests.add("packages/server/tests/v09-user-controls.test.ts");
+    tests.add("packages/server/tests/output-budget.test.ts");
   }
   if (
     milestone ||

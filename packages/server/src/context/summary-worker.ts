@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
+
 import { encode } from "@toon-format/toon";
 import { z } from "zod";
+import { localFetch, validModelUrl } from "../local-network.js";
+import { answerNow, thinkingFields } from "../model/thinking.js";
 
 export type SummarySource = { index: number; finding: string };
 export type SummaryState =
@@ -31,6 +34,7 @@ export type SummaryWorkerOptions = {
   baseUrl: string;
   model: string;
   reviewModel?: string;
+  llama?: boolean;
   apiKey?: string;
   timeoutMs?: number;
   ttlMs?: number;
@@ -333,16 +337,8 @@ export class SummaryWorker {
     data: Record<string, unknown>,
   ) {
     const { baseUrl, apiKey, encodeContext = encode } = this.#options;
-    if (!model.trim() || !URL.canParse(baseUrl)) throw new Stop("invalid");
+    if (!model.trim() || !validModelUrl(baseUrl)) throw new Stop("invalid");
     const endpoint = new URL(baseUrl);
-    if (
-      !["http:", "https:"].includes(endpoint.protocol) ||
-      endpoint.search ||
-      endpoint.hash ||
-      endpoint.username ||
-      endpoint.password
-    )
-      throw new Stop("invalid");
     endpoint.pathname = `${endpoint.pathname.replace(/\/$/, "")}/chat/completions`;
     const messages = [
       { role: "system", content: system },
@@ -360,7 +356,7 @@ export class SummaryWorker {
     this.counts.calls++;
     this.counts.chargedTokens += reserved;
     if (this.#options.authorize) this.report(this.state);
-    const response = await fetch(endpoint, {
+    const response = await localFetch(endpoint, {
       method: "POST",
       redirect: "error",
       signal: job.controller.signal,
@@ -372,6 +368,7 @@ export class SummaryWorker {
         model,
         messages,
         stream: false,
+        ...thinkingFields(answerNow, this.#options.llama === true),
         max_tokens: budget.maxOutputTokens,
         temperature: 0,
       }),

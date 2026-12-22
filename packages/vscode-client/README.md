@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.62.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.62.0) · Web v0.59.0 · [VSIX v0.37.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.62.0/scrapyard-vscode-client-0.37.0.vsix)
+[Harness Server / Client v0.63.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.63.0) · Web v0.60.0 · [VSIX v0.38.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.63.0/scrapyard-vscode-client-0.38.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.38.0**　選取對話後使用 `Scrapyard: Set Thinking Level` 或 `Scrapyard: More Thinking +`。強度隨 Harness 對話保存，Web 也能讀取。執行中按 `Scrapyard: Answer Now (Interrupt Thinking)` 可要求模型停止使用工具並回答。[預留規則](https://github.com/u9401066/scrapyard-harness/blob/v0.63.0/docs/context-compaction.md) · [本機執行條件](https://github.com/u9401066/scrapyard-harness/blob/v0.63.0/docs/local-inference.md)
 
 **v0.62.0 · [自適應輸出與視窗規劃](https://github.com/u9401066/scrapyard-harness/blob/v0.62.0/docs/context-compaction.md)**　由 Harness 統一分配對話、規劃和執行預算。IDE 沿用同一個對話與審核，詳細數字在 Web 任務看板的「上下文」。安裝 VSIX 後請重新載入擴充宿主。
 

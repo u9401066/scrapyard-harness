@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.62.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.62.0) · Web v0.59.0 · [VSIX v0.37.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.62.0/scrapyard-vscode-client-0.37.0.vsix)
+[Harness Server / Client v0.63.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.63.0) · Web v0.60.0 · [VSIX v0.38.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.63.0/scrapyard-vscode-client-0.38.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.63.0**　一般對話、側問、規劃與執行共用對話強度與推理預留，僅在同次執行用可信數字調整。DSH 移除外部評議與實驗 CLI，HTTP MCP 限迴路，工具使用 Linux 網路命名空間。已用離線夾具、正式 Web 建置與 Glimmer 合成題核對。llama.cpp 需明確傳推理上限零才確實關閉，缺回報就回基準，增幅最多 25%。其他模板待驗，部署端另管轉送與主機出站。
 
 **v0.62.0 · [視窗規劃器](../../docs/context-compaction.md)**　整合輸入、壓縮、回覆預留、用量及截斷處理。保留每次請求的數字證據。實驗只用合成題，預算依已入帳用量計算，並行請求沒有預先鎖定額度。
 

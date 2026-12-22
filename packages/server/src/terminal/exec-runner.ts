@@ -6,6 +6,7 @@ import type { TermExecInput, TerminalResult } from "@scrapyard/protocol";
 import { resolveWorkspacePath } from "../code-search/workspace.js";
 import type { DeltaBus } from "../http/delta-bus.js";
 import { sanitizedChildEnv } from "./env.js";
+import { offlineCommand } from "./offline.js";
 import { foldOutput } from "./output-folder.js";
 import { parseTestSummary } from "./test-parser.js";
 
@@ -86,7 +87,8 @@ async function spawnCommand(
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
   const log = await fs.open(options.logPath, "w");
-  const child = spawn(command, args, {
+  const [program, ...argv] = offlineCommand(command, args);
+  const child = spawn(program, argv, {
     cwd: options.cwd,
     shell: false,
     detached: process.platform !== "win32",

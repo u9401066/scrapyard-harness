@@ -5,6 +5,7 @@ import { type Settings, shouldUseLlamaContext } from "../config.js";
 import type { ILlamaContextEngine } from "../context/llama.js";
 import type { SessionControlService } from "../control/service.js";
 import type { DeltaBus } from "../http/delta-bus.js";
+import { validModelUrl } from "../local-network.js";
 import type { AgentMessageCodec } from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
 import { OpenAICompatibleAgentModel } from "./openai-agent.js";
@@ -36,7 +37,7 @@ export type ModelHarnessProfile = z.infer<typeof harnessProfileSchema>;
 const routeTargetSchema = z
   .object({
     provider: z.enum(["auto", "openai", "llama-cpp"]).optional(),
-    baseUrl: z.string().url().optional(),
+    baseUrl: z.string().refine(validModelUrl, "A local inference address is required").optional(),
     model: z.string().min(1),
     apiKey: z.string().min(1).optional(),
     harnessProfile: harnessProfileSchema.optional(),
@@ -79,7 +80,10 @@ export class RoutedAgentModel implements AgentModel {
         new OpenAICompatibleAgentModel(
           baseUrl,
           target.model,
-          target.apiKey ?? settings.modelApiKey,
+          target.apiKey ??
+            (new URL(baseUrl).origin === new URL(settings.modelBaseUrl).origin
+              ? settings.modelApiKey
+              : ""),
           settings.modelTimeoutSeconds,
           useLlama ? llamaContext : undefined,
           settings.modelStreaming,

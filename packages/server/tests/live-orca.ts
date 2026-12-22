@@ -1,29 +1,33 @@
 // SPDX-License-Identifier: Apache-2.0
 // Explicit live lab. Start only a fresh loopback server and a disposable synthetic repository.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
-import { mkdir, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { z } from "zod";
 import { AcpAccess } from "../src/acp/access.js";
 import { createApp } from "../src/http/app.js";
+import { validModelUrl } from "../src/local-network.js";
 import { fixtureWorkspace } from "./helpers.js";
 
 const args = process.argv.slice(2);
 const renderer =
-  args.length === 3 && args[0] === "--luna" && args[1] === "--web" ? args[2] : undefined;
-if (!renderer && args.join(" ") !== "--luna") {
-  console.log(
-    "Opt in with npm run eval:orca -- --luna. Only use synthetic messages. Codex usage is billed to your account.",
-  );
-  process.exit(0);
+  args.length === 3 && args[0] === "--local" && args[1] === "--web" ? args[2] : undefined;
+if (!renderer && args.join(" ") !== "--local") {
+  throw Error("Orca experiments require --local with EVAL_BASE and EVAL_MODEL");
 }
+const base = process.env.EVAL_BASE;
+const name = process.env.EVAL_MODEL;
+if (
+  !base ||
+  !validModelUrl(base) ||
+  new URL(base).pathname !== "/v1" ||
+  !name ||
+  !/^[\w.][\w./:+-]{0,199}$/.test(name)
+)
+  throw Error("A local EVAL_BASE ending in /v1 and EVAL_MODEL are required");
 if (renderer) process.env.NODE_ENV = "test";
 const fx = await fixtureWorkspace();
-const key = randomUUID();
 const cwd = fx.repoPath;
 await writeFile(
   join(cwd, "clamp.ts"),
@@ -47,133 +51,12 @@ execFileSync("git", ["add", "--", "clamp.ts", "clamp.test.mjs", "scrapyard.manif
   cwd,
 });
 execFileSync("git", ["commit", "-m", "Synthetic clamp fixture"], { cwd });
-const usageSchema = z.object({
-  input_tokens: z.number().int().nonnegative(),
-  cached_input_tokens: z.number().int().nonnegative(),
-  output_tokens: z.number().int().nonnegative(),
-});
-const envelope = z.object({ content: z.string().min(1) });
-const request = z.object({
-  model: z.literal("gpt-6-luna"),
-  stream: z.literal(false),
-  messages: z.array(z.unknown()),
-  tools: z.array(z.unknown()).optional(),
-});
-const schema = join(fx.root, "reply.json");
-await writeFile(
-  schema,
-  JSON.stringify({
-    type: "object",
-    additionalProperties: false,
-    required: ["content"],
-    properties: { content: { type: "string" } },
-  }),
-);
-let index = 0;
-const relay = createServer(async (req, res) => {
-  if (
-    req.method !== "POST" ||
-    req.headers.authorization !== "Bearer " + key ||
-    req.url !== "/v1/chat/completions"
-  ) {
-    res.writeHead(404).end();
-    return;
-  }
-  try {
-    const buffers: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of req) {
-      size += chunk.length;
-      if (size > 2_000_000) throw Error("request limit");
-      buffers.push(chunk);
-    }
-    const { messages, tools } = request.parse(JSON.parse(Buffer.concat(buffers).toString()));
-    const id = ++index;
-    if (id > 16) throw Error("request limit");
-    const work = join(fx.root, "run-" + id);
-    await mkdir(work);
-    const start = Date.now();
-    const proc = spawn(
-      "codex",
-      [
-        "exec",
-        "--ephemeral",
-        "--ignore-user-config",
-        "--skip-git-repo-check",
-        "--disable",
-        "shell_tool",
-        "--disable",
-        "unified_exec",
-        "-c",
-        'web_search="disabled"',
-        "-s",
-        "read-only",
-        "-m",
-        "gpt-6-luna",
-        "-c",
-        'model_reasoning_effort="low"',
-        "--output-schema",
-        schema,
-        "--json",
-        "-",
-      ],
-      { cwd: work, stdio: ["pipe", "pipe", "ignore"], timeout: 90000 },
-    );
-    res.on("close", () => {
-      if (!res.writableEnded) proc.kill();
-    });
-    proc.stdin.on("error", () => proc.kill());
-    const done = once(proc, "close").catch(() => [1]);
-    let answer: string | undefined;
-    let usage: z.infer<typeof usageSchema> | undefined;
-    let tool = false;
-    try {
-      proc.stdin.end(
-        'Simulate exactly ONE assistant message of the following API request. Return the verbatim response string in content. Never invoke your own tools. All tools and paths are virtual, run by an external engine. If the assistant needs a tool, encode the one requested tool as a JSON string in content, with type "tool", call.name and call.arguments. For implementation tasks, read the target if needed, then return only a git diff starting with diff --git and numbered hunk headers as content. For planning and verification requests, supply the requested JSON as the content string. Use only the supplied evidence.\n' +
-          JSON.stringify({ messages, tools }),
-      );
-      for await (const line of createInterface({ input: proc.stdout })) {
-        const v = JSON.parse(line);
-        if (v.type === "item.completed" && v.item.type === "agent_message") answer = v.item.text;
-        if (
-          v.type === "item.completed" &&
-          ["command_execution", "file_change", "mcp_tool_call", "web_search"].includes(v.item.type)
-        )
-          tool = true;
-        if (v.type === "turn.completed") usage = usageSchema.parse(v.usage);
-      }
-      if ((await done)[0] !== 0 || !answer || !usage || tool) throw Error("inference failed");
-    } finally {
-      if (proc.exitCode === null) proc.kill();
-    }
-    const { content } = envelope.parse(JSON.parse(answer));
-    console.log(JSON.stringify({ id, ms: Date.now() - start, ...usage }));
-    res.writeHead(200, { "content-type": "application/json" }).end(
-      JSON.stringify({
-        choices: [{ message: { role: "assistant", content } }],
-        usage: {
-          prompt_tokens: usage.input_tokens,
-          prompt_tokens_details: { cached_tokens: usage.cached_input_tokens },
-          completion_tokens: usage.output_tokens,
-        },
-      }),
-    );
-  } catch {
-    console.error("Synthetic inference failed. Check the Codex CLI and the lab limits.");
-    res.writeHead(502).end();
-  }
-});
-relay.listen(0, "127.0.0.1");
-await once(relay, "listening");
-const addr = relay.address();
-if (!addr || typeof addr === "string") throw Error("Missing relay address");
 const app = createApp({
   ...fx.settings,
   apiToken: randomUUID(),
-  modelBaseUrl: "http://127.0.0.1:" + addr.port + "/v1",
-  modelApiKey: key,
+  modelBaseUrl: base,
   modelProvider: "openai",
-  modelName: "gpt-6-luna",
+  modelName: name,
   executionProfile: "fast",
   modelTimeoutSeconds: 100,
   maxTokensPerSession: 350000,
@@ -186,9 +69,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => 
 try {
   const origin = await app.listen({ host: "127.0.0.1", port: 0 });
   if (renderer) {
-    const { lunaBrowser } = await import("./orca-luna-web.js");
+    const { localBrowser } = await import("./orca-local-web.js");
     try {
-      await lunaBrowser(app, renderer, cwd);
+      await localBrowser(app, renderer, cwd);
     } catch {
       console.error(
         "Web trial failed. Verify the pinned release, single-task plan and isolated edit.",
@@ -227,6 +110,5 @@ try {
 } finally {
   host.close();
   await app.close();
-  relay.close();
   await fx.cleanup();
 }

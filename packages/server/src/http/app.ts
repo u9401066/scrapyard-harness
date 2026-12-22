@@ -90,7 +90,7 @@ import {
 } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { registerAcp } from "../acp/transport.js";
-import type { Settings } from "../config.js";
+import { type Settings, shouldUseLlamaContext } from "../config.js";
 import { contextBudget } from "../context/budget.js";
 import { chatInputTokens } from "../context/chat-memory.js";
 import { memoryCards } from "../context/memory-map.js";
@@ -108,6 +108,7 @@ import {
 } from "../errors.js";
 import { OutputBudget, outputPolicy, wasTruncated } from "../model/output-budget.js";
 import { fetchCompletion } from "../model/retry-after.js";
+import { thinkingFields } from "../model/thinking.js";
 import type { AgentModel, PlanningModel } from "../model/types.js";
 import { chargeResponse, RunUsage } from "../model/usage.js";
 import { ContinuousRunner } from "../persistence/continuous-runner.js";
@@ -176,7 +177,9 @@ export function createApp(
         settings.maxTokensPerSession,
         surface,
       );
-      const budget = new OutputBudget(outputPolicy(settings), ledger, 2048);
+      const thinking = ledger.thinking;
+      const llama = shouldUseLlamaContext(settings);
+      const budget = new OutputBudget(outputPolicy(settings), ledger, 2048, thinking);
       const inputTokens = chatInputTokens(messages);
       const deadline = AbortSignal.any([
         AbortSignal.timeout(settings.modelTimeoutSeconds * 1000),
@@ -197,7 +200,8 @@ export function createApp(
               model: settings.modelName,
               stream: false,
               messages,
-              ...budget.fields(inputTokens, "chat", attempt),
+              ...thinkingFields(thinking, llama),
+              ...budget.fields(inputTokens, "chat", attempt, llama),
             }),
             signal: deadline,
           },
@@ -209,6 +213,7 @@ export function createApp(
         }
         decoded = await response.json();
         const usage = chargeResponse(decoded, ledger);
+        budget.observe(usage);
         if (!wasTruncated(decoded)) break;
         budget.truncated(usage, attempt, 3);
       }

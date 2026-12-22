@@ -1,16 +1,9 @@
 import type { QueuedPrompt, SessionControlState, ThinkingLevel } from "@scrapyard/protocol";
 import type { DeltaBus } from "../http/delta-bus.js";
+import { readThinking, watchdogLimit } from "../model/thinking.js";
 import type { EventStore } from "../store/event-store.js";
 
 const THINKING_ORDER: readonly ThinkingLevel[] = ["off", "low", "medium", "high", "max"];
-
-const THINKING_BUDGET_CHARS: Record<ThinkingLevel, number> = {
-  off: 0,
-  low: 2_000,
-  medium: 8_000,
-  high: 16_000,
-  max: 32_000,
-};
 
 type RuntimeControl = {
   paused: boolean;
@@ -37,6 +30,7 @@ export class SessionControlService {
   constructor(
     private readonly store: EventStore,
     private readonly deltaBus: DeltaBus,
+    private readonly maxChars = 12_000,
   ) {}
 
   isPaused(id: string) {
@@ -44,7 +38,7 @@ export class SessionControlService {
   }
 
   getState(sessionId: string): SessionControlState {
-    this.store.getSession(sessionId);
+    this.store.getConversation(sessionId);
     const runtime = this.ensure(sessionId);
     const queuedCount = this.store.listQueuedPrompts(sessionId, true).length;
     return {
@@ -126,16 +120,19 @@ export class SessionControlService {
   }
 
   setThinkingLevel(sessionId: string, level: ThinkingLevel): SessionControlState {
-    this.store.getSession(sessionId);
+    this.store.getConversation(sessionId);
     const runtime = this.ensure(sessionId);
     const previous = runtime.thinkingLevel;
-    runtime.thinkingLevel = level;
     const runId = this.store.getOrchestratorRunId(sessionId);
     this.store.appendEvent(sessionId, runId, "THINKING_UPDATED", {
       previous,
       level,
-      boostChars: runtime.thinkingBudgetBoostChars,
+      boostChars: 0,
+      ultracode: false,
     });
+    runtime.thinkingLevel = level;
+    runtime.thinkingBudgetBoostChars = 0;
+    runtime.ultracode = false;
     this.deltaBus.publish({
       sessionId,
       agentRunId: runId,
@@ -148,31 +145,34 @@ export class SessionControlService {
   }
 
   moreThinking(sessionId: string, note?: string): SessionControlState {
-    this.store.getSession(sessionId);
+    const conversation = this.store.getConversation(sessionId);
     const runtime = this.ensure(sessionId);
     const currentIndex = THINKING_ORDER.indexOf(runtime.thinkingLevel);
     const nextLevel =
       THINKING_ORDER[Math.min(THINKING_ORDER.length - 1, currentIndex + 1)] ?? "max";
     const previous = runtime.thinkingLevel;
-    runtime.thinkingLevel = nextLevel;
-    runtime.thinkingBudgetBoostChars = Math.min(64_000, runtime.thinkingBudgetBoostChars + 8_000);
+    const boostChars = Math.min(64_000, runtime.thinkingBudgetBoostChars + 8_000);
     const runId = this.store.getOrchestratorRunId(sessionId);
     this.store.appendEvent(sessionId, runId, "THINKING_UPDATED", {
       action: "more_thinking",
       previous,
       level: nextLevel,
-      boostChars: runtime.thinkingBudgetBoostChars,
+      boostChars,
+      ultracode: runtime.ultracode,
       ...(note ? { note } : {}),
     });
+    runtime.thinkingLevel = nextLevel;
+    runtime.thinkingBudgetBoostChars = boostChars;
     const nudge = note
       ? `[More Thinking] Increase analysis depth (${nextLevel}): ${note}`
       : `[More Thinking] Take extra thinking budget (${nextLevel}) to double-check edge cases, invariants, and root causes before acting.`;
-    this.store.appendSteering(sessionId, "SYSTEM", nudge);
+    if (conversation.executionMode !== "CHAT_ONLY")
+      this.store.appendSteering(sessionId, "SYSTEM", nudge);
     this.deltaBus.publish({
       sessionId,
       agentRunId: runId,
       kind: "reasoning.assist",
-      chunk: `More Thinking boosted: ${previous} -> ${nextLevel} (+8,000 chars budget).`,
+      chunk: `More Thinking boosted: ${previous} -> ${nextLevel} (boost ${boostChars} chars).`,
       meta: { control: "more_thinking", level: nextLevel },
       timestamp: Date.now(),
     });
@@ -223,16 +223,17 @@ export class SessionControlService {
   setUltracode(sessionId: string, enabled = true): SessionControlState {
     this.store.getSession(sessionId);
     const runtime = this.ensure(sessionId);
-    runtime.ultracode = enabled;
-    if (enabled) {
-      runtime.thinkingLevel = "max";
-      runtime.thinkingBudgetBoostChars = Math.max(runtime.thinkingBudgetBoostChars, 16_000);
-    }
+    const thinkingLevel = enabled ? "max" : "medium";
+    const boostChars = enabled ? Math.max(runtime.thinkingBudgetBoostChars, 16000) : 0;
     const runId = this.store.getOrchestratorRunId(sessionId);
     this.store.appendEvent(sessionId, runId, "ULTRACODE_ENABLED", {
       enabled,
-      thinkingLevel: runtime.thinkingLevel,
+      thinkingLevel,
+      boostChars,
     });
+    runtime.ultracode = enabled;
+    runtime.thinkingLevel = thinkingLevel;
+    runtime.thinkingBudgetBoostChars = boostChars;
     this.deltaBus.publish({
       sessionId,
       agentRunId: runId,
@@ -246,14 +247,11 @@ export class SessionControlService {
     return this.getState(sessionId);
   }
 
-  effectiveReasoningBudget(sessionId: string, baseMaxChars = 12_000): number {
+  effectiveReasoningBudget(sessionId: string, baseMaxChars = this.maxChars): number {
     const runtime = this.ensure(sessionId);
-    if (runtime.thinkingLevel === "off") {
-      return 0;
-    }
-    const levelBudget = THINKING_BUDGET_CHARS[runtime.thinkingLevel];
-    return (
-      Math.max(levelBudget, Math.min(baseMaxChars, levelBudget)) + runtime.thinkingBudgetBoostChars
+    return watchdogLimit(
+      { level: runtime.thinkingLevel, boostChars: runtime.thinkingBudgetBoostChars },
+      Math.min(baseMaxChars, this.maxChars),
     );
   }
 
@@ -287,13 +285,14 @@ export class SessionControlService {
   private ensure(sessionId: string): RuntimeControl {
     let runtime = this.states.get(sessionId);
     if (!runtime) {
+      const thinking = readThinking(this.store, sessionId);
       runtime = {
         paused: false,
-        thinkingLevel: "medium",
-        thinkingBudgetBoostChars: 0,
+        thinkingLevel: thinking.level,
+        thinkingBudgetBoostChars: thinking.boostChars,
         answerNowRequested: false,
         answerNowNote: null,
-        ultracode: false,
+        ultracode: thinking.ultracode,
         pauseWaiters: new Set(),
         stepAborts: new Set(),
       };

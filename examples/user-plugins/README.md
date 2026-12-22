@@ -1,9 +1,12 @@
 # User-Level Agent Plugins & Local Ecosystem Integration
 
-`scrapyard-harness` automatically loads **User-Level Agent Plugins** from
-`~/.scrapyard/plugins/` (override with `SCRAPYARD_USER_PLUGIN_DIR`) whenever
-that directory exists — keeping domain MCP toolboxes strictly outside core
-harness code.
+User plugins require an explicit `SCRAPYARD_USER_PLUGIN_DIR`. Review each package
+before enabling it. For the examples below, create a dedicated directory and
+set `SCRAPYARD_USER_PLUGIN_DIR="$HOME/.scrapyard/plugins"` on the server.
+Preinstall all dependencies. The isolated stdio transport cannot download
+tools or call online services. Search features that require the public
+internet will be unavailable. HTTP MCP is restricted to the declared
+loopback origin. See [deployment limits](../../docs/local-inference.md).
 
 ## 1. Drop-In User Plugins
 
@@ -38,20 +41,3 @@ cp -r examples/user-plugins/asset-aware-mcp ~/.scrapyard/plugins/asset-aware-mcp
 All large MCP servers are queried through **`mcp.search_tools` (built-in BM25)**
 before invoking `mcp.call`, keeping 26B/27B prompt prefixes compact and KV-cache
 pure.
-
-## 2. Pairing with `llama-mcp-router` and `llama-cot-sentinel` (Clef-Flash)
-
-- **`u9401066/llama-mcp-router`**: point `SCRAPYARD_MODEL_BASE_URL=http://127.0.0.1:8090/v1`
-  (or configure a route in `SCRAPYARD_MODEL_ROUTES_JSON`) when routing upstream
-  `llama-server` MCP servers.
-- **Clef-Flash `/v1/systemone` (`u9401066/llama-cot-sentinel` critic)**:
-  start Clef-Flash on `llama-server` (`:8000`) and set:
-
-```sh
-SCRAPYARD_REASONING_CRITIC_URL="http://127.0.0.1:8000"
-SCRAPYARD_MODEL_STREAMING="true"
-```
-
-`scrapyard-reasoning-assist` will stream live `reasoning_content` / `<think>`
-deltas to `/monitor`, `/v1/ws`, and ACP while running ~50 ms SystemOne rule
-checks during `reasoning.critique` — with full tool-calling preserved.

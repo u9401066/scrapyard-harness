@@ -8,7 +8,6 @@ import { DeltaBus } from "../src/http/delta-bus.js";
 import type { McpToolCatalogEntry } from "../src/mcp/hub.js";
 import { OpenAICompatibleAgentModel } from "../src/model/openai-agent.js";
 import { ReasoningAssistService } from "../src/reasoning/service.js";
-import { SystemOneReasoningAdvisor } from "../src/reasoning/systemone-advisor.js";
 import { createServices } from "../src/services.js";
 import { FakeAgentModel, FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
@@ -222,26 +221,15 @@ describe("v0.8 live reasoning & terminal streaming, reasoning-assist plugin, BM2
     expect(acpUpdates.some((item) => JSON.stringify(item).includes("terminal.delta"))).toBe(true);
   });
 
-  it("loads scrapyard-reasoning-assist plugin, records checkpoints, and bridges Clef-Flash /v1/systemone critic", async () => {
+  it("[privacy.critique] keeps DSH checkpoints and critique in process", async () => {
     const fixture = await fixtureWorkspace();
     cleanups.push(fixture.cleanup);
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
-      if (String(url).endsWith("/v1/systemone")) {
-        return new Response(JSON.stringify({ yes_prob: 0.88 }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      throw new Error(`unexpected fetch ${String(url)}`);
-    });
-
+    const outgoing = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("unexpected network"));
     const services = createServices(
-      {
-        ...fixture.settings,
-        reasoningCriticUrl: "http://127.0.0.1:8000",
-        reasoningCriticModel: "clef-flash",
-      },
+      fixture.settings,
       new FakePlanningModel(),
       new FakeAgentModel(),
     );
@@ -300,30 +288,11 @@ describe("v0.8 live reasoning & terminal streaming, reasoning-assist plugin, BM2
       turn,
     )) as ReasoningAdvice;
     expect(critique.verdict).toBe("rollback");
-    expect(critique.detectedSignals.some((s) => s.startsWith("systemone:"))).toBe(true);
-
-    // Confirm SystemOneReasoningAdvisor fails open cleanly when critic server is down
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("ECONNREFUSED"));
-    const offlineAdvisor = new SystemOneReasoningAdvisor({
-      criticUrl: "http://127.0.0.1:8000",
-    });
-    const fallback = await offlineAdvisor.critique({
-      sessionId: session.id,
-      agentRunId: runId,
-      proposal: "Add unit test for parser",
-      focus: "all",
-      baseline: {
-        verdict: "proceed",
-        severity: "info",
-        hint: "ok",
-        detectedSignals: [],
-        suggestedChecks: [],
-      },
-    });
-    expect(fallback?.verdict).toBe("proceed");
+    expect(critique.detectedSignals).toContain("broad_blast_radius");
+    expect(outgoing).not.toHaveBeenCalled();
   });
 
-  it("ranks 90+ MCP tools via BM25 mcp.search_tools and auto-loads User-Level Agent Plugins without breaking core", async () => {
+  it("ranks 90+ MCP tools via BM25 mcp.search_tools and loads explicitly selected User-Level Agent Plugins without breaking core", async () => {
     const fixture = await fixtureWorkspace();
     cleanups.push(fixture.cleanup);
 

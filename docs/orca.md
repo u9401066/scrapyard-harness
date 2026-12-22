@@ -116,3 +116,7 @@ npx --no-install vitest run --config packages/server/vitest.config.ts packages/s
 ```
 
 此版本的純 `orca serve` 在實測中未提供外掛服務。尚未驗證 Orca Mobile、Windows、macOS、跨裝置換發或本機系統鑰匙圈。原生對話不接收附件。唯讀面板不能啟動工作。原有工作樹與對話一律由 Harness 管理。
+
+## v0.63 起只使用本機模型評估
+
+使用已核准的本機推論網址與模型名設定 `EVAL_BASE` 和 `EVAL_MODEL`。前者路徑須為 `/v1`。執行 `npm run eval:orca -- --local`，或用 `npm run eval:orca -- --local --web "$renderer"` 測已建置的呈現器。已移除委派託管 Agent 的 CLI。平常用 `npm run test:orca:web -- "$renderer"` 跑合成回覆的瀏覽器流程。詳見[連線限制](local-inference.md)。

@@ -7,7 +7,6 @@
 	import SidePane from "./SidePane.svelte";
 	import PaneTabStrip from "./PaneTabStrip.svelte";
 	import TrackioPane from "./TrackioPane.svelte";
-	import WorkflowPane from "./WorkflowPane.svelte";
 	import PaperPane from "./PaperPane.svelte";
 
 	interface Props {
@@ -28,7 +27,7 @@
 	/**
 	 * The side pane: one frame, a tab strip, and the open tabs' views.
 	 *
-	 * Live documents — a Trackio dashboard, a workflow Space, a PDF — stay
+	 * Live documents — a Trackio dashboard, a PDF — stay
 	 * mounted while their tab is in the background (up to KEEP_ALIVE_LIMIT), so
 	 * switching back does not reload a dashboard or lose your place in a paper.
 	 * They are hidden with `visibility`, not `display: none`, which would drop a
@@ -53,7 +52,7 @@
 						{#if tab.kind === "trackio"}
 							<TrackioPane {tab} {items} {resizing} />
 						{:else if tab.kind === "workflow"}
-							<WorkflowPane {tab} {items} {resizing} active={showing} />
+							<p>外部工作流程已停用。請使用專案看板管理工作流程。</p>
 						{:else if tab.kind === "paper"}
 							<PaperPane {tab} {papers} {canQuote} active={showing} />
 						{/if}

@@ -43,7 +43,7 @@ it("[workflow.edges] preserves forward references across model remapping, restar
     Response.json({ choices: [{ message: { content: JSON.stringify(input) } }] }),
   );
   const { plan } = await new OpenAICompatiblePlanningModel(
-    "http://fixture.invalid",
+    "http://127.0.0.1",
     "stub",
     "",
     1,
@@ -206,7 +206,7 @@ it("[workflow.planner] binds model guidance to remapped IDs, with no inheritance
       { audience: "coder", text: "Handle boundary" },
     ],
   });
-  const planner = new OpenAICompatiblePlanningModel("http://fixture.invalid", "stub", "", 1);
+  const planner = new OpenAICompatiblePlanningModel("http://127.0.0.1", "stub", "", 1);
   vi.stubGlobal("fetch", async () =>
     Response.json({ choices: [{ message: { content: JSON.stringify(input) } }] }),
   );

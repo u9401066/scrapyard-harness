@@ -112,7 +112,6 @@ const MULTIMEDIA_ALLOWED_ATTRS = new Set([
 ]);
 const MULTIMEDIA_BOOLEAN_ATTRS = new Set(["controls", "autoplay", "loop", "muted", "playsinline"]);
 const MULTIMEDIA_URI_ATTRS = new Set(["src", "poster"]);
-const MULTIMEDIA_ALLOWED_URI_PATTERN = /^(?!javascript:|data:text\/html)/i;
 const MULTIMEDIA_HTML_REGEX = /<\/?(video|source|audio)\b/i;
 
 type HtmlNode = {
@@ -297,8 +296,21 @@ export function highlightCode(text: string, lang?: string): string {
 
 function sanitizeMediaUrl(value: string): string | undefined {
 	const trimmed = value.trim().replace(/>$/, "");
-	if (!MULTIMEDIA_ALLOWED_URI_PATTERN.test(trimmed)) return undefined;
-	return trimmed;
+	// Do not let a model response initiate third-party media requests, including
+	// protocol-relative URLs and backslashes interpreted as slashes by browsers.
+	if (
+		/^data:(?:image\/(?:png|jpeg|webp|gif|avif)|(?:audio|video)\/[a-z0-9.+-]+);base64,/i.test(
+			trimmed,
+		)
+	)
+		return trimmed;
+	if (!trimmed || /[\\\p{Cc}]/u.test(trimmed)) return undefined;
+	const origin = globalThis.location?.origin ?? "https://local.invalid";
+	if (!URL.canParse(trimmed, origin)) return undefined;
+	const url = new URL(trimmed, origin);
+	return url.origin === origin && ["http:", "https:", "blob:"].includes(url.protocol)
+		? trimmed
+		: undefined;
 }
 
 function serializeMediaAttributes(attribs?: Record<string, string>): string {
@@ -403,7 +415,7 @@ function createMarkedInstance(sources: SimpleSource[]): Marked {
 					: `<span>${escapeHTML(text ?? "")}</span>`;
 			},
 			image: (href, title, text) => {
-				const safeHref = sanitizeHref(href);
+				const safeHref = sanitizeMediaUrl(href);
 				if (!safeHref) return `<span>${escapeHTML(text ?? "")}</span>`;
 
 				const safeSrc = escapeHTML(safeHref);

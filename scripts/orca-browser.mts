@@ -67,12 +67,30 @@ try {
     await page.waitForURL("**/orca?session=*");
     const sid = new URL(page.url()).searchParams.get("session");
     assert.ok(sid);
-    await page.getByPlaceholder("輸入訊息…").fill("規劃新版歡迎訊息");
+    const composer = page.getByPlaceholder("輸入訊息…");
+    await composer.fill("規劃新版歡迎訊息");
+    await press("更多對話工具");
+    await page.getByText("思考強度", { exact: true }).click();
+    const effort = page.getByLabel("一般對話思考強度");
+    await effort.selectOption("high");
+    await page.getByText("下一次回覆 · 高").waitFor();
+    assert.equal(server.services.controls.getState(sid).thinkingLevel, "high");
+    assert.equal(await composer.inputValue(), "規劃新版歡迎訊息");
+    await shot(page, "thinking");
+    await page.keyboard.press("Escape");
     await press("送出");
     await page
       .getByText(/可以先調整歡迎訊息/)
       .first()
       .waitFor();
+    const receipt = server.services.store
+      .listEvents(sid)
+      .find((e) => e.eventType === "CONTEXT_USAGE_PLANNED");
+    assert.deepEqual(receipt?.payload.thinking, {
+      level: "high",
+      reasoningTokens: 1024,
+      answerTokens: 2048,
+    });
     console.log("chat");
     await shot(page, "chat");
     await press("專案管理");

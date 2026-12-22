@@ -17,7 +17,7 @@ const uuid = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
 const read = new RegExp(
 	"^sessions/" +
 		uuid +
-		`(?:/(?:task-route|checkpoints|review|activity|messages|workbench|context|diagnostics|draft|side-chats(?:/${uuid})?))?$`,
+		`(?:/(?:task-route|checkpoints|review|activity|messages|workbench|controls|context|diagnostics|draft|side-chats(?:/${uuid})?))?$`,
 );
 const write = new RegExp(
 	"^sessions/" +

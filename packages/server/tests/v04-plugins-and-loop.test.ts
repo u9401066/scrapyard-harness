@@ -345,7 +345,7 @@ describe("v0.4 coding loop, plugins, and git/github workflows", () => {
     });
 
     const adapter = new OpenAICompatibleAgentModel(
-      "https://example.test/v1",
+      "https://127.0.0.1/v1",
       "test-model",
       "test-key",
       10,

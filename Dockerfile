@@ -4,7 +4,7 @@ FROM node:24-bookworm-slim AS base
 RUN node -p "require('node:tls').rootCertificates.join('\\n')" > /tmp/node-ca.crt \
     && sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
     && apt-get -o Acquire::https::CaInfo=/tmp/node-ca.crt update \
-    && apt-get -o Acquire::https::CaInfo=/tmp/node-ca.crt install --yes --no-install-recommends ca-certificates git \
+    && apt-get -o Acquire::https::CaInfo=/tmp/node-ca.crt install --yes --no-install-recommends ca-certificates git util-linux \
     && rm -rf /tmp/node-ca.crt /var/lib/apt/lists/*
 
 FROM base AS build

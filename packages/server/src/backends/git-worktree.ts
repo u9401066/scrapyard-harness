@@ -5,6 +5,8 @@ import path from "node:path";
 import type { CheckpointRecord, CommandResult } from "@scrapyard/protocol";
 import { execa } from "execa";
 import { CheckpointError, RepositoryError } from "../errors.js";
+import { sanitizedChildEnv } from "../terminal/env.js";
+import { offlineCommand } from "../terminal/offline.js";
 
 const MAX_OUTPUT_BYTES = 1_000_000;
 
@@ -202,6 +204,13 @@ export class GitWorktreeBackend {
     });
   }
 
+  // The independently authorized GitHub connector is the only networked runner.
+  async runGithub(worktreePath: string, argv: string[]): Promise<CommandResult> {
+    if (argv[0] !== "gh" && !(argv[0] === "git" && argv[1] === "push"))
+      throw new RepositoryError("Unexpected GitHub operation");
+    return runProcess(argv, { cwd: worktreePath, timeoutSeconds: 60, github: true });
+  }
+
   private async git(
     repoPath: string,
     args: string[],
@@ -236,6 +245,7 @@ async function runProcess(
     input?: string;
     env?: NodeJS.ProcessEnv;
     timeoutSeconds: number;
+    github?: boolean;
   },
 ): Promise<CommandResult> {
   const [command, ...args] = argv;
@@ -249,9 +259,14 @@ async function runProcess(
       stripFinalNewline: false,
       timeout: options.timeoutSeconds * 1_000,
       ...(options.input !== undefined ? { input: options.input } : {}),
-      ...(options.env ? { env: options.env } : {}),
+      ...(options.github
+        ? {}
+        : { extendEnv: false, env: { ...sanitizedChildEnv(), ...options.env } }),
     } as const;
-    const processResult = await execa(command, args, processOptions);
+    const [program, ...argvRest] = options.github
+      ? ([command, ...args] as const)
+      : offlineCommand(command, args);
+    const processResult = await execa(program, argvRest, processOptions);
     return {
       argv,
       exitCode: processResult.exitCode ?? 1,

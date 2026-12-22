@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.62.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.62.0) · Web v0.59.0 · [VSIX v0.37.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.62.0/scrapyard-vscode-client-0.37.0.vsix)
+[Harness Server / Client v0.63.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.63.0) · Web v0.60.0 · [VSIX v0.38.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.63.0/scrapyard-vscode-client-0.38.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.63.0 · [思考強度與預留](docs/context-compaction.md) · [模型與工具的網路界線](docs/local-inference.md)**　在一般對話或任務看板選擇強度。伺服器依有效用量調整下一步預留，llama.cpp 另指定推理上限。[Glimmer 實測](docs/failure-evidence.md)留下關閉推理仍輸出的修正證據。模型限本機與私有網路，移除外部 Agent CLI 轉接與 SystemOne 評議。升級前請檢查外掛目錄及 Linux 命名空間。
 
 **v0.62.0 · [上下文視窗規劃器](docs/context-compaction.md)**　先保留輸出空間，再依讀檔、寫入或審查階段分配單次上限。可在「任務看板 → 上下文」查看預算與限制原因。Inkling-2 Mini 同種子六題從 5 題通過到 6 題通過，另有三題變慢。查看[逐題耗用與限制](docs/failure-evidence.md)。
 
@@ -334,7 +336,7 @@ plugins/
 ├── scrapyard-git-workflow/      # Git forensics, conventional commits, branch landing
 ├── scrapyard-github/            # Opt-in GitHub issue/PR context and approval-gated PRs
 ├── scrapyard-goal-mode/         # Living Multi-Goal specs, option groups, specialist verifiers
-└── scrapyard-reasoning-assist/  # Live reasoning watchdog, hypothesis checkpoints, SystemOne critic
+└── scrapyard-reasoning-assist/  # Live reasoning watchdog, hypothesis checkpoints, local critique
 ```
 
 Server modules:
@@ -344,7 +346,7 @@ http/          OpenAI-compatible SSE, Fastify API, WebSocket JSON-RPC + PubSub, 
 acp/           Thin Agent Client Protocol (ACP) JSON-RPC bridge for ACP editors
 approvals/     Bidirectional interactive approval gate (pause/resume on remote approval)
 goals/         Living Multi-Goal service: concurrent sub-goals, option groups, parallel verifiers
-reasoning/     Live reasoning-stream watchdog, checkpoints, and Clef-Flash /v1/systemone advisor
+reasoning/     Live reasoning-stream watchdog, checkpoints, and deterministic critique
 workflow/      Plan/Act (with Repo Map context) and resume
 agents/        Markdown agent registry + Explorer/Coder/Verifier scheduler
 plugins/       filesystem/git/search/shell/LSP/MCP/goals/reasoning DSH implementations
@@ -405,12 +407,11 @@ keep their existing contracts. See [format and limits](docs/agent-plugin-compati
   plugin for open-weight/local 26B models with a zero-latency live reasoning
   watchdog (detecting circular n-gram loops, backtracking oscillation, and
   runaway token budgets with clean early-abort & steer recovery), durable
-  `reasoning.checkpoint` hypothesis records, `reasoning.critique`, and a native
-  `SystemOneReasoningAdvisor` adapter for Clef-Flash `/v1/systemone`
-  (`SCRAPYARD_REASONING_CRITIC_URL`).
-- **3-Tier User-Level Plugins & BM25 `mcp.search_tools`:** automatically loads
-  user-level Agent Plugins 1.0 from `~/.scrapyard/plugins/`
-  (`SCRAPYARD_USER_PLUGIN_DIR`) alongside built-in `plugins/`, and provides
+  `reasoning.checkpoint` hypothesis records and local `reasoning.critique` rules.
+- **Opt-in user plugins & BM25 `mcp.search_tools`.** Set `SCRAPYARD_USER_PLUGIN_DIR`
+  to load a reviewed directory in addition to built-in `plugins/`. Streamable HTTP
+  MCP is restricted to loopback. Local stdio tools use a separate network namespace.
+  Harness provides
   zero-dependency BM25 tool search (`mcp.search_tools`) so small models query
   90+ tool MCP servers (such as `nsforge-mcp`, `asset-aware-mcp`, and
   `pubmed-search-mcp`) on demand without blowing up KV-cache prefixes. See
@@ -559,9 +560,8 @@ git clone https://github.com/example/project.git repos/project
 SCRAPYARD_REPOSITORY_ROOT="$PWD/repos" \
 SCRAPYARD_DATA_DIR="$PWD/data" \
 SCRAPYARD_MODEL_PROVIDER="openai" \
-SCRAPYARD_MODEL_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai" \
+SCRAPYARD_MODEL_BASE_URL="http://127.0.0.1:8001/v1" \
 SCRAPYARD_MODEL_NAME="<model-id>" \
-SCRAPYARD_MODEL_API_KEY="$GEMINI_API_KEY" \
 npm run dev
 ```
 
@@ -588,7 +588,7 @@ Set the model API base to the URL ending in `/v1`. Use an ID returned by
 SCRAPYARD_REPOSITORY_ROOT="$PWD/repos" \
 SCRAPYARD_DATA_DIR="$PWD/data" \
 SCRAPYARD_MODEL_PROVIDER=openai \
-SCRAPYARD_MODEL_BASE_URL=http://llm-host:8001/v1 \
+SCRAPYARD_MODEL_BASE_URL=http://127.0.0.1:8001/v1 \
 SCRAPYARD_MODEL_NAME=agent \
 npm start
 ```
@@ -692,6 +692,8 @@ client calls and server-to-client node requests.
 - VS Code patch and terminal node calls require a modal user decision.
 
 ## Docker Compose
+
+Check [the local network requirements](docs/local-inference.md) inside the runtime before using DSH tools. Run `/usr/bin/unshare --user --map-current-user --net -- true` as the service account. Container policies can block unprivileged namespaces. Commands fail closed if isolation is unavailable.
 
 Copy `.env.example`, point `SCRAPYARD_MODEL_FILE` at a local GGUF file, and put
 registered repositories under `./repos`:

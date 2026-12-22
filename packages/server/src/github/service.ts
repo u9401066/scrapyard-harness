@@ -22,8 +22,7 @@ export class GithubCollaborationService {
     private readonly enabled: boolean,
     runner?: GhCommandRunner,
   ) {
-    this.runGh =
-      runner ?? ((cwd, argv) => this.backend.runCommand(cwd, argv, { timeoutSeconds: 60 }));
+    this.runGh = runner ?? ((cwd, argv) => this.backend.runGithub(cwd, argv));
   }
 
   approvePush(sessionId: string, approved: boolean, targetBranch?: string): { approved: boolean } {

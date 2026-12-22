@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { harness2OptionsSchema } from "@scrapyard/protocol";
 import { z } from "zod";
 import { createApp } from "../src/http/app.js";
+import { localFetch } from "../src/local-network.js";
 import { createPlan, FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
 const endpoint = process.env.EVAL_BASE;
@@ -18,7 +19,7 @@ const options = harness2OptionsSchema.parse({
 });
 const realFetch = globalThis.fetch;
 const model = "Inkling-2-Mini-UD-IQ4_XS.gguf";
-const models = await realFetch(endpoint + "/models", {
+const models = await localFetch(endpoint + "/models", {
   redirect: "error",
   signal: AbortSignal.timeout(5000),
 });

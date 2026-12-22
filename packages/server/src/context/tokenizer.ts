@@ -2,6 +2,7 @@
 
 import type { ContextMeter } from "@scrapyard/protocol";
 import { z } from "zod";
+import { localFetch, localUrl } from "../local-network.js";
 
 export type TokenCount = Pick<ContextMeter, "source" | "tokenized">;
 
@@ -17,21 +18,13 @@ export async function countLlamaPrompt(
   const timeout = AbortSignal.timeout(2500);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   try {
-    const url = new URL(base);
-    if (
-      !["http:", "https:"].includes(url.protocol) ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash
-    )
-      throw Error("Invalid route");
+    const url = localUrl(base);
     const prefix = url.pathname.replace(/\/$/, "").replace(/\/v1$/, "");
     const send = async (path: string, data: object) => {
       const text = JSON.stringify(data);
       if (Buffer.byteLength(text) > 2_097_152) throw Error("Too large");
       url.pathname = prefix + path;
-      const response = await fetch(url.toString(), {
+      const response = await localFetch(url.toString(), {
         method: "POST",
         redirect: "error",
         headers: {

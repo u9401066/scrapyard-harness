@@ -12,6 +12,7 @@ import { retainEvidence } from "../src/context/evidence.js";
 import { ObservationMemory } from "../src/context/memory.js";
 import { ContextOverflowError, checkContextOverflow } from "../src/errors.js";
 import { createApp } from "../src/http/app.js";
+import { localFetch, localUrl } from "../src/local-network.js";
 import { FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
 const suite = "context-recovery-v1";
@@ -228,7 +229,7 @@ export function liveTarget(base?: string, model?: string): Target {
     !/^[\w.][\w./:+-]{0,199}$/.test(model)
   )
     throw Error("Explicit EVAL_BASE and EVAL_MODEL required");
-  const url = new URL(base);
+  const url = localUrl(base);
   if (url.username || url.password || url.pathname !== "/v1") throw Error("Invalid target");
   return { base, model };
 }
@@ -364,7 +365,7 @@ function report(mode: Mode, rows: Row[], model?: string) {
   };
 }
 
-export async function evaluateContext(target?: Target, send: typeof fetch = globalThis.fetch) {
+export async function evaluateContext(target?: Target, send: typeof fetch = localFetch) {
   if (target) liveTarget(target.base, target.model);
   const rows: Row[] = [];
   for (const sample of await samples()) {

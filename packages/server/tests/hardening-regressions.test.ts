@@ -166,7 +166,7 @@ describe("P0/P1 architectural hardening regressions", () => {
           : "Done.";
       return Response.json({ choices: [{ message: { content } }] });
     });
-    const model = new OpenAICompatibleAgentModel("https://example.test/v1", "test", "test", 5);
+    const model = new OpenAICompatibleAgentModel("https://127.0.0.1/v1", "test", "test", 5);
     const coder: AgentDefinition = {
       name: "coder",
       role: "coder",
@@ -215,7 +215,7 @@ describe("P0/P1 architectural hardening regressions", () => {
             });
       return Response.json({ choices: [{ message: { content } }] });
     });
-    const model = new OpenAICompatibleAgentModel("https://example.test/v1", "test", "test", 5);
+    const model = new OpenAICompatibleAgentModel("https://127.0.0.1/v1", "test", "test", 5);
     const name = "code_search.search";
     const rejected = vi.fn();
     const step = await model.step(
@@ -259,7 +259,7 @@ describe("P0/P1 architectural hardening regressions", () => {
     expect(
       shouldUseLlamaContext({
         modelProvider: "auto",
-        modelBaseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
+        modelBaseUrl: "https://127.0.0.1/v1beta/openai/",
         llamaCppEndpoint: "http://llama-server:8081",
       }),
     ).toBe(false);
@@ -339,7 +339,7 @@ describe("P0/P1 architectural hardening regressions", () => {
     );
 
     const agentModel = new OpenAICompatibleAgentModel(
-      "https://generativelanguage.googleapis.com/v1beta/openai/",
+      "https://127.0.0.1/v1beta/openai/",
       "gemini-test",
       "secret-key",
       10,
@@ -440,7 +440,7 @@ describe("P0/P1 architectural hardening regressions", () => {
       ),
     );
     const planner = new OpenAICompatiblePlanningModel(
-      "https://generativelanguage.googleapis.com/v1beta/openai/",
+      "https://127.0.0.1/v1beta/openai/",
       "gemini-test",
       "secret-key",
       10,

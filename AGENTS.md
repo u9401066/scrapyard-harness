@@ -152,6 +152,11 @@ or release runs every protected case. Recording a source grants no new rights.
 
 ## Safety
 
+- Keep inference on approved loopback or private model services. Never relay
+  work to hosted agents through DSH, MCP, plugins, clients, or evaluation CLIs.
+  Use the local transport, isolate tool networking and fail closed. Keep the
+  offline privacy regressions in `docs/local-inference.md` current.
+
 - Never read or expose `.env`, credentials, Git metadata, or symlink escapes.
 - Do not silently recover from validation, hook, checkpoint, MCP, or plugin
   failures.

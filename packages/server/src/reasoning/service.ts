@@ -12,17 +12,6 @@ export type ReasoningLiveInspection = {
   advice?: ReasoningAdvice;
 };
 
-export interface ReasoningAdvisor {
-  critique(input: {
-    sessionId: string;
-    agentRunId: string;
-    proposal: string;
-    context?: string;
-    focus: ReasoningCritiqueInput["focus"];
-    baseline: ReasoningAdvice;
-  }): Promise<ReasoningAdvice | null>;
-}
-
 const OSCILLATION_PATTERN =
   /\b(wait,?\s+actually|on second thought|let me reconsider|hold on|actually,?\s+wait|maybe not|let's backtrack)\b/gi;
 
@@ -31,19 +20,17 @@ const OSCILLATION_PATTERN =
  * - watches live `reasoning_content` / `<think>` streams for runaway budget,
  *   n-gram repetition loops, and thrashing/oscillation in local 26B models
  * - records structured `reasoning.checkpoint` hypotheses across context compactions
- * - runs deterministic + optional external Sentinel Model `reasoning.critique`
+ * - runs in-process deterministic `reasoning.critique`
  */
 export class ReasoningAssistService {
   private readonly maxReasoningChars: number;
-  private readonly advisor: ReasoningAdvisor | undefined;
 
   constructor(
     private readonly store: EventStore,
     private readonly deltaBus: DeltaBus,
-    options: { maxReasoningChars?: number; advisor?: ReasoningAdvisor } = {},
+    options: { maxReasoningChars?: number } = {},
   ) {
     this.maxReasoningChars = options.maxReasoningChars ?? 12_000;
-    this.advisor = options.advisor;
   }
 
   /**
@@ -57,7 +44,7 @@ export class ReasoningAssistService {
     accumulatedReasoning: string,
     maxReasoningCharsOverride?: number,
   ): ReasoningLiveInspection {
-    const budget = maxReasoningCharsOverride ?? this.maxReasoningChars;
+    const budget = Math.min(this.maxReasoningChars, maxReasoningCharsOverride || Infinity);
     const signals: string[] = [];
     if (budget > 0 && accumulatedReasoning.length >= budget) {
       signals.push(`reasoning_budget_exceeded:${accumulatedReasoning.length}`);
@@ -147,26 +134,7 @@ export class ReasoningAssistService {
   }
 
   async critique(scope: ToolScope, input: ReasoningCritiqueInput): Promise<ReasoningAdvice> {
-    const baseline = deterministicCritique(input);
-    let advice = baseline;
-    if (this.advisor) {
-      try {
-        const external = await this.advisor.critique({
-          sessionId: scope.sessionId,
-          agentRunId: scope.agentRunId,
-          proposal: input.proposal,
-          ...(input.context ? { context: input.context } : {}),
-          focus: input.focus,
-          baseline,
-        });
-        if (external) {
-          advice = external;
-        }
-      } catch {
-        // Fall back to deterministic critique if external sentinel advisor is unreachable.
-      }
-    }
-
+    const advice = deterministicCritique(input);
     this.store.appendEvent(scope.sessionId, scope.agentRunId, "REASONING_ASSISTED", {
       stage: "critique",
       focus: input.focus,

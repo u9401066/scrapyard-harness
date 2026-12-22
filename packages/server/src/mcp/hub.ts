@@ -10,7 +10,9 @@ import type {
 } from "@scrapyard/plugins";
 import { HARNESS_VERSION, type WorkspaceIntegrations } from "@scrapyard/protocol";
 import { z } from "zod";
+import { localFetch, localUrl } from "../local-network.js";
 import type { ExternalCapabilityProvider } from "../plugins/core-plugins.js";
+import { offlineCommand } from "../terminal/offline.js";
 
 const legacyServerSchema = z
   .object({
@@ -407,7 +409,9 @@ export class McpHub implements ExternalCapabilityProvider {
   ): Promise<StreamableHTTPClientTransport | StdioClientTransport> {
     const configuration = server.configuration;
     if (configuration.type === "streamable-http") {
-      return new StreamableHTTPClientTransport(new URL(configuration.url), {
+      const endpoint = localUrl(configuration.url, "loopback");
+      return new StreamableHTTPClientTransport(endpoint, {
+        fetch: (input, init) => localFetch(input, init, endpoint.origin),
         requestInit: {
           redirect: "error",
           ...(configuration.headers ? { headers: configuration.headers } : {}),
@@ -421,19 +425,14 @@ export class McpHub implements ExternalCapabilityProvider {
       throw new Error("stdio MCP configuration requires a plugin root");
     }
     await fs.mkdir(server.pluginDataDir, { recursive: true });
+    const { pluginRoot, pluginDataDir } = server;
+    const [command, ...args] = offlineCommand(
+      resolveCommand(pluginRoot, configuration.command),
+      (configuration.args ?? []).map((arg) => expandPlaceholders(arg, pluginRoot, pluginDataDir)),
+    );
     return new StdioClientTransport({
-      command: resolveCommand(server.pluginRoot, configuration.command),
-      ...(configuration.args
-        ? {
-            args: configuration.args.map((argument) =>
-              expandPlaceholders(
-                argument,
-                server.pluginRoot as string,
-                server.pluginDataDir as string,
-              ),
-            ),
-          }
-        : {}),
+      command,
+      args,
       cwd: resolveCwd(configuration.cwd, server.pluginRoot, server.pluginDataDir),
       env: {
         ...getDefaultEnvironment(),

@@ -15,13 +15,13 @@ it("[context.tokenizer] renders messages and native tools on the selected route 
     messages: [{ role: "user", content: "test" }],
     tools: [{ type: "function" }],
   };
-  expect(await countLlamaPrompt("https://example.invalid/local/v1/", "", body)).toEqual({
+  expect(await countLlamaPrompt("https://127.0.0.1/local/v1/", "", body)).toEqual({
     source: "llama-cpp",
     tokenized: 3,
   });
   expect(network.mock.calls.map(([url]) => url)).toEqual([
-    "https://example.invalid/local/apply-template",
-    "https://example.invalid/local/tokenize",
+    "https://127.0.0.1/local/apply-template",
+    "https://127.0.0.1/local/tokenize",
   ]);
   for (const [, init] of network.mock.calls)
     expect(init).toMatchObject({
@@ -41,7 +41,7 @@ it("[context.tokenizer] renders messages and native tools on the selected route 
 it("[context.fallback] reports unavailable, oversized and malformed measurements without replaying response bodies and respects cancellation", async () => {
   const network = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", network);
-  const url = "https://example.invalid/v1";
+  const url = "https://127.0.0.1/v1";
   const fallback = { source: "fallback" };
   expect(await countLlamaPrompt(url + "?x=1", "", {})).toEqual(fallback);
   expect(await countLlamaPrompt(url, "", { messages: ["字".repeat(700000)] })).toEqual(fallback);

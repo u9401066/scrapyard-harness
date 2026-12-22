@@ -379,6 +379,7 @@ export class ScrapyardClient {
   private async fetch(path: string, init: RequestInit = {}): Promise<Response> {
     const response = await this.fetchImplementation(`${this.baseUrl.replace(/\/$/, "")}${path}`, {
       ...init,
+      redirect: "error",
       headers: {
         ...(init.body != null ? { "content-type": "application/json" } : {}),
         ...init.headers,

@@ -89,3 +89,8 @@ dependencies.md are verified together and remain outside this source tree.
 The host serves the full licenses at /orca/licenses.txt when installed.
 The Scrapyard adapter modifies ChatLayout, NavMenu and ScrapyardWorkspace
 to keep the same mounted transcript and project controls in both shells.
+
+Scrapyard Web 0.60.0 modifies the workspace composer and context display,
+restricts automatically loaded Markdown media and application resources,
+and removes hosted workflow, token and Hub search paths in this build.
+The new conversation effort controls use the Harness server only.

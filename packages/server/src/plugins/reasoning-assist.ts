@@ -28,7 +28,7 @@ export function registerReasoningAssistPlugin(
         implementation: "scrapyard.reasoning.critique",
         group: "search",
         description:
-          "Run deterministic and optional external sentinel critique on a proposed plan or fix before editing files",
+          "Run deterministic local critique on a proposed plan or fix before editing files",
         readOnly: true,
         roles: ["explorer", "coder", "verifier"],
         inputSchema: z.toJSONSchema(reasoningCritiqueInputSchema) as Record<string, unknown>,

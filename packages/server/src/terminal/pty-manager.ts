@@ -4,6 +4,7 @@ import xtermHeadless from "@xterm/headless";
 import type { IPty } from "node-pty";
 import { resolveWorkspacePath } from "../code-search/workspace.js";
 import { sanitizedChildEnv } from "./env.js";
+import { offlineCommand } from "./offline.js";
 
 const { Terminal } = xtermHeadless;
 
@@ -51,7 +52,8 @@ export class PtySessionManager {
       convertEol: false,
       logLevel: "off",
     });
-    const pty = spawn(input.command, input.args, {
+    const [program, ...argv] = offlineCommand(input.command, input.args);
+    const pty = spawn(program, argv, {
       cwd,
       env: sanitizedChildEnv(),
       cols: 120,
