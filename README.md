@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.64.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.0) · Web v0.61.0 · [VSIX v0.39.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.0/scrapyard-vscode-client-0.39.0.vsix)
+[Harness Server / Client v0.64.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.1) · Web v0.61.1 · [VSIX v0.39.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.1/scrapyard-vscode-client-0.39.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.64.1 · [把 Scrapyard 當作本機執行代理](docs/local-subagent.md)**　同一組九題，原版通過一題，單套 Glimmer 的修改通過三題，補上搜尋、格式檢查、結構審查和診斷後九題全過。附可重跑的測例、失敗紀錄與用量。
 
 **v0.64.0 · [Scrapyard 如何改進自己？](docs/self-improvement-0.64.md)**　Glimmer 在隔離工作樹修復分支重名問題。四次候選都通過，沒有新策略達到跨任務沿用門檻。從「工作詳情 → 任務看板」查看比較，或在 VS Code 執行 `Scrapyard: Show Harness² Comparison`。
 

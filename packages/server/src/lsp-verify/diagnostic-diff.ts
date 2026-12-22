@@ -4,9 +4,10 @@ import { pathToFileURL } from "node:url";
 import type { ToolScope } from "@scrapyard/plugins";
 import type { LspCheckInput } from "@scrapyard/protocol";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
+import { isScriptFile } from "../code-search/script-files.js";
 import type { DiagnosticResult } from "../code-search/typescript-language-service.js";
 import { TypeScriptLanguageService } from "../code-search/typescript-language-service.js";
-import { resolveWorkspacePath } from "../code-search/workspace.js";
+import { isSensitiveFile, resolveWorkspacePath } from "../code-search/workspace.js";
 import type { LspProviderRegistry } from "../lsp/registry.js";
 import type { EventStore } from "../store/event-store.js";
 
@@ -23,11 +24,16 @@ export class DiagnosticVerifier {
     private readonly typescript = new TypeScriptLanguageService(),
   ) {}
 
-  async snapshot(scope: ToolScope, request: LspCheckInput): Promise<DiagnosticSnapshot> {
+  async snapshot(
+    scope: ToolScope,
+    request: LspCheckInput,
+    additionalFiles: readonly string[] = [],
+  ): Promise<DiagnosticSnapshot> {
     const worktreePath = this.worktree(scope);
-    const files = await this.files(worktreePath, request);
+    const files = new Set([...(await this.files(worktreePath, request)), ...additionalFiles]);
     const diagnostics: DiagnosticResult[] = [];
     for (const file of files) {
+      if (isSensitiveFile(file)) continue;
       if (
         !(await fs
           .stat(path.join(worktreePath, file))
@@ -37,7 +43,7 @@ export class DiagnosticVerifier {
         continue;
       }
       const extension = path.extname(file).toLowerCase();
-      if ([".ts", ".tsx", ".js", ".jsx"].includes(extension)) {
+      if (isScriptFile(file)) {
         diagnostics.push(...(await this.typescript.diagnostics(worktreePath, [file])));
       } else {
         const language = languageForExtension(extension);
@@ -128,7 +134,7 @@ export class DiagnosticVerifier {
       .split("\n")
       .filter(
         (file) =>
-          file && [".ts", ".tsx", ".js", ".jsx", ".py", ".rs", ".go"].includes(path.extname(file)),
+          file && (isScriptFile(file) || [".py", ".rs", ".go"].includes(path.extname(file))),
       );
   }
 

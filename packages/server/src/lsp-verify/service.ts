@@ -1,6 +1,6 @@
-import path from "node:path";
 import type { ToolScope } from "@scrapyard/plugins";
 import type { LspCheckInput, LspRefactorInput, ToolResult } from "@scrapyard/protocol";
+import { isScriptFile } from "../code-search/script-files.js";
 import type {
   RefactorResult,
   TypeScriptLanguageService,
@@ -42,8 +42,7 @@ export class LspVerifyService {
 
   async refactor(scope: ToolScope, input: LspRefactorInput): Promise<LspRefactorResult> {
     const worktreePath = this.worktree(scope);
-    const extension = path.extname(input.filePath).toLowerCase();
-    if (![".ts", ".tsx", ".js", ".jsx"].includes(extension)) {
+    if (!isScriptFile(input.filePath)) {
       throw new Error(
         "lsp_refactor currently requires TypeScript/JavaScript; use the VS Code provider for other languages",
       );

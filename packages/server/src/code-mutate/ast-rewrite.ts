@@ -1,10 +1,10 @@
 import { promises as fs } from "node:fs";
-import path from "node:path";
 import type { SgNode } from "@ast-grep/napi";
 import { Lang, parse } from "@ast-grep/napi";
 import type { AstRewriteInput } from "@scrapyard/protocol";
 import fg from "fast-glob";
-import { resolveWorkspacePath } from "../code-search/workspace.js";
+import { scriptLanguage } from "../code-search/script-files.js";
+import { isSensitiveFile, resolveWorkspacePath } from "../code-search/workspace.js";
 import { createUnifiedPatch } from "./unified-diff.js";
 
 export type AstRewritePreview = {
@@ -21,6 +21,7 @@ export async function prepareAstRewrite(
   const files = await fg(input.scope, {
     cwd: worktreePath,
     onlyFiles: true,
+    followSymbolicLinks: false,
     unique: true,
     ignore: ["node_modules/**", "dist/**", ".git/**"],
   });
@@ -28,7 +29,12 @@ export async function prepareAstRewrite(
   const diffs: AstRewritePreview["diffs"] = [];
   let matchCount = 0;
   for (const relative of files) {
-    if (!matchesLanguage(relative, input.lang)) {
+    const detected = scriptLanguage(relative);
+    // The rewrite protocol has one JavaScript parser for both JS and JSX.
+    if (
+      isSensitiveFile(relative) ||
+      (detected !== input.lang && !(input.lang === "javascript" && detected === "jsx"))
+    ) {
       continue;
     }
     const absolute = await resolveWorkspacePath(worktreePath, relative);
@@ -75,17 +81,4 @@ function languageFromInput(language: AstRewriteInput["lang"]): Lang {
     return Lang.Tsx;
   }
   return Lang.JavaScript;
-}
-
-function matchesLanguage(file: string, language: AstRewriteInput["lang"]): boolean {
-  const extension = path.extname(file).toLowerCase();
-  if (language === "typescript") {
-    return extension === ".ts" || extension === ".mts" || extension === ".cts";
-  }
-  if (language === "tsx") {
-    return extension === ".tsx";
-  }
-  return (
-    extension === ".js" || extension === ".jsx" || extension === ".mjs" || extension === ".cjs"
-  );
 }

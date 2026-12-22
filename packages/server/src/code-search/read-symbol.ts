@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
-import path from "node:path";
 import type { ReadSymbolInput } from "@scrapyard/protocol";
 import * as ts from "typescript";
+import { isScriptFile } from "./script-files.js";
 import { relativePath, resolveWorkspacePath } from "./workspace.js";
 
 export type ReadSymbolResult = {
@@ -19,16 +19,10 @@ export async function readSymbol(
   const filePath = await resolveWorkspacePath(worktreePath, input.filePath);
   const text = await fs.readFile(filePath, "utf8");
   const lines = text.split("\n");
-  if (input.symbolName && !isTypeScriptFile(filePath))
+  if (input.symbolName && !isScriptFile(filePath))
     throw Error("Use startLine and endLine for this language");
   if (input.symbolName) {
-    const source = ts.createSourceFile(
-      filePath,
-      text,
-      ts.ScriptTarget.Latest,
-      true,
-      filePath.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-    );
+    const source = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true);
     const declaration = findNamedDeclaration(source, input.symbolName);
     if (!declaration) {
       throw new Error(
@@ -102,10 +96,4 @@ function contextLines(
     .slice(contextStart, contextEnd + 1)
     .map((line, index) => `${String(contextStart + index + 1).padStart(5, " ")} | ${line}`)
     .join("\n");
-}
-
-export function isTypeScriptFile(filePath: string): boolean {
-  return [".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"].includes(
-    path.extname(filePath),
-  );
 }

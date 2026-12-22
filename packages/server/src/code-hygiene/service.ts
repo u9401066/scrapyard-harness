@@ -5,6 +5,7 @@ import { execa } from "execa";
 import { parse } from "yaml";
 import { z } from "zod";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
+import { isScriptFile } from "../code-search/script-files.js";
 
 export type HygieneIssue = {
   file: string;
@@ -34,6 +35,10 @@ type Adapter = {
   fix: (files: string[], unsafe: boolean) => Promise<CommandResult>;
   check: (files: string[]) => Promise<HygieneIssue[]>;
 };
+
+function supportsJavaScriptAdapter(file: string) {
+  return isScriptFile(file) || [".json", ".jsonc", ".css"].includes(path.extname(file));
+}
 
 const hygieneConfigSchema = z
   .object({
@@ -220,9 +225,7 @@ export class CodeHygieneService {
   ): Promise<Adapter[]> {
     const files = targetFiles ?? (await this.modifiedFiles(worktreePath));
     let javascriptAdapter: Adapter | null = null;
-    const javascript = files.some((file) =>
-      [".ts", ".tsx", ".js", ".jsx", ".json", ".jsonc", ".css"].includes(path.extname(file)),
-    );
+    const javascript = files.some(supportsJavaScriptAdapter);
     if (javascript) {
       const biome = await this.toolPath(worktreePath, "biome");
       if (biome) {
@@ -292,8 +295,7 @@ export class CodeHygieneService {
       );
     return {
       name: "biome",
-      matches: (file) =>
-        [".ts", ".tsx", ".js", ".jsx", ".json", ".jsonc", ".css"].includes(path.extname(file)),
+      matches: supportsJavaScriptAdapter,
       fix: async (files) => run(files, true),
       check: async (files) => {
         if (files.length === 0) {
@@ -313,8 +315,7 @@ export class CodeHygieneService {
   ): Adapter {
     return {
       name: "eslint-prettier",
-      matches: (file) =>
-        [".ts", ".tsx", ".js", ".jsx", ".json", ".jsonc", ".css"].includes(path.extname(file)),
+      matches: supportsJavaScriptAdapter,
       fix: async (files) => {
         if (eslintPath) {
           await this.runTool(worktreePath, [eslintPath, "--fix", ...files], timeoutMs);

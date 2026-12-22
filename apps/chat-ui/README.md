@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.64.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.0) · Web v0.61.0 · [VSIX v0.39.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.0/scrapyard-vscode-client-0.39.0.vsix)
+[Harness Server / Client v0.64.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.1) · Web v0.61.1 · [VSIX v0.39.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.1/scrapyard-vscode-client-0.39.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.61.1**　在專案對話指定 .mts、.cts、.mjs 或 .cjs 檔案，可請 Agent 先預覽 AST 改寫。核准後從程式碼變更核對實際差異。[本機 Agent 的交付與驗收](../../docs/local-subagent.md)
 
 **Web v0.61.0**　在一般工作區或 Orca Web 開啟「工作詳情 → 任務看板 → Harness²」。有試驗時可看四階段的用量、失敗訊號、合成寫回與跨題支持。在「工作區與同步」指定本機審查分支，核對提交及檔案數。同名衝突換新名稱，不會推送或合併 main。[實例與簡報](../../docs/self-improvement-0.64.md)
 

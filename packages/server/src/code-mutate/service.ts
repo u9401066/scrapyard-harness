@@ -1,6 +1,6 @@
-import path from "node:path";
 import type { ToolScope } from "@scrapyard/plugins";
 import type { ApplyPatchInput, AstRewriteInput, ToolResult } from "@scrapyard/protocol";
+import { isScriptFile } from "../code-search/script-files.js";
 import type { TypeScriptLanguageService } from "../code-search/typescript-language-service.js";
 import type { DiagnosticVerifier } from "../lsp-verify/diagnostic-diff.js";
 import type { EventStore } from "../store/event-store.js";
@@ -83,10 +83,15 @@ export class CodeMutationService {
         preview: preview.patch,
       };
     }
-    const before = await this.diagnostics.snapshot(scope, {
-      scope: "modified_files",
-      severity: "error",
-    });
+    // Clean targets are absent from git ls-files -m until the first write.
+    const before = await this.diagnostics.snapshot(
+      scope,
+      {
+        scope: "modified_files",
+        severity: "error",
+      },
+      preview.files,
+    );
     const result = await this.workflow.applyPatchForRun(
       scope.sessionId,
       scope.agentRunId,
@@ -94,10 +99,14 @@ export class CodeMutationService {
       preview.patch,
     );
     this.typescript.clear(worktreePath);
-    const after = await this.diagnostics.snapshot(scope, {
-      scope: "modified_files",
-      severity: "error",
-    });
+    const after = await this.diagnostics.snapshot(
+      scope,
+      {
+        scope: "modified_files",
+        severity: "error",
+      },
+      preview.files,
+    );
     return {
       toolResult: result,
       introducedDiagnostics: this.diagnostics.diff(before, after),
@@ -115,8 +124,7 @@ export class CodeMutationService {
   }
 
   private async deleteReferences(worktreePath: string, filePath: string) {
-    const extension = path.extname(filePath);
-    if (![".ts", ".tsx", ".js", ".jsx"].includes(extension)) {
+    if (!isScriptFile(filePath)) {
       return [];
     }
     return this.typescript.externalReferences(worktreePath, filePath);

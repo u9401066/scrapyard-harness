@@ -1,8 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { execa } from "execa";
-
-const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
+import { isScriptFile } from "./script-files.js";
 
 export async function resolveWorkspacePath(
   worktreePath: string,
@@ -35,7 +34,7 @@ export async function trackedSourceFiles(worktreePath: string): Promise<string[]
   return result.stdout
     .split("\0")
     .filter(Boolean)
-    .filter((file) => SOURCE_EXTENSIONS.has(path.extname(file).toLowerCase()))
+    .filter(isScriptFile)
     .filter((file) => !isSensitiveFile(file))
     .sort();
 }

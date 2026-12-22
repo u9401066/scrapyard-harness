@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.64.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.0) · Web v0.61.0 · [VSIX v0.39.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.0/scrapyard-vscode-client-0.39.0.vsix)
+[Harness Server / Client v0.64.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.1) · Web v0.61.1 · [VSIX v0.39.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.1/scrapyard-vscode-client-0.39.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.39.1**　連到 v0.64.1 的 Server 後可在模組檔執行搜尋與改寫。用差異編輯器核對檔案，並檢查是否出現新診斷。[九項整合驗收](https://github.com/u9401066/scrapyard-harness/blob/v0.64.1/docs/local-subagent.md)
 
 **VSIX v0.39.0**　附加至對話後，從命令選擇區執行 `Scrapyard: Show Harness² Comparison`。輸出面板列出各次結果、用量、寫回和可沿用策略。此查詢不會啟動 ACT。需要新比較時，在核准計畫後使用 `Scrapyard: Run Harness² (ACT)`。[操作與驗收](https://github.com/u9401066/scrapyard-harness/blob/v0.64.0/docs/self-improvement-0.64.md)
 

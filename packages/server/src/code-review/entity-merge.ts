@@ -197,13 +197,7 @@ function parseEntities(
   fileName: string,
   text: string,
 ): { entities: SourceEntity[]; order: string[] } {
-  const source = ts.createSourceFile(
-    fileName,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    scriptKind(fileName),
-  );
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
   const entities: SourceEntity[] = [];
   for (const statement of source.statements) {
     const sourceText = statement.getText(source);
@@ -307,14 +301,4 @@ function hash(text: string): string {
     value = Math.imul(value, 16777619);
   }
   return (value >>> 0).toString(16);
-}
-
-function scriptKind(file: string): ts.ScriptKind {
-  if (file.endsWith(".tsx") || file.endsWith(".jsx")) {
-    return ts.ScriptKind.TSX;
-  }
-  if (file.endsWith(".ts")) {
-    return ts.ScriptKind.TS;
-  }
-  return ts.ScriptKind.JS;
 }

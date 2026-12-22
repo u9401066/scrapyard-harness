@@ -50,13 +50,7 @@ export class RepositoryGraph {
     for (const file of files) {
       const absolute = await resolveWorkspacePath(worktreePath, file);
       const text = await fs.readFile(absolute, "utf8");
-      const source = ts.createSourceFile(
-        absolute,
-        text,
-        ts.ScriptTarget.Latest,
-        true,
-        scriptKind(file),
-      );
+      const source = ts.createSourceFile(absolute, text, ts.ScriptTarget.Latest, true);
       sources.set(file, source);
       relativeToFile.set(resolveCandidate(file), file);
       graph.addNode({
@@ -206,6 +200,8 @@ export class RepositoryGraph {
         const target =
           [
             base,
+            ...(base.endsWith(".mjs") ? [base.slice(0, -4) + ".mts"] : []),
+            ...(base.endsWith(".cjs") ? [base.slice(0, -4) + ".cts"] : []),
             `${base}.ts`,
             `${base}.tsx`,
             `${base}.js`,
@@ -359,16 +355,6 @@ function callName(expression: ts.Expression): string | undefined {
     return expression.name.text;
   }
   return undefined;
-}
-
-function scriptKind(file: string): ts.ScriptKind {
-  if (file.endsWith(".tsx") || file.endsWith(".jsx")) {
-    return ts.ScriptKind.TSX;
-  }
-  if (file.endsWith(".ts")) {
-    return ts.ScriptKind.TS;
-  }
-  return ts.ScriptKind.JS;
 }
 
 function resolveCandidate(file: string): string {

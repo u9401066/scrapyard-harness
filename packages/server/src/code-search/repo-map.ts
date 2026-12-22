@@ -29,8 +29,7 @@ export async function buildRepoMap(
   for (const file of files) {
     const absolute = await resolveWorkspacePath(worktreePath, file);
     const sourceText = await fs.readFile(absolute, "utf8");
-    const kind = scriptKind(file);
-    const source = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true, kind);
+    const source = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true);
     for (const statement of source.statements) {
       entities.push(...statementEntities(file, source, statement));
     }
@@ -204,14 +203,4 @@ function variableSignature(declaration: ts.VariableDeclaration, source: ts.Sourc
     return `export const ${name}${typeText} = (${params})${returnType} => ...`.slice(0, 180);
   }
   return `export const ${name}${typeText}`.slice(0, 180);
-}
-
-function scriptKind(file: string): ts.ScriptKind {
-  if (file.endsWith(".tsx") || file.endsWith(".jsx")) {
-    return ts.ScriptKind.TSX;
-  }
-  if (file.endsWith(".ts")) {
-    return ts.ScriptKind.TS;
-  }
-  return ts.ScriptKind.JS;
 }

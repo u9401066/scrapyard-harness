@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.64.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.0) · Web v0.61.0 · [VSIX v0.39.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.0/scrapyard-vscode-client-0.39.0.vsix)
+[Harness Server / Client v0.64.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.1) · Web v0.61.1 · [VSIX v0.39.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.1/scrapyard-vscode-client-0.39.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.64.1**　維護者派工給本機 Scrapyard。三個種子同一修改，只算一案。挑選 8ad6dd9 後共用模組分類，補齊寫入前診斷。九項回放通過。背景實驗與正式服務分開，不可自動合併。後續測不同問題與模組解析設定。
 
 **v0.64.0**　Glimmer 在隔離分支修正重試時重設原分支的問題，Codex 驗收後挑選提交。Web、Orca Web、VS Code 可查最新一輪成本、結果與跨任務支持。fast 獨立重跑自動提交同一變更。未證實跨題提升，後續以保留題檢查缺權預檢與重複成功讀取。
 

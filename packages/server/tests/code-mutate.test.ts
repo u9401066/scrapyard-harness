@@ -246,6 +246,95 @@ export function entry(): number {
     services.store.close();
   });
 
+  it("writes only the selected module family and reports only new errors on clean targets", async () => {
+    for (const file of ["typed.mts", "legacy.cts", "other.mjs", "other.cjs"]) {
+      await fs.writeFile(path.join(fixture.repoPath, file), "Math.abs(1);\nexistingError();\n");
+    }
+    await execa("git", ["add", "."], { cwd: fixture.repoPath });
+    await execa("git", ["commit", "-qm", "Modules with a prior diagnostic"], {
+      cwd: fixture.repoPath,
+    });
+    const services = createServices(fixture.settings, new FakePlanningModel());
+    try {
+      const session = await services.engine.createSession("demo");
+      await services.engine.generatePlan(session.id, "Rewrite matching calls");
+      await services.engine.resolveApproval(
+        session.id,
+        true,
+        services.store.currentPlanSeq(session.id),
+      );
+      const runId = services.store.createAgentRun({
+        sessionId: session.id,
+        role: "coder",
+        modelId: "mutate-test",
+        worktreePath: session.worktreePath,
+      });
+      const scoped = services.pluginBus.scoped({
+        sessionId: session.id,
+        agentRunId: runId,
+        role: "coder",
+        groups: ["filesystem", "lsp"],
+      });
+      const turn = {
+        sessionId: session.id,
+        agentRunId: runId,
+        objective: "rewrite",
+        systemPrompt: "test",
+        observations: [],
+        artifacts: {},
+      };
+      for (const [lang, files] of [
+        ["typescript", ["legacy.cts", "typed.mts"]],
+        ["javascript", ["other.cjs", "other.mjs"]],
+      ] as const) {
+        const applied = (await scoped.execute(
+          {
+            id: randomUUID(),
+            name: "ast_rewrite",
+            group: "filesystem",
+            arguments: {
+              pattern: "Math.abs($A)",
+              rewrite: "Math.floor($A)",
+              lang,
+              scope: "*.*",
+              dryRun: false,
+            },
+          },
+          turn,
+        )) as { introducedDiagnostics: unknown[]; files: string[] };
+        expect(applied.files.sort()).toEqual(files);
+        expect(applied.introducedDiagnostics).toEqual([]);
+        for (const file of files)
+          expect(await fs.readFile(path.join(session.worktreePath, file), "utf8")).toContain(
+            "Math.floor(1)",
+          );
+      }
+      expect(await fs.readFile(path.join(fixture.repoPath, "typed.mts"), "utf8")).toContain(
+        "Math.abs(1)",
+      );
+      const broken = await scoped.execute(
+        {
+          id: randomUUID(),
+          name: "ast_rewrite",
+          group: "filesystem",
+          arguments: {
+            pattern: "Math.floor($A)",
+            rewrite: "missingFn($A)",
+            lang: "typescript",
+            scope: "typed.mts",
+            dryRun: false,
+          },
+        },
+        turn,
+      );
+      expect(broken).toMatchObject({
+        introducedDiagnostics: [expect.objectContaining({ file: "typed.mts", code: 2304 })],
+      });
+    } finally {
+      services.store.close();
+    }
+  });
+
   it("applies compiler-derived rename and quick-fix edits", async () => {
     const services = createServices(fixture.settings, new FakePlanningModel());
     const session = await services.engine.createSession("demo");

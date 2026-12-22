@@ -26,6 +26,7 @@ import {
   ReferencesRequest,
   ShutdownRequest,
 } from "vscode-languageserver-protocol";
+import { scriptLanguage } from "../code-search/script-files.js";
 import type { EventStore } from "../store/event-store.js";
 import { sanitizedChildEnv } from "../terminal/env.js";
 import { offlineCommand } from "../terminal/offline.js";
@@ -370,16 +371,18 @@ function expandPluginPlaceholders(
 function inferLanguage(file: string, configured: string[]): string {
   const extension = path.extname(file).toLowerCase();
   const byExtension: Record<string, string> = {
-    ".ts": "typescript",
-    ".tsx": "typescriptreact",
-    ".js": "javascript",
-    ".jsx": "javascriptreact",
     ".py": "python",
     ".go": "go",
     ".rs": "rust",
     ".java": "java",
   };
-  const inferred = byExtension[extension];
+  const script = scriptLanguage(file);
+  const inferred =
+    script === "tsx"
+      ? "typescriptreact"
+      : script === "jsx"
+        ? "javascriptreact"
+        : (script ?? byExtension[extension]);
   if (inferred && (configured.includes("*") || configured.includes(inferred))) {
     return inferred;
   }

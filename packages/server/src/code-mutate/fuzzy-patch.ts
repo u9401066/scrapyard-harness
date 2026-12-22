@@ -2,7 +2,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { ApplyPatchInput } from "@scrapyard/protocol";
 import * as ts from "typescript";
-import { findNamedDeclaration, isTypeScriptFile } from "../code-search/read-symbol.js";
+import { findNamedDeclaration } from "../code-search/read-symbol.js";
+import { isScriptFile } from "../code-search/script-files.js";
 import { resolveWorkspacePath } from "../code-search/workspace.js";
 import { createUnifiedPatch } from "./unified-diff.js";
 
@@ -219,15 +220,8 @@ function scanLineMatches(
 }
 
 function resolveSymbolSpan(filePath: string, content: string, targetSymbol: string) {
-  if (!isTypeScriptFile(filePath))
-    throw new Error("Scoped replacement requires a JS/TS declaration");
-  const source = ts.createSourceFile(
-    filePath,
-    content,
-    ts.ScriptTarget.Latest,
-    true,
-    filePath.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+  if (!isScriptFile(filePath)) throw new Error("Scoped replacement requires a JS/TS declaration");
+  const source = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true);
   const node = findNamedDeclaration(source, targetSymbol);
   if (!node) throw Error("Target symbol not found. Read the declaration first.");
   return { start: node.getStart(source), end: node.getEnd() };

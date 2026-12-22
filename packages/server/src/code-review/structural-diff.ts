@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
-import path from "node:path";
 import * as ts from "typescript";
 import type { GitWorktreeBackend } from "../backends/git-worktree.js";
+import { isScriptFile } from "../code-search/script-files.js";
 import { resolveWorkspacePath } from "../code-search/workspace.js";
 
 export type StructuralChangeKind = "added" | "deleted" | "modified" | "moved" | "renamed";
@@ -96,7 +96,7 @@ export class StructuralDiffService {
 }
 
 export function compareFile(file: string, oldText: string, newText: string): StructuralFileDiff {
-  if (![".ts", ".tsx", ".js", ".jsx"].includes(path.extname(file))) {
+  if (!isScriptFile(file)) {
     return {
       file,
       changes:
@@ -217,13 +217,7 @@ export function compareFile(file: string, oldText: string, newText: string): Str
 }
 
 function entities(file: string, text: string): Entity[] {
-  const source = ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const printer = ts.createPrinter({
     removeComments: true,
     newLine: ts.NewLineKind.LineFeed,

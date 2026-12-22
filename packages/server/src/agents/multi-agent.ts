@@ -22,6 +22,7 @@ import type {
   StructuralDiffReport,
   StructuralDiffService,
 } from "../code-review/structural-diff.js";
+import { isScriptFile } from "../code-search/script-files.js";
 import { type ContextOptions, contextBudget, defaultContextBudget } from "../context/budget.js";
 import { projectWorkingState } from "../context/projection.js";
 import { RunReview } from "../context/review.js";
@@ -1390,7 +1391,7 @@ export class MultiAgentScheduler {
   ): Promise<string> {
     const patches: string[] = [];
     for (const input of candidate.mergeInputs) {
-      if (![".ts", ".tsx", ".js", ".jsx"].includes(path.extname(input.file))) {
+      if (!isScriptFile(input.file)) {
         throw new Error(`entity merge is not available for ${JSON.stringify(input.file)}`);
       }
       const currentPath = path.join(session.worktreePath, input.file);

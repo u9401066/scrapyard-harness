@@ -291,6 +291,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   ) {
     tests.add("packages/server/tests/code-mutate.test.ts");
     tests.add("packages/server/tests/code-search.test.ts");
+    tests.add("packages/server/tests/script-modules.test.ts");
   }
   if (
     paths.some((path) => /^packages\/server\/src\/http\/(?:openai-gateway|monitor)\.ts$/.test(path))

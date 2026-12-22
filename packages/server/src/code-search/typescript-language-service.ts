@@ -3,6 +3,7 @@ import path from "node:path";
 import type { SymbolNavInput } from "@scrapyard/protocol";
 import * as ts from "typescript";
 import { createUnifiedPatch } from "../code-mutate/unified-diff.js";
+import { isScriptFile } from "./script-files.js";
 import { relativePath, resolveWorkspacePath, trackedSourceFiles } from "./workspace.js";
 
 export type SymbolNavResult = {
@@ -52,7 +53,7 @@ export class TypeScriptLanguageService {
       throw new Error(`${input.action} requires filePath`);
     }
     const filePath = await resolveWorkspacePath(worktreePath, input.filePath);
-    if (![".ts", ".tsx", ".js", ".jsx"].includes(path.extname(filePath))) {
+    if (!isScriptFile(filePath)) {
       throw new Error("TypeScript LanguageService supports TS/JS files only");
     }
     const state = await this.state(worktreePath);

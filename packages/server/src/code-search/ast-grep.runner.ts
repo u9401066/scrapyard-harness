@@ -1,9 +1,9 @@
 import { promises as fs } from "node:fs";
-import path from "node:path";
 import type { SgNode } from "@ast-grep/napi";
 import { Lang, parse, pattern } from "@ast-grep/napi";
 import fg from "fast-glob";
-import { resolveWorkspacePath } from "./workspace.js";
+import { type ScriptLanguage, scriptGlobs, scriptLanguage } from "./script-files.js";
+import { isSensitiveFile, resolveWorkspacePath } from "./workspace.js";
 
 export type AstMatch = {
   file: string;
@@ -20,21 +20,23 @@ export async function searchAst(
   query: string,
   options: {
     scope?: string;
-    language?: "typescript" | "tsx" | "javascript" | "jsx";
+    language?: ScriptLanguage;
     maxResults: number;
   },
 ): Promise<AstMatch[]> {
-  const globs = options.scope ? [options.scope] : extensionsForLanguage(options.language);
+  const globs = options.scope ? [options.scope] : scriptGlobs(options.language);
   const files = await fg(globs, {
     cwd: worktreePath,
     onlyFiles: true,
+    followSymbolicLinks: false,
+    caseSensitiveMatch: !!options.scope,
     unique: true,
     ignore: ["node_modules/**", "dist/**", ".git/**", "**/.env", "**/.env.*"],
   });
   const matches: AstMatch[] = [];
   for (const relative of files) {
     const lang = languageFromFile(relative, options.language);
-    if (!lang) {
+    if (!lang || isSensitiveFile(relative)) {
       continue;
     }
     const filePath = await resolveWorkspacePath(worktreePath, relative);
@@ -91,46 +93,12 @@ function formatMatch(file: string, node: SgNode): AstMatch {
   };
 }
 
-function languageFromFile(
-  file: string,
-  requested?: "typescript" | "tsx" | "javascript" | "jsx",
-): Lang | undefined {
-  if (requested === "typescript") {
-    return Lang.TypeScript;
-  }
-  if (requested === "tsx") {
-    return Lang.Tsx;
-  }
-  if (requested === "javascript" || requested === "jsx") {
-    return Lang.JavaScript;
-  }
-  const extension = path.extname(file).toLowerCase();
-  if (extension === ".ts") {
-    return Lang.TypeScript;
-  }
-  if (extension === ".tsx") {
-    return Lang.Tsx;
-  }
-  if (extension === ".js" || extension === ".jsx") {
-    return Lang.JavaScript;
-  }
-  return undefined;
-}
-
-function extensionsForLanguage(language?: "typescript" | "tsx" | "javascript" | "jsx"): string[] {
-  if (language === "typescript") {
-    return ["**/*.ts"];
-  }
-  if (language === "tsx") {
-    return ["**/*.tsx"];
-  }
-  if (language === "javascript") {
-    return ["**/*.js"];
-  }
-  if (language === "jsx") {
-    return ["**/*.jsx"];
-  }
-  return ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx"];
+function languageFromFile(file: string, requested?: ScriptLanguage): Lang | undefined {
+  const detected = scriptLanguage(file);
+  if (!detected || (requested && requested !== detected)) return undefined;
+  if (detected === "typescript") return Lang.TypeScript;
+  if (detected === "tsx") return Lang.Tsx;
+  return Lang.JavaScript;
 }
 
 function firstSignatureLine(text: string): string {
