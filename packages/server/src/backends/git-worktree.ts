@@ -53,7 +53,7 @@ export class GitWorktreeBackend {
       }
     }
     const branchName = `scrapyard/session/${sessionId}`;
-    await this.git(repoPath, ["worktree", "add", "-B", branchName, worktreePath, baseRef]);
+    await this.git(repoPath, ["worktree", "add", "-b", branchName, worktreePath, baseRef]);
     return worktreePath;
   }
 
