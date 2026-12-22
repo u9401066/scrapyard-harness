@@ -124,6 +124,9 @@ or release runs every protected case. Recording a source grants no new rights.
 - Preserve Plan/Act policy, Shadow Git checkpoints, Event Store immutability,
   and worktree isolation in every mutating path.
 - Add focused tests for behavior changes and regressions.
+- For this repository, candidate hooks check hygiene, diagnostic deltas,
+  whitespace and edited JS/TS syntax without downloading dependencies or
+  starting full suites. Preserve the staged pre-commit checks before integration.
 
 ## Plugins and interoperability
 

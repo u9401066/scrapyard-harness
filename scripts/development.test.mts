@@ -252,3 +252,40 @@ test("a meter change exercises both agent and chat budgets without a live provid
     assert.ok(tests.includes("packages/server/tests/" + file + ".test.ts"));
   assert.ok(tests.every((path) => path.endsWith(".test.ts")));
 });
+
+test("cold worktrees check staged, unstaged and new source without running it or starting full suites", async (t) => {
+  const { mkdtempSync, rmSync, writeFileSync, symlinkSync, unlinkSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { execFileSync } = await import("node:child_process");
+  const { checkWorktree } = await import("./worktree-check.mts");
+  const cwd = mkdtempSync(join(tmpdir(), "scrapyard-hook-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd });
+  git("init", "-q", "-b", "main");
+  const write = (file: string, s: string) => writeFileSync(join(cwd, file), s);
+  write("one.ts", "throw Error('must not run');");
+  write("two.ts", "export const n=2;");
+  write("old.ts", "export const n=1;");
+  git("add", ".");
+  git("-c", "user.name=fixture", "-c", "user.email=fixture@localhost", "commit", "-qm", "fixture");
+  write("two.ts", "export const n:number=3;");
+  git("add", "two.ts");
+  write("one.ts", "throw Error('must still not run');");
+  unlinkSync(join(cwd, "old.ts"));
+  write("three spaces.mts", "export const x = ;");
+  assert.throws(() => checkWorktree(cwd), /syntax check failed/);
+  write("three spaces.mts", "export const x=0;");
+  assert.equal(checkWorktree(cwd), 3);
+  symlinkSync("two.ts", join(cwd, "borrowed.ts"));
+  assert.throws(() => checkWorktree(cwd), /symlink/);
+  for (const name of ["scrapyard.manifest.yaml", "manifests/scrapyard.manifest.yaml"]) {
+    const content = readFileSync(name, "utf8");
+    assert.match(content, /command: "git diff --check HEAD --"/);
+    assert.match(
+      content,
+      /command: "node --experimental-strip-types scripts\/worktree-check\.mts"/,
+    );
+    assert.doesNotMatch(content, /command: "npm (?:test|run lint)"/);
+  }
+});

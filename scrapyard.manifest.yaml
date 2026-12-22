@@ -100,10 +100,10 @@ hooks:
       command: "tsx scripts/guard-sensitive-files.ts"
   post_tool_use:
     - matcher: "apply_patch"
-      command: "npm run lint"
+      command: "git diff --check HEAD --"
   on_stop:
     - matcher: "*"
-      command: "npm test"
+      command: "node --experimental-strip-types scripts/worktree-check.mts"
 
 approval_policy:
   read_files: "auto"

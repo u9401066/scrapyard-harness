@@ -14,6 +14,8 @@ This project is Apache-2.0 licensed.
 
 ## 本機推論與工具
 
+Scrapyard 自己的候選工作樹不預裝依賴。套用補丁時保留敏感路徑、程式整潔與診斷差異檢查，另以 `git diff --check HEAD --` 核對空白。結束時由 `scripts/worktree-check.mts` 離線解析變更及新增的 JS/TS，不執行候選程式。整合前仍須審查差異、安裝鎖定依賴並通過針對行為的測試和本機 pre-commit。
+
 模型與評估限獲准的本機或私有服務。不要透過 DSH、MCP、外掛、IDE 或實驗指令委派雲端 Agent。開發前依[本機執行條件](docs/local-inference.md)確認 Linux 網路命名空間。使用合成資料測試拒絕、重新導向與子程序隔離。若受阻，保留錯誤並修正執行環境，不允許退回無隔離執行。
 
 ## 讓失敗留下可重現的證據
