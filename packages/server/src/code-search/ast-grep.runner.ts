@@ -3,7 +3,8 @@ import type { SgNode } from "@ast-grep/napi";
 import { Lang, parse, pattern } from "@ast-grep/napi";
 import fg from "fast-glob";
 import { type ScriptLanguage, scriptGlobs, scriptLanguage } from "./script-files.js";
-import { isSensitiveFile, resolveWorkspacePath } from "./workspace.js";
+import { searchGlobs } from "./search-scope.js";
+import { isSensitiveFile, resolveWorkspacePath, searchExclusions } from "./workspace.js";
 
 export type AstMatch = {
   file: string;
@@ -24,15 +25,25 @@ export async function searchAst(
     maxResults: number;
   },
 ): Promise<AstMatch[]> {
-  const globs = options.scope ? [options.scope] : scriptGlobs(options.language);
-  const files = await fg(globs, {
+  let globs = options.scope ? searchGlobs(options.scope) : scriptGlobs(options.language);
+  const globOptions = {
     cwd: worktreePath,
     onlyFiles: true,
     followSymbolicLinks: false,
+    extglob: false,
+    braceExpansion: false,
     caseSensitiveMatch: !!options.scope,
     unique: true,
-    ignore: ["node_modules/**", "dist/**", ".git/**", "**/.env", "**/.env.*"],
-  });
+    ignore: searchExclusions,
+  };
+  // A bare path may point to a single file. Never scan a file as a directory.
+  const [literal, descendants] = globs;
+  if (literal && descendants === `${literal}/**`) {
+    const [entry] = await fg(literal, { ...globOptions, onlyFiles: false, markDirectories: true });
+    if (!entry) return [];
+    globs = [entry.endsWith("/") ? descendants : literal];
+  }
+  const files = await fg(globs, globOptions);
   const matches: AstMatch[] = [];
   for (const relative of files) {
     const lang = languageFromFile(relative, options.language);

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.65.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.0) · Web v0.62.0 · [VSIX v0.40.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.0/scrapyard-vscode-client-0.40.0.vsix)
+[Harness Server / Client v0.65.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.1) · Web v0.62.1 · [VSIX v0.40.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.1/scrapyard-vscode-client-0.40.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.65.1**　[搜尋範圍](../../docs/search-scope.md)由同一處轉成工作樹相對模式。Git 先篩追蹤檔，文字搜尋最後套用排除條件。已移除混合搜尋自製的正規表示式。保留先前失敗與受監督的修正來源。
 
 **v0.65.0**　Gateway 以租約和 Git 收據判斷是否可恢復。中斷前尚未寫入才可重新派工，證據不全則保留工作樹、禁止自動重送。三個獨立程序中斷情境和一次凍結測試均符合預期。實際長測需另讀觀測紀錄。後續追蹤跨主機開機、外部工具對帳與模型路由可用性。
 

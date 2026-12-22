@@ -13,9 +13,7 @@ export async function searchHybrid(
   query: string,
   options: { scope?: string; maxResults: number },
 ): Promise<HybridSearchMatch[]> {
-  const files = (await trackedSourceFiles(worktreePath))
-    .filter((file) => matchesScope(file, options.scope))
-    .slice(0, 1_500);
+  const files = (await trackedSourceFiles(worktreePath, options.scope)).slice(0, 1_500);
   const documents: { file: string; text: string }[] = [];
   for (const file of files) {
     const fullPath = await resolveWorkspacePath(worktreePath, file);
@@ -46,20 +44,8 @@ export async function searchHybrid(
   return result.hits.map((hit) => ({
     file: String(hit.document.file),
     score: hit.score,
-    text: String(hit.document.text).slice(0, 600),
+    text: String(hit.document.text)
+      .slice(0, 600)
+      .replace(/[\uD800-\uDBFF]$/, ""),
   }));
-}
-
-function matchesScope(file: string, scope: string | undefined): boolean {
-  if (!scope) {
-    return true;
-  }
-  if (scope.endsWith("/**")) {
-    return file.startsWith(scope.slice(0, -3));
-  }
-  if (scope.includes("*")) {
-    const pattern = scope.replaceAll(".", "\\.").replaceAll("**", ".*").replaceAll("*", "[^/]*");
-    return new RegExp(`^${pattern}$`).test(file);
-  }
-  return file === scope || file.startsWith(`${scope}/`);
 }

@@ -1,5 +1,7 @@
 import { rgPath } from "@vscode/ripgrep";
 import { execa } from "execa";
+import { searchGlobs } from "./search-scope.js";
+import { isSensitiveFile, searchExclusions } from "./workspace.js";
 
 export type TextMatch = {
   file: string;
@@ -49,26 +51,15 @@ export async function searchText(
     "--color",
     "never",
     "--hidden",
-    "--glob",
-    "!.git/**",
-    "--glob",
-    "!node_modules/**",
-    "--glob",
-    "!dist/**",
-    "--glob",
-    "!.env",
-    "--glob",
-    "!.env.*",
-    "--glob",
-    "!**/.env",
-    "--glob",
-    "!**/.env.*",
     "--max-count",
     String(Math.max(100, options.maxResults * 8)),
   ];
   if (options.scope) {
-    argv.push("--glob", options.scope);
+    for (const glob of searchGlobs(options.scope)) argv.push("--glob", `/${glob}`);
   }
+  // The last matching ripgrep glob wins. Explicit scopes must never undo
+  // exclusions, including when the request names a protected file directly.
+  for (const pattern of searchExclusions) argv.push("--glob", `!${pattern}`);
   argv.push("--", query, ".");
   const processResult = await execa(rgPath, argv, {
     cwd: worktreePath,
@@ -96,6 +87,7 @@ export async function searchText(
       continue;
     }
     const file = decoded.data.path.text.replace(/^\.\//, "");
+    if (isSensitiveFile(file)) continue;
     const text = decoded.data.lines?.text?.replace(/\n$/, "") ?? "";
     const submatch = decoded.data.submatches?.[0];
     fileCounts.set(file, (fileCounts.get(file) ?? 0) + 1);

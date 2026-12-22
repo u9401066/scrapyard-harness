@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.65.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.0) · Web v0.62.0 · [VSIX v0.40.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.0/scrapyard-vscode-client-0.40.0.vsix)
+[Harness Server / Client v0.65.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.1) · Web v0.62.1 · [VSIX v0.40.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.1/scrapyard-vscode-client-0.40.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.65.1 · [讓 Agent 找對檔案](docs/search-scope.md)**　`src/**/index.ts` 包含直屬與多層檔案，排除 `src2`。文字、AST 與混合搜尋都能指定含 `[id]`、`(group)` 或 `a+b` 的路徑。搜尋摘要保留完整 emoji，符號行號與 TypeScript 對齊。
 
 **v0.65.0 · [Gateway 常駐與重啟恢復](docs/gateway.md)**　關掉 Web 或 VS Code，Server 仍能執行已核准的工作。程序中斷後會核對 Git 與 SQLite，已完成的提交不重做，無法確認的寫入先交給人審查。用 `scrapyard gateway doctor` 區分服務、排程及模型狀態。[故障注入結果](releases/v0.65.0.md)
 

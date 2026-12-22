@@ -33,7 +33,7 @@ function codeSearchPlugin(service: CodeSearchService): DshPlugin {
         implementation: "scrapyard.code_search.search",
         group: "search",
         description:
-          "Search text, AST patterns, hybrid full-text, or historical co-change relationships",
+          "Search text, AST or hybrid with a worktree-relative file, directory or glob. Use src/*.ts for direct files, src/**/*.ts for any depth. Cochange takes a file as query.",
         readOnly: true,
         inputSchema: z.toJSONSchema(codeSearchInputSchema) as Record<string, unknown>,
         execute: async (arguments_, scope) =>

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.65.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.0) · Web v0.62.0 · [VSIX v0.40.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.0/scrapyard-vscode-client-0.40.0.vsix)
+[Harness Server / Client v0.65.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.1) · Web v0.62.1 · [VSIX v0.40.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.1/scrapyard-vscode-client-0.40.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.62.1**　在專案對話中可以要求「只搜尋 `src/**/index.ts`」。Server 會包含 `src/index.ts` 和深層檔案，排除同名前綴的目錄。搜尋範圍與限制見[操作範例](../../docs/search-scope.md)。
 
 **Web v0.62.0**　重新連線後請在原對話查看任務。暫停與待核准狀態會保留。若中斷的寫入顯示 `BLOCKED`，先核對工作樹和工具結果，再決定是否重試。[Gateway 診斷與故障恢復](../../docs/gateway.md)
 

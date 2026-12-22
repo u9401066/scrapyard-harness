@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.65.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.0) · Web v0.62.0 · [VSIX v0.40.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.0/scrapyard-vscode-client-0.40.0.vsix)
+[Harness Server / Client v0.65.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.1) · Web v0.62.1 · [VSIX v0.40.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.1/scrapyard-vscode-client-0.40.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.65.1**　把 Glimmer 找出的遞迴目錄反例加入[搜尋驗收](../docs/search-scope.md)。共同測例涵蓋文字、AST、混合索引及 Agent 呼叫。索引仍只考慮追蹤中的腳本，未追蹤檔案的結果可有差異。
 
 **v0.65.0**　Gateway 以租約和 Git 收據判斷是否可恢復。中斷前尚未寫入才可重新派工，證據不全則保留工作樹、禁止自動重送。三個獨立程序中斷情境和一次凍結測試均符合預期。實際長測需另讀觀測紀錄。後續追蹤跨主機開機、外部工具對帳與模型路由可用性。
 

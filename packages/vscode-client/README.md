@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.65.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.0) · Web v0.62.0 · [VSIX v0.40.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.0/scrapyard-vscode-client-0.40.0.vsix)
+[Harness Server / Client v0.65.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.65.1) · Web v0.62.1 · [VSIX v0.40.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.65.1/scrapyard-vscode-client-0.40.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.40.1**　連到 v0.65.1 Server 後，可在側欄指定 `src/[id]/**` 或 `src/**/index.{ts,tsx}`。混合搜尋的原始碼索引只涵蓋 Git 追蹤的檔案。跳轉前可用符號或行號交叉核對。
 
 **VSIX v0.40.0**　搭配 v0.65.0 Server，關閉編輯器後可繼續已核准的任務。重新連線後在原對話檢查結果。中斷的寫入若被暫停審查，先用差異編輯器和工具收據核對。[常駐服務與診斷](https://github.com/u9401066/scrapyard-harness/blob/v0.65.0/docs/gateway.md)
 
