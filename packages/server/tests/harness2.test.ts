@@ -2,8 +2,9 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { actRequestSchema } from "@scrapyard/protocol";
-import { expect, it, onTestFinished } from "vitest";
+import { ScrapyardClient } from "@scrapyard/client";
+import { actRequestSchema, affectsWorkspaceControls } from "@scrapyard/protocol";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { AgentDefinitionRegistry } from "../src/agents/definitions.js";
 import type { HarnessTrial } from "../src/agents/harness2.js";
 import { libraryKey, trialDefinition } from "../src/agents/harness2.js";
@@ -469,6 +470,9 @@ it("[harness2.recovery] accepts a recovered identical edit without learning and 
       );
       expect(result.completedTaskIds).toHaveLength(same ? 1 : 0);
       const adopted = events.find((e) => e.eventType === "HARNESS2_ADOPTED");
+      expect(app.services.store.refinementReport(session.id)?.comparison).toBe(
+        same ? "more-failures" : null,
+      );
       if (same) expect(adopted?.payload.supported).toEqual([]);
       else expect(adopted).toBeUndefined();
       expect(await readFile(join(session.worktreePath, "hello.txt"), "utf8")).toBe(
@@ -481,9 +485,8 @@ it("[harness2.recovery] accepts a recovered identical edit without learning and 
   }
 }, 15000);
 
-it.each(["both", "git.diff", "filesystem.read_file"])(
-  "[harness2.review] respects project grants without a callable Git tool, granting %s",
-  async (permission) => {
+it("[harness2.review] respects both project grants without a callable Git tool", async () => {
+  for (const permission of ["both", "git.diff", "filesystem.read_file"]) {
     const fx = await fixtureWorkspace();
     const real = new FakeAgentModel();
     const evidence: unknown[] = [];
@@ -535,5 +538,142 @@ it.each(["both", "git.diff", "filesystem.read_file"])(
     expect(
       JSON.stringify(store.listEvents(s.id).filter((e) => e.eventType.startsWith("HARNESS2_"))),
     ).not.toContain("diff --git");
-  },
-);
+  }
+}, 15000);
+
+it("[harness2.report] returns only the current comparison, without private event fields or stale adoption", async () => {
+  const fixture = await fixtureWorkspace();
+  const { app, session } = await approved(fixture, new FakeAgentModel());
+  onTestFinished(async () => {
+    await app.close();
+    await fixture.cleanup();
+  });
+  const { store, multiAgent } = app.services;
+  const client = new ScrapyardClient(await app.listen({ host: "127.0.0.1", port: 0 }));
+  expect(await client.refinement(session.id)).toBeNull();
+  await multiAgent.executeReadyTasks(session.id, {
+    profile: "harness2",
+    harness2: { mode: "parallel", k: 2, seed: 5 },
+  });
+  const report = await client.refinement(session.id);
+  expect(report?.trials).toHaveLength(8);
+  expect(report?.selectedLane).not.toBeNull();
+  expect(report?.supported).toEqual([]);
+  expect(report?.comparison).toBe("no-gain");
+  const workbench = await app.inject({
+    method: "GET",
+    url: "/v1/sessions/" + session.id + "/workbench",
+  });
+  expect(workbench.json().refinement).toEqual(report);
+  const sample = store.listEvents(session.id).find((e) => e.eventType === "HARNESS2_TRIAL")!;
+  const parent = store.createAgentRun({
+    sessionId: session.id,
+    role: "orchestrator",
+    modelId: "fixture",
+  });
+  const next = store.createAgentRun({
+    sessionId: session.id,
+    role: "coder",
+    parentRunId: parent,
+    modelId: "fixture",
+  });
+  store.appendEvent(session.id, next, "HARNESS2_TRIAL", {
+    ...sample.payload,
+    secret: "PRIVATE_FIELD",
+    phase: "reference",
+    outcome: "budget",
+    approved: false,
+  });
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/sessions/" + session.id + "/refinement",
+  });
+  expect(response.body).not.toMatch(
+    /PRIVATE_FIELD|digest|library|base|prompt|task|secret|sha|path/i,
+  );
+  expect(response.json()).toMatchObject({
+    selectedLane: null,
+    supported: [],
+    trials: [{ phase: "reference", outcome: "budget" }],
+  });
+  expect(store.refinementReport((await app.services.engine.createSession("demo")).id)).toBeNull();
+  expect(affectsWorkspaceControls("HARNESS2_TRIAL")).toBe(true);
+  expect(affectsWorkspaceControls("HARNESS2_ADOPTED")).toBe(true);
+});
+
+it("[tools.replay] never re-applies a final text diff over a successful structured edit in fast mode", async () => {
+  const fixture = await fixtureWorkspace();
+  const fake = new FakeAgentModel();
+  const model: AgentModel = {
+    modelId: "replay",
+    async step(def, turn, tools) {
+      if (def.role !== "coder") return fake.step(def, turn, tools);
+      if (!turn.observations.length)
+        return {
+          step: {
+            type: "tool",
+            call: {
+              name: "apply_patch",
+              id: randomUUID(),
+              group: "filesystem",
+              arguments: {
+                filePath: "hello.txt",
+                action: "update",
+                patch: "<<<<<<< SEARCH\nhello\n=======\nhello\nscrapyard\n>>>>>>> REPLACE",
+              },
+            },
+          },
+          promptTokens: 5,
+          cachedTokens: 0,
+          completionTokens: 3,
+        };
+      const patch = helloPatch().replace("@@ -1 +1,2 @@", "@@ -1 +1,99 @@");
+      return {
+        step: { type: "final", artifact: { patch }, content: patch },
+        promptTokens: 5,
+        cachedTokens: 0,
+        completionTokens: 2,
+      };
+    },
+  };
+  const { app, session } = await approved(fixture, model);
+  onTestFinished(async () => {
+    await app.close();
+    await fixture.cleanup();
+  });
+  const { multiAgent, store } = app.services;
+  const result = await multiAgent.executeReadyTasks(session.id, { profile: "fast" });
+  expect(result.completedTaskIds).toHaveLength(1);
+  expect(result.repairRounds).toBe(0);
+  expect(await readFile(join(session.worktreePath, "hello.txt"), "utf8")).toBe(
+    "hello\nscrapyard\n",
+  );
+  expect(
+    store
+      .listEvents(session.id)
+      .find((e) => e.eventType === "SUBAGENT_RESULT" && e.payload.role === "coder")?.payload
+      .ignoredFinalPatch,
+  ).toBe(true);
+});
+
+it("[git.commit] a failed review commit never reports the coder as successful", async () => {
+  const fixture = await fixtureWorkspace();
+  fixture.settings.maxRepairRounds = 0;
+  const { app, session } = await approved(fixture, new FakeAgentModel());
+  onTestFinished(async () => {
+    await app.close();
+    await fixture.cleanup();
+  });
+  const { store, multiAgent, backend } = app.services;
+  const failure = vi
+    .spyOn(backend, "commitWorktree")
+    .mockRejectedValue(new Error("fixture rejected commit"));
+  const result = await multiAgent.executeReadyTasks(session.id, { profile: "fast" });
+  expect(failure).toHaveBeenCalledOnce();
+  expect(result.completedTaskIds).toHaveLength(0);
+  const receipts = store
+    .listEvents(session.id)
+    .filter((e) => e.eventType === "SUBAGENT_RESULT" && e.payload.role === "coder");
+  expect(receipts.map((e) => e.payload.ok)).toEqual([false]);
+  expect(await readFile(join(session.worktreePath, "hello.txt"), "utf8")).toBe("hello\n");
+});

@@ -8,6 +8,7 @@ import {
   chatLabels,
   compareRecipe,
   conversationHeading,
+  describeRefinement,
   workflowState,
 } from "@scrapyard/client/presentation";
 import {
@@ -27,6 +28,7 @@ import {
   multiAgentResultSchema,
   type OrganizeSessionRequest,
   organizeSessionRequestSchema,
+  refinementReportSchema,
   type SideChatSummary,
   sessionOrganizationSchema,
   sideChatKeySchema,
@@ -1092,6 +1094,32 @@ export function activate(context: vscode.ExtensionContext): void {
       const result = await client.call("session.act", { sessionId });
       output.appendLine(`ACT result: ${JSON.stringify(result)}`);
       void vscode.window.showInformationMessage("Scrapyard ACT execution finished.");
+    }),
+    vscode.commands.registerCommand("scrapyard.showRefinement", async () => {
+      const client = requireSession(),
+        id = sessionId;
+      const report = refinementReportSchema
+        .nullable()
+        .parse(await client.call("session.refinement", { sessionId: id }));
+      if (client !== rpc || id !== sessionId) return;
+      if (!report) {
+        vscode.window.setStatusBarMessage("這段對話尚無 Harness² 比較紀錄", 3500);
+        return;
+      }
+      const view = describeRefinement(report);
+      output.appendLine(
+        [
+          view.title,
+          view.usage,
+          ...view.rows.map((row) => [row.phase, row.outcome, row.details].join(" · ")),
+          view.status,
+          view.comparison,
+          view.transfer,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+      output.show(true);
     }),
     vscode.commands.registerCommand("scrapyard.harness2", async () => {
       const client = requireSession();

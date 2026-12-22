@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.63.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.63.0) · Web v0.60.0 · [VSIX v0.38.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.63.0/scrapyard-vscode-client-0.38.0.vsix)
+[Harness Server / Client v0.64.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.0) · Web v0.61.0 · [VSIX v0.39.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.0/scrapyard-vscode-client-0.39.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.64.0**　Glimmer 在隔離分支修正重試時重設原分支的問題，Codex 驗收後挑選提交。Web、Orca Web、VS Code 可查最新一輪成本、結果與跨任務支持。fast 獨立重跑自動提交同一變更。未證實跨題提升，後續以保留題檢查缺權預檢與重複成功讀取。
 
 **v0.63.0**　一般對話、側問、規劃與執行共用對話強度與推理預留，僅在同次執行用可信數字調整。DSH 移除外部評議與實驗 CLI，HTTP MCP 限迴路，工具使用 Linux 網路命名空間。已用離線夾具、正式 Web 建置與 Glimmer 合成題核對。llama.cpp 需明確傳推理上限零才確實關閉，缺回報就回基準，增幅最多 25%。其他模板待驗，部署端另管轉送與主機出站。
 

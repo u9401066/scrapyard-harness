@@ -24,6 +24,7 @@ const host = vi.hoisted(() => ({
   warning: vi.fn(),
   input: vi.fn(),
   report: vi.fn(),
+  line: vi.fn(),
 }));
 vi.mock("vscode", () => {
   const disposable = () => ({ dispose() {} });
@@ -50,7 +51,7 @@ vi.mock("vscode", () => {
       showInputBox: host.input,
       createOutputChannel: () => ({
         ...disposable(),
-        appendLine: vi.fn(),
+        appendLine: host.line,
         replace: host.report,
         show: vi.fn(),
       }),
@@ -384,6 +385,10 @@ it("[harness2.ide] cancels the picker without execution and runs an approved tas
       k: 1,
     });
     expect(host.info).toHaveBeenCalledWith(expect.stringContaining("Harness² 完成 1"));
+    await host.commands.get("scrapyard.showRefinement")!();
+    expect(host.line).toHaveBeenLastCalledWith(expect.stringContaining("已寫回隔離工作樹"));
+    expect(host.line).toHaveBeenLastCalledWith(expect.stringContaining("沒有足夠證據"));
+    expect(store.listEvents(id).filter((e) => e.eventType === "HARNESS2_TRIAL")).toHaveLength(4);
   } finally {
     for (const item of subscriptions) item?.dispose();
     deactivate();

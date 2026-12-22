@@ -97,7 +97,9 @@ describe("VS Code JSON-RPC node", () => {
         socket.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
       });
 
+    expect((await request("session.refinement", { sessionId: session.id })).error).toBeDefined();
     const attached = await request("session.attach", { sessionId: session.id });
+    expect((await request("session.refinement", { sessionId: session.id })).result).toBeNull();
     expect(attached.error).toBeUndefined();
     expect(attached.result).toMatchObject({
       session: { id: session.id },

@@ -1194,6 +1194,14 @@ references:
       - packages/server/src/agents/multi-agent.ts
       - packages/server/src/store/event-store.ts
       - packages/server/tests/live-harness2.ts
+      - packages/protocol/src/refinement.ts
+      - packages/client/src/presentation.ts
+      - packages/server/src/git-workflow/service.ts
+      - packages/server/src/backends/git-worktree.ts
+      - packages/server/src/code-search/read-symbol.ts
+      - packages/server/src/code-mutate/fuzzy-patch.ts
+      - apps/chat-ui/src/lib/components/ScrapyardOperations.svelte
+      - docs/self-improvement-0.64.md
       - docs/harness2.md
     adaptation_decision: independent-typescript-implementation
     source_policy: public-reference-only-no-copy
@@ -1222,7 +1230,19 @@ references:
         upstream: 明確指定遞迴模式及每個任務的預算
         retained: ACT API、Web 聊天指令、VS Code 和監控頁可啟動，支援中止、拒絕及清理工作樹
         tests: [harness2.chat, harness2.ide, harness2.cancel]
+      harness2.evidence:
+        upstream: 依同一題的執行紀錄比較候選表現，區別採用結果和可遷移經驗
+        retained: 只投影最近一次任務的階段、策略、結果與成本，HTTP、WebSocket、Web 和 IDE 分開顯示寫回與跨題支持
+        tests: [harness2.report, harness2.web, harness2.review, harness2.ide]
+      harness2.worktree:
+        upstream: 驗證執行器的實際修改，再以同一題核對成效
+        retained: 授權後依宣告範圍讀寫，檢查實際差異並防止重複套用，隔離分支與審查分支不覆寫同名分支
+        tests: [tools.symbol, tools.replay, git.commit, git.collision, git.review]
     gaps:
+      harness2.visibility:
+        difference: 先前只有事件記錄，使用者難以在工作台核對失敗與跨題學習
+        acceptance: 既有客戶端可查最近一輪的受限摘要，重試不混用前次結果，查詢不啟動 ACT
+        closed_by: harness2.evidence
       harness2.editors:
         difference: 以有界的策略、工具可見範圍及回饋紀錄合成，未開放模型任意重寫八類元件或自由選擇執行腳本
         acceptance: 逐類驗證提案、編譯、權限不增加、對照結果和可回復性，再擴充可編輯元件

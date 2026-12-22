@@ -32,8 +32,10 @@ import {
   type QueuedPrompt,
   queuedPromptSchema,
   type RecipeRequest,
+  type RefinementReport,
   recipeBookSchema,
   recipeRequestSchema,
+  refinementReportSchema,
   type Session,
   type SessionControlState,
   type SkillCatalogEntry,
@@ -151,6 +153,14 @@ export class ScrapyardClient {
       method: "POST",
       ...(options ? { body: JSON.stringify(options) } : {}),
     });
+  }
+
+  async refinement(sessionId: string): Promise<RefinementReport | null> {
+    return this.request(
+      `/v1/sessions/${sessionId}/refinement`,
+      refinementReportSchema.nullable(),
+      {},
+    );
   }
 
   async taskRoute(sessionId: string): Promise<TaskRoute> {

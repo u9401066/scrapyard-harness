@@ -677,13 +677,21 @@ export class MultiAgentScheduler {
           "status",
           "--porcelain",
         ]);
-        const hasPendingChanges =
-          (statusResult.exitCode === 0 && statusResult.stdout.trim().length > 0) ||
-          (diffBeforeApply.exitCode === 0 && diffBeforeApply.stdout.trim().length > 0);
+        if ([statusResult, diffBeforeApply].some((r) => r.timedOut || r.exitCode !== 0))
+          throw new Error("Cannot inspect fast candidate worktree");
+        const hasPendingChanges = !!(statusResult.stdout.trim() || diffBeforeApply.stdout.trim());
 
         let patch = "";
         const extractedArtifactPatch = tryExtractPatch(generated.result);
-        if (extractedArtifactPatch) {
+        // Like isolated candidates, review the actual edit. A final text diff
+        // after a successful structured write is a summary, not a second write.
+        const ignoredFinalPatch =
+          !!extractedArtifactPatch &&
+          hasPendingChanges &&
+          generated.result.observations.some(
+            (o) => o.ok && ["apply_patch", "ast_rewrite", "lsp_refactor"].includes(o.name),
+          );
+        if (extractedArtifactPatch && !ignoredFinalPatch) {
           patch = extractedArtifactPatch;
           this.policy.validatePatch(patch);
           const preHooks = await this.hookRunner.run(
@@ -757,6 +765,14 @@ export class MultiAgentScheduler {
           verifierDefinition,
           signal,
         );
+        // Verifier approval precedes Git hooks. A failed commit must yield
+        // one failed receipt, never a transient successful coder result.
+        if (verification.approved) {
+          await this.backend.commitWorktree(
+            session.worktreePath,
+            `scrapyard(task): ${task.title.slice(0, 120)}`,
+          );
+        }
         const wallTimeMs = Math.round(performance.now() - started);
         this.store.finishAgentRun(runId, {
           status: verification.approved ? "completed" : "failed",
@@ -771,13 +787,10 @@ export class MultiAgentScheduler {
           verification: verification.reason,
           hooksPassed: hooks.every((hook) => !hook.result || hook.result.exitCode === 0),
           structuralDiff,
+          ignoredFinalPatch,
           singleWorktree: true,
         });
         if (verification.approved) {
-          await this.backend.commitWorktree(
-            session.worktreePath,
-            `scrapyard(task): ${task.title.slice(0, 120)}`,
-          );
           const pending = this.store.listSteering(session.id, true);
           this.store.consumeSteering(pending.map((message) => message.id));
           return {
@@ -1683,7 +1696,7 @@ export class MultiAgentScheduler {
             "Stay with the files named by the task. Do not guess other paths. For a small update, read the target once, " +
             'then call apply_patch with the exact same filePath, action "update" and patch in this format:\n' +
             "<<<<<<< SEARCH\noriginal lines\n=======\nnew lines\n>>>>>>> REPLACE\n" +
-            "Omit the line numbers and | column from read_symbol. Use exact source text. Do not replay a successful edit. Verify with available tools and finish briefly. Report any missing checks.";
+            "Omit the line numbers and | column from read_symbol. Use exact source text. Do not replay a successful edit. Verify with available tools. Finish with a short summary without a diff. Report any missing checks.";
         const canReplace =
           style === "whole-file" &&
           !trial &&

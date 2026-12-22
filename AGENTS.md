@@ -92,6 +92,11 @@ or release runs every protected case. Recording a source grants no new rights.
   affected checks. A staged Svelte component or release also runs the Web
   Svelte type check after compilation. Include staged YAML ledgers and workflows in the Biome
   check. Fix failures and rerun the hook. Report the actual scope.
+- During supervised self-improvement, create a fresh session branch. Review
+  the actual diff and regression before a maintainer cherry-picks a specific
+  commit with provenance. Never force a review branch. Prepare dependencies
+  before fast ACT commits. Socket fixtures use a nested private loopback
+  inside an isolated Git hook. Keep terminal isolation and fail on setup errors.
 - Use local precommit and the selected smoke and regression checks for
   development and releases. Run or rerun full CI only when the user explicitly
   requests it for the current change. This also applies to migrations, trust

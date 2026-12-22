@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.63.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.63.0) · Web v0.60.0 · [VSIX v0.38.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.63.0/scrapyard-vscode-client-0.38.0.vsix)
+[Harness Server / Client v0.64.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.0) · Web v0.61.0 · [VSIX v0.39.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.0/scrapyard-vscode-client-0.39.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.39.0**　附加至對話後，從命令選擇區執行 `Scrapyard: Show Harness² Comparison`。輸出面板列出各次結果、用量、寫回和可沿用策略。此查詢不會啟動 ACT。需要新比較時，在核准計畫後使用 `Scrapyard: Run Harness² (ACT)`。[操作與驗收](https://github.com/u9401066/scrapyard-harness/blob/v0.64.0/docs/self-improvement-0.64.md)
 
 **VSIX v0.38.0**　選取對話後使用 `Scrapyard: Set Thinking Level` 或 `Scrapyard: More Thinking +`。強度隨 Harness 對話保存，Web 也能讀取。執行中按 `Scrapyard: Answer Now (Interrupt Thinking)` 可要求模型停止使用工具並回答。[預留規則](https://github.com/u9401066/scrapyard-harness/blob/v0.63.0/docs/context-compaction.md) · [本機執行條件](https://github.com/u9401066/scrapyard-harness/blob/v0.63.0/docs/local-inference.md)
 

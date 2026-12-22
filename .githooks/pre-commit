@@ -1,3 +1,12 @@
 #!/bin/sh
 set -eu
+# A Harness commit starts in an empty network namespace. Offline socket
+# fixtures need a *new* private loopback, never the host's network.
+isolated=$(node -p "process.platform === 'linux' && !require('node:os').networkInterfaces().lo")
+if [ "$isolated" = true ]; then
+  exec /usr/bin/unshare --user --map-current-user --net --keep-caps -- /bin/sh -ec '
+    /usr/sbin/ip link set dev lo up
+    exec /usr/bin/setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs npm run --silent precommit
+  '
+fi
 exec npm run --silent precommit

@@ -2,7 +2,13 @@
 // Independent implementation of two-level harness refinement for Scrapyard ACT.
 import { createHash } from "node:crypto";
 import type { ToolObservation } from "@scrapyard/kernel";
-import type { AgentDefinition, Harness2Options } from "@scrapyard/protocol";
+import {
+  type AgentDefinition,
+  type Comparison,
+  type Harness2Options,
+  type RefinementTactic,
+  tacticSchema,
+} from "@scrapyard/protocol";
 import { z } from "zod";
 import type { AgentToolDescriptor } from "../model/types.js";
 import type { EventStore } from "../store/event-store.js";
@@ -27,14 +33,14 @@ const guidance = {
   format:
     "Keep the file's indentation, line endings and conventions. Verify the exact requested content.",
 };
-type Tactic = keyof typeof guidance;
+type Tactic = RefinementTactic;
 type Domain = "rename" | "testing" | "implementation";
 const domainEdits: Record<Domain, Tactic[]> = {
   rename: ["bindings", "references", "symbol"],
   testing: ["tests", "boundary", "format"],
   implementation: ["scope", "format", "boundary"],
 };
-const tacticsSchema = z.array(z.enum(Object.keys(guidance) as [Tactic, ...Tactic[]])).max(9);
+const tacticsSchema = z.array(tacticSchema).max(9);
 const libraryEntry = z.object({ supported: tacticsSchema, adopted: tacticsSchema });
 type Phase = "reference" | "invariant" | "domain" | "compose";
 type Evidence = {
@@ -166,11 +172,18 @@ function evidence<T>({ spec, output, tokens, failures, outcome }: Result<T>): Ev
 }
 
 // Avoid timing noise. Compare cost only for byte-identical approved edits.
+function compare<T>(after: Result<T>, before: Result<T>): Comparison {
+  if (after.output === null) return "no-gain";
+  if (before.output === null) return "new-pass";
+  if (after.failures !== before.failures)
+    return after.failures < before.failures ? "fewer-failures" : "more-failures";
+  if (after.digest !== before.digest) return "different-edit";
+  return after.tokens > 0 && after.tokens < before.tokens * 0.95 ? "lower-cost" : "no-gain";
+}
+
 function gain<T>(after: Result<T>, before: Result<T>): boolean {
-  if (after.output === null) return false;
-  if (before.output === null) return true;
-  if (after.failures !== before.failures) return after.failures < before.failures;
-  return after.digest === before.digest && after.tokens > 0 && after.tokens < before.tokens * 0.95;
+  const result = compare(after, before);
+  return result === "new-pass" || result === "fewer-failures" || result === "lower-cost";
 }
 
 function select<T>(pool: Result<T>[], offset = 0) {
@@ -368,6 +381,7 @@ export class Harness2 {
       library,
       domain,
       ...options,
+      comparison: compare(chosen, reference),
       reference: reference.seq,
       selected: chosen.seq,
       adopted: chosen.spec.tactics,

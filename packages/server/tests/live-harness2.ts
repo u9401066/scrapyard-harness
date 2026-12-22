@@ -18,7 +18,14 @@ const options = harness2OptionsSchema.parse({
   seed: 401,
 });
 const realFetch = globalThis.fetch;
-const model = "Inkling-2-Mini-UD-IQ4_XS.gguf";
+const configured = process.env.EVAL_MODEL;
+const model =
+  configured === undefined
+    ? "Inkling-2-Mini-UD-IQ4_XS.gguf"
+    : z
+        .string()
+        .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}$/)
+        .parse(configured);
 const models = await localFetch(endpoint + "/models", {
   redirect: "error",
   signal: AbortSignal.timeout(5000),
@@ -27,7 +34,9 @@ if (!models.ok) throw new Error("Model discovery failed");
 const matches = z
   .object({ data: z.array(z.object({ id: z.string() })) })
   .parse(await models.json())
-  .data.filter((m) => m.id.split("/").at(-1) === model);
+  .data.filter((m) =>
+    configured === undefined ? m.id.split("/").at(-1) === model : m.id === model,
+  );
 if (matches.length !== 1) throw new Error("Expected exactly one matching model");
 const fixture = await fixtureWorkspace();
 const app = createApp(
@@ -73,6 +82,8 @@ globalThis.fetch = async (url, init) => {
   });
   if (response.ok) {
     const data = await response.clone().json();
+    if (configured !== undefined && data.model !== model)
+      throw new Error("Model identity changed during evaluation");
     tokens += (data.usage?.prompt_tokens ?? 0) + (data.usage?.completion_tokens ?? 0);
   }
   return response;

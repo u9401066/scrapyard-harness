@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { chatAttachmentsSchema } from "./attachments.js";
 import { activationTraceSchema, executionProfileSchema } from "./recipes.js";
+import type { RefinementReport } from "./refinement.js";
 import type { QueuedPrompt, SessionControlState } from "./tools/controls.js";
 import type { SubGoal } from "./tools/goals.js";
 
@@ -10,6 +11,7 @@ export * from "./draft.js";
 export * from "./github-work.js";
 export * from "./projects.js";
 export * from "./recipes.js";
+export * from "./refinement.js";
 export * from "./task-center.js";
 export * from "./tools/code-search.js";
 export * from "./tools/controls.js";
@@ -23,7 +25,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.63.0" as const;
+export const HARNESS_VERSION = "0.64.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -143,12 +145,13 @@ export function affectsTaskRoute(type: EventType): boolean {
 }
 
 export function affectsWorkspaceControls(type: EventType): boolean {
-  return /^(?:APPROVAL_|GOAL_|PROMPT_|EVOLUTION_|NODE_ACTIVITY$|SESSION_(?:PAUSED|RESUMED|CANCELLED)$|THINKING_UPDATED$|ANSWER_NOW_REQUESTED$|ULTRACODE_ENABLED$|TASK_RETRIED$)/.test(
+  return /^(?:APPROVAL_|GOAL_|PROMPT_|EVOLUTION_|HARNESS2_|NODE_ACTIVITY$|SESSION_(?:PAUSED|RESUMED|CANCELLED)$|THINKING_UPDATED$|ANSWER_NOW_REQUESTED$|ULTRACODE_ENABLED$|TASK_RETRIED$)/.test(
     type,
   );
 }
 
 export type WorkspaceWorkbench = {
+  refinement?: RefinementReport | null;
   controls: SessionControlState;
   nodes: number;
   approvals: { id: string; tool: string; summary: string }[];
@@ -844,6 +847,7 @@ export const rpcMethodSchema = z.enum([
   "session.act",
   "session.attach",
   "session.review",
+  "session.refinement",
   "session.checkpoints",
   "session.chat",
   "session.catalog",

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.63.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.63.0) · Web v0.60.0 · [VSIX v0.38.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.63.0/scrapyard-vscode-client-0.38.0.vsix)
+[Harness Server / Client v0.64.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.0) · Web v0.61.0 · [VSIX v0.39.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.0/scrapyard-vscode-client-0.39.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.61.0**　在一般工作區或 Orca Web 開啟「工作詳情 → 任務看板 → Harness²」。有試驗時可看四階段的用量、失敗訊號、合成寫回與跨題支持。在「工作區與同步」指定本機審查分支，核對提交及檔案數。同名衝突換新名稱，不會推送或合併 main。[實例與簡報](../../docs/self-improvement-0.64.md)
 
 **Web v0.60.0**　一般對話從「更多對話工具 → 思考強度」調整，首次設定會建立對話並保留草稿。專案從「任務看板 → 執行控制」調整，在「上下文」核對推理、回答及最近觀察值。Web 工作台停用遠端媒體自動載入、Hub 搜尋和託管工作流。[網路界線](../../docs/local-inference.md)
 

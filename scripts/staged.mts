@@ -517,6 +517,18 @@ export function selectChecks(paths: string[], smokeOnly = false) {
       )
     )
       for (const id of ["orca.shell", "orca.fallback", "orca.console"]) flows.add(id);
+    if (
+      /ScrapyardOperations|refinement|agents\/harness2|git-workflow\/service|http\/workspace\.ts|packages\/client\/src\/presentation\.ts/.test(
+        path,
+      )
+    )
+      flows.add("harness2.web");
+    if (/packages\/server\/src\/(?:git-workflow\/service|backends\/git-worktree)\.ts/.test(path)) {
+      tests.add("packages/server/tests/git-workflow-review.test.ts");
+      tests.add("packages/server/tests/v04-plugins-and-loop.test.ts");
+    }
+    if (/protocol\/src\/refinement\.ts/.test(path))
+      tests.add("packages/server/tests/harness2.test.ts");
     const web = webRules.find(([pattern]) => pattern.test(path));
     if (web) for (const id of web[1].split(" ")) flows.add(id);
     else if (path.startsWith("apps/chat-ui/src/") && !devicePath) flows.add("chat.live");

@@ -289,3 +289,45 @@ test("cold worktrees check staged, unstaged and new source without running it or
     assert.doesNotMatch(content, /command: "npm (?:test|run lint)"/);
   }
 });
+
+test("isolated review hooks can use their own loopback without reaching the host", {
+  skip: process.platform !== "linux",
+}, async (t) => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { createServer } = await import("node:net");
+  const { tmpdir } = await import("node:os");
+  const { join, resolve } = await import("node:path");
+  const { execFileSync } = await import("node:child_process");
+  const cwd = mkdtempSync(join(tmpdir(), "scrapyard-private-hook-"));
+  const server = createServer();
+  t.after(() => {
+    server.close();
+    rmSync(cwd, { recursive: true, force: true });
+  });
+  await new Promise<void>((ok, fail) => server.once("error", fail).listen(0, "127.0.0.1", ok));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  writeFileSync(
+    join(cwd, "package.json"),
+    JSON.stringify({ scripts: { precommit: "node check.mjs" } }),
+  );
+  writeFileSync(
+    join(cwd, "check.mjs"),
+    `
+    import {networkInterfaces} from "node:os";
+    import {connect,createServer} from "node:net";
+    import assert from "node:assert/strict";
+    assert.deepEqual(Object.keys(networkInterfaces()),["lo"]);
+    const server=createServer(s=>s.end("private"));
+    server.listen(${address.port},"127.0.0.1",()=>{
+      connect(${address.port},"127.0.0.1").on("data",b=>console.log(b.toString())).on("end",()=>server.close());
+    });
+  `,
+  );
+  const result = execFileSync(
+    "/usr/bin/unshare",
+    ["--user", "--map-current-user", "--net", "--", resolve(".githooks/pre-commit")],
+    { cwd, encoding: "utf8", timeout: 15000 },
+  );
+  assert.equal(result.trim(), "private");
+});

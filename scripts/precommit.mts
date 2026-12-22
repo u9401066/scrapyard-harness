@@ -186,6 +186,17 @@ if (!webOnly) {
   }
   attempt.stage = "selected test files";
   const tests = selected.tests;
+  // Vitest's smoke reporter loads the Web flow registry. A fresh worktree
+  // needs SvelteKit's generated $app config even for a server-only change.
+  if (tests.length && !existsSync("apps/chat-ui/node_modules/$app/tsconfig.json")) {
+    const kit = resolve("apps/chat-ui/node_modules/.bin/svelte-kit");
+    check(
+      "Web type aliases for a fresh worktree",
+      existsSync(kit) ? kit : tool("svelte-kit"),
+      ["sync"],
+      resolve("apps/chat-ui"),
+    );
+  }
   for (const path of tests) {
     if (!existsSync(path) || !lstatSync(path).isFile())
       throw new Error("Missing selected test: " + path);

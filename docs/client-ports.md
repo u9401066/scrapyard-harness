@@ -2,6 +2,10 @@
 
 更新上游時，先用固定版本比對使用者可以完成的操作，再確認 Scrapyard 如何保存資料、處理失敗及同步其他裝置。每一列列出已驗證的範圍。[移植紀錄](../references/upstreams.yaml)列出來源、契約、保留能力、缺口和測試。執行 `npm run ports:check -- --list` 可依 ID 找到對應測試檔。
 
+## Harness² 的比較與審查
+
+Web 與 Orca Web 共用「工作詳情 → 任務看板」。`harness2.web` 在窄螢幕檢查驗證未過、成本、寫回、策略未沿用、分支取消、重名與另取新名。`harness2.ide` 在已附加的 VS Code 查閱相同摘要。`harness2.report` 確保新的未完成試驗不會顯示前一輪寫回，回傳內容排除原始輸入與工作樹位置。Desktop 的獨立觀察面板目前未顯示此摘要。
+
 ## 目前有測試保護的操作
 
 | 來源與行為                                                                                                                                                        | Scrapyard 的驗收條件                                                                                                                                                                              | Chromium 測試 ID                                                        |

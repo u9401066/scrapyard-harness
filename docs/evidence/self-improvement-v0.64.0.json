@@ -1,0 +1,328 @@
+{
+  "version": "0.64.0",
+  "date": "2026-12-22",
+  "model": "glimmer-30b",
+  "plan": {
+    "requests": 1,
+    "inputTokens": 8571,
+    "outputTokens": 808,
+    "cachedInput": 0,
+    "requestMs": 13196
+  },
+  "branchCollision": [
+    {
+      "profile": "harness2",
+      "condition": "original-tools",
+      "requests": 28,
+      "inputTokens": 228340,
+      "outputTokens": 7555,
+      "cachedInput": 180257,
+      "requestMs": 95478,
+      "trials": [
+        {
+          "phase": "reference",
+          "lane": 0,
+          "tactics": [],
+          "approved": false,
+          "outcome": "execution-error",
+          "tokens": 19986,
+          "failures": 2,
+          "ms": 12602,
+          "supported": []
+        },
+        {
+          "phase": "invariant",
+          "lane": 0,
+          "tactics": ["audit"],
+          "approved": false,
+          "outcome": "verifier-rejected",
+          "tokens": 156396,
+          "failures": 10,
+          "ms": 59839,
+          "supported": []
+        },
+        {
+          "phase": "domain",
+          "lane": 0,
+          "tactics": ["boundary"],
+          "approved": false,
+          "outcome": "verifier-rejected",
+          "tokens": 39180,
+          "failures": 2,
+          "ms": 28032,
+          "supported": []
+        },
+        {
+          "phase": "compose",
+          "lane": 0,
+          "tactics": [],
+          "approved": false,
+          "outcome": "execution-error",
+          "tokens": 20333,
+          "failures": 2,
+          "ms": 14763,
+          "supported": []
+        }
+      ],
+      "completed": false
+    },
+    {
+      "profile": "harness2",
+      "condition": "qualified-symbols",
+      "requests": 28,
+      "inputTokens": 225875,
+      "outputTokens": 8093,
+      "cachedInput": 175905,
+      "requestMs": 112022,
+      "trials": [
+        {
+          "phase": "reference",
+          "lane": 0,
+          "tactics": [],
+          "approved": false,
+          "outcome": "verifier-rejected",
+          "tokens": 61359,
+          "failures": 1,
+          "ms": 37267,
+          "supported": []
+        },
+        {
+          "phase": "invariant",
+          "lane": 0,
+          "tactics": ["audit"],
+          "approved": false,
+          "outcome": "verifier-rejected",
+          "tokens": 73532,
+          "failures": 1,
+          "ms": 41257,
+          "supported": []
+        },
+        {
+          "phase": "domain",
+          "lane": 0,
+          "tactics": ["boundary"],
+          "approved": false,
+          "outcome": "verifier-rejected",
+          "tokens": 99077,
+          "failures": 2,
+          "ms": 51229,
+          "supported": []
+        },
+        {
+          "phase": "compose",
+          "lane": 0,
+          "tactics": [],
+          "approved": false,
+          "outcome": "execution-error",
+          "tokens": 0,
+          "failures": 1,
+          "ms": 717,
+          "supported": []
+        }
+      ],
+      "completed": false
+    },
+    {
+      "profile": "harness2",
+      "condition": "instrumented-negative-steering",
+      "requests": 28,
+      "inputTokens": 149300,
+      "outputTokens": 7020,
+      "cachedInput": 109857,
+      "requestMs": 100421,
+      "trials": [
+        {
+          "phase": "reference",
+          "lane": 0,
+          "tactics": [],
+          "approved": false,
+          "outcome": "verifier-rejected",
+          "tokens": 43398,
+          "failures": 5,
+          "ms": 32949,
+          "supported": []
+        },
+        {
+          "phase": "invariant",
+          "lane": 0,
+          "tactics": ["audit"],
+          "approved": false,
+          "outcome": "verifier-rejected",
+          "tokens": 58502,
+          "failures": 7,
+          "ms": 45530,
+          "supported": []
+        },
+        {
+          "phase": "domain",
+          "lane": 0,
+          "tactics": ["boundary"],
+          "approved": false,
+          "outcome": "verifier-rejected",
+          "tokens": 38005,
+          "failures": 4,
+          "ms": 32577,
+          "supported": []
+        },
+        {
+          "phase": "compose",
+          "lane": 0,
+          "tactics": [],
+          "approved": false,
+          "outcome": "execution-error",
+          "tokens": 16415,
+          "failures": 3,
+          "ms": 13404,
+          "supported": []
+        }
+      ],
+      "completed": false
+    },
+    {
+      "profile": "harness2",
+      "condition": "project-grants-and-scoped-guidance",
+      "requests": 26,
+      "inputTokens": 167017,
+      "outputTokens": 5476,
+      "cachedInput": 114053,
+      "requestMs": 89109,
+      "trials": [
+        {
+          "phase": "reference",
+          "lane": 0,
+          "tactics": [],
+          "approved": true,
+          "outcome": "approved",
+          "tokens": 39709,
+          "failures": 0,
+          "ms": 27703,
+          "supported": []
+        },
+        {
+          "phase": "invariant",
+          "lane": 0,
+          "tactics": ["contract"],
+          "approved": true,
+          "outcome": "approved",
+          "tokens": 46900,
+          "failures": 1,
+          "ms": 26136,
+          "supported": []
+        },
+        {
+          "phase": "domain",
+          "lane": 0,
+          "tactics": ["boundary"],
+          "approved": true,
+          "outcome": "approved",
+          "tokens": 47084,
+          "failures": 1,
+          "ms": 28463,
+          "supported": []
+        },
+        {
+          "phase": "compose",
+          "lane": 0,
+          "tactics": [],
+          "approved": true,
+          "outcome": "approved",
+          "tokens": 38800,
+          "failures": 1,
+          "ms": 27958,
+          "supported": []
+        }
+      ],
+      "completed": true
+    },
+    {
+      "profile": "fast",
+      "condition": "patch-replay",
+      "requests": 25,
+      "inputTokens": 261652,
+      "outputTokens": 7987,
+      "cachedInput": 232564,
+      "requestMs": 100196,
+      "completed": false
+    },
+    {
+      "profile": "fast",
+      "condition": "hook-no-loopback",
+      "requests": 9,
+      "inputTokens": 59563,
+      "outputTokens": 1948,
+      "cachedInput": 33570,
+      "requestMs": 37219,
+      "completed": false
+    },
+    {
+      "profile": "fast",
+      "condition": "isolated-loopback",
+      "requests": 6,
+      "inputTokens": 39059,
+      "outputTokens": 1234,
+      "cachedInput": 25763,
+      "requestMs": 21088,
+      "completed": true
+    }
+  ],
+  "independentRename": {
+    "model": "glimmer-30b",
+    "mode": "sequential",
+    "k": 1,
+    "seed": 401,
+    "calls": 24,
+    "tokens": 87925,
+    "ms": 52978,
+    "trials": [
+      {
+        "phase": "reference",
+        "lane": 0,
+        "outcome": "approved",
+        "approved": true,
+        "tactics": [],
+        "failures": 0,
+        "tokens": 21610,
+        "ms": 12470
+      },
+      {
+        "phase": "invariant",
+        "lane": 0,
+        "outcome": "approved",
+        "approved": true,
+        "tactics": ["contract"],
+        "failures": 0,
+        "tokens": 21946,
+        "ms": 12408
+      },
+      {
+        "phase": "domain",
+        "lane": 0,
+        "outcome": "approved",
+        "approved": true,
+        "tactics": ["symbol"],
+        "failures": 0,
+        "tokens": 22085,
+        "ms": 15118
+      },
+      {
+        "phase": "compose",
+        "lane": 0,
+        "outcome": "approved",
+        "approved": true,
+        "tactics": [],
+        "failures": 0,
+        "tokens": 22284,
+        "ms": 12709
+      }
+    ],
+    "sameAsReference": true,
+    "adopted": [],
+    "supported": [],
+    "rejected": 0,
+    "exact": true,
+    "outside": false,
+    "original": true,
+    "cleaned": true,
+    "pass": true
+  }
+}

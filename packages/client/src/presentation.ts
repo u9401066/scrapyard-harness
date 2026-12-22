@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared by the Chat UI workspace and the VS Code extension.
-import type { ActivationRule, ActivationTrace, RecipeBook, RecipeSpec } from "@scrapyard/protocol";
+import type {
+  ActivationRule,
+  ActivationTrace,
+  RecipeBook,
+  RecipeSpec,
+  RefinementReport,
+  RefinementTactic,
+} from "@scrapyard/protocol";
 export const chatLabels = {
   pending: "待核准",
   rename: "重新命名",
@@ -257,3 +264,76 @@ export const workbenchLabels = {
   terminal: "工作樹終端",
   lightweight: "切換至輕量聊天",
 } as const;
+
+// Web, Orca and VS Code share the same distinctions between a passing trial,
+// a written worktree and a transferable lesson. Never render a raw event here.
+const tactics: Record<RefinementTactic, string> = {
+  inspect: "先讀再改",
+  contract: "工具契約",
+  audit: "逐項審查",
+  bindings: "名稱綁定",
+  symbol: "語意改名",
+  references: "引用關係",
+  tests: "測試對照",
+  boundary: "邊界檢查",
+  scope: "縮小範圍",
+  format: "保留格式",
+};
+const phases = {
+  reference: "基準",
+  invariant: "通用策略",
+  domain: "領域策略",
+  compose: "合成重跑",
+};
+const outcomes = {
+  approved: "通過",
+  "verifier-rejected": "驗證未過",
+  "no-edit": "未修改",
+  "execution-error": "執行失敗",
+  diagnostics: "診斷未過",
+  hook: "檢查未過",
+  budget: "預算用盡",
+  cancelled: "已取消",
+};
+const comparisons = {
+  "new-pass": "基準未通過，合成結果通過",
+  "fewer-failures": "合成結果的失敗訊號較少",
+  "more-failures": "修改相同，但合成時出現更多失敗訊號",
+  "different-edit": "兩版修改不同，無法直接比較用量",
+  "lower-cost": "修改與失敗數相同，合成用量降低超過 5%",
+  "no-gain": "本次合成未達改善門檻",
+};
+export function describeRefinement(report: RefinementReport) {
+  const { mode, k, trials, selectedLane, supported } = report;
+  const strategy = (items: RefinementTactic[]) => items.map((item) => tactics[item]).join("、");
+  const count = (value: number) => value.toLocaleString("en-US");
+  const tokens = trials.reduce((n, t) => n + t.tokens, 0);
+  const failed = trials.reduce((n, t) => n + t.failures, 0);
+  const passed = trials.filter((t) => t.outcome === "approved").length;
+  const chosen = trials.find((t) => t.phase === "compose" && t.lane === selectedLane);
+  return {
+    title: `Harness² · ${passed} / ${trials.length} 次通過`,
+    usage: `${mode === "parallel" ? "平行" : "循序"} · 已記錄 ${trials.length} / ${k * 4} 次 · ${count(tokens)} tokens · ${failed} 次失敗訊號`,
+    status: chosen
+      ? `已寫回隔離工作樹 · 合成第 ${chosen.lane + 1} 組，合併 main 需另行審查`
+      : "本輪沒有寫回紀錄",
+    comparison: report.comparison ? comparisons[report.comparison] : null,
+    transfer: supported.length
+      ? "下次優先嘗試" + strategy(supported)
+      : "沒有足夠證據讓策略跨任務沿用",
+    rows: trials.map((t) => ({
+      phase: phases[t.phase] + (k > 1 ? " · 第 " + (t.lane + 1) + " 組" : ""),
+      outcome: outcomes[t.outcome],
+      details: [
+        strategy(t.tactics),
+        count(t.tokens) + " tokens",
+        (t.ms / 1000).toFixed(1) + " 秒",
+        t.failures ? t.failures + " 次失敗訊號" : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      selected: t === chosen,
+      passed: t.outcome === "approved",
+    })),
+  };
+}

@@ -8,9 +8,15 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.63.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.63.0) · Web v0.60.0 · [VSIX v0.38.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.63.0/scrapyard-vscode-client-0.38.0.vsix)
+[Harness Server / Client v0.64.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.64.0) · Web v0.61.0 · [VSIX v0.39.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.64.0/scrapyard-vscode-client-0.39.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.64.0 · [Scrapyard 如何改進自己？](docs/self-improvement-0.64.md)**　Glimmer 在隔離工作樹修復分支重名問題。四次候選都通過，沒有新策略達到跨任務沿用門檻。從「工作詳情 → 任務看板」查看比較，或在 VS Code 執行 `Scrapyard: Show Harness² Comparison`。
+
+[![受監督的 RSI，從失敗測試、計畫、Harness² 比較到人工挑選提交](docs/images/scrapyard-rsi.png)](docs/images/scrapyard-rsi.png)
+
+[下載 16:9 PNG](docs/images/scrapyard-rsi.png) · [SVG 原稿](docs/images/scrapyard-rsi.svg) · [本機比較操作](docs/harness2.md) · [逐輪驗收](docs/evidence/self-improvement-v0.64.0.json)
 
 **v0.63.0 · [思考強度與預留](docs/context-compaction.md) · [模型與工具的網路界線](docs/local-inference.md)**　在一般對話或任務看板選擇強度。伺服器依有效用量調整下一步預留，llama.cpp 另指定推理上限。[Glimmer 實測](docs/failure-evidence.md)留下關閉推理仍輸出的修正證據。模型限本機與私有網路，移除外部 Agent CLI 轉接與 SystemOne 評議。升級前請檢查外掛目錄及 Linux 命名空間。
 
@@ -662,6 +668,7 @@ GET  /v1/sessions/:id/approvals                        # List interactive approv
 POST /v1/sessions/:id/approvals/:approvalId            {"approved":true} # Resume paused agent operation
 POST /v1/sessions/:id/node/sync                        # Push verified diff to attached VS Code node
 GET  /v1/sessions/:id/nodes                            # Inspect attached VS Code nodes
+GET  /v1/sessions/:id/refinement                       # latest bounded Harness² comparison
 POST /v1/sessions/:id/git/land                         {"branchName":"feat/..."}
 DELETE /v1/sessions/:id/worktree                       # Reclaim completed/failed worktree
 POST /v1/sessions/:id/github/approve-push              {"approved":true}

@@ -37,6 +37,8 @@ import {
   planSpecSchema,
   type QueuedPrompt,
   queuedPromptSchema,
+  type RefinementReport,
+  refinementReportSchema,
   type Session,
   type SessionBranch,
   type SessionOrganization,
@@ -1006,6 +1008,62 @@ export class EventStore {
       )
       .all(sessionId, sha, file ?? null, file ?? null) as EventRow[];
     return rows.map((row) => this.eventFromRow(row));
+  }
+
+  // Each claimed task (including a retry) has its own orchestrator run.
+  // Group on that run, never on a reused task ID or a sliding window of events.
+  refinementReport(sessionId: string): RefinementReport | null {
+    this.getSession(sessionId);
+    const latest = this.database
+      .prepare(`SELECT r.parent_run_id AS parent FROM events e
+      JOIN agent_runs r ON r.id=e.agent_run_id AND r.session_id=e.session_id
+      WHERE e.session_id=? AND e.event_type='HARNESS2_TRIAL'
+      ORDER BY e.session_seq DESC LIMIT 1`)
+      .get(sessionId) as { parent: string } | undefined;
+    if (!latest) return null;
+    const rows = this.database
+      .prepare(`SELECT e.* FROM events e
+      JOIN agent_runs r ON r.id=e.agent_run_id AND r.session_id=e.session_id
+      WHERE e.session_id=? AND ((e.event_type='HARNESS2_TRIAL' AND r.parent_run_id=?)
+       OR (e.event_type='HARNESS2_ADOPTED' AND r.id=?))
+      ORDER BY e.session_seq LIMIT 13`)
+      .all(sessionId, latest.parent, latest.parent) as EventRow[];
+    const events = rows.map((row) => this.eventFromRow(row));
+    const trials = events.filter((e) => e.eventType === "HARNESS2_TRIAL");
+    const first = trials[0]?.payload;
+    const adopted = events.find((e) => e.eventType === "HARNESS2_ADOPTED")?.payload;
+    const winner = trials.find((t) => t.seq === adopted?.selected);
+    if (
+      !first ||
+      events.some((e) =>
+        ["task", "base", "library", "mode", "k", "seed"].some(
+          (key) => e.payload[key] !== first[key],
+        ),
+      ) ||
+      (adopted &&
+        (!winner?.payload.approved ||
+          winner.payload.phase !== "compose" ||
+          adopted.attempts !== trials.length))
+    )
+      throw new StoreError("inconsistent Harness² trial history");
+    return refinementReportSchema.parse({
+      mode: first.mode,
+      k: first.k,
+      trials: trials.map(
+        ({ payload: { phase, lane, tactics, outcome, tokens, failures, ms } }) => ({
+          phase,
+          lane,
+          tactics,
+          outcome,
+          tokens,
+          failures,
+          ms,
+        }),
+      ),
+      comparison: adopted?.comparison ?? null,
+      selectedLane: winner?.payload.lane ?? null,
+      supported: adopted?.supported ?? [],
+    });
   }
 
   harnessLibrary(library: string): EventRecord[] {

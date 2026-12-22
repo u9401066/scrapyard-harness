@@ -1,5 +1,6 @@
 <!-- Scrapyard session controls. Apache-2.0. -->
 <script lang="ts">
+	import { describeRefinement } from "@scrapyard/client/presentation";
 	import type { WorkspaceWorkbench } from "@scrapyard/protocol";
 	import ScrapyardContext from "./ScrapyardContext.svelte";
 	let {
@@ -17,6 +18,8 @@
 		blocked: boolean;
 		operate: (path: string, body?: object, method?: "POST" | "DELETE") => Promise<unknown>;
 	} = $props();
+	const report = $derived(bench.refinement ? describeRefinement(bench.refinement) : null);
+	let branch = $state("");
 	let contextOpen = $state(false);
 	let followup = $state(""),
 		goal = $state(""),
@@ -33,6 +36,8 @@
 				synced?: boolean;
 				bytes?: number;
 				branchName?: string;
+				commitSha?: string;
+				filesChanged?: number;
 			} | null;
 			if (path === "queue" || path === "steer") followup = "";
 			if (path === "goals/revise") goal = "";
@@ -42,12 +47,15 @@
 						? "已同步至 VS Code"
 						: "沒有待同步的變更"
 					: path === "git/land"
-						? "已整合至 " + result?.branchName
+						? `本機審查分支 ${result?.branchName} · ${result?.commitSha?.slice(0, 8)} · ${result?.filesChanged} 個檔案。尚未推送。`
 						: path === "evolution/propose" && !result
 							? "目前沒有可提出的改善"
 							: "操作完成";
 		} catch (e) {
-			problem = String(e);
+			problem =
+				path === "git/land" && /review branch already exists/.test(String(e))
+					? "分支已存在。請改用新名稱，既有分支和本機變更已保留。"
+					: String(e);
 		} finally {
 			busy = false;
 		}
@@ -92,6 +100,27 @@
 			</div>
 		</fieldset>
 	</details>
+	{#if report}
+		<details class="refinement" data-workspace-section="refinement">
+			<summary>{report.title}</summary>
+			<p>{report.usage}</p>
+			<ol aria-label="最近一次任務比較">
+				{#each report.rows as row (row.phase)}
+					<li>
+						<div>
+							<b>{row.phase}</b><strong class:failure={!row.passed}
+								>{row.selected ? "已寫回" : row.outcome}</strong
+							>
+						</div>
+						<small>{row.details}</small>
+					</li>
+				{/each}
+			</ol>
+			<p>{report.status}</p>
+			{#if report.comparison}<p>{report.comparison}</p>{/if}
+			<p>{report.transfer}</p>
+		</details>
+	{/if}
 	<details data-workspace-section="context" bind:open={contextOpen}>
 		<summary>上下文</summary>
 		{#if contextOpen}
@@ -168,10 +197,23 @@
 			<button disabled={!bench.nodes || mode !== "ACT"} onclick={() => run("node/sync")}
 				>同步變更至 VS Code</button
 			>
+			<label
+				>審查分支名稱
+				<input
+					placeholder={"scrapyard/land/" + sid.slice(0, 8)}
+					bind:value={branch}
+					maxlength={120}
+					disabled={mode !== "ACT"}
+				/>
+			</label>
+			<small>將目前變更提交到本機審查分支。不會推送或合併 main。</small>
 			<button
 				disabled={mode !== "ACT"}
-				onclick={() => confirm("將這個工作區的變更整合至專案分支？") && run("git/land")}
-				>整合至專案分支</button
+				onclick={() => {
+					const name = branch.trim() || "scrapyard/land/" + sid.slice(0, 8);
+					if (confirm("確認提交此工作樹的變更並建立本機分支「" + name + "」？"))
+						void run("git/land", { branchName: name });
+				}}>建立審查分支</button
 			>
 		</fieldset>
 	</details>
@@ -199,6 +241,38 @@
 <style>
 	.operations {
 		margin: 1rem 0;
+	}
+	.refinement ol {
+		padding: 0;
+		list-style: none;
+	}
+	.refinement li {
+		border-bottom: 1px solid var(--edge, var(--sy-border));
+		padding: 0.4rem 0;
+	}
+	.refinement li div {
+		display: flex;
+		gap: 0.4rem;
+		justify-content: space-between;
+		flex-wrap: wrap;
+	}
+	.refinement strong {
+		color: var(--sy-success, currentColor);
+	}
+	.refinement strong.failure {
+		color: var(--sy-error, currentColor);
+	}
+	.refinement small,
+	.refinement p {
+		font-variant-numeric: tabular-nums;
+	}
+	.operations p {
+		overflow-wrap: anywhere;
+	}
+	.operations fieldset,
+	.operations input {
+		min-width: 0;
+		max-width: 100%;
 	}
 	.operations details {
 		border-bottom: 1px solid var(--edge, var(--sy-border));

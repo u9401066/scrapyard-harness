@@ -23,6 +23,14 @@
 
 工作樹的 `scrapyard.manifest.yaml` 可設定 `meta_harness.harness2` 下的 `mode`、`k` 和 `seed`，請求內指定的欄位優先。設定本身不啟動比較。種子用於決定策略順序和同分選擇，正式服務不會改變模型抽樣參數。
 
+## 查看最近一次比較
+
+[圖解與 Glimmer 實測](self-improvement-0.64.md)收錄完整的失敗與採用紀錄。Web 與 Orca Web 在「工作詳情 → 任務看板 → Harness²」顯示最近有紀錄的一次任務。VS Code 執行 `Scrapyard: Show Harness² Comparison`。每一列顯示策略、結果、tokens、時間與失敗訊號。核准、寫回和可沿用策略分開標示。一次候選可能先出錯再成功。
+
+在 HTTP 呼叫 `GET /v1/sessions/{sessionId}/refinement`，或使用 `client.refinement(sessionId)`。已附加該對話的 WebSocket 可呼叫 `session.refinement`。沒有試驗時回傳 `null`。每次最多十二列，不回傳內容、差異、檔案路徑或經驗庫識別碼。新試驗一旦留下第一筆紀錄，便不顯示舊的採用結果。較早事件未寫入比較原因時保持空白。
+
+「工作區與同步 → 建立審查分支」需 ACT，會提交現有工作樹並在本機建立分支。同名衝突需另取名稱。保持乾淨且指向相同提交的重試可安全重複。推送和合併需要另外核准。一般工作區可使用此操作，不限於 Harness²。
+
 ## 一個任務如何收斂
 
 | 階段       | 執行內容                                                                               | 留下的證據                                           |
@@ -75,6 +83,8 @@ npm run --silent eval:harness2
 npm run --silent eval:harness2 -- --k=2
 npm run --silent eval:harness2 -- --parallel --k=2
 ```
+
+設定 `EVAL_MODEL` 可指定已核准本機服務公開的完整模型 ID，程式會檢查服務清單與每次回應的模型名稱。省略時沿用原本的 Inkling 檔名比對。勿在版控或測試輸出放入主機或金鑰。
 
 [實測程式](../packages/server/tests/live-harness2.ts)建立暫時的合成專案和固定計畫，依正常 ACT 流程核准，連接真實 Coder 和 Verifier。每次執行送出合成文字、角色說明與工具規格，輸出統計至標準輸出，逐次摘要至標準錯誤。程式會另外逐字比對檔案、檢查越界變更、原專案與工作樹清理，任一失敗以非零狀態結束。每輪最多 64 × k 次請求，限時 240 × k 秒。
 

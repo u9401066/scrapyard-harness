@@ -238,12 +238,18 @@ export function registerWorkspaceRoutes(
     },
   );
   app.get(
+    "/v1/sessions/:sessionId/refinement",
+    { schema: { params: sessionParamsSchema } },
+    (req) => services.store.refinementReport(req.params.sessionId),
+  );
+  app.get(
     "/v1/sessions/:sessionId/workbench",
     { schema: { params: sessionParamsSchema } },
     (req) => {
       const id = req.params.sessionId;
       services.engine.getSession(id);
       return {
+        refinement: services.store.refinementReport(id),
         controls: services.controls.getState(id),
         queue: services.controls.listQueue(id),
         goals: services.goals?.listGoals(id) ?? null,

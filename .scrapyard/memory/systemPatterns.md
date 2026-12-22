@@ -91,3 +91,5 @@ Chromium 以三個測試庫及固定規劃回覆檢查七種寬度。多步、�
 ## v0.63.0
 
 設定由對話事件復原，`model/thinking.ts` 決定強度與基準，`OutputBudget` 套用視窗硬限，`RunUsage` 僅保存本輪數值。`local-network.ts` 處理模型和 MCP 目的地，`terminal/offline.ts` 約束伺服器子程序。工具隔離失敗時不得改派遠端或 IDE。
+
+- Harness² 依任務執行 ID 投影有限的比較摘要。分清試驗通過、工作樹寫回、跨題策略支持、審查分支與 main 整合。Verifier 只在讀檔和 diff 都獲授權時接收有限差異。

@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" role="img" aria-labelledby="title desc">
+  <title id="title">Scrapyard 如何改進自己？</title>
+  <desc id="desc">維護者把失敗寫成回歸測試。Glimmer 提案，核准後在獨立 Git 工作樹比較基準、通用策略、領域策略與合成重跑。只有通過檢查的合成候選能寫回工作樹。Codex 審查並實測後才可挑選提交回 main。失敗和受支持的策略分別影響下一輪。</desc>
+  <defs>
+    <style>
+      text { font-family:'DejaVu Sans','WenQuanYi Zen Hei','Noto Sans CJK TC',sans-serif;fill:#122e3c }
+      .bold { font-weight:bold }
+      .meta { font-size:17px;letter-spacing:2px;font-weight:bold }
+      .step { font-size:28px;font-weight:bold }
+      .body { font-size:22px }
+      .small { font-size:19px }
+      .dim { fill:#435e68 }
+      .teal { fill:#086b5a }
+      .rust { fill:#9e411e }
+      .white { fill:#fff }
+      .rail { fill:none;stroke-width:5;stroke-linejoin:round;stroke-linecap:round }
+      .sub { font-size:24px;font-weight:bold }
+      .num { font-family:'DejaVu Sans Mono',monospace;font-weight:bold;font-size:20px }
+    </style>
+    <marker id="green" markerWidth="11" markerHeight="11" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 10 5 0 10z" fill="#087d69"/></marker>
+    <marker id="orange" markerWidth="13" markerHeight="13" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 12 6 0 12z" fill="#b75227"/></marker>
+  </defs>
+  <rect width="1600" height="900" fill="#f7f8f4"/>
+  <g transform="translate(68 36)" class="rail" stroke="#0e7563">
+    <path d="M4 0V26M4 15Q4 9 17 9T30 -1"/>
+    <g fill="#f7f8f4" stroke-width="3.5"><circle cx="4" cy="0" r="4"/><circle cx="4" cy="26" r="4"/><circle cx="30" cy="-1" r="4"/></g>
+  </g>
+  <text x="119" y="56" class="meta teal">SCRAPYARD HARNESS</text>
+  <text x="1534" y="57" text-anchor="end" class="meta dim">RSI  /  RECURSIVE SELF-IMPROVEMENT</text>
+  <text x="64" y="133" class="bold" font-size="56">Scrapyard 如何改進自己？</text>
+  <text x="68" y="183" class="dim" font-size="26">把一次失敗變成下一次的測試，讓 Agent 改進自己的工具與工作流程。模型權重維持不變。</text>
+  <rect x="66" y="225" width="107" height="44" rx="22" fill="#163746"/>
+  <text x="119" y="254" text-anchor="middle" class="white num">main</text>
+  <path d="M173 247H1532" stroke="#163746" class="rail"/>
+  <text x="523" y="234" class="dim small">比較期間，主分支保持原狀</text>
+  <text x="1419" y="233" class="small teal bold" text-anchor="end">通過後才 cherry-pick</text>
+  <path d="M208 247C257 247 251 314 305 314H1357C1408 314 1396 247 1442 247" class="rail" stroke="#087d69"/>
+  <g stroke="#163746" stroke-width="5" fill="#f7f8f4"><circle cx="208" cy="247" r="10"/><circle cx="1442" cy="247" r="10"/></g>
+  <path d="M1516 238L1534 247 1516 256" class="rail" stroke="#163746"/>
+  <g class="rail" stroke="#087d69" fill="#f7f8f4">
+    <circle cx="433" cy="314" r="10" fill="#f7f8f4"/><circle cx="873" cy="314" r="10" fill="#f7f8f4"/><circle cx="1334" cy="314" r="10" fill="#f7f8f4"/>
+    <path d="M582 306L593 314 582 322M1129 306L1140 314 1129 322"/>
+  </g>
+  <text x="317" y="295" class="teal small bold">隔離分支與工作樹</text>
+  <text x="885" y="295" class="teal small bold">同一份快照</text>
+  <g stroke="#ccd8d8" stroke-width="2"><path d="M330 358V586M1178 358V586"/></g>
+  <g transform="translate(66 361)">
+    <text y="0" class="num rust">01</text>
+    <text y="46" class="step">重現失敗</text>
+    <text y="96" class="body">找出最小重現步驟</text>
+    <text y="132" class="body">記錄預期與實際結果</text>
+    <text y="181" class="body rust bold">先寫出會失敗的測試</text>
+    <text y="216" class="small dim">保留第一輪失敗紀錄</text>
+  </g>
+  <g transform="translate(364 361)">
+    <text class="num teal">02</text>
+    <text y="46" class="step">核准計畫</text>
+    <text y="96" class="body">Glimmer 提出修法</text>
+    <text y="132" class="body">維護者限定修改範圍</text>
+    <text y="181" class="body teal bold">核准後才能動手</text>
+    <text y="216" class="small dim">每個候選獨立執行</text>
+  </g>
+  <rect x="617" y="338" width="532" height="262" rx="17" fill="#e2f1eb" stroke="#b6dbcd" stroke-width="1.5"/>
+  <g transform="translate(642 363)">
+    <text class="num teal">03</text>
+    <text x="44" y="1" class="teal meta">HARNESS²</text>
+    <text y="44" class="step">換策略，重跑同一題</text>
+    <g class="rail" stroke-width="3" stroke="#21826f">
+      <path d="M79 125 H99 Q113 125 113 111V102Q113 88 127 88H146 M99 125Q113 125 113 139V148Q113 162 127 162H146"/>
+      <path d="M270 88H287Q301 88 301 102V110Q301 125 315 125H326 M270 162H287Q301 162 301 148V139Q301 125 315 125"/>
+    </g>
+    <g fill="#fff" stroke="#87bdae" stroke-width="1.5"><rect x="0" y="101" width="80" height="48" rx="9"/><rect x="143" y="65" width="131" height="46" rx="9"/><rect x="143" y="139" width="131" height="46" rx="9"/></g>
+    <rect x="319" y="101" width="154" height="48" rx="9" fill="#096e5c"/>
+    <g class="body bold" text-anchor="middle">
+      <text x="40" y="133">基準</text><text x="208" y="96">通用策略</text>
+      <text x="208" y="170">領域策略</text><text x="396" y="133" class="white">合成重跑</text>
+    </g>
+    <text x="0" y="220" class="small teal">比較驗證結果與失敗次數，同樣修改再比用量</text>
+  </g>
+  <g transform="translate(1212 361)">
+    <text class="num teal">04</text>
+    <text y="46" class="step">獨立驗收</text>
+    <text y="96" class="body">Verifier 檢查候選差異</text>
+    <text y="132" class="body">合成通過才寫回工作樹</text>
+    <text y="181" class="body teal bold">Codex 審查並跑回歸測試</text>
+    <text y="216" class="small dim">由維護者決定是否合併</text>
+  </g>
+  <path d="M653 603V640Q653 650 643 650H177Q155 650 155 630V601" stroke="#b75227" stroke-width="3" stroke-dasharray="8 7" fill="none" marker-end="url(#orange)"/>
+  <rect x="206" y="626" width="396" height="48" rx="24" fill="#f9e6d6"/>
+  <text x="404" y="658" text-anchor="middle" class="body rust bold">未通過 → 保留證據，補測後再試</text>
+  <path d="M1354 598V631Q1354 650 1334 650H706Q686 650 686 630V606" stroke="#087d69" stroke-width="3" fill="none" marker-end="url(#green)"/>
+  <rect x="738" y="626" width="568" height="48" rx="24" fill="#e2f1eb"/>
+  <text x="1022" y="658" class="body teal bold" text-anchor="middle">探測與合成都有改善 → 下次優先試這個策略</text>
+  <rect x="66" y="704" width="1468" height="135" rx="14" fill="#153746"/>
+  <text x="95" y="761" style="fill:#97e9ce" class="sub">實例</text>
+  <text x="95" y="803" class="white small">分支重名</text>
+  <path d="M219 727V816" stroke="#54727c" stroke-width="2"/>
+  <g class="small" style="font-weight:bold"><text x="255" y="757" style="fill:#ffcf9a">原本的風險</text><text x="676" y="757" style="fill:#98e6cf">候選修法</text><text x="1080" y="757" style="fill:#98e6cf">驗收條件</text></g>
+  <g class="body"><text x="255" y="803" class="white">重試可能重設既有分支</text><text x="676" y="803" class="white">讓 Git 在同名時拒絕建立</text><text x="1080" y="803" class="white">舊提交保留，新分支仍能建立</text></g>
+  <path d="M589 774H622M612 765L622 774 612 783M1001 774H1034M1024 765L1034 774 1024 783" class="rail" style="stroke-width:3" stroke="#80b3b8"/>
+  <text x="68" y="876" class="small dim">圖 1　受監督的遞迴自我改進</text>
+  <text x="1533" y="876" class="dim" font-size="17" text-anchor="end">Scrapyard v0.64.0　·　方法參考 Google Research Harness²　·　6868817</text>
+</svg>

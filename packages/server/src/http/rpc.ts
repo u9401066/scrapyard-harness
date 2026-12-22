@@ -372,6 +372,10 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
         .listCheckpoints(sessionId)
         .map(({ sha, label }) => ({ sha, label }));
     }
+    if (method === "session.refinement") {
+      if (!state.sessionIds.has(sessionId)) throw new Error("Attach to the conversation first");
+      return this.services.store.refinementReport(sessionId);
+    }
     if (method === "session.review") {
       if (!state.sessionIds.has(sessionId)) throw new Error("Attach to the conversation first");
       const { sha, file } = checkpointReviewRequestSchema.parse({

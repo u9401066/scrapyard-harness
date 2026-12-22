@@ -174,6 +174,15 @@ export class GitWorkflowService {
         `refusing to land directly onto protected branch ${JSON.stringify(branchName)}`,
       );
     }
+    const valid = await this.backend.runCommand(session.repoPath, [
+      "git",
+      "check-ref-format",
+      "--branch",
+      branchName,
+    ]);
+    if (valid.timedOut || valid.exitCode !== 0 || valid.stdout.trim() !== branchName) {
+      throw new PolicyViolationError("invalid review branch name");
+    }
     const antiCheat = await this.hygiene.antiCheat(session.worktreePath);
     if (antiCheat.length > 0) {
       throw new PolicyViolationError(`landing blocked by anti-cheat: ${antiCheat.join("; ")}`);
@@ -183,38 +192,65 @@ export class GitWorkflowService {
       "status",
       "--porcelain",
     ]);
-    let headSha: string;
-    if (status.exitCode === 0 && status.stdout.trim().length > 0) {
-      headSha = await this.backend.commitWorktree(
-        session.worktreePath,
-        request.commitMessage ??
-          `scrapyard: ${session.plan?.objective.slice(0, 72) ?? session.id.slice(0, 8)}`,
-      );
-    } else {
-      const rev = await this.backend.runCommand(session.worktreePath, ["git", "rev-parse", "HEAD"]);
-      if (rev.exitCode !== 0) {
-        throw new Error(rev.stderr || "could not resolve session HEAD");
-      }
-      headSha = rev.stdout.trim();
-    }
-    const updateRef = await this.backend.runCommand(session.repoPath, [
-      "git",
-      "branch",
-      "-f",
-      branchName,
-      headSha,
-    ]);
-    if (updateRef.exitCode !== 0) {
-      throw new Error(updateRef.stderr || `could not create feature branch ${branchName}`);
-    }
+    if (status.exitCode !== 0 || status.timedOut)
+      throw new Error("could not inspect session worktree");
+    const dirty = status.stdout.trim().length > 0;
+    const ref = "refs/heads/" + branchName;
+    const lookup = async () => {
+      const result = await this.backend.runCommand(session.repoPath, [
+        "git",
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        ref,
+      ]);
+      if (!result.timedOut && result.exitCode === 1) return null;
+      if (result.timedOut || result.exitCode !== 0)
+        throw new Error("could not check review branch");
+      return result.stdout.trim();
+    };
+    // A clean retry at the identical commit is idempotent. Check collisions
+    // before making a commit and rely on non-forcing creation for races.
+    const prior = await lookup();
+    const conflict = () =>
+      new WorkflowConflictError("review branch already exists, choose another branch name");
+    if (prior && (dirty || prior !== (await this.backend.headSha(session.worktreePath))))
+      throw conflict();
+    const headSha =
+      prior ??
+      (dirty
+        ? await this.backend.commitWorktree(
+            session.worktreePath,
+            request.commitMessage ??
+              `scrapyard: ${session.plan?.objective.slice(0, 72) ?? session.id.slice(0, 8)}`,
+          )
+        : await this.backend.headSha(session.worktreePath));
     const stat = await this.backend.runCommand(session.repoPath, [
       "git",
       "diff",
       "--name-only",
+      "-z",
       "HEAD",
       headSha,
+      "--",
     ]);
-    const filesChanged = stat.exitCode === 0 ? stat.stdout.split("\n").filter(Boolean).length : 0;
+    if (stat.exitCode !== 0 || stat.timedOut)
+      throw new Error("could not compare the review branch");
+    const filesChanged = stat.stdout.split("\0").filter(Boolean).length;
+    if (!prior) {
+      const created = await this.backend.runCommand(session.repoPath, [
+        "git",
+        "branch",
+        "--no-track",
+        "--",
+        branchName,
+        headSha,
+      ]);
+      if (created.timedOut || created.exitCode !== 0) {
+        if (await lookup()) throw conflict();
+        throw new Error("could not create review branch");
+      }
+    }
     this.store.appendEvent(
       session.id,
       this.store.getOrchestratorRunId(session.id),
