@@ -80,10 +80,12 @@ function languageFromInput(language: AstRewriteInput["lang"]): Lang {
 function matchesLanguage(file: string, language: AstRewriteInput["lang"]): boolean {
   const extension = path.extname(file).toLowerCase();
   if (language === "typescript") {
-    return extension === ".ts";
+    return extension === ".ts" || extension === ".mts" || extension === ".cts";
   }
   if (language === "tsx") {
     return extension === ".tsx";
   }
-  return extension === ".js" || extension === ".jsx";
+  return (
+    extension === ".js" || extension === ".jsx" || extension === ".mjs" || extension === ".cjs"
+  );
 }
