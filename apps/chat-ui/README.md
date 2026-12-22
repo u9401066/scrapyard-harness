@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.61.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.0) · Web v0.58.0 · [VSIX v0.36.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.0/scrapyard-vscode-client-0.36.0.vsix)
+[Harness Server / Client v0.61.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.1) · Web v0.58.1 · [VSIX v0.36.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.1/scrapyard-vscode-client-0.36.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.61.1 · [工作台的修改審查](../../docs/failure-evidence.md)**　核准計畫後，伺服器會把符合權限與大小限制的單檔差異交給 Verifier。可在任務看板確認是否完成，再從程式碼變更查看實際交付內容。HTTP 成功只表示伺服器已回覆。
 
 **v0.61.0 · [Orca Web 工作台](../../docs/orca.md)**　安裝獨立 renderer 1.0.1 後從首頁進入工作台，側欄可切回輕量版。兩者共用 ChatLayout、ChatWindow、配對、草稿與審核。從根目錄執行 `npm run orca:web -- <renderer-dir>` 核對來源，再以 `npm run test:orca:web -- <renderer-dir>` 驗證兩個已配對的瀏覽器。
 

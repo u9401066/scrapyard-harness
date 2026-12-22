@@ -13,6 +13,8 @@ import { cleanObservation, ObservationMemory, reasoningNotes } from "./memory.js
 import type { WorkingStateProjection } from "./projection.js";
 import type { RunReview } from "./review.js";
 
+export class ContextCapacityError extends ModelError {}
+
 type Batch = { start: number; end: number };
 function batches(observations: ToolObservation[], start: number) {
   const result: Batch[] = [];
@@ -258,7 +260,7 @@ export class RunContext {
         ...(manual ? { requestSeq: request } : {}),
       });
       if (emergency || base > hard)
-        throw new ModelError(
+        throw new ContextCapacityError(
           "Context does not fit after compaction. Shorten the task or increase the context window.",
         );
       this.lastEstimate = base;

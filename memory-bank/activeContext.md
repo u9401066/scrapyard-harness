@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.61.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.0) · Web v0.58.0 · [VSIX v0.36.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.0/scrapyard-vscode-client-0.36.0.vsix)
+[Harness Server / Client v0.61.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.1) · Web v0.58.1 · [VSIX v0.36.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.1/scrapyard-vscode-client-0.36.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.61.1 · [候選修改審查](../docs/failure-evidence.md)**　單檔檢查點可直接送審，明確要求補查才恢復原有工具。未核准不交付。已用合成題與真實模型對照，正式模型路由維持原設定。尚無大型專案或其他模型的泛化證據。
 
 **v0.61.0 · [Orca Web 工作台](../docs/orca.md)**　在 Web 以同源外部模組組合導覽，Desktop 仍用 ACP adapter v0.2.0。只啟用通過摘要核對的模組。原對話不重掛，瀏覽器無一般終端權限。已測兩個已配對的 Chromium 設定檔，另以 [Luna low 實測三輪](../docs/orca-luna.md)，後兩輪逐檔核對通過。未測實體手機或正式模型服務。
 

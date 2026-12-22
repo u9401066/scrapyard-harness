@@ -25,7 +25,7 @@ import type {
 import { type ContextOptions, contextBudget, defaultContextBudget } from "../context/budget.js";
 import { projectWorkingState } from "../context/projection.js";
 import { RunReview } from "../context/review.js";
-import { RunContext } from "../context/run-context.js";
+import { ContextCapacityError, RunContext } from "../context/run-context.js";
 import type { SessionControlService } from "../control/service.js";
 import { ContextOverflowError, WorkflowConflictError } from "../errors.js";
 import type { HookRunner } from "../hooks.js";
@@ -42,6 +42,7 @@ import type { ToolPolicy } from "../policy.js";
 import type { SkillRuntime } from "../skills/runtime.js";
 import type { EventStore } from "../store/event-store.js";
 import type { WorkflowEngine } from "../workflow/engine.js";
+import { canReviewPatch, reviewChecks, reviewPatch } from "./candidate-review.js";
 import type { AgentDefinitionRegistry } from "./definitions.js";
 import {
   Harness2,
@@ -750,7 +751,7 @@ export class MultiAgentScheduler {
           runId,
           session.worktreePath,
           diffResult.stdout,
-          hooks,
+          onStopHooks,
           structuralDiff,
           verifierDefinition,
           signal,
@@ -1179,7 +1180,7 @@ export class MultiAgentScheduler {
           ...(trial ? { harness2: trial.spec } : {}),
         },
         signal,
-        trial?.spec,
+        trial ? { trial: trial.spec } : {},
       );
       generatedUsage = generated.usage;
       const statusResult = await this.backend.runCommand(worktreePath, [
@@ -1291,7 +1292,7 @@ export class MultiAgentScheduler {
         runId,
         worktreePath,
         diffResult.stdout,
-        hooks,
+        onStopHooks,
         structuralDiff,
         verifierDefinition,
         signal,
@@ -1429,14 +1430,16 @@ export class MultiAgentScheduler {
           taskTitle: task.title,
           verification: task.artifact?.verification ?? null,
           rawDiffBytes: Buffer.byteLength(diff),
-          rawDiffFingerprint: stableHash(diff),
-          hookResults: hooks,
+          rawDiffFingerprint: createHash("sha256").update(diff).digest("hex"),
+          hookResults: reviewChecks(hooks),
           structuralDiff,
         },
         signal,
+        { review: reviewPatch(diff, structuralDiff, this.policy) },
       );
       const approved =
         generation.result.artifact?.approved === true &&
+        generation.result.artifact.needsInspection === undefined &&
         generation.result.artifact.failedChecks === undefined;
       const reason =
         typeof generation.result.artifact?.reason === "string"
@@ -1472,7 +1475,7 @@ export class MultiAgentScheduler {
     definition: AgentDefinition,
     artifacts: Record<string, unknown>,
     signal: AbortSignal,
-    trial?: HarnessTrial,
+    { trial, review: patchForReview }: { trial?: HarnessTrial; review?: string | undefined } = {},
   ): Promise<{
     result: KernelResult;
     usage: {
@@ -1630,6 +1633,19 @@ export class MultiAgentScheduler {
         const descriptors = tools.descriptors();
         const visible = trial ? trialTools(trial, descriptors, turn.observations) : descriptors;
         const selected = routeProfile?.maxTools ? visible.slice(0, routeProfile.maxTools) : visible;
+        if (
+          definition.role === "coder" &&
+          (artifacts.executionTier === "tier-1-fast" ||
+            artifacts.executionTier === "tier-2-self-repair") &&
+          !answerNow?.requested &&
+          (!style || style === "auto") &&
+          selected.some((tool) => tool.name === "apply_patch")
+        )
+          input.artifacts.editGuidance =
+            "Stay with the files named by the task. Do not guess other paths. For a small update, read the target once, " +
+            'then call apply_patch with the exact same filePath, action "update" and patch in this format:\n' +
+            "<<<<<<< SEARCH\noriginal lines\n=======\nnew lines\n>>>>>>> REPLACE\n" +
+            "Do not replay a successful edit. Verify with available tools and finish briefly. Report any missing checks.";
         const canReplace =
           style === "whole-file" &&
           !trial &&
@@ -1644,10 +1660,37 @@ export class MultiAgentScheduler {
             replacement:
               "After a full read of a small existing LF text file, suggest exactly one change as final artifact.replacement={filePath,content} including final newline. Wait for apply_patch result before finishing. Use native patch for other edits.",
           });
-        const generate = async (emergency: boolean) => {
-          const candidate = await context.prepare(input, selected, emergency);
+        // A short, authorized checkpoint diff can be judged before spending
+        // requests reading the same files. Never put it into the event store.
+        const evidence =
+          definition.role === "verifier" && !answerNow?.requested && canReviewPatch(selected)
+            ? patchForReview
+            : undefined;
+        // Only the single-worktree fast path starts with a decision. Parallel
+        // candidates and Harness² keep their scoped verifier tools from step one.
+        const firstReview =
+          !!evidence && worktreePath === session.worktreePath && turn.observations.length === 0;
+        const generate = async (emergency: boolean, decide: boolean, includePatch = true) => {
+          const offered = decide ? [] : selected;
+          const withEvidence =
+            evidence && includePatch && !emergency
+              ? {
+                  ...input,
+                  artifacts: {
+                    ...input.artifacts,
+                    candidatePatch: evidence,
+                    ...(decide ? { checkpointReview: true } : {}),
+                  },
+                }
+              : input;
+          const candidate = await context.prepare(withEvidence, offered, emergency);
           stepSignal?.throwIfAborted();
-          const submitted = tools.recordSelection(selected);
+          if (
+            withEvidence !== input &&
+            (this.store.contextPolicy(session.id).minimal || !canReviewPatch(tools.descriptors()))
+          )
+            throw new WorkflowConflictError("Review access changed during preparation");
+          const submitted = tools.recordSelection(offered);
           context.delivered(candidate);
           return ledger.measure(() =>
             this.model.step(
@@ -1667,15 +1710,25 @@ export class MultiAgentScheduler {
             ),
           );
         };
-        let generation: AgentStepGeneration;
-        try {
-          generation = await generate(false);
-        } catch (error) {
-          if (!(error instanceof ContextOverflowError) || stepSignal?.aborted) throw error;
-          // Retry only the rejected model request. Never replay the tools or
-          // consume controls/approvals a second time.
-          generation = await generate(true);
-        }
+        let canEscalate = firstReview;
+        const request = async (decide: boolean): Promise<AgentStepGeneration> => {
+          try {
+            return await generate(false, decide);
+          } catch (error) {
+            if (stepSignal?.aborted) throw error;
+            if (
+              evidence &&
+              (error instanceof ContextOverflowError || error instanceof ContextCapacityError)
+            ) {
+              // Retry without the optional diff, never a tool execution or a verdict.
+              canEscalate = false;
+              return generate(false, false, false);
+            }
+            if (!(error instanceof ContextOverflowError)) throw error;
+            return generate(true, false);
+          }
+        };
+        let generation = await request(firstReview);
         // The first successful provider response acknowledges this run's immutable input.
         if (!acknowledged && plannedGuidance.length) {
           this.store.appendEvent(session.id, runId, "WORKFLOW_RECEIPT", {
@@ -1686,17 +1739,33 @@ export class MultiAgentScheduler {
           });
           acknowledged = true;
         }
-        const meter = context.observeUsage(
-          generation.singlePromptTokens,
-          generation.singleCachedTokens,
-          generation.firstDeltaMs,
-        );
-        this.store.appendEvent(session.id, runId, "LEASE_RENEWED", {
-          leaseDurationMs: LEASE_DURATION_MS,
-          ...(meter ? { contextMeter: meter } : {}),
-          promptTokens: generation.promptTokens,
-          cachedTokens: generation.cachedTokens,
-        });
+        const recordUsage = (sample: AgentStepGeneration) => {
+          const meter = context.observeUsage(
+            sample.singlePromptTokens,
+            sample.singleCachedTokens,
+            sample.firstDeltaMs,
+          );
+          this.store.appendEvent(session.id, runId, "LEASE_RENEWED", {
+            leaseDurationMs: LEASE_DURATION_MS,
+            ...(meter ? { contextMeter: meter } : {}),
+            promptTokens: sample.promptTokens,
+            cachedTokens: sample.cachedTokens,
+          });
+        };
+        recordUsage(generation);
+        const decision = generation.step.type === "final" ? generation.step.artifact : null;
+        if (
+          canEscalate &&
+          decision?.needsInspection === true &&
+          decision.approved === undefined &&
+          decision.failedChecks === undefined
+        ) {
+          // One explicit escalation, on the same ledger and role. An actual
+          // rejection must never solicit a second verdict.
+          await this.controls?.waitIfPaused(session.id, signal);
+          generation = await request(false);
+          recordUsage(generation);
+        }
         if (trial && visible !== descriptors) {
           const step = generation.step;
           if (step.type === "tool") {
@@ -1823,15 +1892,6 @@ function extractPatch(result: KernelResult): string {
     throw new Error("coder final response did not contain an apply_patch-compatible diff");
   }
   return patch.endsWith("\n") ? patch : `${patch}\n`;
-}
-
-function stableHash(value: string): string {
-  let hash = 2166136261;
-  for (const character of value) {
-    hash ^= character.charCodeAt(0);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
 function errorMessage(error: unknown): string {

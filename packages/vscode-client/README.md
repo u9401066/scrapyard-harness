@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.61.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.0) · Web v0.58.0 · [VSIX v0.36.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.0/scrapyard-vscode-client-0.36.0.vsix)
+[Harness Server / Client v0.61.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.1) · Web v0.58.1 · [VSIX v0.36.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.1/scrapyard-vscode-client-0.36.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.61.1 · [單檔修改的審查與用量](https://github.com/u9401066/scrapyard-harness/blob/v0.61.1/docs/failure-evidence.md)**　VS Code 和 Web 沿用相同的伺服器審查結果。缺少必要證據時，Verifier 可在原有範圍內再查驗。安裝此版 VSIX 後重新載入擴充宿主。
 
 **v0.61.0 · [Orca Web 工作台](https://github.com/u9401066/scrapyard-harness/blob/v0.61.0/docs/orca.md)**　用 VS Code 開啟流程、配方及聊天轉專案時，連結會保留 session 和檢視，由 Web 主機選擇預設介面。已配對的瀏覽器不需另發 Orca 憑證。工作台左下提供 VSIX 下載及 GitHub 連結。
 

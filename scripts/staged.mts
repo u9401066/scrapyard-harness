@@ -159,6 +159,15 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   const milestone = paths.some((path) => /^releases\/v\d+\.\d+\.\d+\.md$/.test(path));
   if (
     milestone ||
+    paths.some((p) =>
+      /^packages\/server\/(?:src\/(?:agents\/(?:multi-agent|candidate-review)|model\/openai-agent|context\/run-context)|tests\/candidate-review\.test)\.ts$/.test(
+        p,
+      ),
+    )
+  )
+    tests.add("packages/server/tests/candidate-review.test.ts");
+  if (
+    milestone ||
     paths.some((path) =>
       /(?:observer|web-access|task-center|http\/(?:app|rpc)|vscode-client\/src\/extension)\.ts$/.test(
         path,

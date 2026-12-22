@@ -219,8 +219,8 @@ runtime_dependencies:
         tests: [toon.roundtrip, toon.rows, toon.limits]
       toon.integration:
         upstream: 套件可嵌入序列化流程
-        retained: 內部交接經同一外掛，宣告錯誤時回報失敗
-        tests: [toon.handoff, toon.declaration, toon.scope]
+        retained: 內部交接經同一外掛，宣告錯誤時回報失敗。Verifier 只在讀檔與 Git 差異都獲准時獲得有界的單檔修改
+        tests: [toon.handoff, toon.declaration, toon.scope, toon.candidate]
     gaps:
       toon.cost:
         difference: 格式往返已驗證，節省的 token 數會依模型和資料形狀改變

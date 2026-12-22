@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.61.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.0) · Web v0.58.0 · [VSIX v0.36.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.0/scrapyard-vscode-client-0.36.0.vsix)
+[Harness Server / Client v0.61.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.1) · Web v0.58.1 · [VSIX v0.36.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.1/scrapyard-vscode-client-0.36.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.61.1 · [Inkling-2 Mini 實測與審查修正](docs/failure-evidence.md)**　小型修改先讓 Verifier 看實際差異，缺少資料時才申請查驗。分開計算寫對、完成交付、工具遭拒和 token 用量。
 
 **v0.61.0 · [Orca Web 工作台](docs/orca.md)**　從聊天開始，決定後再加入專案。在同一個工作台搜尋對話、組裝 Agent、核准計畫、補上派工指引和檢視 diff。手機與桌面使用同一個對話 ID。已安裝獨立模組的主機從首頁進入 Orca，輕量版保留在 `/workspaces`。
 

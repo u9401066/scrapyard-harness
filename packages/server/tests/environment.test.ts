@@ -233,6 +233,13 @@ it("[environment.wire] exercises the same fast ACT path with a fixed native read
     {
       content: JSON.stringify({
         type: "final",
+        content: "Check the candidate file in the worktree.",
+        artifact: { needsInspection: true },
+      }),
+    },
+    {
+      content: JSON.stringify({
+        type: "final",
         content: "Reviewed.",
         artifact: { approved: true, reason: "Fixture contract" },
       }),
@@ -272,6 +279,7 @@ it("[environment.wire] exercises the same fast ACT path with a fixed native read
   expect(final).toContain("Number.isInteger");
   expect(final).not.toContain("TODO");
   expect(tools[0]?.sort()).toEqual(["apply_patch", "filesystem__read_file"]);
+  expect(tools.at(-2)).toEqual([]);
   expect(tools.at(-1)).toEqual(["filesystem__read_file"]);
   expect(messages).toHaveLength(0);
 });

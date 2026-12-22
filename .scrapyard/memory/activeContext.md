@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.61.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.0) · Web v0.58.0 · [VSIX v0.36.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.0/scrapyard-vscode-client-0.36.0.vsix)
+[Harness Server / Client v0.61.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.61.1) · Web v0.58.1 · [VSIX v0.36.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.61.1/scrapyard-vscode-client-0.36.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.61.1 · [Inkling-2 Mini 的交付實測](../../docs/failure-evidence.md)**　覆核短小、一般檔案的修改時，先用實際 checkpoint 差異和最終 hook 結果。模型回饋只形成待驗證假設。保留失敗、重試與故意漏掉下限的負對照。接著追蹤 Coder 的範圍誤判和跨檔工作。
 
 **v0.61.0 · [Orca Web 工作台](../../docs/orca.md)**　獨立 MIT renderer 1.0.1 經三個檔案摘要驗證後提供工作台。主程式保留同一個對話元件和審核。兩個合成 Chromium 設定檔已跑通從聊天到工作樹修改及手機重載。[Luna low 重跑](../../docs/orca-luna.md)以執行前後檔案比對確認修改範圍。實體手機、Safari 與原生桌面跨裝置續聊仍待驗證。
 
