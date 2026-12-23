@@ -32,11 +32,22 @@ const folder = measuring
 if (folder) await mkdir(folder, { recursive: true, mode: 0o700 });
 if (measuring) console.log("Synthetic measurement directory", folder);
 const fixture = await fixtureWorkspace();
+const modelRequests: string[] = [];
 const model = createServer((req, res) => {
   req.resume();
+  modelRequests.push(`${req.method} ${req.url}`);
   res.setHeader("content-type", "application/json");
+  if (req.method === "GET" && req.url === "/v1/models") {
+    res.end(JSON.stringify({ data: [{ id: fixture.settings.modelName }] }));
+    return;
+  }
+  if (req.method !== "POST" || req.url !== "/v1/chat/completions") {
+    res.writeHead(404).end();
+    return;
+  }
   res.end(
     JSON.stringify({
+      model: fixture.settings.modelName,
       choices: [
         { message: { role: "assistant", content: "可以先調整歡迎訊息，再用測試確認結果。" } },
       ],
@@ -191,11 +202,16 @@ try {
     assert.equal(await composer.inputValue(), "規劃新版歡迎訊息");
     await shot(page, "thinking");
     await page.keyboard.press("Escape");
+    const beforeSend = modelRequests.length;
     await press("送出");
     await page
       .getByText(/可以先調整歡迎訊息/)
       .first()
       .waitFor();
+    assert.deepEqual(modelRequests.slice(beforeSend), [
+      "GET /v1/models",
+      "POST /v1/chat/completions",
+    ]);
     const receipt = server.services.store
       .listEvents(sid)
       .find((e) => e.eventType === "CONTEXT_USAGE_PLANNED");
