@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.66.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.1) · Web v0.63.1 · [VSIX v0.41.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.1/scrapyard-vscode-client-0.41.1.vsix)
+[Harness Server / Client v0.67.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.67.0) · Web v0.64.0 · [VSIX v0.42.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.67.0/scrapyard-vscode-client-0.42.0.vsix)
 
 <!-- /scrapyard:release -->
+
+已配對的 Orca Web、輕量 Web 與手機共用「收件匣 → Glimmer」。也可開啟 `/orca?view=glimmer` 或 `/workspaces?view=glimmer` 直接查看。選一輪即可查閱階段、角色、工具、耗時、錯誤和驗收狀態。執行中繼續更新並保留已展開的紀錄。伺服器部署方式見[部署手冊](../../docs/deployment.zh-TW.md)。
 
 **Web v0.63.1**　「任務看板 → 目標與驗證」會列出實際可用的驗證者，專案撤回角色後要重新選擇。待核准的計畫要先退回再調整。參見[長任務操作](../../docs/long-running.md)。
 

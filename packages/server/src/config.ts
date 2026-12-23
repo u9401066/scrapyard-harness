@@ -12,6 +12,11 @@ const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_DEFAULT_PLUGINS_DIR = path.resolve(MODULE_DIR, "../../../plugins");
 
 const settingsSchema = z.object({
+  deliveryImports: z
+    .enum(["true", "false"])
+    .transform((v) => v === "true")
+    .optional(),
+  improvementDir: z.string().min(1).optional(),
   contextBudget: contextBudgetSchema.optional(),
   outputBudget: outputBudgetSchema.optional(),
   contextReview: z
@@ -108,6 +113,8 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
   )
     throw new Error("External reasoning advisors were removed. Unset the legacy critic settings.");
   const parsed = settingsSchema.parse({
+    deliveryImports: environment.SCRAPYARD_DELIVERY_IMPORTS,
+    improvementDir: environment.SCRAPYARD_IMPROVEMENT_DIR,
     contextReview: environment.SCRAPYARD_CONTEXT_REVIEW,
     contextBudget: {
       contextWindow: environment.SCRAPYARD_CONTEXT_WINDOW,

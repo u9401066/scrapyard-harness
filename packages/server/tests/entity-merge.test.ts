@@ -59,3 +59,22 @@ describe("TypeScript entity merge", () => {
     ]);
   });
 });
+
+it("preserves untouched template bytes when merging two other methods", () => {
+  const base =
+    "class Box {\n  label() {\n    return `first\n     second`;\n  }\n  a() { return 2; }\n  b() { return 3; }\n}\n";
+  const result = mergeTypeScriptEntities(
+    "box.ts",
+    base,
+    base.replace("return 2", "return 4"),
+    base.replace("return 3", "return 5"),
+  );
+  expect(result.text).toBe(base.replace("return 2", "return 4").replace("return 3", "return 5"));
+});
+
+it("never treats different whitespace in literals as the same edit", () => {
+  const base = 'export function greeting() { return "one two"; }\n';
+  const left = base.replace("one two", "one  two");
+  const right = base.replace("one two", "one   two");
+  expect(mergeTypeScriptEntities("hello.ts", base, left, right).ok).toBe(false);
+});

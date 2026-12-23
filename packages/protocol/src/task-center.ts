@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { z } from "zod";
+import { improvementSchema } from "./improvement.js";
 import { observerStates } from "./observer.js";
 import { projectGroupSchema, projectOpenSchema } from "./projects.js";
 
@@ -16,6 +17,7 @@ export const taskReceiptSchema = z.object({ id: z.string().uuid() }).strict();
 const count = z.number().int().nonnegative();
 export const taskCenterSchema = z
   .object({
+    improvement: improvementSchema.optional(),
     groups: projectGroupSchema.array(),
     tasks: z.array(
       z

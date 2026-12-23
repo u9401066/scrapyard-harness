@@ -33,6 +33,7 @@ function terms(text: string) {
     const word = m[0];
     if (/^\p{Script=Han}/u.test(word)) {
       const chars = Array.from(word);
+      if (chars.length === 1) out.add(word);
       for (let i = 1; i < chars.length; i++) out.add(chars[i - 1]! + chars[i]!);
     } else if (
       !/^(the|and|for|was|what|with|from|please|about|this|that|how|where|which|are|you|can|why|use|does|our)$/u.test(
@@ -138,4 +139,43 @@ export function rankCards(cards: MemoryCard[], query: string, pins: number[], li
     )
     .slice(0, 4)
     .map((r) => r.c);
+}
+
+// Pick a single title from the same visible cards as normal recall. A common
+// word shared by many cards should not displace a rare project or task name.
+export function recallFocus(cards: MemoryCard[], query: string) {
+  const wanted = terms(clip(query, 2048));
+  const counts = new Map<string, number>();
+  const rows = cards.map((card) => {
+    const matches = [...terms(card.title)].filter((t) => wanted.has(t));
+    for (const term of matches) counts.set(term, (counts.get(term) ?? 0) + 1);
+    return { card, matches };
+  });
+  let best: MemoryCard | undefined,
+    highest = 0;
+  for (const { card, matches } of rows) {
+    const score = matches.reduce((n, t) => n + 1 / (counts.get(t) ?? 1), 0);
+    if (score > highest || (score > 0 && score === highest && card.answer > (best?.answer ?? 0))) {
+      best = card;
+      highest = score;
+    }
+  }
+  return best;
+}
+
+export function recallText(store: EventStore, id: string, card: MemoryCard) {
+  if (card.brief.length < 239) return card.brief;
+  const event = store.sessionMessages(id, undefined, card.answer - 1).messages[0];
+  if (
+    !event ||
+    event.sessionId !== id ||
+    event.seq !== card.answer ||
+    event.payload.role !== "assistant"
+  )
+    return card.brief;
+  const answer = clean(event);
+  if (!answer?.startsWith(card.brief)) return card.brief;
+  return answer.length <= 448
+    ? answer
+    : card.brief + " … " + answer.slice(-180).replace(/^[\uDC00-\uDFFF]/, "");
 }

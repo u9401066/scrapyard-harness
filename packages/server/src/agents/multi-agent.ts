@@ -32,6 +32,7 @@ import type { SessionControlService } from "../control/service.js";
 import { ContextOverflowError, WorkflowConflictError } from "../errors.js";
 import type { HookRunner } from "../hooks.js";
 import { InstructionLoader } from "../instructions.js";
+import { proposeDeliveryImport } from "../lsp-verify/delivery.js";
 import type { DiagnosticVerifier } from "../lsp-verify/diagnostic-diff.js";
 import { loadRuntimeManifestOverrides } from "../manifest-runtime.js";
 import { OpenAICompatibleAgentModel } from "../model/openai-agent.js";
@@ -97,6 +98,7 @@ export type MultiAgentResult = {
 
 export type MultiAgentOptions = {
   diagnosticVerifier?: DiagnosticVerifier;
+  deliveryImports?: boolean;
   maxTokensPerSession?: number;
   defaultProfile?: ExecutionProfile;
   maxRepairRounds?: number;
@@ -122,6 +124,7 @@ type TaskExecutionSummary = {
 
 export class MultiAgentScheduler {
   private readonly harness2 = new Harness2();
+  private readonly deliveryImports: boolean;
   private readonly diagnostics: DiagnosticVerifier | undefined;
   private readonly activeControllers = new Map<string, AbortController>();
   private readonly activeRuns = new Map<string, Promise<MultiAgentResult>>();
@@ -153,6 +156,7 @@ export class MultiAgentScheduler {
     private readonly instructions = new InstructionLoader(),
     options: MultiAgentOptions = {},
   ) {
+    this.deliveryImports = options.deliveryImports === true;
     this.diagnostics = options.diagnosticVerifier;
     this.maxTokensPerSession = options.maxTokensPerSession;
     this.defaultProfile = options.defaultProfile ?? "adaptive";
@@ -751,6 +755,16 @@ export class MultiAgentScheduler {
         }
 
         this.store.markTaskEffect(task);
+        const deliveryRepair = await this.repairDelivery(
+          session,
+          task,
+          runId,
+          session.worktreePath,
+          preTaskCheckpoint.sha,
+          generated.deliveryAllowed,
+          hooks,
+          signal,
+        );
         const onStopHooks = await this.hookRunner.run(session.worktreePath, "on_stop", "on_stop", {
           sessionId: session.id,
           agentRunId: runId,
@@ -821,6 +835,7 @@ export class MultiAgentScheduler {
           taskId: task.id,
           ok: verification.approved,
           verification: verification.reason,
+          ...(deliveryRepair ? { deliveryRepair } : {}),
           hooksPassed: hooks.every((hook) => !hook.result || hook.result.exitCode === 0),
           structuralDiff,
           ignoredFinalPatch,
@@ -1306,6 +1321,16 @@ export class MultiAgentScheduler {
         hooks.push(...postHooks);
       }
       this.store.markTaskEffect(task);
+      const deliveryRepair = await this.repairDelivery(
+        session,
+        task,
+        runId,
+        worktreePath,
+        baseRef,
+        generated.deliveryAllowed,
+        hooks,
+        signal,
+      );
       const onStopHooks = await this.hookRunner.run(worktreePath, "on_stop", "on_stop", {
         sessionId: session.id,
         agentRunId: runId,
@@ -1325,7 +1350,7 @@ export class MultiAgentScheduler {
       if (diffResult.exitCode !== 0) {
         throw new Error(diffResult.stderr);
       }
-      if (mutatedViaTools || trial) {
+      if (mutatedViaTools || trial || deliveryRepair) {
         if (trial) this.policy.validateTrialPatch(diffResult.stdout);
         else this.policy.validatePatch(diffResult.stdout);
         patch = diffResult.stdout;
@@ -1400,6 +1425,7 @@ export class MultiAgentScheduler {
         taskId: task.id,
         ok: verification.approved,
         verification: verification.reason,
+        ...(deliveryRepair ? { deliveryRepair } : {}),
         hooksPassed: hooks.every((hook) => !hook.result || hook.result.exitCode === 0),
         structuralDiff,
       });
@@ -1480,6 +1506,46 @@ export class MultiAgentScheduler {
       throw new Error("candidate had no entity-mergeable changes");
     }
     return patches.join("");
+  }
+
+  private async repairDelivery(
+    session: Session,
+    task: TaskRecord,
+    runId: string,
+    root: string,
+    base: string,
+    enabled: () => boolean,
+    hooks: HookRunResult[],
+    signal: AbortSignal,
+  ) {
+    if (
+      !this.deliveryImports ||
+      !enabled() ||
+      !this.diagnostics ||
+      this.store.contextPolicy(session.id).minimal
+    )
+      return;
+    signal.throwIfAborted();
+    const proposal = await proposeDeliveryImport(this.backend, this.policy, root, base);
+    if (!proposal) return;
+    await this.controls?.waitIfPaused(session.id, signal);
+    signal.throwIfAborted();
+    if (!enabled() || this.store.contextPolicy(session.id).minimal) return;
+    this.store.markTaskEffect(task);
+    const result = await this.workflow.applyPatchForRun(session.id, runId, root, proposal.patch);
+    hooks.push(...result.hooks);
+    if (!result.ok) throw Error("Pre-delivery correction rejected by edit gates");
+    this.diagnostics.clear(root);
+    const check = await this.diagnostics.snapshot(
+      { sessionId: session.id, agentRunId: runId, role: "coder", groups: ["lsp"] },
+      { scope: "file", filePath: proposal.file, severity: "error" },
+    );
+    if (
+      check.diagnostics.length ||
+      (await fs.readFile(path.join(root, proposal.file), "utf8")) !== proposal.fixed
+    )
+      throw Error("Pre-delivery correction failed post-write validation");
+    return { kind: "existing-named-import", diagnostic: 2304, count: 1 };
   }
 
   private async verifyCandidate(
@@ -1580,6 +1646,7 @@ export class MultiAgentScheduler {
     } = {},
   ): Promise<{
     result: KernelResult;
+    deliveryAllowed: () => boolean;
     usage: {
       promptTokens: number;
       cachedTokens: number;
@@ -1995,7 +2062,20 @@ export class MultiAgentScheduler {
           projectInstructions: this.instructions.load(worktreePath).content,
         },
       });
-      return { result, usage };
+      const deliveryAllowed = () =>
+        definition.role === "coder" &&
+        definition.toolGroups.includes("lsp") &&
+        tools.has("lsp_refactor") &&
+        tools.has("apply_patch") &&
+        tools.has("filesystem.read_file") &&
+        !routeDecision.signals.some((s) => s.intent === "change" && s.negative) &&
+        ![session.plan?.objective ?? "", taskTitle, ...this.store.steeringIntent(session.id)].some(
+          (t) =>
+            /(?:不要|禁止|不改|不得|勿|avoid|do not|never|don't).{0,45}(?:匯入|引入|import)/iu.test(
+              t,
+            ),
+        );
+      return { result, usage, deliveryAllowed };
     } finally {
       review?.close();
     }

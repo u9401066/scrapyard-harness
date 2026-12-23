@@ -115,3 +115,39 @@ new file mode 100644
     services.store.close();
   });
 });
+
+it("preserves unconfigured project spacing during a structural call edit and still fixes lint", async () => {
+  const fx = await fixtureWorkspace();
+  try {
+    const service = new CodeHygieneService(
+      new GitWorktreeBackend(fx.settings.worktreeRoot, 10),
+      3000,
+    );
+    const file = path.join(fx.repoPath, "shipping.ts");
+    const text = "let label = [1,2];\nexport const result = send(label,  2);\n";
+    await service.capture(fx.repoPath, "patch-auto");
+    await fs.writeFile(file, text);
+    await fs.mkdir(path.join(fx.repoPath, "configured"));
+    const nested = path.join(fx.repoPath, "configured", "shipping.ts");
+    await fs.writeFile(
+      path.join(fx.repoPath, "configured", "biome.json"),
+      '{"root":false,"formatter":{"enabled":true}}\n',
+    );
+    await fs.writeFile(nested, text);
+    const report = await service.run(
+      fx.repoPath,
+      {
+        action: "fix_modified",
+        includeUnsafeFixes: false,
+      },
+      "patch-auto",
+      "hook",
+    );
+    expect(report.adapter).toBe("biome");
+    expect(await fs.readFile(file, "utf8")).toBe(text.replace("let label", "const label"));
+    expect(await fs.readFile(nested, "utf8")).toContain("send(label, 2)");
+    expect(report.introducedIssues.filter((i) => i.severity === "error")).toEqual([]);
+  } finally {
+    await fx.cleanup();
+  }
+});

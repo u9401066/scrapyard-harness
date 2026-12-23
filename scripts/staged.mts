@@ -87,7 +87,10 @@ const webRules: [RegExp, string][] = [
     /ScrapyardLinks|routes\/workspaces\/pair|routes\/\+layout.server|lib\/server\/scrapyard/,
     "connect.web",
   ],
-  [/ScrapyardTask(Center|Form)|task-center/, "hub.web hub.group environment.plan"],
+  [
+    /ScrapyardTask(Center|Form)|ImprovementProgress|improvement|task-center/,
+    "hub.web hub.group environment.plan improvement.web",
+  ],
   [
     /ProjectSources|github\/projects|ScrapyardProjects|server\/src\/environment|server\/src\/http\/projects|protocol\/src\/projects/,
     "sources.add sources.github projects.manage projects.setup projects.plan environment.save environment.plan environment.verify",
@@ -316,6 +319,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   ) {
     tests.add("packages/server/tests/code-mutate.test.ts");
     tests.add("packages/server/tests/code-search.test.ts");
+    tests.add("packages/server/tests/tool-fidelity.test.ts");
     tests.add("packages/server/tests/script-modules.test.ts");
   }
   if (
@@ -325,6 +329,14 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (paths.some((path) => /^packages\/server\/src\/model\/openai(?:-agent)?\.ts$/.test(path))) {
     tests.add("packages/server/tests/hardening-regressions.test.ts");
   }
+  if (
+    paths.some((p) =>
+      /\/(?:agents\/multi-agent|lsp-verify\/delivery|code-search\/typescript-language-service|tests\/delivery-repair\.test)\.ts$/.test(
+        p,
+      ),
+    )
+  )
+    tests.add("packages/server/tests/delivery-repair.test.ts");
   if (paths.some((path) => /\/agents\/tool-router\.ts$|\/plugins\/lsp-verify\.ts$/.test(path))) {
     tests.add("packages/server/tests/v05-adaptive-harness.test.ts");
     tests.add("packages/server/tests/code-mutate.test.ts");
@@ -340,12 +352,13 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     allPorts ||
     paths.some((path) =>
-      /WorkAgent|WorkGitHub|github-work|work-app|work-handoffs|work-environments|work-board|task-center|model\/openai\.ts|http\/(rpc|projects|workspace-updates|web-access)|store\/(schema|event-store)|workflow\/engine|control\/service|workspace[s]?\/api\/|packages\/(protocol|client)\/src\/index/.test(
+      /improvement|WorkAgent|WorkGitHub|github-work|work-app|work-handoffs|work-environments|work-board|task-center|model\/openai\.ts|http\/(rpc|projects|workspace-updates|web-access)|store\/(schema|event-store)|workflow\/engine|control\/service|workspace[s]?\/api\/|packages\/(protocol|client)\/src\/index/.test(
         path,
       ),
     )
   ) {
     tests.add("packages/server/tests/task-center.test.ts");
+    tests.add("packages/server/tests/improvement-feed.test.ts");
     tests.add("packages/server/tests/work-board.test.ts");
     if (paths.some((p) => /agents\/multi-agent|recipes\.ts|WorkAgent/.test(p)))
       tests.add("packages/server/tests/multi-agent.test.ts");

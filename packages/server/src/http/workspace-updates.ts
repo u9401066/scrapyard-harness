@@ -76,7 +76,11 @@ function eventFeed(
   return stream;
 }
 
-export function workspaceUpdates(store: EventStore, sessionId?: string) {
+export function workspaceUpdates(
+  store: EventStore,
+  sessionId?: string,
+  improvement?: Services["improvement"],
+) {
   const initial = !!sessionId;
   let tasks = false;
   let catalog = true,
@@ -85,8 +89,12 @@ export function workspaceUpdates(store: EventStore, sessionId?: string) {
     operations = initial,
     review = initial;
   return eventFeed(
-    (notify) =>
-      store.subscribe("*", (event) => {
+    (notify) => {
+      const stop = improvement?.subscribe(() => {
+        tasks = true;
+        notify();
+      });
+      const detach = store.subscribe("*", (event) => {
         catalog ||= affectsConversationCatalog(event);
         tasks ||= /^(?:TASK_|CHECKPOINT_|MODEL_REQUESTED$|AGENT_RECOVERED$)/.test(event.eventType);
         if (event.sessionId === sessionId) {
@@ -100,7 +108,12 @@ export function workspaceUpdates(store: EventStore, sessionId?: string) {
           review ||= type === "REVIEW_COMMENTED";
         }
         if (catalog || tasks || messages || route || operations || review) notify();
-      }),
+      });
+      return () => {
+        stop?.();
+        detach();
+      };
+    },
     (): WorkspaceUpdates => {
       const changes = {
         catalog,

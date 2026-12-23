@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import { create, insertMultiple, search } from "@orama/orama";
+import { hybridExcerpt } from "./excerpt.js";
 import { resolveWorkspacePath, trackedSourceFiles } from "./workspace.js";
 
 export type HybridSearchMatch = {
@@ -44,8 +45,6 @@ export async function searchHybrid(
   return result.hits.map((hit) => ({
     file: String(hit.document.file),
     score: hit.score,
-    text: String(hit.document.text)
-      .slice(0, 600)
-      .replace(/[\uD800-\uDBFF]$/, ""),
+    text: hybridExcerpt(String(hit.document.text), query),
   }));
 }

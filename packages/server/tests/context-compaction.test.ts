@@ -790,3 +790,32 @@ it("[input.policy] refuses unregistered sources and invalid limits without loadi
     await expect(loadRuntimeManifestOverrides(work)).rejects.toThrow();
   }
 });
+
+it("retains multiline failure values and percentage evidence within bounded excerpts", async () => {
+  const { ObservationMemory } = await import("../src/context/memory.js");
+  const memory = new ObservationMemory(() => ({
+    uri: "evidence://example",
+    digest: "fixture",
+    chars: 3000,
+  }));
+  const note = (output: string) =>
+    memory.note({
+      name: "filesystem.read_file",
+      callId: "fixture",
+      arguments: { path: "fixture.ts" },
+      ok: true,
+      output,
+    }).finding;
+  const summary = note("Expected:\n  balance 707\nActual:\n  balance 777\nunrelated");
+  expect(summary).toContain("balance 707");
+  expect(summary).toContain("balance 777");
+  expect(summary).not.toContain("unrelated");
+  const coverage = "Coverage\n............. 87%\nDone";
+  expect(
+    cleanObservation({ name: "terminal.exec", callId: "1", ok: true, output: coverage }).output,
+  ).toBe(coverage);
+  const prefix = "x".repeat(129);
+  for (const suffix of ["e\u0301", "e" + "\u0301".repeat(2000), "🦊", "👩‍💻"])
+    expect(note(prefix + suffix + "end")).toBe(prefix);
+  expect(note("Expected: " + "z".repeat(139) + "e\u0301")).not.toMatch(/e$/);
+});

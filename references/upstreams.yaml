@@ -1413,6 +1413,10 @@ references:
       - apps/chat-ui/src/lib/components/ScrapyardPromote.svelte
       - docs/chat-to-project.md
       - packages/protocol/src/task-center.ts
+      - packages/protocol/src/improvement.ts
+      - packages/server/src/persistence/improvement-feed.ts
+      - apps/chat-ui/src/lib/components/ImprovementProgress.svelte
+      - docs/tool-quality.md
       - packages/server/src/http/task-center.ts
       - packages/server/src/model/openai.ts
       - packages/client/src/index.ts
@@ -1449,6 +1453,10 @@ references:
             work.ui,
             desk.nav,
           ]
+      hub.improvement:
+        upstream: 從工作清單追蹤背景代理的執行與待審狀態
+        retained: Scrapyard 另收取管理者指定的工作者摘要，透過既有工作區授權轉送最近 20 輪的角色、工具與驗證進度。三端僅可觀察，沒有命令或合併權
+        tests: [improvement.feed, improvement.web, improvement.ide]
       hub.planning:
         upstream: 將工作分派到不同工作樹並追蹤狀態
         retained: 每庫建立固定版本的獨立 PLAN，重送沿用對話，重複的模型步驟 ID 不會相撞，中斷與失敗可見。Scrapyard 另支援先聊天再以核對過的摘要就地建工作
@@ -1465,6 +1473,9 @@ references:
             desk.promote,
           ]
     gaps:
+      hub.history:
+        difference: 工作者進度只顯示最近 20 輪，舊格式只提供每輪合計和工具順序
+        acceptance: 更早紀錄需另設授權分頁，保持時間順序並排除原始提示和工作樹內容
       hub.promotion:
         difference: 一段對話只綁定一個執行庫，可在多庫專案中選一個成員
         acceptance: 跨庫延伸應建立可追溯的同級工作樹，逐庫核准並保留來源對話

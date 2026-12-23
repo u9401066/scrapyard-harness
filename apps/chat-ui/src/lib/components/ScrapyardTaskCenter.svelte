@@ -1,5 +1,6 @@
 <!-- Scrapyard cross-project tasks, Apache-2.0. -->
 <script lang="ts">
+	import ImprovementProgress from "./ImprovementProgress.svelte";
 	import { onMount, untrack } from "svelte";
 	import { chatLabels, workflowState } from "@scrapyard/client/presentation";
 	import type { TaskCenter, WorkspaceTask } from "@scrapyard/protocol";
@@ -24,6 +25,7 @@
 	import TaskForm from "./ScrapyardTaskForm.svelte";
 	let {
 		initialProjects = false,
+		initialImprovement = false,
 		catalogRevision = 0,
 		api,
 		revision,
@@ -34,6 +36,7 @@
 		onprojects,
 	}: {
 		initialProjects?: boolean;
+		initialImprovement?: boolean;
 		catalogRevision?: number;
 		api: <T>(path: string, body?: object) => Promise<T>;
 		revision: number;
@@ -212,6 +215,12 @@
 		{#if error}<p role="alert">{error}</p>{/if}
 		{#if notice}<p role="status">{notice}</p>{/if}
 		<div class="list scrollbar-custom" aria-busy={loading}>
+			{#if data?.improvement}<ImprovementProgress
+					progress={data.improvement}
+					expanded={initialImprovement}
+				/>{:else if data && initialImprovement}<p role="status">
+					此服務沒有設定 Glimmer 自主改進進度。
+				</p>{/if}
 			{#each visible as t (t.id)}
 				{@const state = workflowState(t.state)}
 				<article>

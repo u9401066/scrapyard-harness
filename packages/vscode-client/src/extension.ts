@@ -9,6 +9,7 @@ import {
   compareRecipe,
   conversationHeading,
   describeRefinement,
+  presentImprovement,
   workflowState,
 } from "@scrapyard/client/presentation";
 import {
@@ -23,6 +24,8 @@ import {
   githubReviewSchema,
   ideCatalogSchema,
   ideQuerySchema,
+  improvementChanged,
+  improvementSchema,
   lspRefactorInputSchema,
   maxSessionTitleLength,
   multiAgentResultSchema,
@@ -302,6 +305,42 @@ export function activate(context: vscode.ExtensionContext): void {
     });
   }
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 20);
+  const progressItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 19);
+  const progressReport = vscode.window.createOutputChannel("Scrapyard · Glimmer");
+  let hasProgress = false;
+  function clearProgress() {
+    if (!hasProgress) return;
+    hasProgress = false;
+    progressItem.hide();
+    progressReport.clear();
+  }
+  function showProgress(data: unknown) {
+    const checked = improvementSchema.safeParse(data);
+    if (!checked.success) {
+      clearProgress();
+      return;
+    }
+    hasProgress = true;
+    const view = presentImprovement(checked.data);
+    progressItem.text = "$(pulse) " + view.title;
+    progressItem.tooltip = [view.summary, view.checked, "開啟自主改進進度"].join("\n");
+    progressItem.command = "scrapyard.improvement";
+    progressItem.show();
+    progressReport.replace(
+      [
+        view.title,
+        view.summary,
+        view.checked,
+        ...view.directions,
+        "",
+        ...view.details.flatMap((r) => [
+          r.time + "　" + r.title + "　" + r.status,
+          ...r.lines.map((line) => "  " + line),
+          "",
+        ]),
+      ].join("\n"),
+    );
+  }
   const taskRoute = new TaskRouteProvider();
   status.command = "scrapyard.openChat";
   status.show();
@@ -317,6 +356,7 @@ export function activate(context: vscode.ExtensionContext): void {
     retryTimer = undefined;
     const old = rpc;
     rpc = null;
+    clearProgress();
     catalog = undefined;
     old?.close();
     if (previous !== connection.endpoint()) {
@@ -371,6 +411,7 @@ export function activate(context: vscode.ExtensionContext): void {
       socket.once("close", () => {
         if (disposed || rpc !== client) return;
         rpc = null;
+        clearProgress();
         catalog = undefined;
         nodeFolder = "";
         progress = needsAuthorization
@@ -386,6 +427,10 @@ export function activate(context: vscode.ExtensionContext): void {
     registerNodeCapabilities(rpc);
     rpc.onEvent((event) => {
       if (rpc !== client) return;
+      if (isRecord(event) && event.event === improvementChanged) {
+        showProgress(event.payload);
+        return;
+      }
       if (isRecord(event) && event.event === conversationCatalogChanged) {
         refreshSessions();
         return;
@@ -890,6 +935,20 @@ export function activate(context: vscode.ExtensionContext): void {
       webviewOptions: { retainContextWhenHidden: true },
     }),
     status,
+    progressItem,
+    progressReport,
+    vscode.commands.registerCommand("scrapyard.improvement", async () => {
+      const client = await ensureConnected();
+      const snapshot = await client.taskCenter();
+      if (client !== rpc) return;
+      if (!snapshot.improvement) {
+        clearProgress();
+        void vscode.window.showInformationMessage("此服務沒有設定 Glimmer 自主改進進度。");
+        return;
+      }
+      showProgress(snapshot.improvement);
+      progressReport.show(true);
+    }),
     taskRoute,
     vscode.window.registerTreeDataProvider("scrapyard.taskRoute", taskRoute),
     vscode.workspace.onDidSaveTextDocument((document) => {

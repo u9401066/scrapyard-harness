@@ -2,7 +2,7 @@
   "name": "@scrapyard/vscode-client",
   "displayName": "Scrapyard Harness",
   "description": "Native VS Code node for scrapyard-harness sessions",
-  "version": "0.41.1",
+  "version": "0.42.0",
   "private": true,
   "license": "Apache-2.0",
   "publisher": "scrapyard",
@@ -15,6 +15,7 @@
   "activationEvents": [
     "onCommand:scrapyard.attachSession",
     "onCommand:scrapyard.taskCenter",
+    "onCommand:scrapyard.improvement",
     "onCommand:scrapyard.inspectPlugins",
     "onCommand:scrapyard.workflow",
     "onCommand:scrapyard.agentRecipes",
@@ -69,6 +70,10 @@
       {
         "command": "scrapyard.inspectPlugins",
         "title": "Scrapyard: Inspect Agent Plugins (檢查外掛與工具權限)"
+      },
+      {
+        "command": "scrapyard.improvement",
+        "title": "Scrapyard: Glimmer 自主改進進度"
       },
       {
         "command": "scrapyard.taskCenter",
@@ -412,8 +417,8 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@scrapyard/client": "0.66.1",
-    "@scrapyard/protocol": "0.66.1",
+    "@scrapyard/client": "0.67.0",
+    "@scrapyard/protocol": "0.67.0",
     "ws": "^8.18.3"
   },
   "devDependencies": {

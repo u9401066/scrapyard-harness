@@ -129,7 +129,7 @@ export class HookRunner {
     input: { action: "fix_modified" | "check_only"; includeUnsafeFixes: boolean },
     baselineKey?: string,
   ): Promise<HookRunResult> {
-    const result = await hygiene.run(worktreePath, input, baselineKey);
+    const result = await hygiene.run(worktreePath, input, baselineKey, "hook");
     const blocking = result.introducedIssues.filter((issue) => issue.severity === "error");
     const commandResult = {
       argv: ["hygiene", input.action],

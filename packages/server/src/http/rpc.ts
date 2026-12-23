@@ -12,6 +12,7 @@ import {
   conversationCatalogChanged,
   createSessionRequestSchema,
   type EventRecord,
+  improvementChanged,
   type JsonRpcRequest,
   type JsonRpcResponse,
   jsonRpcRequestSchema,
@@ -283,6 +284,19 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
         method === "observer.pair.approve" ? "observer" : "web",
       );
       return { approved: true };
+    }
+    if (method === "workspace.tasks" || method === "session.catalog") {
+      const feed = this.services.improvement;
+      if (feed && !state.unsubscribers.has("improvement")) {
+        const publish = () => {
+          if (state.socket.readyState === 1)
+            state.socket.send(
+              JSON.stringify({ event: improvementChanged, payload: feed.snapshot() }),
+            );
+        };
+        state.unsubscribers.set("improvement", feed.subscribe(publish));
+        publish();
+      }
     }
     if (method === "workspace.tasks") return taskCenter(this.services);
     if (method === "workflow.board")

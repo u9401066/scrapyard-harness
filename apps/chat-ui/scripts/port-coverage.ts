@@ -63,6 +63,7 @@ export const clientFlows = [
 	"work.agent",
 	"hub.archived",
 	"hub.web",
+	"improvement.web",
 	"hub.group",
 	"connect.web",
 	"environment.verify",

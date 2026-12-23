@@ -464,3 +464,38 @@ it("[context.chatrecall] merges only covered quotes from the same recalled event
     "CRIMSON",
   );
 });
+
+it("keeps all four pins and still finds a direct historical answer beyond its brief", async () => {
+  const { store } = app.services;
+  const past = turn("獨角鯨", "Archived. ".repeat(55) + "The route is CEDAR42.");
+  const pins = ["Dahlia", "Raven", "Sage", "Lime"].map(
+    (label) => turn(label, label + "-pinned").assistant,
+  );
+  turn("獨角鯨", "Hidden answer", { failed: true });
+  turn("獨角鯨", "Foreign answer", {}, (await app.services.engine.createSession()).id);
+  for (let i = 0; i < 38; i++) turn("unrelated " + i, "filler ".repeat(24));
+  store.changeContext(id, {
+    action: "set",
+    version: 0,
+    profile: "balanced",
+    inherit: true,
+    recall: true,
+    pins,
+  });
+  expect((await post("獨角鯨的路線？")).statusCode).toBe(200);
+  const projection = JSON.stringify(sent(0));
+  expect(projection).toContain("CEDAR42");
+  expect(projection).not.toMatch(/Hidden answer|Foreign answer/);
+  for (const label of ["Dahlia", "Raven", "Sage", "Lime"])
+    expect(projection).toContain(label + "-pinned");
+  expect(projection.split("CEDAR42")).toHaveLength(2);
+  expect(store.sessionMessages(id, past.assistant + 1).messages.at(-1)?.payload.content).toContain(
+    "CEDAR42",
+  );
+});
+it("recalls isolated Han labels but does not match unrelated single characters in a phrase", async () => {
+  const { rankCards } = await import("../src/context/memory-map.js");
+  const card = { group: 1, question: 1, answer: 2, title: "青", brief: "H7204" };
+  expect(rankCards([card], "「青」對應哪一個？", [])).toEqual([card]);
+  expect(rankCards([card], "青年政策", [])).toEqual([]);
+});

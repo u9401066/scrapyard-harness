@@ -242,6 +242,93 @@ export class TypeScriptLanguageService {
     return this.buildRefactorPatch(worktreePath, state, "organize imports", changes);
   }
 
+  // Use a private compiler view. Never let a speculative snapshot affect
+  // symbol navigation, another agent or the live worktree.
+  async deliveryImport(root: string, file: string, before: string, current: string) {
+    if (!isScriptFile(file) || before === current) return;
+    const absolute = await resolveWorkspacePath(root, file);
+    const tracked = await trackedSourceFiles(root);
+    if (tracked.length > 256 || !tracked.includes(file)) return;
+    const compiler = new TypeScriptLanguageService();
+    const state = await compiler.state(root, tracked);
+    try {
+      if (state.files.get(absolute) !== current) return;
+      const inspect = (text: string) => {
+        state.files.set(absolute, text);
+        state.versions.set(absolute, String(Number(state.versions.get(absolute) ?? 0) + 1));
+        return [
+          ...state.service.getSyntacticDiagnostics(absolute),
+          ...state.service.getSemanticDiagnostics(absolute),
+        ].filter((d) => d.category === ts.DiagnosticCategory.Error);
+      };
+      // Limit the automatic pass to one new, specific unresolved name.
+      if (inspect(before).length) return;
+      const errors = inspect(current);
+      const d = errors[0];
+      if (errors.length !== 1 || d?.code !== 2304 || d.start === undefined || !d.length) return;
+      const name = current.slice(d.start, d.start + d.length);
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return;
+      const source = state.service.getProgram()?.getSourceFile(absolute);
+      if (!source) return;
+      const actions = state.service
+        .getCodeFixesAtPosition(
+          absolute,
+          d.start,
+          d.start + d.length,
+          [2304],
+          {},
+          {
+            quotePreference: "double",
+            importModuleSpecifierPreference: "relative",
+          },
+        )
+        .filter((f) => f.fixName === "import");
+      const fix = actions[0],
+        change = fix?.changes[0],
+        edit = change?.textChanges[0];
+      if (
+        actions.length !== 1 ||
+        !fix ||
+        fix.commands?.length ||
+        fix.changes.length !== 1 ||
+        !change ||
+        change.isNewFile ||
+        change.fileName !== absolute ||
+        change.textChanges.length !== 1 ||
+        !edit ||
+        edit.span.length !== 0 ||
+        edit.newText.replace(/\s/g, "") !== "," + name
+      )
+        return;
+      // No new module, side effect, alias, deletion, stub, ignore or fix-all.
+      const allowed = source.statements.some((s) => {
+        if (
+          !ts.isImportDeclaration(s) ||
+          !ts.isStringLiteral(s.moduleSpecifier) ||
+          !/^\.\/[\w.-]+(?:\/[\w.-]+)*$/.test(s.moduleSpecifier.text) ||
+          s.moduleSpecifier.text.split("/").includes("..") ||
+          s.importClause?.isTypeOnly
+        )
+          return false;
+        const bindings = s.importClause?.namedBindings;
+        return (
+          bindings &&
+          ts.isNamedImports(bindings) &&
+          bindings.elements.some((b) => !b.isTypeOnly) &&
+          edit.span.start > bindings.getStart(source) &&
+          edit.span.start < bindings.end &&
+          before.includes(s.getText(source))
+        );
+      });
+      if (!allowed) return;
+      const fixed =
+        current.slice(0, edit.span.start) + edit.newText + current.slice(edit.span.start);
+      return inspect(fixed).length ? undefined : fixed;
+    } finally {
+      state.service.dispose();
+    }
+  }
+
   async quickFix(
     worktreePath: string,
     input: {
@@ -335,14 +422,14 @@ export class TypeScriptLanguageService {
     };
   }
 
-  private async state(worktreePath: string): Promise<LanguageServiceState> {
+  private async state(worktreePath: string, tracked?: string[]): Promise<LanguageServiceState> {
     const root = await fs.realpath(worktreePath);
     const existing = this.states.get(root);
     if (existing) {
       return existing;
     }
     const files = new Map<string, string>();
-    for (const file of await trackedSourceFiles(root)) {
+    for (const file of tracked ?? (await trackedSourceFiles(root))) {
       const absolute = await resolveWorkspacePath(root, file);
       files.set(absolute, await fs.readFile(absolute, "utf8"));
     }
@@ -396,6 +483,7 @@ function compilerOptions(root: string): ts.CompilerOptions {
   return {
     allowJs: true,
     checkJs: true,
+    jsx: ts.JsxEmit.Preserve,
     module: ts.ModuleKind.NodeNext,
     moduleResolution: ts.ModuleResolutionKind.NodeNext,
     strict: true,

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.66.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.1) · Web v0.63.1 · [VSIX v0.41.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.1/scrapyard-vscode-client-0.41.1.vsix)
+[Harness Server / Client v0.67.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.67.0) · Web v0.64.0 · [VSIX v0.42.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.67.0/scrapyard-vscode-client-0.42.0.vsix)
 
 <!-- /scrapyard:release -->
+
+v0.67.0 讓三端共用 Glimmer 的受限進度。決策與限制見 [工具品質](../docs/tool-quality.md)。交付前只採用能證明沒有新增錯誤的單一具名匯入。實驗中兩組最終各完成 14/14，LSP 改名與跨檔 AST 可節省請求。待追蹤自然缺陷率、長回答中段召回和小改動的工具選擇。
 
 **v0.66.1**　[目標與組裝](../docs/long-running.md)驗證兩次重啟後角色和核准條件。原期限和待派佇列可恢復，未知副作用不重送。優先級仍屬中繼資料，目標需獨立驗收。
 

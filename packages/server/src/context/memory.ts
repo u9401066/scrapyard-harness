@@ -8,8 +8,11 @@ export type Reference = { uri: string; chars: number; digest: string } | { unava
 export type Note = { tool: string; ok: boolean; ref: Reference; finding: string; priority: number };
 export type Retain = (observation: ToolObservation) => Reference;
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 function clip(value: string, size: number) {
-  return value.slice(0, size).replace(/[\uD800-\uDBFF]$/, "");
+  if (value.length <= size) return value;
+  const boundary = graphemes.segment(value).containing(size)?.index ?? size;
+  return value.slice(0, boundary);
 }
 
 // Only fold cosmetic terminal framing. Do not normalize source whitespace,
@@ -20,7 +23,9 @@ function cleanLog(text: string): string {
     .split("\n")
     .filter(
       (line) =>
-        !/^(\s*[-=_─━•*]{10,}\s*|\s*[[({]?[#=█░▓>. -]{10,}[\])}]?\s*\d{1,3}%\s*)$/.test(line),
+        !/^(\s*[-=_─━•*]{10,}\s*|\s*[[({]?(?=[#=█░▓>. -]*[#=█░▓>])[#=█░▓>. -]{10,}[\])}]?\s*\d{1,3}%\s*)$/.test(
+          line,
+        ),
     )
     .join("\n")
     .replace(/\n{4,}/g, "\n\n");
@@ -60,8 +65,18 @@ function finding(text: string) {
     if (at < end) continue;
     const start = Math.max(text.lastIndexOf("\n", at) + 1, at - 48, end);
     const lineEnd = text.indexOf("\n", at);
-    end = Math.min(lineEnd < 0 ? text.length : lineEnd, start + 150);
-    fragments.push(clip(text.slice(start, end), 150).trim());
+    let stop = lineEnd < 0 ? text.length : lineEnd;
+    if (
+      lineEnd >= 0 &&
+      lineEnd - start < 150 &&
+      /[:：]\s*$/.test(text.slice(at, lineEnd)) &&
+      /[ \t]/.test(text[lineEnd + 1] ?? "")
+    ) {
+      const next = text.indexOf("\n", lineEnd + 1);
+      stop = next < 0 ? text.length : next;
+    }
+    end = Math.min(stop, start + 150);
+    fragments.push(clip(text.slice(start, stop), 150).trim());
     if (fragments.length === 3) break;
   }
   return fragments.length

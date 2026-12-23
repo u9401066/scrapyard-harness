@@ -45,9 +45,17 @@ export async function prepareAstRewrite(
       continue;
     }
     const edits = matches.map((node) => {
-      const replacement = renderRewrite(input.rewrite, node);
+      const replacement = renderRewrite(input, node, source);
       return node.replace(replacement);
     });
+    edits.sort((a, b) => a.startPos - b.startPos);
+    for (const [index, edit] of edits.entries()) {
+      const prior = edits[index - 1];
+      if (prior && edit.startPos < prior.endPos)
+        throw Error(
+          "Overlapping AST matches. Narrow the pattern or edit the nested call separately.",
+        );
+    }
     const rewritten = root.commitEdits(edits);
     const patch = createUnifiedPatch(`a/${relative}`, `b/${relative}`, source, rewritten);
     diffs.push({ file: relative, matches: matches.length, patch });
@@ -61,16 +69,34 @@ export async function prepareAstRewrite(
   };
 }
 
-function renderRewrite(template: string, node: SgNode): string {
-  return template.replace(/\$\$\$([A-Z][A-Z0-9_]*)|\$([A-Z][A-Z0-9_]*)/g, (_, multi, one) => {
-    if (multi) {
-      return node
-        .getMultipleMatches(multi)
-        .map((match) => match.text())
-        .join(", ");
-    }
-    return node.getMatch(one)?.text() ?? `$${one}`;
-  });
+function renderRewrite(input: AstRewriteInput, node: SgNode, source: string): string {
+  return input.rewrite.replace(
+    /\$\$\$([A-Z][A-Z0-9_]*)|\$([A-Z][A-Z0-9_]*)/g,
+    (token, multi, one) => {
+      if (!multi) return node.getMatch(one)?.text() ?? token;
+      // ast-grep already includes separators and comments. Joining tokens both
+      // duplicates commas and loses whitespace between the original arguments.
+      const captured = node.getMultipleMatches(multi);
+      const args = node.field("arguments");
+      const children = args?.children().slice(1, -1);
+      if (
+        args &&
+        children &&
+        input.pattern.includes("(" + token + ")") &&
+        children.length === captured.length &&
+        children.every((child, i) => child.id() === captured[i]?.id())
+      ) {
+        return args.text().slice(1, -1);
+      }
+      const first = captured.at(0),
+        last = captured.at(-1);
+      if (!first || !last) {
+        if (!input.pattern.includes(token)) throw Error("Unknown variadic capture in AST rewrite");
+        return "";
+      }
+      return source.slice(first.range().start.index, last.range().end.index);
+    },
+  );
 }
 
 function languageFromInput(language: AstRewriteInput["lang"]): Lang {

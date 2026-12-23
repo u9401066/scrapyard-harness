@@ -24,7 +24,8 @@ export function registerCodeMutationPlugin(bus: PluginBus, service: CodeMutation
         name: "ast_rewrite",
         implementation: "scrapyard.code_mutate.ast_rewrite",
         group: "filesystem",
-        description: "Preview or atomically rewrite matching AST nodes across a bounded file glob",
+        description:
+          "Prefer for uniform direct-call migrations. Use pattern before($$$ARGS) and rewrite after($$$ARGS), with the same $$$ARGS on both sides to preserve arguments, comments and spacing. Bound scope to the requested glob. dryRun only previews. Match syntax, not symbol bindings.",
         readOnly: false,
         roles: ["coder"],
         inputSchema: z.toJSONSchema(astRewriteInputSchema) as Record<string, unknown>,

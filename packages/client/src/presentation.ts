@@ -337,3 +337,5 @@ export function describeRefinement(report: RefinementReport) {
     })),
   };
 }
+
+export { presentImprovement } from "./improvement.js";

@@ -168,11 +168,13 @@
 		await tick();
 		changeSettings(next);
 	}
-	let showProjects = $state(false),
+	let showImprovement = $state(false),
+		showProjects = $state(false),
 		catalogRevision = $state(0),
 		taskCenter = $state(false),
 		taskRevision = $state(0);
-	async function openCenter(projects = false) {
+	async function openCenter(projects = false, improvement = false) {
+		showImprovement = improvement;
 		showProjects = projects;
 		closeMobileNav();
 		await tick();
@@ -1032,6 +1034,7 @@
 					if (q.get("view") === "board" && route) switchView("board");
 					if (q.get("view") === "verification" && route) switchView("verification");
 					if (q.get("view") === "tasks") await openCenter();
+					if (q.get("view") === "glimmer") await openCenter(false, true);
 					if (q.get("view") === "promote") {
 						if (selected && sid === id && promotable) reviewChat();
 						else message = "請先開啟尚未連結儲存庫的一般對話，並完成一輪聊天。";
@@ -1270,7 +1273,7 @@
 			id: "tasks",
 			group: "工作區",
 			label: chatLabels.taskCenter,
-			keywords: "任務中心 快速規劃 待核准",
+			keywords: "任務中心 快速規劃 待核准 Glimmer 自主改進 進度",
 			icon: PlanIcon,
 			run: () => void openCenter(),
 		});
@@ -1567,6 +1570,7 @@
 		{api}
 		revision={taskRevision}
 		initialProjects={showProjects}
+		initialImprovement={showImprovement}
 		{catalogRevision}
 		{sid}
 		live={syncLabel}

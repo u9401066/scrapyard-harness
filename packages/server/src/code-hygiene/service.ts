@@ -78,7 +78,7 @@ export class CodeHygieneService {
         existingFiles.push(file);
       }
     }
-    const adapters = await this.detect(worktreePath, existingFiles, config.timeoutMs);
+    const adapters = await this.detect(worktreePath, existingFiles, config.timeoutMs, true);
     const issues = (
       await Promise.all(
         adapters.map((adapter) => adapter.check(existingFiles.filter(adapter.matches))),
@@ -95,6 +95,7 @@ export class CodeHygieneService {
     worktreePath: string,
     input: CodeHygieneInput,
     baselineKey?: string,
+    source: "tool" | "hook" = "tool",
   ): Promise<HygieneResult> {
     const config = await this.config(worktreePath);
     if (!config.enabled) {
@@ -102,7 +103,7 @@ export class CodeHygieneService {
     }
     const started = performance.now();
     const files = await this.modifiedFiles(worktreePath, input.scope);
-    const adapters = await this.detect(worktreePath, files, config.timeoutMs);
+    const adapters = await this.detect(worktreePath, files, config.timeoutMs, source === "hook");
     let timedOut = false;
     let fixedFiles: string[] = [];
     if (input.action === "fix_modified" && files.length > 0) {
@@ -220,16 +221,17 @@ export class CodeHygieneService {
 
   private async detect(
     worktreePath: string,
-    targetFiles?: readonly string[],
-    timeoutMs = this.timeoutMs,
+    targetFiles: readonly string[],
+    timeoutMs: number,
+    automatic: boolean,
   ): Promise<Adapter[]> {
-    const files = targetFiles ?? (await this.modifiedFiles(worktreePath));
+    const files = targetFiles;
     let javascriptAdapter: Adapter | null = null;
     const javascript = files.some(supportsJavaScriptAdapter);
     if (javascript) {
       const biome = await this.toolPath(worktreePath, "biome");
       if (biome) {
-        const adapter = this.biomeAdapter(worktreePath, biome, timeoutMs);
+        const adapter = this.biomeAdapter(worktreePath, biome, timeoutMs, automatic);
         javascriptAdapter = adapter;
       } else {
         const eslint = await this.toolPath(worktreePath, "eslint");
@@ -278,13 +280,44 @@ export class CodeHygieneService {
     );
   }
 
-  private biomeAdapter(worktreePath: string, executable: string, timeoutMs: number): Adapter {
-    const run = async (files: string[], write: boolean): Promise<CommandResult> =>
+  private biomeAdapter(
+    worktreePath: string,
+    executable: string,
+    timeoutMs: number,
+    automatic: boolean,
+  ): Adapter {
+    // An inherited Harness installation supplies a linter, but its default
+    // formatting is not the target project's style. Honor a project-local
+    // installation and all applicable Biome config files, including nested ones.
+    const configured = new Map<string, boolean>();
+    async function checkStyle(dir: string): Promise<boolean> {
+      if (!automatic || executable === path.join(worktreePath, "node_modules", ".bin", "biome"))
+        return true;
+      const known = configured.get(dir);
+      if (known !== undefined) return known;
+      if (path.isAbsolute(dir) || dir === "..") throw Error("Invalid project path");
+      const enabled =
+        (await fileExists(path.join(worktreePath, dir, "biome.json"))) ||
+        (await fileExists(path.join(worktreePath, dir, "biome.jsonc"))) ||
+        (dir !== "." && (await checkStyle(path.dirname(dir))));
+      configured.set(dir, enabled);
+      return enabled;
+    }
+    async function group(files: string[]) {
+      const check: string[] = [],
+        lint: string[] = [];
+      for (const file of files) ((await checkStyle(path.dirname(file))) ? check : lint).push(file);
+      return [
+        { mode: "check", files: check },
+        { mode: "lint", files: lint },
+      ].filter((job) => job.files.length > 0);
+    }
+    const run = async (files: string[], mode: string, write: boolean): Promise<CommandResult> =>
       this.runTool(
         worktreePath,
         [
           executable,
-          "check",
+          mode,
           ...(write ? ["--write"] : []),
           "--reporter=json",
           "--diagnostic-level=error",
@@ -296,13 +329,26 @@ export class CodeHygieneService {
     return {
       name: "biome",
       matches: supportsJavaScriptAdapter,
-      fix: async (files) => run(files, true),
+      fix: async (files) => {
+        const jobs = await group(files);
+        let result: CommandResult | undefined;
+        for (const job of jobs) {
+          result = await run(job.files, job.mode, true);
+          if (result.timedOut) return result;
+        }
+        if (!result) throw Error("No files for Biome");
+        return result;
+      },
       check: async (files) => {
         if (files.length === 0) {
           return [];
         }
-        const result = await run(files, false);
-        return parseBiomeIssues(result.stdout, result.stderr);
+        const issues: HygieneIssue[] = [];
+        for (const job of await group(files)) {
+          const result = await run(job.files, job.mode, false);
+          issues.push(...parseBiomeIssues(result.stdout, result.stderr));
+        }
+        return issues;
       },
     };
   }

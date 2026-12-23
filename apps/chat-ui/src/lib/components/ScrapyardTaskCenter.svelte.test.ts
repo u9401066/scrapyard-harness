@@ -11,7 +11,7 @@ afterEach(async () => {
 	vi.unstubAllGlobals();
 	await page.viewport(...desktop);
 });
-function setup(pinned = false, archived = false) {
+function setup(pinned = false, archived = false, improvement?: object) {
 	const board: {
 		projects: object[];
 		items: { members: { repoId: string; environments?: object[] }[] }[];
@@ -149,7 +149,7 @@ function setup(pinned = false, archived = false) {
 			}
 			return Response.json({ id: "new-" + body.repoId }, { status: 202 });
 		}
-		if (path === "workspace/tasks") return Response.json({ tasks, groups });
+		if (path === "workspace/tasks") return Response.json({ tasks, groups, improvement });
 		if (path === "workspace/projects") return Response.json({ projects, groups });
 		if (path.endsWith("task-route"))
 			return Response.json({ workflowMode: "ACT", status: "RUNNING", steps: [], agentRuns: [] });
@@ -368,4 +368,61 @@ it("[desk.nav] returns from the repository manager to an unsaved project without
 	await expect.element(name).toHaveValue("暫存商店");
 	await expect.element(page.getByRole("checkbox", { name: /api/ })).toBeChecked();
 	expect(submissions).toEqual([]);
+});
+
+it("[improvement.web] keeps the worker detail open across progress updates on phone and desktop", async () => {
+	await page.viewport(1080, 800);
+	const status = {
+		checked: Date.now(),
+		state: "running",
+		total: 8,
+		proposals: 2,
+		controls: 1,
+		directions: [{ area: "editing", proposals: 2, readyForTests: 1, verified: 0 }],
+		runs: [
+			{
+				started: Date.now(),
+				ended: null,
+				area: "editing",
+				kind: "draft",
+				stage: "inspect",
+				status: "running",
+				task: "IN_PROGRESS",
+				roles: ["coder", "verifier"],
+				turns: [
+					{ role: "coder", phase: "tool", tokens: 975, ms: 420, tools: ["coder.apply_patch"] },
+					{ role: "verifier", phase: "request", tokens: 0, ms: 0, tools: [] },
+				],
+				tools: ["coder.apply_patch", "verifier.git.diff"],
+				requests: 3,
+				tokens: 1502,
+				cache: 80,
+				truncated: 0,
+				ms: 600,
+				toolErrors: 0,
+				syntax: true,
+				boundary: true,
+				behavior: false,
+			},
+		],
+	};
+	const { update } = setup(false, false, status);
+	const draft = page.getByPlaceholder("輸入訊息…");
+	await draft.fill("keep my draft");
+	await button("收件匣").click();
+	await page.getByText("Glimmer", { exact: true }).click();
+	await page.getByText("程式編輯 · 候選修改").click();
+	await expect.element(page.getByText(/行為測試未執行/)).toBeVisible();
+	await page.viewport(390, 844);
+	status.state = "paused";
+	status.runs[0]!.tokens = 2345;
+	update();
+	await expect.element(page.getByText(/2,345 tokens/)).toBeVisible();
+	await expect.element(page.getByText(/coder\.apply_patch/)).toBeVisible();
+	await expect.element(page.getByText(/#2 verifier · 等待模型/)).toBeVisible();
+	const panel = document.querySelector("details.improvement");
+	expect(panel?.hasAttribute("open")).toBe(true);
+	expect(panel!.scrollWidth).toBeLessThanOrEqual(panel!.clientWidth + 1);
+	await button("關閉收件匣").click();
+	await expect.element(draft).toHaveValue("keep my draft");
 });

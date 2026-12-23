@@ -121,7 +121,11 @@ export function taskCenter(services: Services): TaskCenter {
     (a, b) =>
       order[a.state] - order[b.state] || b.updatedAt - a.updatedAt || a.id.localeCompare(b.id),
   );
-  return { tasks, groups: new ProjectStore(db).list() };
+  return {
+    tasks,
+    groups: new ProjectStore(db).list(),
+    ...(services.improvement ? { improvement: services.improvement.snapshot() } : {}),
+  };
 }
 
 export function registerTaskCenter(

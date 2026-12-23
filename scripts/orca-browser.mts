@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
@@ -50,8 +50,56 @@ const shot = async (page: Page, name: string) => {
     await page.screenshot({ path: resolve(folder, name + ".png"), animations: "disabled" });
 };
 try {
+  const improvementDir = resolve(fixture.root, "worker");
+  const started = Date.now();
+  await mkdir(resolve(improvementDir, "runs"), { recursive: true });
+  const workerReceipt = resolve(improvementDir, "runs", started + ".json");
+  const progress = {
+    started,
+    kind: "draft",
+    area: "editing",
+    stage: "verifier",
+    status: "running",
+    taskStatus: "IN_PROGRESS",
+    requests: 3,
+    tokens: 1932,
+    cache: 528,
+    ms: 3160,
+    toolErrors: 0,
+    truncated: 0,
+    roles: ["coder", "coder", "verifier"],
+    tools: ["coder.filesystem.read_file", "coder.apply_patch"],
+    turns: [
+      {
+        role: "coder",
+        phase: "tool",
+        tokens: 950,
+        ms: 1420,
+        tools: ["coder.filesystem.read_file"],
+      },
+      { role: "coder", phase: "tool", tokens: 982, ms: 1740, tools: ["coder.apply_patch"] },
+      { role: "verifier", phase: "request", tokens: 0, ms: 0, tools: [] },
+    ],
+    notes: "private-synthetic-note",
+  };
+  await writeFile(workerReceipt, JSON.stringify(progress));
+  const summary = {
+    state: "running",
+    total: 12,
+    proposalCount: 3,
+    controlRuns: 1,
+    checked: started,
+    directions: [{ area: "editing", proposals: 3, readyForTests: 1, verified: 0 }],
+  };
+  const statusFile = resolve(improvementDir, "status.json");
+  await writeFile(statusFile, JSON.stringify(summary));
   const server = createApp(
-    { ...fixture.settings, apiToken: randomUUID(), modelBaseUrl: (await listen(model)) + "/v1" },
+    {
+      ...fixture.settings,
+      improvementDir,
+      apiToken: randomUUID(),
+      modelBaseUrl: (await listen(model)) + "/v1",
+    },
     new FakePlanningModel(),
     new FakeAgentModel(),
   );
@@ -59,6 +107,62 @@ try {
   await server.listen({ port: 0, host: "127.0.0.1" });
   await pairedWeb(server, source, async (pair) => {
     const page = await pair({ width: 1440, height: 900 }, "/");
+    const observer = await pair({ width: 390, height: 844 }, "/orca?view=glimmer");
+    // Pairing must preserve the requested view, including on an empty installation.
+    const panel = (tab: Page) => tab.locator("details.improvement[open]");
+    await panel(observer).waitFor();
+    await button(page, "收件匣").first().click();
+    await page.getByLabel("Glimmer 自主改進進度").click();
+    for (const tab of [page, observer]) {
+      await panel(tab).getByText("程式編輯 · 候選修改").click();
+      await panel(tab)
+        .getByText(/verifier · 等待模型/)
+        .waitFor();
+      assert.ok(!(await panel(tab).innerText()).includes("private-synthetic-note"));
+      assert.ok(await panel(tab).evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      assert.equal(await tab.locator("vite-error-overlay").count(), 0);
+    }
+    await shot(page, "glimmer-desktop");
+    const done = {
+      ...progress,
+      ended: Date.now(),
+      status: "draft",
+      stage: "grade",
+      taskStatus: "DONE",
+      tokens: 2893,
+      ms: 4500,
+      turns: [
+        ...progress.turns.slice(0, 2),
+        { role: "verifier", phase: "final", ms: 1340, tokens: 961, tools: [] },
+      ],
+      grade: { syntax: true, pinnedBoundary: true, onlyNamedBody: true, behaviorTested: false },
+    };
+    await writeFile(workerReceipt + ".tmp", JSON.stringify(done));
+    await rename(workerReceipt + ".tmp", workerReceipt);
+    await writeFile(
+      statusFile + ".tmp",
+      JSON.stringify({
+        ...summary,
+        state: "draft",
+        checked: done.ended,
+        pending: { kind: "discovery" },
+      }),
+    );
+    await rename(statusFile + ".tmp", statusFile);
+    for (const tab of [page, observer]) {
+      await panel(tab)
+        .getByText(/行為測試未執行/)
+        .waitFor();
+      await panel(tab)
+        .getByText(/verifier · 提交結果/)
+        .waitFor();
+      assert.ok(await panel(tab).evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    }
+    await shot(observer, "glimmer-mobile");
+    await observer.close();
+    await button(page, "關閉收件匣").click();
+    assert.equal(server.services.store.listConversations().length, 0);
+    console.log("Verified paired Glimmer deep link and SSE delivery on both viewports");
     const press = async (name: string) => button(page, name).first().click();
     await page.getByPlaceholder("輸入訊息…").first().waitFor();
     console.log("paired");

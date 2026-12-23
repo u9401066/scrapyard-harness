@@ -225,8 +225,7 @@ function parseClassMembers(entity: SourceEntity): {
   if (!declaration) {
     return { entities: [], order: [], prefix: entity.text };
   }
-  const open = entity.text.indexOf("{");
-  const prefix = open >= 0 ? entity.text.slice(0, open + 1) : "";
+  const prefix = entity.text.slice(0, declaration.members.pos);
   const entities = declaration.members
     .map((member) => sourceEntity(member, source, member.getText(source)))
     .filter((member): member is SourceEntity => member !== null);
@@ -283,15 +282,15 @@ function sourceEntity(node: ts.Node, source: ts.SourceFile, text: string): Sourc
 }
 
 function indent(value: string, spaces: number): string {
-  const prefix = " ".repeat(spaces);
-  return value
-    .split("\n")
-    .map((line) => `${prefix}${line.trimStart()}`)
-    .join("\n");
+  // Only getText's first line lacks leading trivia. Interior whitespace
+  // may belong to a template literal or a multiline string.
+  return " ".repeat(spaces) + value;
 }
 
 function canonicalText(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
+  // Be conservative about formatting-only conflicts. Collapsing internal
+  // whitespace also equates distinct strings, template data and comments.
+  return text.trim();
 }
 
 function hash(text: string): string {

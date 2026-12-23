@@ -8,9 +8,13 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.66.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.1) · Web v0.63.1 · [VSIX v0.41.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.1/scrapyard-vscode-client-0.41.1.vsix)
+[Harness Server / Client v0.67.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.67.0) · Web v0.64.0 · [VSIX v0.42.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.67.0/scrapyard-vscode-client-0.42.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**追蹤 Glimmer**　搭配已設定的自主工作者，在 Orca Web 和手機開啟 `/orca?view=glimmer`，或選「收件匣 → Glimmer」。VS Code 點狀態列的 Glimmer。各端顯示同一輪的角色、工具、用量、失敗與驗證進度。新紀錄可按模型請求逐步查看。一般對話的子代理仍在「Agent 執行紀錄」。
+
+[中文部署手冊](docs/deployment.zh-TW.md)涵蓋安裝、配對、反向代理、備份及回復。[工具與交付實測](docs/tool-quality.md)列出適用語言、量測方式及未解的案例。
 
 **v0.66.1**　[長任務與多目標](docs/long-running.md)涵蓋重啟續跑、未完成寫入隔離、目標期限和專職驗證。組裝圖、配方與流程會讀取專案實際角色。服務可長期待命，有核准的可執行工作時才派工。
 

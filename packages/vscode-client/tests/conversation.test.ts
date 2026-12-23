@@ -53,9 +53,10 @@ vi.mock("vscode", () => {
         ...disposable(),
         appendLine: host.line,
         replace: host.report,
+        clear: vi.fn(),
         show: vi.fn(),
       }),
-      createStatusBarItem: () => ({ ...disposable(), show: vi.fn() }),
+      createStatusBarItem: () => ({ ...disposable(), show: vi.fn(), hide: vi.fn() }),
       registerTreeDataProvider: host.registerTree,
       registerWebviewViewProvider: host.registerView,
     },
@@ -573,3 +574,50 @@ it("[workflow.ide] adds a future role note from the IDE over WebSocket and abort
     await f.cleanup();
   }
 });
+
+it("[improvement.ide] opens a read-only worker report through Harness with no active conversation", async () => {
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const f = await fixtureWorkspace();
+  const root = join(f.root, "progress");
+  await mkdir(join(root, "runs"), { recursive: true });
+  const record = {
+    state: "paused",
+    total: 7,
+    proposalCount: 2,
+    controlRuns: 1,
+    checked: Date.now(),
+    directions: [],
+    mission: "not-for-client",
+  };
+  await writeFile(join(root, "status.json"), JSON.stringify(record));
+  const app = createApp({ ...f.settings, improvementDir: root }, new FakePlanningModel());
+  const subscriptions: { dispose(): void }[] = [];
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    host.report.mockClear();
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update: async () => {} },
+    } as unknown as ExtensionContext);
+    await host.commands.get("scrapyard.improvement")?.();
+    expect(host.report).toHaveBeenCalledWith(expect.stringContaining("累計 7 輪"));
+    await writeFile(
+      join(root, "status.json"),
+      JSON.stringify({ ...record, total: 8, state: "running" }),
+    );
+    await vi.waitFor(
+      () => expect(host.report).toHaveBeenCalledWith(expect.stringContaining("累計 8 輪")),
+      { timeout: 8000 },
+    );
+    expect(JSON.stringify(host.report.mock.calls)).not.toContain("not-for-client");
+    expect(app.services.store.listConversations()).toHaveLength(0);
+  } finally {
+    for (const item of subscriptions) item?.dispose();
+    deactivate();
+    await app.close();
+    await f.cleanup();
+  }
+}, 16000);

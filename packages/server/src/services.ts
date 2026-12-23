@@ -34,6 +34,7 @@ import { OpenAICompatibleAgentModel } from "./model/openai-agent.js";
 import { outputPolicy } from "./model/output-budget.js";
 import { RoutedAgentModel } from "./model/router.js";
 import type { AgentModel, PlanningModel } from "./model/types.js";
+import { ImprovementFeed } from "./persistence/improvement-feed.js";
 import { type AgentMessageCodec, loadAgentMessages } from "./plugins/agent-messages.js";
 import { inspectPlugins } from "./plugins/capabilities.js";
 import { registerCodeHygienePlugin } from "./plugins/code-hygiene.js";
@@ -56,8 +57,8 @@ import { TerminalExecRunner } from "./terminal/exec-runner.js";
 import { PtySessionManager } from "./terminal/pty-manager.js";
 import { SmartTerminalService } from "./terminal/service.js";
 import { WorkflowEngine } from "./workflow/engine.js";
-
 export type Services = {
+  improvement?: ImprovementFeed;
   store: EventStore;
   deltaBus: DeltaBus;
   registry: RepositoryRegistry;
@@ -355,6 +356,7 @@ export function createServices(
         ? { maxTokensPerSession: settings.maxTokensPerSession }
         : {}),
       diagnosticVerifier,
+      deliveryImports: !!lspVerify && !!codeMutation && settings.deliveryImports !== false,
       defaultProfile: settings.executionProfile,
       maxRepairRounds: settings.maxRepairRounds,
       compactionTriggerChars: settings.compactionTriggerChars,
@@ -369,6 +371,9 @@ export function createServices(
   );
   const metaHarness = new MetaHarness(store, backend, hookRunner, policy, engine);
   return {
+    ...(settings.improvementDir
+      ? { improvement: new ImprovementFeed(settings.improvementDir) }
+      : {}),
     store,
     deltaBus,
     registry,

@@ -1,5 +1,9 @@
 # 用操作流程核對移植功能
 
+## 自主工作者進度
+
+`improvement.web` 覆蓋桌面與手機的「收件匣 → Glimmer → 某一輪」，驗證 SSE 更新保留展開狀態、寬度與輸入草稿。`improvement.ide` 在沒有開啟對話時，透過真正的 Harness WebSocket 與模擬的 VS Code 主機檢查初始快照和變動通知。`improvement-feed.test.ts` 檢查私密欄位、替代連結、逾時與最近 20 輪上限。工作者資料只供檢視，操作核准仍留在原本對話。
+
 更新上游時，先用固定版本比對使用者可以完成的操作，再確認 Scrapyard 如何保存資料、處理失敗及同步其他裝置。每一列列出已驗證的範圍。[移植紀錄](../references/upstreams.yaml)列出來源、契約、保留能力、缺口和測試。執行 `npm run ports:check -- --list` 可依 ID 找到對應測試檔。
 
 ## Harness² 的比較與審查

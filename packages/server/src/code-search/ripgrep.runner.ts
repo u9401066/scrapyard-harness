@@ -1,5 +1,6 @@
 import { rgPath } from "@vscode/ripgrep";
 import { execa } from "execa";
+import { excerpt } from "./excerpt.js";
 import { searchGlobs } from "./search-scope.js";
 import { isSensitiveFile, searchExclusions } from "./workspace.js";
 
@@ -90,12 +91,18 @@ export async function searchText(
     if (isSensitiveFile(file)) continue;
     const text = decoded.data.lines?.text?.replace(/\n$/, "") ?? "";
     const submatch = decoded.data.submatches?.[0];
+    // rg columns count UTF-8 bytes. JS slices use UTF-16 code units.
+    const byteOffset = submatch?.start ?? 0;
+    const offset =
+      text.length > 500 && byteOffset
+        ? Buffer.from(text).subarray(0, byteOffset).toString("utf8").length
+        : 0;
     fileCounts.set(file, (fileCounts.get(file) ?? 0) + 1);
     matches.push({
       file,
       line: decoded.data.line_number ?? 1,
       column: (submatch?.start ?? 0) + 1,
-      text: text.slice(0, 500),
+      text: excerpt(text, 500, offset, submatch?.match?.text?.length ?? 0),
     });
     if (matches.length >= options.maxResults * 10) {
       break;

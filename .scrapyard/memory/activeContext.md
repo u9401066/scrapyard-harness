@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.66.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.66.1) · Web v0.63.1 · [VSIX v0.41.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.66.1/scrapyard-vscode-client-0.41.1.vsix)
+[Harness Server / Client v0.67.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.67.0) · Web v0.64.0 · [VSIX v0.42.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.67.0/scrapyard-vscode-client-0.42.0.vsix)
 
 <!-- /scrapyard:release -->
+
+v0.67.0 將獨立工作者的可公開狀態接到已授權的收件匣與 IDE。回報來源由管理者選定。沒有紀錄的舊輪次不推測逐步執行結果。新增受限的交付前匯入修正、長行命中、結構改寫、記憶召回和合併回歸。詳見 [實測與限制](../../docs/tool-quality.md)。仍需擴大陌生任務的量測，單檔 AST 成本偏高。
 
 **v0.66.1**　[長任務](../../docs/long-running.md)可從可核對的工作邊界繼續。SQLite v17 記錄目標選項期限，子目標驗證拒收過時結果。未決寫入保持受阻。待追蹤長期採樣、目標排序與自動驗收。
 

@@ -226,7 +226,11 @@ export function registerWorkspaceRoutes(
     { schema: { querystring: z.object({ sessionId: z.string().uuid().optional() }) } },
     (req, reply) => {
       if (req.query.sessionId) services.store.getConversation(req.query.sessionId);
-      return stream(req, reply, workspaceUpdates(services.store, req.query.sessionId));
+      return stream(
+        req,
+        reply,
+        workspaceUpdates(services.store, req.query.sessionId, services.improvement),
+      );
     },
   );
   app.get(
