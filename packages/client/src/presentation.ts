@@ -103,10 +103,7 @@ const statuses: Record<string, { label: string; tone: Tone }> = {
 export function workflowState(value: string): { label: string; tone: Tone } {
   return statuses[value.toUpperCase()] ?? { label: value, tone: "neutral" };
 }
-export function codeCaption(language: string, text: string): string {
-  const count = text === "" ? 0 : text.replace(/\r?\n$/, "").split(/\r?\n/).length;
-  return (language || "程式碼") + " · " + count + " 行";
-}
+export { codeCaption, displayLines, nextCodeFence } from "./code-fences.js";
 
 // The preview is the change to the role ceiling, before task routing.
 export const recipeLabels = {

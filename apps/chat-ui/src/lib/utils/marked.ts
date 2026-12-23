@@ -1,4 +1,5 @@
 // Modified by Scrapyard Harness from Hugging Face Chat UI (Apache-2.0).
+import { displayLines, nextCodeFence } from "@scrapyard/client/presentation";
 import katex from "katex";
 import "katex/dist/contrib/mhchem.mjs";
 import { parseDocument } from "htmlparser2";
@@ -34,7 +35,7 @@ import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 import { type BlockToken, escapeHTML, type Token } from "./markedLight";
 import { parsePaperHref } from "./paperHref";
-import { parseMarkdownIntoBlocks } from "./parseBlocks";
+import { parseMarkdownIntoBlocks, restoreCodeSource } from "./parseBlocks";
 import { parseIncompleteMarkdown } from "./parseIncompleteMarkdown";
 
 export type { BlockToken, CodeToken, TextToken, Token } from "./markedLight";
@@ -442,20 +443,6 @@ function createMarkedInstance(sources: SimpleSource[]): Marked {
 		breaks: true,
 	});
 }
-function isFencedBlockClosed(raw?: string): boolean {
-	if (!raw) return true;
-
-	let end = raw.length;
-	while (end > 0 && (raw.charCodeAt(end - 1) === 0 || /\s/.test(raw[end - 1]))) end--;
-	const trimmed = raw.slice(0, end);
-	const openingFenceMatch = trimmed.match(/^([`~]{3,})/);
-	if (!openingFenceMatch) {
-		return true;
-	}
-	const fence = openingFenceMatch[1];
-	const closingFencePattern = new RegExp(`(?:\n|\r\n)${fence}(?:[\t ]+)?$`);
-	return closingFencePattern.test(trimmed);
-}
 
 const blockCache = new Map<string, BlockToken>();
 
@@ -480,45 +467,28 @@ function cacheKey(index: number, blockContent: string, sources: SimpleSource[]) 
 }
 
 export async function processTokens(content: string, sources: SimpleSource[]): Promise<Token[]> {
-	const marked = createMarkedInstance(sources);
-	const tokens = marked.lexer(content);
-
-	const processedTokens = await Promise.all(
-		tokens.map(async (token) => {
-			if (token.type === "code") {
-				return {
-					type: "code" as const,
-					lang: token.lang,
-					code: highlightCode(token.text, token.lang),
-					rawCode: token.text,
-					isClosed: isFencedBlockClosed(token.raw ?? ""),
-				};
-			} else {
-				return {
-					type: "text" as const,
-					html: marked.parse(token.raw),
-				};
-			}
-		}),
-	);
-
-	return processedTokens;
+	return processTokensSync(content, sources);
 }
 
 export function processTokensSync(content: string, sources: SimpleSource[]): Token[] {
 	const marked = createMarkedInstance(sources);
 	const tokens = marked.lexer(content);
+	restoreCodeSource(content, tokens);
 	return tokens.map((token) => {
-		if (token.type === "code") {
-			return {
-				type: "code" as const,
-				lang: token.lang,
-				code: highlightCode(token.text, token.lang),
-				rawCode: token.text,
-				isClosed: isFencedBlockClosed(token.raw ?? ""),
-			};
-		}
-		return { type: "text" as const, html: marked.parse(token.raw) };
+		if (token.type !== "code") return { type: "text" as const, html: marked.parse(token.raw) };
+		// Keep marked in charge of identifying Markdown blocks. Its token.text
+		// omits one trailing line break, which conflates blank and empty bodies.
+		const candidate = nextCodeFence(token.raw);
+		const fence = candidate?.start === 0 ? candidate : undefined;
+		const rawCode = fence?.text ?? token.text;
+		const lang = fence?.language ?? token.lang ?? "";
+		return {
+			type: "code" as const,
+			lang,
+			code: highlightCode(displayLines(rawCode), lang),
+			rawCode,
+			isClosed: fence?.closed ?? true,
+		};
 	});
 }
 

@@ -82,7 +82,7 @@ web_client:
     hf.render:
       upstream: 對話視窗、Markdown 與程式碼工具
       retained: 背景事件保留輸入焦點、草稿、摺疊狀態與程式原文。Web 與 IDE 共用行數標籤，空字串顯示 0 行
-      tests: [chat.live, chat.code, client.caption]
+      tests: [chat.live, chat.code, client.caption, chat.fences]
     hf.session:
       upstream: 登入後開啟聊天工作區
       retained: 配對前可核對 Web、Harness、Client 和 VSIX 版本組合、下載 VSIX、查看來源和啟動編輯器，Harness 記住可撤銷的裝置，診斷僅在展開時訂閱
@@ -1126,6 +1126,7 @@ references:
         tests:
           [
             ide.side,
+            ide.fences,
             side.return,
             side.context,
             side.access,
@@ -1419,6 +1420,7 @@ references:
       - Parallel and sequential recursion with an evidence-backed library
     current_adaptation:
       - packages/server/src/agents/harness2.ts
+      - packages/server/src/persistence/draft-review.ts
       - packages/server/src/agents/multi-agent.ts
       - packages/server/src/store/event-store.ts
       - packages/server/tests/live-harness2.ts
@@ -1460,8 +1462,16 @@ references:
         tests: [harness2.chat, harness2.ide, harness2.cancel]
       harness2.evidence:
         upstream: 依同一題的執行紀錄比較候選表現，區別採用結果和可遷移經驗
-        retained: 只投影最近一次任務的階段、策略、結果與成本，HTTP、WebSocket、Web 和 IDE 分開顯示寫回與跨題支持
-        tests: [harness2.report, harness2.web, harness2.review, harness2.ide]
+        retained: 只投影最近一次任務的階段、策略、結果與成本，HTTP、WebSocket、Web 和 IDE 分開顯示寫回與跨題支持。自主工作者在兩份有效草稿相同時保留第三次嘗試並要求反例
+        tests:
+          [
+            harness2.report,
+            harness2.web,
+            harness2.review,
+            harness2.ide,
+            draft.challenge,
+            draft.replay,
+          ]
       harness2.worktree:
         upstream: 驗證執行器的實際修改，再以同一題核對成效
         retained: 授權後依宣告範圍讀寫，檢查實際差異並防止重複套用，隔離分支與審查分支不覆寫同名分支

@@ -2,14 +2,21 @@
 import { join } from "node:path";
 import { presentOutput } from "@scrapyard/client/presentation";
 import { build } from "esbuild";
-import { chromium } from "playwright";
+import { chromium, type Page } from "playwright";
 import { expect, it, vi } from "vitest";
 import type { Uri, Webview } from "vscode";
+import { fencedExamples, fencedReply } from "../../client/tests/fence-fixture.js";
 import { chatHtml } from "../src/chat-view.js";
 
 vi.mock("vscode", () => ({ Uri: { joinPath: (...parts: string[]) => parts.join("/") } }));
 
-it("[ide.side] runs the bundled webview with a selection, /btw during a turn, side retry, and a draft-only return", async () => {
+async function withChat(
+  run: (context: {
+    page: Page;
+    receive: (msg: object) => Promise<void>;
+    sent: Record<string, unknown>[];
+  }) => Promise<void>,
+) {
   const bundle = await build({
     entryPoints: ["packages/vscode-client/src/chat-webview.ts"],
     bundle: true,
@@ -63,6 +70,56 @@ it("[ide.side] runs the bundled webview with a selection, /btw during a turn, si
       page.evaluate((data) => {
         window.dispatchEvent(new MessageEvent("message", { data }));
       }, msg);
+    await run({ page, receive, sent });
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}
+
+it("[ide.fences] renders the shared reply and posts each original code body from the bundled IDE webview", async () => {
+  await withChat(async ({ page, receive, sent }) => {
+    await page.setViewportSize({ width: 500, height: 1300 });
+    await receive({
+      type: "state",
+      id: "fences",
+      title: "程式碼檢視",
+      project: "",
+      tone: "neutral",
+      progress: "已完成",
+      planPending: false,
+      approvals: [],
+      lines: [{ seq: 1, author: "Scrapyard", assistant: true, content: fencedReply }],
+    });
+    const blocks = page.locator("article .codepanel");
+    expect(await blocks.count()).toBe(fencedExamples.length);
+    for (const [index, [caption, original]] of fencedExamples.entries()) {
+      const block = blocks.nth(index);
+      expect(await block.locator("summary").textContent()).toBe(caption);
+      const code = block.locator("code");
+      if (index === 0) {
+        // Chromium does not paint a lone CR assigned via textContent as a new line.
+        const rows = await code.evaluate((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => r.top))
+            .size;
+        });
+        expect(rows).toBe(2);
+      }
+      expect(await code.textContent()).toBe(original.replace(/\r\n?/g, "\n"));
+      expect(await block.locator("code em").count()).toBe(0);
+      await block.getByRole("button", { name: "複製程式碼" }).click();
+      await vi.waitFor(() => expect(sent.at(-1)).toEqual({ type: "copy", text: original }));
+    }
+    expect(sent.filter((m) => m.type === "copy")).toHaveLength(fencedExamples.length);
+    if (process.env.SCRAPYARD_QA_CAPTURE)
+      await page.screenshot({ path: join(process.env.SCRAPYARD_QA_CAPTURE, "fences-ide.png") });
+  });
+});
+
+it("[ide.side] runs the bundled webview with a selection, /btw during a turn, side retry, and a draft-only return", async () => {
+  await withChat(async ({ page, receive, sent }) => {
     const excerpt = "驗證信有效時間為 15 分鐘，重寄間隔為 60 秒。";
     const main = {
       type: "state",
@@ -196,8 +253,5 @@ it("[ide.side] runs the bundled webview with a selection, /btw during a turn, si
     await receive({ type: "appendAnswer", id: "parent", text: "摘要" });
     expect(await input.inputValue()).toBe("另一段草稿\n\n摘要");
     expect(sent.filter((s) => s.type === "send" && s.id === "parent")).toHaveLength(1);
-    expect(errors).toEqual([]);
-  } finally {
-    await browser.close();
-  }
+  });
 });

@@ -36,16 +36,26 @@
 
 		const textArea = document.createElement("textarea");
 		textArea.value = text;
+		// A textarea normalizes CR and CRLF to LF. Give the clipboard the original
+		// string when the legacy browser supplies a writable copy event.
+		textArea.addEventListener("copy", (event) => {
+			if (!event.clipboardData) return;
+			event.clipboardData.setData("text/plain", text);
+			event.preventDefault();
+		});
 		// Off-screen + preventScroll: a statically-positioned textarea at the
 		// end of body plus a bare focus() scroll-jumps the page to reveal it.
 		textArea.style.cssText = "position: fixed; opacity: 0;";
 		document.body.appendChild(textArea);
 		textArea.focus({ preventScroll: true });
 		textArea.select();
-		const copied = document.execCommand("copy");
-		document.body.removeChild(textArea);
-
-		return copied ? Promise.resolve() : Promise.reject(new Error("execCommand copy failed"));
+		try {
+			return document.execCommand("copy")
+				? Promise.resolve()
+				: Promise.reject(new Error("execCommand copy failed"));
+		} finally {
+			textArea.remove();
+		}
 	};
 
 	const copy = async (text: string) => {

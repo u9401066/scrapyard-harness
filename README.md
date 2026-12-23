@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.72.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.72.0) · Web v0.69.0 · [VSIX v0.47.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.72.0/scrapyard-vscode-client-0.47.0.vsix)
+[Harness Server / Client v0.73.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.73.0) · Web v0.70.0 · [VSIX v0.48.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.73.0/scrapyard-vscode-client-0.48.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.73.0**　Web 與 VS Code 共用程式碼圍欄辨識，逐字複製保留換行。參考[合成操作](docs/client-ports.md)與[第三稿重播](docs/local-subagent.md)。
 
 **v0.72.0**　[補救對照](docs/model-rescue.md)重播七個歷史失敗。把重試、縮小修改與另一模型分開評分，留下每個選項的新增交付、耗時及缺失用量。
 

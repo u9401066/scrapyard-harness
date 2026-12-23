@@ -1,5 +1,5 @@
 import "@scrapyard/client/presentation.css";
-import { chatLabels, codeCaption } from "@scrapyard/client/presentation";
+import { chatLabels, codeCaption, displayLines } from "@scrapyard/client/presentation";
 import { splitMessage } from "./chat-content.js";
 import type { ChatLine, ChatState } from "./chat-view.js";
 
@@ -121,7 +121,7 @@ function line(m: ChatLine) {
     if (part.kind === "text") {
       const text = document.createElement("div");
       text.className = "prose";
-      text.textContent = part.text;
+      text.textContent = displayLines(part.text);
       row.append(text);
       continue;
     }
@@ -133,7 +133,7 @@ function line(m: ChatLine) {
     group.open = true;
     summary.className = "sy-code-label";
     summary.textContent = codeCaption(part.language, part.text);
-    code.textContent = part.text;
+    code.textContent = displayLines(part.text);
     pre.append(code);
     group.append(
       summary,

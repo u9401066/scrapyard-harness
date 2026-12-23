@@ -1,9 +1,41 @@
 /*
  * Copyright 2023 Vercel, Inc.
  * Adapted from: https://github.com/vercel/streamdown/blob/main/packages/streamdown/lib/parse-blocks.tsx
+ * Modified by Scrapyard Harness to preserve source line endings in code blocks.
  */
 
-import { Lexer } from "marked";
+import { Lexer, type Token } from "marked";
+
+// Both passes through marked (splitting and rendering) normalize CR/CRLF to LF
+// and expand leading tabs. Track source offsets only where the length changes.
+// Map each recognized code token back to the original range before caching it.
+// A forward cursor also handles repeated blocks and skipped reference definitions.
+export function restoreCodeSource(source: string, tokens: Token[]) {
+	if (!/[\r\t]/.test(source) || !tokens.some((token) => token.type === "code")) return;
+	const shifts: { at: number; delta: number }[] = [];
+	let delta = 0;
+	const normalized = source.replace(/\r\n?|^[ \t]*\t/gm, (original, start: number) => {
+		const display = original.startsWith("\r") ? "\n" : original.replace(/\t/g, "    ");
+		if (display.length !== original.length) {
+			delta += original.length - display.length;
+			shifts.push({ at: start + original.length - delta, delta });
+		}
+		return display;
+	});
+	let cursor = 0;
+	let next = 0;
+	function originalOffset(offset: number) {
+		while (next < shifts.length && shifts[next].at <= offset) next++;
+		return offset + (shifts[next - 1]?.delta ?? 0);
+	}
+	for (const token of tokens) {
+		const start = normalized.indexOf(token.raw, cursor);
+		if (start === -1) continue;
+		cursor = start + token.raw.length;
+		if (token.type === "code")
+			token.raw = source.slice(originalOffset(start), originalOffset(cursor));
+	}
+}
 
 // Footnote identifiers must be alphanumeric, underscore, or hyphen (e.g., [^1], [^note], [^my-note]).
 // A broader pattern like [^\]\s] would also match regex character classes such as [^\s>] inside
@@ -103,6 +135,7 @@ export function parseMarkdownIntoBlocks(markdown: string): string[] {
 	}
 
 	const tokens = Lexer.lex(markdown, { gfm: true });
+	restoreCodeSource(markdown, tokens);
 
 	// Post-process to merge consecutive blocks that belong together
 	const mergedBlocks: string[] = [];

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.72.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.72.0) · Web v0.69.0 · [VSIX v0.47.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.72.0/scrapyard-vscode-client-0.47.0.vsix)
+[Harness Server / Client v0.73.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.73.0) · Web v0.70.0 · [VSIX v0.48.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.73.0/scrapyard-vscode-client-0.48.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.73.0**　重播 20 組草稿，前兩稿相同的 14 組仍有 1 組第三稿不同。Chromium 在兩種 Web 尺寸與 IDE Webview 的 105 次合成複製皆符合預期。
 
 **v0.72.0**　新增固定預算的三組補救、全題對照和離線重算。驗收包含舊題雜湊、順序、實際上限及原生模型身分。
 

@@ -134,7 +134,10 @@ const webRules: [RegExp, string][] = [
     /client\/src\/presentation\.ts/,
     "desk.split desk.phone desk.catalog desk.verify desk.approval desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review recipes.web recipes.stale chat.code chat.live",
   ],
-  [/presentation\.|CodeBlock|Markdown/, "chat.code chat.live"],
+  [
+    /presentation\.|CodeBlock|Markdown|code-fences|fence-fixture|parseBlocks|CopyToClipBoardBtn|marked\.ts|ScrapyardWorkspace/,
+    "chat.code chat.live chat.fences",
+  ],
 ];
 
 const serverRules: [RegExp, string][] = [
@@ -536,6 +539,12 @@ export function selectChecks(paths: string[], smokeOnly = false) {
       tests.add("packages/server/tests/calibration.test.ts");
     if (path.endsWith("/persistence/improvement-lanes.ts"))
       tests.add("packages/server/tests/improvement-lanes.test.ts");
+    if (/draft-review|evidence\/drafts-/.test(path))
+      tests.add("packages/server/tests/draft-review.test.ts");
+    if (/code-fences|fence-fixture|evidence\/fences-/.test(path)) {
+      tests.add(ideBrowserTest);
+      flows.add("chat.fences");
+    }
     if (path.startsWith("docs/evidence/arena-")) tests.add("packages/server/tests/arena.test.ts");
     if (
       /^(scripts\/(.*\.mts|tsconfig\.json)|\.githooks\/|\.github\/workflows\/|package\.json$)/.test(

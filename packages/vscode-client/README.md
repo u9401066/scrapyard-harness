@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.72.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.72.0) · Web v0.69.0 · [VSIX v0.47.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.72.0/scrapyard-vscode-client-0.47.0.vsix)
+[Harness Server / Client v0.73.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.73.0) · Web v0.70.0 · [VSIX v0.48.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.73.0/scrapyard-vscode-client-0.48.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.48.0**　對話辨識 CR、LF、CRLF 及混合換行的程式碼。顯示以可讀換行呈現，複製時保留收到的原文。
 
 **VSIX v0.47.0**　對話仍使用配對的 Harness。補救對照在獨立測試工作樹執行，不會把編輯器的程式碼或對話交給另一模型。
 

@@ -64,7 +64,8 @@ it("[settings.appearance] follows the OS, syncs the sidebar theme toggle and res
 	await expect.element(user).toHaveStyle({ fontSize: "14px" });
 	await expect.element(reply).toHaveStyle({ fontSize: "14px" });
 	expect(parseFloat(getComputedStyle(code.element()).fontSize)).toBeLessThan(codeSize);
-	expect(code.element().textContent).toBe("const n = 42;");
+	// A theme change must preserve the newline preceding the closing fence.
+	expect(code.element().textContent).toBe("const n = 42;\n");
 	expect(localStorage.getItem(sizeKey)).toBe("compact");
 	expect(localStorage.getItem(themeKey)).toBe("dark");
 	await host.unmount();

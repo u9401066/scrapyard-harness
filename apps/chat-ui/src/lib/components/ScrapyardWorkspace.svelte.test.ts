@@ -2,6 +2,7 @@ import { chatLabels, codeCaption } from "@scrapyard/client/presentation";
 import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
+import { fencedExamples, fencedReply } from "../../../../../packages/client/tests/fence-fixture";
 import WorkspaceHost from "./__tests__/WorkspaceHost.svelte";
 import CodeBlock from "./CodeBlock.svelte";
 import ScrapyardDiagnostics from "./ScrapyardDiagnostics.svelte";
@@ -204,6 +205,80 @@ it("[chat.diagnostics] opens a diagnostics subscription only on demand and close
 	);
 	await summary.click();
 	await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+});
+
+it("[chat.fences] opens a Harness reply and copies every original code body through the Web Markdown renderer", async () => {
+	const size = [innerWidth, innerHeight] as const;
+	const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+	vi.stubGlobal(
+		"EventSource",
+		class {
+			close() {}
+		},
+	);
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+		switch (String(input).replace("/workspaces/api/", "")) {
+			case "models":
+				return Response.json({ data: [] });
+			case "sessions?approvals=counts":
+				return Response.json([
+					{ id: "fences", title: "程式碼檢視", repoId: "", updatedAt: Date.now() },
+				]);
+			case "sessions/fences/messages":
+				return Response.json({
+					messages: [{ seq: 1, payload: { role: "assistant", content: fencedReply } }],
+					more: false,
+				});
+			default:
+				throw new Error(`Unexpected request ${input}`);
+		}
+	});
+	try {
+		await page.viewport(1024, 1150);
+		render(WorkspaceHost);
+		const blocks = () => [
+			...document.querySelectorAll('[data-message-role="assistant"] .sy-code-label'),
+		];
+		await vi.waitFor(() => expect(blocks()).toHaveLength(fencedExamples.length), { timeout: 5000 });
+		for (const [index, [caption, original]] of fencedExamples.entries()) {
+			const label = page.getByRole("button", { name: caption, exact: true });
+			await expect.element(label).toBeVisible();
+			const block = label.element().parentElement?.parentElement;
+			const source = block?.querySelector("pre code");
+			expect(source?.textContent).toBe(original.replace(/\r\n?/g, "\n"));
+			expect(source?.querySelector("em")).toBeNull();
+			const copy = block?.querySelector<HTMLButtonElement>('button[title="Copy to clipboard"]');
+			if (!copy) throw new Error("Missing code copy button");
+			await page.elementLocator(copy).click();
+			expect(write).toHaveBeenNthCalledWith(index + 1, original);
+		}
+		expect(write).toHaveBeenCalledTimes(fencedExamples.length);
+		// HTTP workspaces use the copy event. A textarea alone would change CR into LF.
+		vi.stubGlobal("isSecureContext", false);
+		const copied: string[] = [];
+		const legacy = vi.spyOn(document, "execCommand").mockImplementation((command) => {
+			const target = document.activeElement;
+			if (command !== "copy" || !(target instanceof HTMLTextAreaElement)) return false;
+			const clipboardData = new DataTransfer();
+			const event = new ClipboardEvent("copy", { clipboardData, cancelable: true });
+			target.dispatchEvent(event);
+			copied.push(event.defaultPrevented ? clipboardData.getData("text/plain") : target.value);
+			return true;
+		});
+		try {
+			const copy = document.querySelector<HTMLButtonElement>(
+				'[data-message-role="assistant"] .sy-code-label + div button[title="Copy to clipboard"]',
+			);
+			if (!copy) throw new Error("Missing legacy copy button");
+			await page.elementLocator(copy).click();
+			expect(copied).toEqual([fencedExamples[0][1]]);
+		} finally {
+			legacy.mockRestore();
+		}
+	} finally {
+		write.mockRestore();
+		await page.viewport(...size);
+	}
 });
 
 it("[chat.code] folds the upstream highlighted code block and keeps its exact source available when reopened", async () => {
