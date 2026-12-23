@@ -16,7 +16,7 @@ import {
   fixtureWorkspace,
 } from "../packages/server/tests/helpers.ts";
 import { pairedWeb } from "../packages/server/tests/orca-web-host.ts";
-import { measureGlimmer } from "./orca-usability.mts";
+import { measureGlimmer, measureInbox } from "./orca-usability.mts";
 
 const source = process.argv[2];
 if (!source) throw new Error("Pass the directory of the pinned Orca Web release");
@@ -140,9 +140,21 @@ try {
     for (const tab of [page, observer]) {
       const latest = panel(tab).getByText("程式編輯 · 候選修改").first();
       await latest.waitFor();
-      await panel(tab).getByText("DS1214", { exact: true }).first().waitFor();
-      assert.ok((await panel(tab).innerText()).includes("Glimmer / Inkling / DS1214"));
-      if (baseline) await latest.click();
+      if (baseline) {
+        await panel(tab).getByText("DS1214", { exact: true }).first().waitFor();
+        assert.ok((await panel(tab).innerText()).includes("Glimmer / Inkling / DS1214"));
+        await latest.click();
+      } else {
+        const toggle = panel(tab).getByText("模型狀態", { exact: true });
+        await toggle.click();
+        const workers = panel(tab).getByRole("group", { name: "模型派工狀態" });
+        for (const name of ["Glimmer", "Inkling", "DS1214"])
+          await workers.getByText(name, { exact: true }).waitFor();
+        await panel(tab)
+          .getByRole("button", { name: /返回主題/ })
+          .click();
+        await workers.waitFor({ state: "hidden" });
+      }
       await panel(tab)
         .getByText(/verifier · 等待模型/)
         .waitFor();
@@ -361,6 +373,141 @@ try {
       "hello\nscrapyard\n",
     );
     assert.equal(server.services.store.getSession(sid).workflowMode, "ACT");
+    if (measuring && folder && !baseline) {
+      // Reuse the two paired clients. Switch the disposable feed to four distinct
+      // problems, including two independently generated variants of one proposal.
+      const now = Date.now();
+      const proposals = [
+        ["client", 1, "codeCaption", "caption-crlf", "a", 18, "ds1214"],
+        ["planning", 0, "planInputWindow", "nonfinite-limit", "b", 32, "glimmer"],
+        ["memory", 2, "finding", "identifier-failure", "c", 46, "inkling"],
+      ] as const;
+      const topics = proposals.map(([area, slot, , topic, digit, minutes]) => ({
+        id: `draft-${digit.repeat(24)}`,
+        area,
+        slot,
+        base: digit.repeat(64),
+        ideaHash: digit.repeat(64),
+        started: now - minutes * 60_000,
+        mode: "fix",
+        topic,
+      }));
+      const revision = "e".repeat(40);
+      const discovery = {
+        revision,
+        kind: "discovery",
+        stage: "store-idea",
+        status: "proposed",
+        taskStatus: "DONE",
+        requests: 1,
+        tokens: 420,
+        cache: 32,
+        ms: 2100,
+        toolErrors: 0,
+        truncated: 0,
+        roles: ["explorer"],
+        tools: [],
+        turns: [{ role: "explorer", phase: "response", tokens: 420, ms: 2100, tools: [] }],
+        notes: "private-synthetic-note",
+      };
+      const [main] = topics;
+      assert.ok(main);
+      const attempts = [
+        { lane: "ds1214", started: now - 12 * 60_000, digit: "8" },
+        { lane: "glimmer", started: now - 6 * 60_000, digit: "9" },
+      ];
+      const rows = [
+        ...topics.map(({ id, area, slot, base, ideaHash, started, mode }, index) => ({
+          ...discovery,
+          lane: proposals[index]![6],
+          area,
+          slot,
+          symbol: proposals[index]![2],
+          ideaId: id,
+          base,
+          ideaHash,
+          started,
+          ended: started + discovery.ms,
+          mode,
+        })),
+        ...attempts.map(({ lane, started, digit }, index) => ({
+          ...done,
+          id: main.id,
+          base: main.base,
+          revision,
+          area: main.area,
+          slot: main.slot,
+          lane,
+          started,
+          ended: started + done.ms,
+          contentHash: digit.repeat(64),
+          inspection: { hash: digit.repeat(64) },
+          patch: digit.repeat(64),
+          independent: { implementationChanged: true },
+          lines: [4 + index, 2],
+          hunks: [`-1,2 +1,${4 + index}`],
+          review: "pending",
+          integration: "not-integrated",
+        })),
+        {
+          ...discovery,
+          lane: "inkling",
+          area: "search",
+          symbol: "scriptLanguage",
+          status: "invalid",
+          stage: "propose",
+          started: now - 60 * 60_000,
+          ended: now - 60 * 60_000 + discovery.ms,
+          rejection: "length",
+          truncated: 1,
+        },
+      ];
+      await rename(workerReceipt, `${workerReceipt}.single`);
+      for (const row of rows)
+        await writeFile(
+          resolve(improvementDir, "runs", `${row.started}.json`),
+          JSON.stringify(row),
+        );
+      await writeFile(
+        `${statusFile}.tmp`,
+        JSON.stringify({
+          ...summary,
+          checked: now,
+          state: "draft",
+          lanes: summary.lanes.map((s) => ({
+            ...s,
+            checked: now,
+            state: s.lane === "ds1214" ? "queued" : s.state,
+          })),
+          total: rows.length,
+          controlRuns: 0,
+          directions: topics.map(({ area }) => ({
+            area,
+            proposals: 1,
+            readyForTests: area === "client" ? 1 : 0,
+            verified: 0,
+          })),
+          topics,
+        }),
+      );
+      await rename(`${statusFile}.tmp`, statusFile);
+      const dark = process.env.SCRAPYARD_INBOX_DARK === "1";
+      const compare = (tab: Page, device: "desktop" | "mobile") =>
+        measureInbox(tab, sid, device, attempts[0]!.started, dark ? folder : undefined);
+      const inferences = () =>
+        modelRequests.filter((request) => request.startsWith("POST ")).length;
+      const requestsBefore = inferences();
+      const desktop = await compare(page, "desktop");
+      const mobile = await compare(phone, "mobile");
+      assert.equal(inferences(), requestsBefore);
+      assert.equal(server.services.store.getSession(sid).workflowMode, "ACT");
+      assert.equal(server.services.store.getSession(archived.id).workflowMode, "PLAN");
+      await writeFile(
+        resolve(folder, "inbox.json"),
+        `${JSON.stringify({ desktop, mobile }, null, 2)}\n`,
+      );
+      console.log("Verified grouped proposals, filtering, run details and draft continuity");
+    }
   });
 
   console.log(

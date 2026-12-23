@@ -173,3 +173,136 @@ export async function measureGlimmer(
     warnings,
   };
 }
+
+// Measure the role-by-role path separately from the one-click latest-event flow.
+// Persist only counts and outcomes. The tabs belong to the synthetic paired host.
+export async function measureInbox(
+  page: Page,
+  sid: string,
+  device: "desktop" | "mobile",
+  earlierDraft: number,
+  darkShots?: string,
+) {
+  const mobile = device === "mobile";
+  const viewport = mobile ? { width: 390, height: 844 } : { width: 1280, height: 850 };
+  await page.setViewportSize(viewport);
+  if (darkShots) await page.emulateMedia({ colorScheme: "dark" });
+  const chat = new URL("/orca", page.url());
+  chat.searchParams.set("session", sid);
+  await page.goto(chat.href);
+  await page.locator("[data-orca-workbench]").waitFor();
+  if (darkShots) await page.locator("html.dark").waitFor();
+  const composer = page.getByPlaceholder("輸入開發需求或接續指令…");
+  const draft = "比對兩份候選的驗證結果";
+  await composer.fill(draft);
+  await composer.evaluate((el) => el.ownerDocument.fonts.ready);
+  let clicks = 0;
+  let offscreenTargets = 0;
+  const click = async (control: Locator) => {
+    await control.waitFor();
+    // A Playwright click may auto-scroll. Count that separately from clicks.
+    if (!(await readable(control, true))) offscreenTargets++;
+    await control.click();
+    clicks++;
+  };
+  const panel = page.locator("details.improvement[open]");
+  const button = (name: RegExp) => panel.getByRole("button", { name });
+  const caption = "修正換行符號造成的程式碼行數誤差";
+  const budget = "避免無效預算干擾上下文壓縮";
+  let overflowPx = 0;
+  const snapshot = async (suffix = "") => {
+    const extra = await panel
+      .locator("nav,section,details.trial")
+      .evaluateAll((elements) =>
+        Math.max(0, ...elements.map((el) => el.scrollWidth - el.clientWidth)),
+      );
+    overflowPx = Math.max(overflowPx, extra);
+    if (darkShots)
+      await page.screenshot({
+        path: resolve(darkShots, `inbox-${device}${suffix}.png`),
+        animations: "disabled",
+      });
+  };
+  const topics = panel.locator("button[data-thread]");
+  const item = (title: string) => topics.filter({ hasText: title });
+  const title = (text: string) => panel.locator("h3").filter({ hasText: text });
+  await click(page.getByRole("button", { name: "開啟 Glimmer 進度", exact: true }));
+  await title(caption).waitFor();
+  assert.ok(await readable(title(caption)));
+  await panel
+    .getByText(/codeCaption/)
+    .first()
+    .waitFor();
+  const trials = panel.locator("details.trial");
+  assert.equal(await trials.count(), 3);
+  assert.match(await trials.first().locator(":scope > summary").innerText(), /Glimmer/);
+  assert.equal(await panel.locator("button[data-jump]").count(), 2);
+  assert.ok(!(await panel.innerText()).includes("private-synthetic-note"));
+  const clicksToTopic = clicks;
+  await snapshot();
+  const earlier = panel.locator(`details.trial[data-run="${earlierDraft}"]`);
+  assert.equal(await earlier.getAttribute("open"), null);
+  const compare = panel.locator(`button[data-jump="${earlierDraft}"]`);
+  await compare.waitFor();
+  assert.match(await compare.innerText(), /DS1214/);
+  assert.ok(await readable(compare), "Earlier draft shortcut outside viewport");
+  await click(compare);
+  assert.notEqual(await earlier.getAttribute("open"), null);
+  assert.match(await earlier.locator(":scope > summary").innerText(), /DS1214/);
+  await snapshot("-earlier");
+  for (const step of [
+    /coder\.filesystem\.read_file/,
+    /coder\.apply_patch/,
+    /verifier · 提交結果/,
+  ]) {
+    const event = earlier.getByText(step).first();
+    await event.waitFor();
+    assert.ok(await readable(event), `Earlier draft step outside viewport: ${step}`);
+  }
+  const clicksToEarlierDraft = clicks;
+  if (mobile) await click(button(/^選擇主題/));
+  await item(caption).waitFor();
+  await item(budget).waitFor();
+  assert.equal(await topics.count(), 4);
+  if (mobile) await snapshot("-list");
+  await click(button(/^待審/));
+  await item(budget).waitFor({ state: "hidden" });
+  await item(caption).waitFor();
+  assert.equal(await topics.count(), 1);
+  await click(button(/^需處理/));
+  await item(caption).waitFor({ state: "hidden" });
+  await item("辨認程式檔的語言").waitFor();
+  assert.equal(await topics.count(), 1);
+  await click(button(/^全部/));
+  await click(item(budget));
+  await title(budget).waitFor();
+  assert.ok(await readable(title(budget)));
+  await panel
+    .getByText(/planInputWindow/)
+    .first()
+    .waitFor();
+  assert.equal(await trials.count(), 1);
+  overflowPx = Math.max(
+    overflowPx,
+    await panel.evaluate((element) => element.scrollWidth - element.clientWidth),
+  );
+  assert.ok(overflowPx <= 1);
+  assert.equal(await page.locator("vite-error-overlay").count(), 0);
+  await click(page.getByRole("button", { name: "關閉收件匣", exact: true }));
+  await panel.waitFor({ state: "hidden" });
+  const current = new URL(page.url());
+  const sameChat = current.pathname === "/orca" && current.searchParams.get("session") === sid;
+  const sameDraft = (await composer.inputValue()) === draft;
+  assert.ok(sameChat && sameDraft && (await readable(composer)));
+  assert.equal(offscreenTargets, 0, "A control requires manual scrolling");
+  return {
+    viewport,
+    clicksToTopic,
+    clicksToEarlierDraft,
+    clicks,
+    offscreenTargets,
+    overflowPx,
+    sameChat,
+    sameDraft,
+  };
+}

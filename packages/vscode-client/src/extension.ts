@@ -46,6 +46,7 @@ import {
 import { observerCode } from "@scrapyard/protocol/observer";
 import * as vscode from "vscode";
 import { WebSocket } from "ws";
+import { ImprovementPanel, improvementText } from "./chat-improvement.js";
 import { type ChatLine, ChatView } from "./chat-view.js";
 import {
   connectionSuggestion,
@@ -322,6 +323,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 20);
   const progressItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 19);
   const progressReport = vscode.window.createOutputChannel("Scrapyard · Glimmer");
+  const improvementPanel = new ImprovementPanel(context.extensionUri, progressReport);
   let hasProgress = false;
   let followProgress = false;
   function clearProgress() {
@@ -329,6 +331,7 @@ export function activate(context: vscode.ExtensionContext): void {
     hasProgress = false;
     progressItem.hide();
     progressReport.clear();
+    improvementPanel.update();
   }
   function showProgress(data: unknown) {
     const checked = improvementSchema.safeParse(data);
@@ -341,6 +344,8 @@ export function activate(context: vscode.ExtensionContext): void {
     const view = presentImprovement(checked.data);
     progressItem.text = "$(pulse) " + view.title;
     progressItem.tooltip = [
+      view.threads[0]?.title,
+      view.threads[0]?.next,
       view.summary,
       view.checked,
       view.missing,
@@ -351,24 +356,8 @@ export function activate(context: vscode.ExtensionContext): void {
       .join("\n");
     progressItem.command = "scrapyard.improvement";
     progressItem.show();
-    progressReport.replace(
-      [
-        view.title,
-        view.summary,
-        view.checked,
-        ...(view.note ? [view.note] : []),
-        ...(view.missing ? [view.missing] : []),
-        ...view.workers.flatMap((worker) => ["", worker.title, ...worker.lines]),
-        ...view.pending.map((row) => ["待人工審查", row.model, row.title, row.time].join(" · ")),
-        ...view.directions,
-        "",
-        ...view.details.flatMap((r) => [
-          r.time + "　" + r.model + "　" + r.title + "　" + r.status,
-          ...r.lines.map((line) => "  " + line),
-          "",
-        ]),
-      ].join("\n"),
-    );
+    progressReport.replace(improvementText(view));
+    improvementPanel.update(view);
   }
   const taskRoute = new TaskRouteProvider();
   status.command = "scrapyard.openChat";
@@ -390,6 +379,7 @@ export function activate(context: vscode.ExtensionContext): void {
     old?.close();
     if (previous !== connection.endpoint()) {
       followProgress = false;
+      improvementPanel.dispose();
       panels.dispose();
       sideChats = [];
       sessionId = null;
@@ -1029,6 +1019,7 @@ export function activate(context: vscode.ExtensionContext): void {
     status,
     progressItem,
     progressReport,
+    improvementPanel,
     vscode.commands.registerCommand("scrapyard.improvement", async () => {
       const client = await ensureConnected();
       const snapshot = await client.taskCenter();
@@ -1039,7 +1030,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       showProgress(snapshot.improvement);
-      progressReport.show(true);
+      improvementPanel.show();
     }),
     taskRoute,
     vscode.window.registerTreeDataProvider("scrapyard.taskRoute", taskRoute),

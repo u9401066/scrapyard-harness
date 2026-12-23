@@ -1,11 +1,13 @@
 /// <reference lib="dom" />
 import { join } from "node:path";
-import { presentOutput } from "@scrapyard/client/presentation";
+import { presentImprovement, presentOutput } from "@scrapyard/client/presentation";
 import { build } from "esbuild";
 import { chromium, type Page } from "playwright";
 import { expect, it, vi } from "vitest";
 import type { Uri, Webview } from "vscode";
 import { fencedExamples, fencedReply } from "../../client/tests/fence-fixture.js";
+import { improvementFixture } from "../../client/tests/improvement-fixture.js";
+import { improvementHtml } from "../src/chat-improvement.js";
 import { chatHtml } from "../src/chat-view.js";
 
 vi.mock("vscode", () => ({ Uri: { joinPath: (...parts: string[]) => parts.join("/") } }));
@@ -16,6 +18,7 @@ async function withChat(
     receive: (msg: object) => Promise<void>;
     sent: Record<string, unknown>[];
   }) => Promise<void>,
+  render = chatHtml,
 ) {
   const bundle = await build({
     entryPoints: ["packages/vscode-client/src/chat-webview.ts"],
@@ -33,7 +36,7 @@ async function withChat(
     false,
   );
   const origin = "https://webview.test";
-  const html = chatHtml(
+  const html = render(
     {
       cspSource: origin,
       asWebviewUri: (path: string) => origin + "/" + path,
@@ -55,7 +58,8 @@ async function withChat(
       --vscode-panel-border:#454545;--vscode-textLink-foreground:#70b9ff;--vscode-descriptionForeground:#bcbcbc;
       --vscode-textBlockQuote-background:#2c3035;--vscode-input-background:#313131;--vscode-focusBorder:#0078d4;
       --vscode-button-background:#0078d4;--vscode-button-foreground:white;--vscode-button-secondaryBackground:#353535;
-      --vscode-font-size:15px;--vscode-font-family:system-ui}`;
+      --vscode-font-size:15px;--vscode-font-family:system-ui;--vscode-testing-iconPassed:#97d9ac;
+      --vscode-editorWarning-foreground:#f1c67b;--vscode-errorForeground:#ffa5a8}`;
     await page.route("**/*", (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/") return route.fulfill({ contentType: "text/html", body: html });
@@ -76,6 +80,94 @@ async function withChat(
     await browser.close();
   }
 }
+
+it("[ide.improvement] expands evidence and follows the selected thread without granting chat actions", async () => {
+  await withChat(async ({ page, receive, sent }) => {
+    const { progress } = improvementFixture(Date.now());
+    const thread = "0123456789abcdef0123";
+    const work = { thread, target: "codeCaption", topic: "caption-crlf" } as const;
+    const first = progress.runs[0]!;
+    first.area = "client";
+    first.work = {
+      ...work,
+      variant: 1,
+      hunks: 1,
+      added: 3,
+      removed: 2,
+      checked: true,
+      changed: true,
+    };
+    first.turns = [
+      { role: "coder", phase: "tool", tools: ["coder.apply_patch"], tokens: 700, ms: 1400 },
+      { role: "verifier", phase: "tool", tools: ["verifier.git.diff"], tokens: 400, ms: 1000 },
+    ];
+    const older = progress.runs[2]!;
+    older.area = "client";
+    older.work = { ...work, variant: 2, checked: true, changed: true };
+    older.behavior = false;
+    older.behaviorResult = "not-run";
+    const view = presentImprovement(progress);
+    const current = view.threads[0]!;
+    expect(current.runs).toHaveLength(2);
+    const panel = page.locator("main");
+    const selected = panel.locator(":scope > details").first();
+    const latest = selected.locator(".runs details").first();
+    await receive({ type: "progress", view });
+    expect(await selected.innerText()).toContain(current.title);
+    expect(await selected.innerText()).toContain(current.next);
+    expect(await selected.innerText()).toContain("codeCaption");
+    expect(await selected.innerText()).not.toContain("coder.apply_patch");
+    await latest.locator("summary").click();
+    expect(await latest.innerText()).toMatch(
+      /提交局部修改[\s\S]*coder.apply_patch[\s\S]*檢視修改差異/,
+    );
+    expect(await latest.innerText()).toContain("+3 −2 行");
+    expect(await latest.innerText()).toContain("檢視版本與交付內容一致");
+    if (process.env.SCRAPYARD_QA_CAPTURE) {
+      await page.setViewportSize({ width: 980, height: 860 });
+      await page.screenshot({
+        path: join(process.env.SCRAPYARD_QA_CAPTURE, "ide-improvement-desktop.png"),
+      });
+      await page.setViewportSize({ width: 360, height: 940 });
+      await page.screenshot({
+        path: join(process.env.SCRAPYARD_QA_CAPTURE, "ide-improvement.png"),
+      });
+      await page.setViewportSize({ width: 360, height: 720 });
+    }
+    await page.getByRole("button", { name: /^待審/ }).click();
+    expect(await panel.locator(":scope > details:visible").count()).toBe(1);
+    await latest.locator("summary").focus();
+    await page.evaluate(() => scrollBy(0, 70));
+    const before = await page.evaluate(() => window.scrollY);
+    current.summary = "<img src=x onerror=alert(1)>";
+    await receive({ type: "progress", view });
+    expect(await panel.locator("img").count()).toBe(0);
+    expect(await selected.innerText()).toContain(current.summary);
+    expect(await latest.locator("summary").evaluate((el) => document.activeElement === el)).toBe(
+      true,
+    );
+    expect(await latest.locator("pre").isVisible()).toBe(true);
+    expect(await page.evaluate(() => window.scrollY)).toBe(before);
+    expect(await page.getByRole("button", { name: /^待審/ }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    for (const width of [320, 980]) {
+      await page.setViewportSize({ width, height: 650 });
+      expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await page.getByRole("button", { name: /^需處理/ }).click();
+    expect(await selected.isVisible()).toBe(false);
+    await page.getByRole("button", { name: /^全部/ }).click();
+    await page.getByText("模型派工與額度").click();
+    expect(await page.locator("#scheduling").innerText()).toContain("DS1214");
+    await page.getByRole("button", { name: "開啟文字紀錄" }).click();
+    await vi.waitFor(() => expect(sent).toEqual([{ type: "ready" }, { type: "report" }]));
+    await receive({ type: "progress", view: null });
+    expect(await panel.innerText()).toBe("");
+    expect(await page.locator("#scheduling").isVisible()).toBe(false);
+    expect(await page.getByRole("button", { name: "開啟文字紀錄" }).isDisabled()).toBe(true);
+  }, improvementHtml);
+});
 
 it("[ide.fences] renders the shared reply and posts each original code body from the bundled IDE webview", async () => {
   await withChat(async ({ page, receive, sent }) => {

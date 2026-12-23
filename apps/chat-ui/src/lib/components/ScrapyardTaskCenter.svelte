@@ -144,6 +144,7 @@
 
 <dialog
 	bind:this={dialog}
+	class:inspecting={showingImprovement}
 	data-sy-shell
 	aria-labelledby="task-center"
 	{onclose}
@@ -325,6 +326,20 @@
 		overflow: hidden;
 		--line: color-mix(in srgb, var(--sy-border) 47%, transparent);
 		--tint: color-mix(in srgb, var(--sy-accent) 8%, transparent);
+	}
+	@media (min-width: 801px) {
+		dialog.inspecting {
+			width: min(1180px, 95vw);
+			height: min(850px, 93dvh);
+		}
+		dialog.inspecting header {
+			padding-block: 0.85rem;
+		}
+		dialog.inspecting .sync {
+			display: inline-flex;
+			align-items: center;
+			gap: 0.5rem;
+		}
 	}
 	dialog[open] {
 		display: flex;

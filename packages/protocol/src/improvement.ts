@@ -75,6 +75,64 @@ const schedule = {
 };
 export const improvementLaneSchema = z.strictObject({ lane, ...schedule });
 export type ImprovementLane = z.infer<typeof improvementLaneSchema>;
+// Only named public functions and discrete states may cross the device boundary.
+// Workspace paths, source, model prose and private receipt identifiers stay local.
+export const improvementTargets = {
+  search: [
+    "scriptLanguage",
+    "contextLines",
+    "scriptGlobs",
+    "findNamedDeclaration",
+    "signatureLine",
+    "nodeLabel",
+  ],
+  memory: ["terms", "rankCards", "finding", "cleanLog", "clip"],
+  planning: ["planInputWindow", "estimateTokens", "completionWasCut", "triggerTokens"],
+  editing: [
+    "splitLines",
+    "buildHunks",
+    "characterOffset",
+    "adjustIndentation",
+    "indent",
+    "entityName",
+  ],
+  client: ["conversationHeading", "codeCaption", "describeRefinement", "activationLabel"],
+  other: [],
+} as const;
+export const improvementWorkSchema = z.strictObject({
+  thread: z
+    .string()
+    .regex(/^[a-f0-9]{20}$/)
+    .optional(),
+  target: z.enum(Object.values(improvementTargets).flat()).optional(),
+  mode: z.enum(["fix", "feature"]).optional(),
+  topic: z
+    .enum(["caption-cr", "caption-crlf", "nonfinite-limit", "identifier-failure", "unicode-clip"])
+    .optional(),
+  hunks: count.max(1024).optional(),
+  added: count.max(64000).optional(),
+  removed: count.max(64000).optional(),
+  // A matching inspected snapshot is distinct from passing behavior tests.
+  checked: z.boolean().optional(),
+  changed: z.boolean().optional(),
+  // Local ordinal within the visible thread. Equal patches share an ordinal.
+  variant: count.min(1).max(20).optional(),
+  rejection: z
+    .enum([
+      "length",
+      "envelope",
+      "json",
+      "shape",
+      "keys",
+      "field-type",
+      "size",
+      "control",
+      "policy",
+      "degenerate",
+    ])
+    .optional(),
+});
+export type ImprovementWork = z.infer<typeof improvementWorkSchema>;
 const role = z.enum(["coder", "verifier", "explorer", "other"]);
 const tool = z.enum([
   "coder.filesystem.read_file",
@@ -98,6 +156,7 @@ const turn = z
 export const improvementRunSchema = z
   .object({
     lane: lane.optional(),
+    work: improvementWorkSchema.optional(),
     started: stamp,
     ended: stamp.nullable(),
     kind: z.enum(["draft", "candidate", "control", "discovery", "other"]),

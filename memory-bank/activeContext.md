@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.76.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.76.0) · Web v0.73.0 · [VSIX v0.51.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.76.0/scrapyard-vscode-client-0.51.0.vsix)
+[Harness Server / Client v0.77.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.77.0) · Web v0.74.0 · [VSIX v0.52.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.77.0/scrapyard-vscode-client-0.52.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.77.0**　只採用能對應當次提案的核定題名。其餘顯示公開目標或逐輪紀錄，缺少父提案就分開呈現。保留失敗嘗試，區分版本比對、行為測試、審查與採用。後續可擴充公開題名和跨視窗索引。
 
 **v0.76.0**　只輪替主機明確設定的模型。保留單台和雙台部署、既有收據與別名。容量取有效上限的較小值，背景試作保留原有限制。持續追蹤獨立行為驗收與採用率。
 

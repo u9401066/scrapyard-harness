@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.76.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.76.0) · Web v0.73.0 · [VSIX v0.51.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.76.0/scrapyard-vscode-client-0.51.0.vsix)
+[Harness Server / Client v0.77.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.77.0) · Web v0.74.0 · [VSIX v0.52.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.77.0/scrapyard-vscode-client-0.52.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.77.0**　Web、手機與 VS Code 在最近 20 輪中依提案串起跨模型試作。新增題名、修改統計、驗證依據與篩選。合成流程涵蓋多稿比較、瀏覽位置、草稿保留及私有資料隔離。這些測試衡量操作成本，尚缺使用者理解度實測。
 
 **v0.76.0**　新增 DS1214 工作通道，三台各自記帳，共用隔離工作與人工審查。合成 JSON、一般工具和串流工具各通過一次，尚未證明改善品質。原生目錄支援成對容量欄位。
 

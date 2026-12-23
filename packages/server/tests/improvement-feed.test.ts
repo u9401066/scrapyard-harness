@@ -2,7 +2,7 @@
 import { link, mkdir, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { presentImprovement } from "@scrapyard/client/presentation";
-import { taskCenterSchema } from "@scrapyard/protocol";
+import { improvementWorkSchema, taskCenterSchema } from "@scrapyard/protocol";
 import { expect, it, vi } from "vitest";
 import { improvementFixture } from "../../client/tests/improvement-fixture.js";
 import { createApp } from "../src/http/app.js";
@@ -218,5 +218,220 @@ it("[improvement.receipts] projects model lanes, limits and test, review and int
     expect(new ImprovementFeed(root).snapshot().state).toBe("unavailable");
   } finally {
     await f.cleanup();
+  }
+});
+
+// These private fields model the worker's files, never the device contract.
+async function threadFixture() {
+  const f = await fixtureWorkspace();
+  const root = join(f.root, "progress");
+  const dir = join(root, "runs");
+  await mkdir(dir, { recursive: true });
+  const now = Date.now();
+  const { status, receipts } = improvementFixture(now);
+  const id = "draft-" + "a".repeat(24);
+  const shared = {
+    ...receipts[0],
+    area: "client",
+    slot: 1,
+    revision: "b".repeat(40),
+    base: "c".repeat(64),
+    ended: now,
+  };
+  const idea = {
+    ...shared,
+    started: now - 100,
+    ended: now - 94,
+    kind: "discovery",
+    status: "proposed",
+    ideaId: id,
+    ideaHash: "d".repeat(64),
+    symbol: "codeCaption",
+    mode: "fix",
+  };
+  const topic = {
+    id,
+    area: idea.area,
+    slot: idea.slot,
+    base: idea.base,
+    started: idea.started,
+    ideaHash: idea.ideaHash,
+    mode: idea.mode,
+    topic: "caption-crlf",
+  };
+  const trial = {
+    ...shared,
+    started: now - 90,
+    kind: "draft",
+    id,
+    patch: "e".repeat(64),
+    inspection: { hash: "f".repeat(64) },
+    contentHash: "f".repeat(64),
+    independent: { implementationChanged: true },
+    hunks: ["-4,3 +4,2", "-20 +19,3"],
+    lines: [3, 2],
+  };
+  const save = <T extends { started: number }>(data: T) =>
+    writeFile(join(dir, data.started + ".json"), JSON.stringify(data));
+  const index = (topics: unknown) =>
+    writeFile(join(root, "status.json"), JSON.stringify({ ...status, topics }));
+  await index([topic]);
+  await save(idea);
+  await save(trial);
+  return {
+    cleanup: f.cleanup,
+    now,
+    topic,
+    idea,
+    trial,
+    save,
+    index,
+    read: () => readProgress(root, now),
+  };
+}
+
+it("[improvement.threads] binds only a prior proposal with matching revision, base and scope, and counts distinct visible patches", async () => {
+  const { cleanup, trial, idea, now, save, read } = await threadFixture();
+  try {
+    const [first, proposal] = read().runs;
+    const thread = proposal?.work?.thread;
+    expect(thread).toMatch(/^[a-f0-9]{20}$/);
+    expect(proposal?.work).toEqual({
+      thread,
+      mode: "fix",
+      target: "codeCaption",
+      topic: "caption-crlf",
+    });
+    expect(first?.work).toEqual({
+      ...proposal?.work,
+      variant: 1,
+      hunks: 2,
+      added: 3,
+      removed: 2,
+      checked: true,
+      changed: true,
+    });
+    await save({ ...trial, started: now - 80, lane: "ds1214", patch: "0".repeat(64) });
+    await save({ ...trial, started: now - 70, lane: "inkling" });
+    expect(read().runs.map((r) => [r.work?.thread, r.work?.variant])).toEqual([
+      [thread, 1],
+      [thread, 2],
+      [thread, 1],
+      [thread, undefined],
+    ]);
+    for (const delta of [
+      { id: "draft-" + "0".repeat(24) },
+      { id: undefined },
+      { revision: "1".repeat(40) },
+      { base: "2".repeat(64) },
+      { slot: 3 },
+      { area: "planning" },
+      { kind: "control" },
+      { kind: "candidate" },
+    ]) {
+      await save({ ...trial, ...delta, started: now - 50 });
+      const run = read().runs[0]!;
+      expect(run.work?.added).toBe(3);
+      expect(run.work?.thread).toBeUndefined();
+      expect(run.work?.target).toBeUndefined();
+      expect(run.work?.variant).toBeUndefined();
+    }
+    await save({ ...trial, started: now - 110 });
+    expect(read().runs.at(-1)?.work?.thread).toBeUndefined();
+    await save({ ...trial, started: now - 99 });
+    expect(read().runs.find((r) => r.started === now - 99)?.work?.thread).toBeUndefined();
+    await save({ ...idea, started: now - 95 });
+    expect(read().runs.every((r) => !r.work?.thread)).toBe(true);
+    await save({ ...idea, status: "invalid", rejection: "length", started: now - 95 });
+    const runs = read().runs;
+    expect(runs.find((r) => r.started === now - 95)?.work).toEqual({
+      mode: "fix",
+      target: "codeCaption",
+      rejection: "length",
+    });
+    expect(runs.find((r) => r.started === trial.started)?.work?.thread).toBe(thread);
+  } finally {
+    await cleanup();
+  }
+});
+
+it("[improvement.privacy] strips private content, validates every topic identity and keeps old or damaged metadata independent", async () => {
+  const { cleanup, trial, topic, idea, save, index, read } = await threadFixture();
+  try {
+    const privateText = "private-material";
+    await save({
+      ...idea,
+      topic: "caption-cr",
+      work: { topic: "caption-cr" },
+      content: privateText,
+    });
+    for (const topics of [
+      undefined,
+      privateText,
+      [],
+      [topic, topic],
+      Array(21).fill(topic),
+      ...[
+        { id: trial.id + "x" },
+        { area: "planning" },
+        { slot: 4 },
+        { started: topic.started + 1 },
+        { mode: "feature" },
+        { base: "1".repeat(64) },
+        { ideaHash: "2".repeat(64) },
+        { topic: "identifier-failure" },
+        { topic: privateText },
+        { change: privateText },
+      ].map((extra) => [{ ...topic, ...extra }]),
+    ]) {
+      await index(topics);
+      const progress = read();
+      expect(progress.runs).toHaveLength(2);
+      for (const run of progress.runs) {
+        expect(run.work?.target).toBe("codeCaption");
+        expect(run.work?.topic).toBeUndefined();
+      }
+    }
+    await index([null, topic]);
+    await save({
+      ...trial,
+      patch: privateText,
+      contentHash: "3".repeat(64),
+      lines: [3, -2],
+      hunks: [privateText],
+      work: { thread: privateText },
+    });
+    const result = read();
+    expect(result.runs[0]?.work).toEqual({ ...result.runs[1]?.work, checked: false });
+    expect(result.runs[0]?.work?.topic).toBe("caption-crlf");
+    const payload = JSON.stringify(result);
+    for (const token of [
+      privateText,
+      idea.revision,
+      idea.base,
+      idea.ideaId,
+      idea.ideaHash,
+      trial.patch,
+      trial.contentHash,
+    ])
+      expect(payload).not.toContain(token);
+    for (const symbol of [privateText, "planInputWindow", undefined]) {
+      await save({ ...idea, symbol });
+      const [attempt, discovery] = read().runs;
+      expect(discovery?.work).toEqual({ mode: "fix" });
+      expect(attempt?.work).toEqual({ checked: false });
+    }
+    for (const forged of [
+      { target: privateText },
+      { thread: privateText },
+      { topic: privateText },
+      { rejection: privateText },
+      { content: privateText },
+      { variant: 0 },
+      { hunks: -1 },
+    ])
+      expect(improvementWorkSchema.safeParse(forged).success).toBe(false);
+  } finally {
+    await cleanup();
   }
 });

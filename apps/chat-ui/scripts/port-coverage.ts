@@ -2,7 +2,7 @@
 import type { Reporter, TestModule } from "vitest/node";
 
 // Webview workflows run in Playwright under the extension test host.
-export const ideFlows = ["ide.side", "ide.fences"];
+export const ideFlows = ["ide.side", "ide.fences", "ide.improvement"];
 
 // The staged selector passes only the IDs affected by this change.
 export const clientFlows = [
@@ -68,6 +68,7 @@ export const clientFlows = [
 	"improvement.web",
 	"improvement.timeline",
 	"improvement.lanes",
+	"improvement.topics",
 	"glimmer.entry",
 	"hub.group",
 	"connect.web",

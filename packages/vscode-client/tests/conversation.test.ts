@@ -25,6 +25,7 @@ const host = vi.hoisted(() => ({
   warning: vi.fn(),
   input: vi.fn(),
   report: vi.fn(),
+  showReport: vi.fn(),
   line: vi.fn(),
 }));
 vi.mock("vscode", () => {
@@ -55,7 +56,7 @@ vi.mock("vscode", () => {
         appendLine: host.line,
         replace: host.report,
         clear: vi.fn(),
-        show: vi.fn(),
+        show: host.showReport,
       }),
       createStatusBarItem: () => ({ ...disposable(), show: vi.fn(), hide: vi.fn() }),
       registerTreeDataProvider: host.registerTree,
@@ -618,6 +619,29 @@ it("[improvement.ide] opens a read-only worker report through Harness with no ac
       };
     });
     host.report.mockClear();
+    host.showReport.mockClear();
+    host.createPanel.mockReset();
+    const reveal = vi.fn();
+    const send = vi.fn().mockResolvedValue(true);
+    let fromPanel!: (message: unknown) => void;
+    let close!: () => void;
+    const webview = {
+      cspSource: "https://webview.test",
+      html: "",
+      asWebviewUri: (s: string) => s,
+      postMessage: send,
+      onDidReceiveMessage: (handler: typeof fromPanel) => {
+        fromPanel = handler;
+      },
+    };
+    host.createPanel.mockReturnValueOnce({
+      webview,
+      reveal,
+      dispose: () => close(),
+      onDidDispose: (handler: typeof close) => {
+        close = handler;
+      },
+    });
     activate({
       extensionUri: "ext",
       subscriptions,
@@ -625,6 +649,24 @@ it("[improvement.ide] opens a read-only worker report through Harness with no ac
       workspaceState: { get: () => undefined, update: async () => {} },
     } as unknown as ExtensionContext);
     await host.commands.get("scrapyard.improvement")?.();
+    expect(host.createPanel).toHaveBeenCalledWith(
+      "scrapyard.improvement",
+      "自主改進",
+      { viewColumn: -2, preserveFocus: true },
+      expect.objectContaining({ localResourceRoots: ["ext/dist"] }),
+    );
+    expect(webview.html).toMatch(/default-src 'none'.*script-src 'nonce-/);
+    expect(webview.html).not.toContain("private-material");
+    fromPanel({ type: "ready" });
+    expect(send.mock.calls.at(-1)?.[0].view.threads).toHaveLength(6);
+    expect(host.showReport).not.toHaveBeenCalled();
+    fromPanel({ type: "send", content: "read-only" });
+    fromPanel({ type: "decision", approved: true });
+    fromPanel({ type: "report" });
+    expect(host.showReport).toHaveBeenCalledWith(true);
+    await host.commands.get("scrapyard.improvement")?.();
+    expect(host.createPanel).toHaveBeenCalledTimes(1);
+    expect(reveal).toHaveBeenCalledWith(undefined, true);
     expect(host.report).toHaveBeenCalledWith(expect.stringContaining("累計 7 輪"));
     const text = String(host.report.mock.calls.at(-1)?.[0]);
     expect(text).toContain("7 筆中有 1 筆損壞");
@@ -633,6 +675,8 @@ it("[improvement.ide] opens a read-only worker report through Harness with no ac
     expect(text).toContain("需人工恢復派工。再評估時間未定");
     expect(text).toContain("最早再評估");
     expect(text).toContain("待人工審查 · Inkling");
+    expect(text).toContain("下一步");
+    expect(text).toContain("檢視修改差異");
     expect(text).toContain("行為測試未執行");
     expect(text).toContain("行為測試失敗");
     expect(text).toContain("行為測試通過 · 待人工審查 · 未整合");
@@ -658,6 +702,18 @@ it("[improvement.ide] opens a read-only worker report through Harness with no ac
       { timeout: 5000 },
     );
     expect(JSON.stringify(host.report.mock.calls)).not.toContain("not-for-client");
+    expect(send).toHaveBeenCalledWith({ type: "progress", view: null });
+    expect(send.mock.calls.at(-1)?.[0].view.summary).toContain("累計 9 輪");
+    expect(JSON.stringify(send.mock.calls)).not.toMatch(/not-for-client|private-material/);
+    close();
+    host.showReport.mockClear();
+    fromPanel({ type: "report" });
+    expect(host.showReport).not.toHaveBeenCalled();
+    host.createPanel.mockImplementationOnce(() => {
+      throw Error("synthetic missing webview");
+    });
+    await host.commands.get("scrapyard.improvement")?.();
+    expect(host.showReport).toHaveBeenCalledWith(true);
     expect(app.services.store.listConversations()).toHaveLength(0);
   } finally {
     for (const item of subscriptions) item?.dispose();

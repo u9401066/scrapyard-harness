@@ -420,7 +420,7 @@ it("[improvement.web] keeps the worker detail open across progress updates on ph
 	status.state = "paused";
 	status.runs[0]!.tokens = 2345;
 	update();
-	await expect.element(page.getByText(/2,345 tokens/)).toBeVisible();
+	await expect.element(page.getByText("2,345 tokens", { exact: true })).toBeVisible();
 	await expect.element(page.getByText(/coder\.apply_patch/)).toBeVisible();
 	await expect.element(page.getByText(/#2 verifier · 等待模型/)).toBeVisible();
 	const panel = document.querySelector("details.improvement");
@@ -518,6 +518,7 @@ it("[improvement.timeline] shows the latest tools above the fold and preserves m
 	const search = page.getByRole("searchbox", { name: "搜尋任務" });
 	await search.fill("訂單");
 	await page.getByLabelText("Glimmer 自主改進進度").click();
+	await button("逐輪紀錄").click();
 	await expect.element(page.getByText("#3 verifier · 等待模型")).toBeVisible();
 	const panel = document.querySelector<HTMLElement>("details.improvement[open]")!;
 	const viewport = panel.parentElement!;
@@ -584,6 +585,7 @@ it("[improvement.lanes] explains all three workers, opens the selected review an
 	await draft.fill("等一下繼續");
 	await button("收件匣").click();
 	await page.getByLabelText("Glimmer 自主改進進度").click();
+	await button("逐輪紀錄").click();
 	const workers = page.getByRole("group", { name: "模型派工狀態" });
 	await expect.element(workers).toBeVisible();
 	const summaries = [...workers.element().querySelectorAll("summary")];
@@ -636,4 +638,104 @@ it("[improvement.lanes] explains all three workers, opens the selected review an
 	expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth + 1);
 	await button("關閉收件匣").click();
 	await expect.element(draft).toHaveValue("等一下繼續");
+});
+
+it("[improvement.topics] follows one proposal across models without equating inspection and acceptance", async () => {
+	await page.viewport(1220, 850);
+	const { progress } = improvementFixture(Date.now());
+	const id = "71".repeat(10);
+	const [current, prior, parent, issue] = progress.runs;
+	for (const run of [current!, prior!, parent!]) run.area = "client";
+	const work = { thread: id, target: "codeCaption", topic: "caption-crlf", mode: "fix" } as const;
+	Object.assign(current!, {
+		work: { ...work, checked: true, changed: true, added: 3, removed: 1, variant: 2 },
+		review: "pending",
+	});
+	Object.assign(prior!, {
+		work: { ...work, checked: true, changed: true, variant: 1 },
+		behaviorResult: "not-run",
+		reason: undefined,
+	});
+	delete prior!.reason;
+	Object.assign(parent!, {
+		work,
+		kind: "discovery",
+		status: "proposed",
+		stage: "store-idea",
+		behavior: null,
+		roles: ["explorer"],
+		tools: [],
+	});
+	delete parent!.behaviorResult;
+	delete parent!.review;
+	delete parent!.integration;
+	Object.assign(issue!, {
+		status: "invalid",
+		kind: "discovery",
+		area: "planning",
+		work: { target: "planInputWindow", rejection: "length" },
+		behavior: null,
+	});
+	delete issue!.review;
+	delete issue!.behaviorResult;
+	delete issue!.integration;
+	progress.runs = [current!, prior!, parent!, issue!];
+	const { update } = setup(false, false, progress);
+	const draft = page.getByPlaceholder("輸入訊息…");
+	await draft.fill("待續");
+	await button("收件匣").click();
+	await page.getByLabelText("Glimmer 自主改進進度").click();
+	const panel = document.querySelector<HTMLDetailsElement>("details.improvement[open]")!;
+	const groups = () => panel.querySelectorAll("button[data-thread]");
+	expect(groups()).toHaveLength(2);
+	const title = page.getByRole("heading", { name: "修正換行符號造成的程式碼行數誤差" });
+	await expect.element(title).toBeVisible();
+	expect(panel.querySelector(".story")!.textContent).toContain("比對不同版本");
+	expect(panel.querySelector(".story")!.textContent).toContain("+3 −1 行");
+	expect(panel.querySelector(".story")!.textContent).toContain("檢視版本與交付內容一致");
+	expect(panel.querySelector(".story")!.textContent).not.toContain("行為測試通過");
+	const trials = panel.querySelectorAll<HTMLDetailsElement>("details.trial");
+	expect(trials).toHaveLength(3);
+	expect(trials[0]!.open).toBe(true);
+	expect(trials[1]!.open).toBe(false);
+	await button("展開全部").click();
+	expect([...trials].every((t) => t.open)).toBe(true);
+	expect(trials[1]!.innerText).toContain("DS1214");
+	expect(trials[1]!.innerText).toContain("判定依據與用量");
+	const focused = trials[1]!.querySelector("summary")!;
+	focused.focus();
+	const story = panel.querySelector<HTMLElement>(".story")!;
+	story.scrollTop = 80;
+	const position = story.scrollTop;
+	progress.runs.unshift({
+		...issue!,
+		started: Date.now() + 100,
+		area: "search",
+		work: { target: "contextLines" },
+	});
+	update();
+	await expect.poll(() => groups().length).toBe(3);
+	expect(document.activeElement).toBe(focused);
+	expect(story.scrollTop).toBe(position);
+	expect(trials[1]!.open).toBe(true);
+	await button(/^需處理/).click();
+	expect(groups()).toHaveLength(2);
+	await button(/^待審/).click();
+	expect(groups()).toHaveLength(1);
+	Object.assign(current!, { behavior: true, behaviorResult: "failed" });
+	Object.assign(prior!, { review: "rejected" });
+	update();
+	await expect.poll(() => groups().length).toBe(0);
+	await button(/^需處理/).click();
+	await button(/用戶端.*修正換行符號/).click();
+	expect(panel.querySelector(".story")!.textContent).toContain("檢查未通過的步驟");
+	expect(panel.querySelector(".story")!.textContent).not.toContain("待驗證");
+	await page.viewport(320, 568);
+	await button(/^選擇主題/).click();
+	await button(/^全部/).click();
+	await button(/任務規劃.*規劃輸入與摘要預算/).click();
+	await expect.element(page.getByText("輸出到達上限，未採用不完整的提案。")).toBeVisible();
+	expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth + 1);
+	await button("關閉收件匣").click();
+	await expect.element(draft).toHaveValue("待續");
 });

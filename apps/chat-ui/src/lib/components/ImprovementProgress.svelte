@@ -2,6 +2,8 @@
 <script lang="ts">
 	import type { ImprovementProgress } from "@scrapyard/protocol";
 	import { presentImprovement } from "@scrapyard/client/presentation";
+	import ImprovementTopics from "./ImprovementTopics.svelte";
+	import History from "~icons/lucide/history";
 	import Activity from "~icons/lucide/activity";
 	import Chevron from "~icons/lucide/chevron-down";
 	import Check from "~icons/lucide/check";
@@ -20,6 +22,13 @@
 	]);
 
 	let panel: HTMLDetailsElement;
+	let archive = $state(false);
+	let metrics = $state(false);
+	function mode(target: "archive" | "metrics") {
+		archive = target === "archive" && !archive;
+		metrics = target === "metrics" && !metrics;
+		if (panel.parentElement) panel.parentElement.scrollTop = 0;
+	}
 	function inspectRun(started: number) {
 		const run = panel.querySelector<HTMLDetailsElement>('[data-run="' + started + '"]');
 		if (!run) return;
@@ -34,120 +43,151 @@
 	}
 </script>
 
-<details class="improvement" bind:this={panel} bind:open={expanded}>
-	<summary aria-label="Glimmer 自主改進進度">
-		<span class="heading">
-			<Activity /><b>{view.label}</b><span class="sy-state" data-tone={view.tone}>{view.state}</span
-			>
-			<time>{view.checked}</time>
-		</span>
-		{#if view.summary}<span class="caption">{view.summary}</span>{/if}
-		<Chevron />
+<details
+	class="improvement"
+	class:workspace={expanded && !archive && !metrics}
+	bind:this={panel}
+	bind:open={expanded}
+>
+	<summary aria-label="Glimmer 自主改進進度" class="bar">
+		<Activity /><b>{archive ? "逐輪紀錄" : metrics ? "模型狀態" : "自主改進"}</b>
+		{#if view.workers.length}<span class="count">{view.workers.length} 個模型</span>{/if}
+		{#if !expanded}<span class="sy-state" data-tone={view.tone}>{view.state}</span><Chevron />{/if}
 	</summary>
-	{#if view.note}<p class="gap">{view.note}</p>{/if}
-	{#if view.missing}
-		<p class="gap" role="status">{view.missing}</p>
-	{/if}
-	{#if view.workers.length}
-		<div class="workers" role="group" aria-label="模型派工狀態">
-			{#each view.workers as worker (worker.model)}
-				<details class="worker">
-					<summary>
-						<strong>{worker.model}</strong>
-						<span class="sy-state" data-tone={worker.tone}>{worker.state}</span>
-						<span class="quota">{worker.quota}</span><Chevron />
-					</summary>
-					{#each worker.lines as line}<p>{line}</p>{/each}
-				</details>
-			{/each}
+	<div class="actions">
+		{#if archive || metrics}
+			<button onclick={() => mode(archive ? "archive" : "metrics")}>← 返回主題</button>
+		{:else}
+			<button aria-label="逐輪紀錄" title="逐輪紀錄" onclick={() => mode("archive")}
+				><History /><span>逐輪紀錄</span></button
+			>
+			<button onclick={() => mode("metrics")}>模型狀態<Chevron /></button>
+		{/if}
+	</div>
+	{#if !archive}
+		<div class="topics" hidden={metrics}>
+			<ImprovementTopics {view} />
 		</div>
 	{/if}
-	{#if view.pending.length}
-		<details class="reviews">
-			<summary>查看待審紀錄 · {view.pending.length} 輪<Chevron /></summary>
-			{#each view.pending as row (row.id)}
-				<button type="button" onclick={() => inspectRun(row.id)}
-					>{row.model} · {row.title} · {row.time}</button
-				>
-			{/each}
-		</details>
-	{/if}
-	{#if view.details.length > 1}
-		<div class="overview">
-			<h3>最近 {view.details.length} 輪</h3>
-			{#if mostTokens}<span>用量條以最高 token 數為準</span>{/if}
+	{#if metrics || archive}
+		<div class="meta">
+			<span class="sy-state" data-tone={view.tone}>{view.state}</span>{view.summary}<time
+				>{view.checked}</time
+			>
 		</div>
-	{/if}
-	{#each rows as row, i (row === "directions" ? row : row.id)}
-		{#if row === "directions"}
-			<p class="notice">
-				{view.details.length
-					? "執行結束仍需通過行為測試與審查。此處只顯示進度，不會合併變更。"
-					: "尚無可顯示的執行紀錄。"}
-			</p>
-			{#if view.directions.length}
-				<details class="areas">
-					<summary>各方向的提案與審查<Chevron /></summary>
-					{#each view.directions as direction}<p>{direction}</p>{/each}
+		{#if view.note}<p class="gap">{view.note}</p>{/if}
+		{#if view.missing}
+			<p class="gap" role="status">{view.missing}</p>
+		{/if}
+		{#if view.workers.length}
+			<div class="workers" role="group" aria-label="模型派工狀態">
+				{#each view.workers as worker (worker.model)}
+					<details class="worker">
+						<summary>
+							<strong>{worker.model}</strong>
+							<span class="sy-state" data-tone={worker.tone}>{worker.state}</span>
+							<span class="quota">{worker.quota}</span><Chevron />
+						</summary>
+						{#each worker.lines as line}<p>{line}</p>{/each}
+					</details>
+				{/each}
+			</div>
+		{/if}
+		{#if metrics}
+			<h3 class="directions">各方向的提案與審查</h3>
+			{#each view.directions as direction}<p>{direction}</p>{:else}<p>尚無方向統計。</p>{/each}
+		{:else}
+			{#if view.pending.length}
+				<details class="reviews">
+					<summary>查看待審紀錄 · {view.pending.length} 輪<Chevron /></summary>
+					{#each view.pending as row (row.id)}
+						<button type="button" onclick={() => inspectRun(row.id)}
+							>{row.model} · {row.title} · {row.time}</button
+						>
+					{/each}
 				</details>
 			{/if}
-		{:else}
-			<details class="trial" data-run={row.id} use:openLatest={i === 0}>
-				<summary>
-					<span class="heading">
-						{#if i === 0}<span class="latest">最新</span>{/if}
-						<b>{row.title}</b>
-						<span class="sy-state" data-tone={row.tone}>{row.status}</span>
-						<time><strong>{row.model}</strong> · {row.time}</time>
-					</span>
-					<span class="stage">{row.stage}</span>
-					<span class="usage">
-						{#each row.usage as metric, index}
-							<span class:tokens={index === 1}>{metric}</span>
-						{/each}
-						{#if view.details.length > 1 && mostTokens}
-							<span aria-hidden="true" class="scale"
-								><span style:width={(100 * row.tokens) / mostTokens + "%"}></span></span
-							>
-						{/if}
-					</span>
-					<Chevron />
-				</summary>
-				<div class="body">
-					<div class="checks">
-						{#each row.checks as check}
-							<span data-tone={check.tone}>
-								{#if check.tone === "success"}<Check
-									/>{:else if check.tone === "error" || check.tone === "attention"}<Alert />{/if}
-								{check.label}
-							</span>
-						{/each}
-					</div>
-					<div class="overview">
-						<h4>{row.hasTurns ? "操作歷程 · 最新在前" : "角色與工具"}</h4>
-						<span class:warn={row.hasWarnings}>{row.diagnostics}</span>
-					</div>
-					{#if row.events.length}
-						<ol>
-							{#each row.hasTurns ? row.events.slice().reverse() : row.events as event}
-								<li>
-									<strong>{event.title}</strong>
-									{#if event.usage}<span>{event.usage}</span>{/if}
-									{#if event.tools}<code>{event.tools}</code>{/if}
-								</li>
-							{/each}
-						</ol>
-					{:else}
-						<p>尚無操作紀錄。</p>
-					{/if}
+			{#if view.details.length > 1}
+				<div class="overview">
+					<h3>最近 {view.details.length} 輪</h3>
+					{#if mostTokens}<span>用量條以最高 token 數為準</span>{/if}
 				</div>
-			</details>
+			{/if}
+			{#each rows as row, i (row === "directions" ? row : row.id)}
+				{#if row === "directions"}
+					<p class="notice">
+						{view.details.length
+							? "執行結束仍需通過行為測試與審查。此處只顯示進度，不會合併變更。"
+							: "尚無可顯示的執行紀錄。"}
+					</p>
+					{#if view.directions.length}
+						<details class="areas">
+							<summary>各方向的提案與審查<Chevron /></summary>
+							{#each view.directions as direction}<p>{direction}</p>{/each}
+						</details>
+					{/if}
+				{:else}
+					<details class="trial" data-run={row.id} use:openLatest={i === 0}>
+						<summary>
+							<span class="heading">
+								{#if i === 0}<span class="latest">最新</span>{/if}
+								<b>{row.title}</b>
+								<span class="sy-state" data-tone={row.tone}>{row.status}</span>
+								<time><strong>{row.model}</strong> · {row.time}</time>
+							</span>
+							<span class="stage">{row.stage}</span>
+							<span class="usage">
+								{#each row.usage as metric, index}
+									<span class:tokens={index === 1}>{metric}</span>
+								{/each}
+								{#if view.details.length > 1 && mostTokens}
+									<span aria-hidden="true" class="scale"
+										><span style:width={(100 * row.tokens) / mostTokens + "%"}></span></span
+									>
+								{/if}
+							</span>
+							<Chevron />
+						</summary>
+						<div class="body">
+							<div class="checks">
+								{#each row.checks as check}
+									<span data-tone={check.tone}>
+										{#if check.tone === "success"}<Check
+											/>{:else if check.tone === "error" || check.tone === "attention"}<Alert
+											/>{/if}
+										{check.label}
+									</span>
+								{/each}
+							</div>
+							<div class="overview">
+								<h4>{row.hasTurns ? "操作歷程 · 最新在前" : "角色與工具"}</h4>
+								<span class:warn={row.hasWarnings}>{row.diagnostics}</span>
+							</div>
+							{#if row.events.length}
+								<ol>
+									{#each row.hasTurns ? row.events.slice().reverse() : row.events as event}
+										<li>
+											<strong>{event.title}</strong>
+											{#if event.usage}<span>{event.usage}</span>{/if}
+											{#if event.tools}<code>{event.tools}</code>{/if}
+										</li>
+									{/each}
+								</ol>
+							{:else}
+								<p>尚無操作紀錄。</p>
+							{/if}
+						</div>
+					</details>
+				{/if}
+			{/each}
 		{/if}
-	{/each}
+	{/if}
 </details>
 
 <style>
 	.improvement {
+		position: relative;
+		--bar: 3.1rem;
 		--inset: 1.05rem;
 		margin: 0.8rem 1.4rem;
 		border: 1px solid var(--line);
@@ -208,7 +248,6 @@
 		font-weight: 650;
 	}
 	time,
-	.caption,
 	p,
 	.overview,
 	.usage,
@@ -219,7 +258,6 @@
 	time {
 		margin-left: auto;
 	}
-	.caption,
 	.stage {
 		display: block;
 		margin-top: 0.25rem;
@@ -469,6 +507,94 @@
 		}
 		.usage {
 			column-gap: 0.48rem;
+		}
+	}
+	.improvement[open] {
+		margin: 0;
+		border: 0;
+		border-radius: 0;
+	}
+	.improvement.workspace {
+		height: 100%;
+	}
+	.improvement > summary.bar {
+		display: flex;
+		align-items: center;
+		gap: 0.65rem;
+		padding: 0 1.35rem;
+		height: var(--bar);
+		background: var(--tint);
+		border-bottom: 1px solid var(--line);
+	}
+	.improvement[open] > summary.bar {
+		border-radius: 0;
+	}
+	.bar > :global(svg:first-child) {
+		position: static;
+		transform: none;
+		color: var(--sy-accent);
+		width: 1.25rem;
+		height: 1.25rem;
+	}
+	.bar .count {
+		border-left: 1px solid var(--line);
+		padding-left: 0.85rem;
+		color: var(--sy-muted);
+	}
+	.bar .sy-state {
+		margin-left: auto;
+		margin-right: 1.1rem;
+	}
+	.actions {
+		position: absolute;
+		top: 0;
+		right: 1.05rem;
+		height: var(--bar);
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
+	}
+	.actions button {
+		font-size: 0.84rem;
+		color: var(--sy-muted);
+	}
+	.actions button:last-child :global(svg) {
+		transform: rotate(-90deg);
+	}
+	.topics {
+		position: absolute;
+		inset: var(--bar) 0 0;
+	}
+	.meta {
+		display: flex;
+		align-items: center;
+		gap: 0.8rem;
+		flex-wrap: wrap;
+		padding: 0.75rem var(--inset);
+	}
+	.directions {
+		border-top: 1px solid var(--line);
+		padding: 0.7rem var(--inset);
+	}
+	@media (max-width: 560px) {
+		.improvement {
+			--bar: 2.8rem;
+		}
+		.improvement > summary.bar {
+			padding: 0 0.8rem;
+			gap: 0.36rem;
+		}
+		.actions {
+			right: 0.3rem;
+		}
+		.actions span,
+		.improvement[open] .bar .count {
+			display: none;
+		}
+	}
+	@media (max-width: 420px) {
+		.bar .count {
+			display: none;
 		}
 	}
 </style>

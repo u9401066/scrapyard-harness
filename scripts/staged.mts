@@ -88,12 +88,12 @@ const webRules: [RegExp, string][] = [
     "connect.web",
   ],
   [
-    /ScrapyardTask(Center|Form)|ImprovementProgress|improvement|task-center/,
-    "hub.web hub.group environment.plan improvement.web improvement.timeline improvement.lanes glimmer.entry",
+    /ScrapyardTask(Center|Form)|Improvement(Progress|Topics)|improvement|task-center/,
+    "hub.web hub.group environment.plan improvement.web improvement.timeline improvement.lanes improvement.topics glimmer.entry",
   ],
   [
     /ScrapyardWorkspace|WorkbenchLinks|workspace-updates|orca-(browser|usability)/,
-    "glimmer.entry improvement.timeline",
+    "glimmer.entry improvement.timeline improvement.topics",
   ],
   [
     /ProjectSources|github\/projects|ScrapyardProjects|server\/src\/environment|server\/src\/http\/projects|protocol\/src\/projects/,

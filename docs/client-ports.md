@@ -26,6 +26,8 @@ Web 和 VS Code 共用[圍欄解析與行數規則](../packages/client/src/code-
 
 ## 自主工作者進度
 
+[主題收件匣](improvement-inbox.md)以同一問題串連不同模型的試作。Web 的 `improvement.topics` 驗證桌機雙欄、手機切換、待審與失敗狀態、更新時保留焦點及草稿。VS Code 的 `ide.improvement` 確認逐題展開、文字紀錄與斷線清除。`improvement.threads` 與 `improvement.privacy` 保護跨端資料邊界。跨越最近 20 輪的索引、真人理解度與實機螢幕閱讀器仍待驗收。
+
 `improvement.lanes` 覆蓋 Glimmer、Inkling、DS1214 接力、等待原因與待審工作。Web 及 Orca Web 共用進度元件，IDE 使用相同狀態映射。歷史資料未記錄行為結果時保持未知，單一壞檔只顯示缺口，來源或檔案身分不符時整份資料停用。
 
 `glimmer.entry` 驗證桌面、窄螢幕、Ctrl+K 和原稿。只有設定回報來源才在已連線的工作區顯示捷徑。`improvement.timeline` 驗證最新一輪預設展開、階段與用量、未驗證標記、事件到達時的焦點與展開狀態。使用既有 SSE 的 `improvementAvailable`，不增加輪詢。另有[操作量測](tool-quality.md)覆蓋已發布的獨立 Orca Web 模組。尚待實機觸控及 Safari 驗收。

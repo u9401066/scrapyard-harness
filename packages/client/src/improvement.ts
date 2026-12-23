@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ImprovementLane, ImprovementProgress, ImprovementRun } from "@scrapyard/protocol";
 
+import { describeTools, describeWork, groupWork } from "./improvement-threads.js";
+
 const progressStates: Record<ImprovementProgress["state"], string> = {
   "daily-cap": "已達單日上限",
   "no-new-work": "等待新方向",
@@ -228,15 +230,24 @@ export function presentImprovement(p: ImprovementProgress) {
       ? r.turns.map((t, i) => ({
           title: "#" + (i + 1) + " " + t.role + " · " + phases[t.phase],
           usage: t.tokens ? t.tokens + " tokens · " + (t.ms / 1000).toFixed(1) + " 秒" : "",
+          description: describeTools(t.tools),
           tools: t.tools.join(" → "),
         }))
       : [
-          { title: "角色", usage: "", tools: r.roles.join(" → ") },
-          { title: "工具", usage: "", tools: r.tools.join(" → ") },
+          { title: "角色", description: "", usage: "", tools: r.roles.join(" → ") },
+          {
+            title: "工具",
+            description: describeTools(r.tools),
+            usage: "",
+            tools: r.tools.join(" → "),
+          },
         ].filter((e) => e.tools);
     const diagnostics = "工具錯誤 " + r.toolErrors + " · 截斷 " + r.truncated;
     return {
       id: r.started,
+      ...describeWork(r, progressStates[r.status]),
+      kind: r.kind,
+      variant: r.work?.variant,
       model: r.lane ? models[r.lane] : "模型未標示",
       pendingReview: r.review === "pending",
       time: time(r.started),
@@ -315,6 +326,7 @@ export function presentImprovement(p: ImprovementProgress) {
         d.verified +
         " 個待審",
     ),
+    threads: groupWork(p.runs, details),
     details,
   };
 }

@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.76.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.76.0) · Web v0.73.0 · [VSIX v0.51.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.76.0/scrapyard-vscode-client-0.51.0.vsix)
+[Harness Server / Client v0.77.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.77.0) · Web v0.74.0 · [VSIX v0.52.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.77.0/scrapyard-vscode-client-0.52.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.77.0**　開啟[自主改進收件匣](docs/improvement-inbox.md)，先看要解決的問題，再比較各模型的嘗試。從時間線展開工具、檢查、退回原因與下一步。Web、手機和 VS Code 共用同一組判定規則。
 
 **v0.76.0**　[本機自主改進](docs/local-subagent.md)可讓 Glimmer、Inkling 和 DS1214 輪流選題與試作。各自保留額度和退避，從收件匣查看模型狀態與待審差異。主機明確設定後才參與。
 

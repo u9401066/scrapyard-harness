@@ -19,6 +19,7 @@ import {
   improvementState,
 } from "@scrapyard/protocol";
 import { z } from "zod";
+import { projectWork, topicIndex } from "./improvement-work.js";
 
 const state = improvementState.catch("unknown");
 const run = improvementRunSchema.shape;
@@ -64,6 +65,7 @@ const schedule = z.object({
 });
 const worker = schedule.extend({ lane: improvementLaneSchema.shape.lane });
 const summary = schedule.extend({
+  topics: topicIndex,
   lane: run.lane,
   lanes: z.array(worker).max(improvementLaneIds.length).optional(),
   total: run.requests,
@@ -100,7 +102,7 @@ function readObject(file: string): unknown {
   }
 }
 
-function readRun(directory: string, name: string, now: number): ImprovementRun | undefined {
+function readRun(directory: string, name: string, now: number) {
   let data: unknown;
   try {
     data = readObject(join(directory, name));
@@ -119,7 +121,7 @@ function readRun(directory: string, name: string, now: number): ImprovementRun |
   const tested = grade?.behaviorTested;
   if (result && result !== "unknown" && tested !== undefined && tested !== (result !== "not-run"))
     return;
-  return {
+  const run: ImprovementRun = {
     ...safe,
     ended: ended ?? null,
     task: taskStatus,
@@ -131,6 +133,7 @@ function readRun(directory: string, name: string, now: number): ImprovementRun |
     behavior: tested ?? (result && result !== "unknown" ? result !== "not-run" : null),
     ...(result ? { behaviorResult: result } : {}),
   };
+  return { run, raw: data };
 }
 
 function publicSchedule(input: z.infer<typeof schedule>, now: number, last = input.checked) {
@@ -159,9 +162,10 @@ export function readProgress(root: string, now = Date.now()): ImprovementProgres
     .sort()
     .slice(-20)
     .reverse();
-  const runs = recent
+  const entries = recent
     .map((name) => readRun(directory, name, now))
     .filter((run) => run !== undefined);
+  const runs = projectWork(entries, status.topics);
   const missing = recent.length - runs.length;
   const last = Math.max(status.checked, ...runs.map((r) => r.ended ?? r.started));
   return improvementSchema.parse({

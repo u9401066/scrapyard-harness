@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.76.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.76.0) · Web v0.73.0 · [VSIX v0.51.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.76.0/scrapyard-vscode-client-0.51.0.vsix)
+[Harness Server / Client v0.77.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.77.0) · Web v0.74.0 · [VSIX v0.52.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.77.0/scrapyard-vscode-client-0.52.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.74.0**　從「收件匣 → 自主改進」看主題與進度，點任一稿就能定位到工具步驟。手機點「選擇主題」切換清單，右上角保留逐輪紀錄和模型狀態。[操作與判讀](../../docs/improvement-inbox.md)
 
 **Web v0.73.0**　在「收件匣 → Glimmer」檢查 Glimmer、Inkling 和 DS1214 的派工狀態。點模型看原因與剩餘額度，點歷史紀錄可核對當時執行的模型。入口仍是 `/orca?view=glimmer`。
 
