@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.67.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.67.0) · Web v0.64.0 · [VSIX v0.42.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.67.0/scrapyard-vscode-client-0.42.0.vsix)
+[Harness Server / Client v0.68.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.68.0) · Web v0.65.0 · [VSIX v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.68.0/scrapyard-vscode-client-0.43.0.vsix)
 
 <!-- /scrapyard:release -->
+
+v0.68.0 新增[跨 Agent 評測](../../docs/agent-arena.md)。同題、同模型、三種順序，區分成品、完成、驗收與完整計量。一般提交只跑離線案例。下一批要提高題目難度，核對 Inkling 的工具與用量契約，並驗證 Codex CLI 的同權限沙箱。
 
 v0.67.0 將獨立工作者的可公開狀態接到已授權的收件匣與 IDE。回報來源由管理者選定。沒有紀錄的舊輪次不推測逐步執行結果。新增受限的交付前匯入修正、長行命中、結構改寫、記憶召回和合併回歸。詳見 [實測與限制](../../docs/tool-quality.md)。仍需擴大陌生任務的量測，單檔 AST 成本偏高。
 

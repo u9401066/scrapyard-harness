@@ -1511,3 +1511,72 @@ references:
       evaluation.external:
         difference: 未接入外部 Pass@1、token 效率或認證流程
         acceptance: 另行確認評測授權，固定模型、任務和版本再記錄通過率、用量及失敗樣本
+  - name: Pi CLI 1.11.0 local comparison
+    repository: https://github.com/earendil-works/pi
+    revision: 968e93846beaa5c881d32ed95dd8b7be072e323f
+    license: MIT
+    source_policy: external-benchmark-only-no-copy
+    extraction_scope: [外部 CLI 的非互動 JSON 事件與自訂模型入口]
+    current_adaptation: [packages/server/tests/arena, packages/server/tests/arena.test.ts]
+    contract:
+      input: 合成 TypeScript 檔、共用題意、固定模型及額度
+      output: 工具計數、終止狀態、獨立評分與私網用量
+      roles: 維護者、無狀態 Pi 子程序、唯讀評分器
+      permissions: 隔離容器只掛入外部工具與單輪模型通道，禁用 shell、工作階段記憶及延伸套件，不傳真實工作區
+    capabilities:
+      arena.pi:
+        upstream: 非互動模式發出工具和助理訊息事件
+        retained: 限定檔案工具，單獨記錄工具錯誤、回合結束與實際成品
+        tests: [arena.pi, arena.isolation, arena.matrix, arena.score, arena.scrapyard]
+      arena.local:
+        upstream: 自訂 OpenAI 相容端點
+        retained: 限本機及核准私網，鎖定模型、呼叫次數與輸出，先驗原生工具和用量
+        tests: [arena.boundary, arena.bridge, arena.usage, arena.probe]
+    gaps:
+      arena.pi.sessions:
+        difference: 未比較跨回合工作階段恢復或第三方 Skills
+        acceptance: 另設中斷恢復組，驗證重啟後延續原始指示且不重複寫入
+  - name: OpenCode CLI 1.19.6 local comparison
+    repository: https://github.com/anomalyco/opencode
+    revision: f4e363c8295fa90a03dddc451882fffe8fbce357
+    license: MIT
+    source_policy: external-benchmark-only-no-copy
+    extraction_scope: [Linux x64 非互動執行與獨立自訂模型設定]
+    current_adaptation: [packages/server/tests/arena, packages/server/tests/arena.test.ts]
+    contract:
+      input: 與另兩組相同的合成工作區及固定額度
+      output: 單次工具與結束事件分類、編譯與行為結果、用量
+      roles: 維護者、隔離 OpenCode 子程序、獨立驗收者
+      permissions: 只開放讀檔和編輯，唯讀執行檔，不允許外部目錄、分享、雲端供應者與主機憑證
+    capabilities:
+      arena.opencode:
+        upstream: 以 run 的 JSON 事件觀察工具與步驟狀態
+        retained: 分開計算錯誤、結束與隱藏測試，限制通道，拒絕不完整配對
+        tests:
+          [arena.opencode, arena.bridge, arena.isolation, arena.score, arena.probe, arena.archive]
+    gaps:
+      arena.opencode.platform:
+        difference: 未測互動式 TUI、終端、MCP 或多專案背景服務
+        acceptance: 另訂等權限與隔離測例，核對取消、重連及外部程序的終止
+  - name: Codex local Responses protocol preflight
+    repository: https://github.com/openai/codex
+    revision: cc8ab2ea5654c15673ca3095fee461c88429a0c3
+    license: Apache-2.0
+    source_policy: external-benchmark-only-no-copy
+    extraction_scope: [以 rust-v0.180.0 為協定參考，未執行 Codex CLI 解題]
+    current_adaptation:
+      [packages/server/tests/arena/responses.ts, packages/server/tests/arena.test.ts]
+    contract:
+      input: 維護者指定的私網模型與固定的合成讀檔請求
+      output: 串流完成事件、原生呼叫及合成工具回傳是否一致、兩次用量
+      roles: 本機評測者及已核准的模型服務
+      permissions: 不啟動雲端或 CLI，拒絕真實檔案讀取及非預定的操作，回傳值固定
+    capabilities:
+      arena.responses:
+        upstream: Responses 串流及依 call_id 配對的函式結果
+        retained: 只確認單一合成呼叫、可配對的回傳、完成狀態及用量
+        tests: [arena.responses, arena.boundary]
+    gaps:
+      arena.codex:
+        difference: 協定預檢不涵蓋完整 Codex CLI 的提示、讀寫、沙箱和停止條件
+        acceptance: 隔離 CLI 通過等權限、用量核對與同題三輪重跑，才納入 Agent 比較

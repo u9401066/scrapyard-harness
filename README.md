@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.67.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.67.0) · Web v0.64.0 · [VSIX v0.42.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.67.0/scrapyard-vscode-client-0.42.0.vsix)
+[Harness Server / Client v0.68.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.68.0) · Web v0.65.0 · [VSIX v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.68.0/scrapyard-vscode-client-0.43.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**本機 Agent 對照**　[實測、題庫與重跑方法](docs/agent-arena.md)比較 Scrapyard、Pi、OpenCode 在同一私網模型上的交付結果。用 `npm run eval:arena -- --score docs/evidence/arena-v0.68.0.jsonl` 離線重算成功率、失敗及每件成本。
 
 **追蹤 Glimmer**　搭配已設定的自主工作者，在 Orca Web 和手機開啟 `/orca?view=glimmer`，或選「收件匣 → Glimmer」。VS Code 點狀態列的 Glimmer。各端顯示同一輪的角色、工具、用量、失敗與驗證進度。新紀錄可按模型請求逐步查看。一般對話的子代理仍在「Agent 執行紀錄」。
 

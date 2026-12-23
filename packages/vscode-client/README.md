@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.67.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.67.0) · Web v0.64.0 · [VSIX v0.42.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.67.0/scrapyard-vscode-client-0.42.0.vsix)
+[Harness Server / Client v0.68.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.68.0) · Web v0.65.0 · [VSIX v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.68.0/scrapyard-vscode-client-0.43.0.vsix)
 
 <!-- /scrapyard:release -->
+
+[本機 Agent 對照](https://github.com/u9401066/scrapyard-harness/blob/v0.68.0/docs/agent-arena.md)由維護者獨立執行。擴充套件不會安裝 Pi 或 OpenCode，也不會把編輯器工作區或連線憑證交給評測器。
 
 連線後點狀態列的 **Glimmer**，或執行「Scrapyard: Glimmer 自主改進進度」。輸出面板透過 Harness WebSocket 更新最近 20 輪、逐步角色與工具、耗時、用量和檢查結果。毋須先建立對話。切換主機或斷線會清空前一個主機的內容。未設定工作者的伺服器不會顯示狀態列項目。詳見[伺服器設定](https://github.com/u9401066/scrapyard-harness/blob/main/docs/tool-quality.md)。
 

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.67.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.67.0) · Web v0.64.0 · [VSIX v0.42.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.67.0/scrapyard-vscode-client-0.42.0.vsix)
+[Harness Server / Client v0.68.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.68.0) · Web v0.65.0 · [VSIX v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.68.0/scrapyard-vscode-client-0.43.0.vsix)
 
 <!-- /scrapyard:release -->
+
+[三方 Agent 實測](../../docs/agent-arena.md)由維護者在獨立環境執行。Web 的 Glimmer 收件匣只顯示自主改進工作者，評測不會寫入你的對話、開啟新任務或提供外部 CLI 執行權。
 
 已配對的 Orca Web、輕量 Web 與手機共用「收件匣 → Glimmer」。也可開啟 `/orca?view=glimmer` 或 `/workspaces?view=glimmer` 直接查看。選一輪即可查閱階段、角色、工具、耗時、錯誤和驗收狀態。執行中繼續更新並保留已展開的紀錄。伺服器部署方式見[部署手冊](../../docs/deployment.zh-TW.md)。
 

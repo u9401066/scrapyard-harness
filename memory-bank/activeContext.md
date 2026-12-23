@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.67.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.67.0) · Web v0.64.0 · [VSIX v0.42.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.67.0/scrapyard-vscode-client-0.42.0.vsix)
+[Harness Server / Client v0.68.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.68.0) · Web v0.65.0 · [VSIX v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.68.0/scrapyard-vscode-client-0.43.0.vsix)
 
 <!-- /scrapyard:release -->
+
+v0.68.0 增加維護者專用[本機評測](../docs/agent-arena.md)。允許在私網做合成對照，禁止由產品或自我改進工作者呼叫第三方 Agent。Responses 預檢成功單獨紀錄，尚未取得 Codex CLI 成績。
 
 v0.67.0 讓三端共用 Glimmer 的受限進度。決策與限制見 [工具品質](../docs/tool-quality.md)。交付前只採用能證明沒有新增錯誤的單一具名匯入。實驗中兩組最終各完成 14/14，LSP 改名與跨檔 AST 可節省請求。待追蹤自然缺陷率、長回答中段召回和小改動的工具選擇。
 

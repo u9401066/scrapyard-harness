@@ -134,6 +134,7 @@ const webRules: [RegExp, string][] = [
 ];
 
 const serverRules: [RegExp, string][] = [
+  [/\/tests\/arena(?:\/|\.test\.)/, "arena"],
   [/environment\.ts|exercise-(set|score|replay)|live-exercises/, "environment"],
   [/(http|store)\/projects|repository-registry/, "projects"],
   [/mcp\/|mcp-server/, "mcp-hub"],
@@ -514,6 +515,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     );
   if (allFlows) for (const id of clientFlows) flows.add(id);
   for (const path of paths) {
+    if (path.startsWith("docs/evidence/arena-")) tests.add("packages/server/tests/arena.test.ts");
     if (
       /^(scripts\/(.*\.mts|tsconfig\.json)|\.githooks\/|\.github\/workflows\/|package\.json$)/.test(
         path,
