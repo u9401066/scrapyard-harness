@@ -4,11 +4,17 @@ import type {
   ActivationRule,
   ActivationTrace,
   AssemblyRound,
+  ProjectStatus,
   RecipeBook,
   RecipeSpec,
   RefinementReport,
   RefinementTactic,
 } from "@scrapyard/protocol";
+export function projectProviderLabel(repo: Pick<ProjectStatus, "provider">) {
+  return { local: "本機", github: "GitHub", gitlab: "GitLab", other: "其他遠端" }[
+    repo.provider ?? "local"
+  ];
+}
 export const chatLabels = {
   pending: "待核准",
   failedReply: "回覆未完成，沒有可交付的答案。",

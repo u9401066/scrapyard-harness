@@ -299,3 +299,15 @@ Web 和 Orca Web 的「任務看板 → 目標與驗證」從 Server 取得目�
 ### 逐回合核對組裝
 
 `assembly.history.web` 和 `assembly.history.ide` 從真實控制項或 IDE 命令讀取目前對話，驗證分頁、舊快照和錯誤歸屬。伺服器以 `assembly.history`、`assembly.withdrawal` 保護連續相同選取、工具上限、撤權後不可執行與跨對話隔離。
+
+## v0.79 混合來源專案管理
+
+操作與雙裝置驗收見[專案管理](project-hub.md)。信任邊界與上限見[來源設定](project-sources.md)。
+
+| 能力                                        | 回歸識別碼                                                                                                         | 限制                                         |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| 專案導覽、平台篩選、編輯、衝突及固定成員    | `projects.origin`、`projects.providers`、`projects.hub`、`work.edit`                                               | 未辨識主機只列為其他遠端，清單不觸發網路抓取 |
+| 本機匯入、GitHub 與 GitLab 連接、預覽與回選 | `sources.add`、`sources.github`、`sources.gitlab`、`sources.boundary`                                              | 重新掃描可單獨重試。帳號授權按平台分開       |
+| GitLab 的 IDE 核准與隔離 Git 操作           | `sources.gitlab.ide`、`sources.gitlab.access`、`sources.gitlab.clone`、`sources.gitlab.publish`、`sources.secrets` | 個人空白新庫，沒有群組建庫或覆寫             |
+| 轉為多庫工作、選擇性 README 及同一對話      | `desk.promote.multi`、`work.promote.multi`、`work.promote.membership`                                              | 最多 19 個協作庫。預設僅供參照               |
+| 選題負載、候選優先及跨版統計                | `improvement.budget`、`improvement.rotation`、`improvement.feed`                                                   | 介面只讀，待測數不等於通過數                 |

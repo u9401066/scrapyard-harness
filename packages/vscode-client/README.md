@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.78.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.78.0) · Web v0.75.0 · [VSIX v0.53.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.78.0/scrapyard-vscode-client-0.53.0.vsix)
+[Harness Server / Client v0.79.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.79.0) · Web v0.76.0 · [VSIX v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.79.0/scrapyard-vscode-client-0.54.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.54.0**　用 **Scrapyard: Review GitHub or GitLab Project** 或 Web 的核准連結核對平台和帳號。每次發布另核對目的地、快照與公開範圍。讀取、單次發布及 PLAN 核准分開。收件匣可顯示近 24 小時探索量與等待驗證狀態。見[連線與發布](https://github.com/u9401066/scrapyard-harness/blob/v0.79.0/docs/project-sources.md)。
 
 **VSIX v0.53.0**　展開主對話內的[子代理活動](https://github.com/u9401066/scrapyard-harness/blob/main/docs/agent-activity.md)，也可從任務樹點進單一代理。按 Escape 回到原稿。唯讀時間軸按執行 ID 區分平行工具與交接，收件匣另列後續驗收結果。
 

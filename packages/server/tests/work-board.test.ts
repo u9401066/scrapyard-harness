@@ -439,3 +439,96 @@ it("[work.promote.race] rolls back a stale bind during worktree creation and all
   });
   expect(board.items[0].members[0].sessionId).toBe(req.sessionId);
 });
+
+it("[work.edit] compares the original project before saving and keeps every repository with existing work", async () => {
+  const { project, item } = await seed();
+  const expected = { name: project.name, repoIds: project.repoIds };
+  const request = {
+    ...project,
+    action: "updateProject",
+    name: "Platform",
+    expected,
+    repoIds: ["demo"],
+  };
+  const changed = await post(request);
+  expect(changed.projects).toEqual([{ id: project.id, name: "Platform", repoIds: ["demo"] }]);
+  await post({ ...request, name: "from stale browser" }, 409);
+  await post(item, 409);
+  await post({
+    ...request,
+    repoIds: ["web", "demo"],
+    expected: { name: "Platform", repoIds: ["demo"] },
+  });
+  await post(item);
+  await post({ ...request, expected: { name: "Platform", repoIds: ["web", "demo"] } }, 409);
+  await post(
+    {
+      ...request,
+      repoIds: ["demo", "web", "missing"],
+      expected: { name: "Platform", repoIds: ["web", "demo"] },
+    },
+    409,
+  );
+  expect((await post({ action: "read" })).items[0].members).toHaveLength(2);
+});
+
+it("[work.promote.multi] promotes only the reviewed brief and pins additional members without parallel execution", async () => {
+  const { item } = await seed();
+  const req = await conversation();
+  const related = item.members.map((m, i) => ({
+    repoId: m.repoId,
+    sha: m.sha,
+    referenceOnly: i === 0,
+  }));
+  const body = { ...req, target: { ...req.target, includeBrief: true }, companions: related };
+  await post({ ...body, companions: [related[0], related[0]] }, 400);
+  await post({ ...body, companions: [{ ...related[0], repoId: req.target.repoId }] }, 400);
+  await post({ ...body, companions: [{ ...related[1], sha: "0".repeat(40) }] }, 409);
+  expect(await app.services.registry.list()).not.toContain("timer");
+  const board = await post(body);
+  const row = board.items.find((r: { id: string }) => r.id === req.id);
+  expect(row.members).toMatchObject([
+    { repoId: "timer", sessionId: req.sessionId, referenceOnly: false },
+    { ...related[0], sessionId: null, base: "head" },
+    { ...related[1], sessionId: null, base: "head" },
+  ]);
+  expect(board.projects[0].repoIds).toEqual(["timer", "demo", "web"]);
+  const primary = app.services.store.getSession(req.sessionId);
+  const text = await readFile(path.join(primary.worktreePath, "README.md"), "utf8");
+  expect(text).toContain(req.objective);
+  expect(text).toContain(req.acceptance);
+  expect(text).not.toMatch(/Unselected private idea|Alternative design/);
+  expect(primary.workflowMode).toBe("PLAN");
+  expect((await post(body)).items).toEqual(board.items);
+  await post({ ...body, objective: "swapped" }, 409);
+  await post({ action: "start", id: req.id, repoId: "demo", approved: true }, 409);
+  await app.close();
+  app = make();
+  expect((await post(body)).items).toEqual(board.items);
+});
+
+it("[work.promote.membership] rejects a companion outside the chosen project and a concurrent removal", async () => {
+  const { project, item } = await seed();
+  const req = await conversation();
+  const main = item.members[0]!,
+    extra = item.members[1]!;
+  const target = { kind: "project", projectId: project.id, repoId: main.repoId, sha: main.sha };
+  const companion = { repoId: extra.repoId, sha: extra.sha, referenceOnly: true };
+  const body = { ...req, target, companions: [companion] };
+  await post({ ...body, companions: [{ ...companion, repoId: "outside" }] }, 409);
+  const { backend, store } = app.services;
+  const create = backend.createSessionWorktree.bind(backend);
+  vi.spyOn(backend, "createSessionWorktree").mockImplementationOnce(async (...args) => {
+    const tree = await create(...args);
+    await post({
+      ...project,
+      action: "updateProject",
+      expected: { name: project.name, repoIds: project.repoIds },
+      repoIds: ["demo"],
+    });
+    return tree;
+  });
+  await post(body, 409);
+  expect(store.getConversation(req.sessionId).executionMode).toBe("CHAT_ONLY");
+  expect((await post({ action: "read" })).items).toHaveLength(0);
+});

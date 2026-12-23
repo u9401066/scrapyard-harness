@@ -65,6 +65,11 @@ function targetQuery(url: URL, pairing = true) {
 		)
 			query.set("section", section);
 	}
+	if (view === "projects") {
+		query.set("view", "projects");
+		const project = url.searchParams.get("project");
+		if (project && sessionPattern.test(project)) query.set("project", project);
+	}
 	if (pairing && orcaTarget(url)) query.set("surface", "orca");
 	return query.size ? "?" + query.toString() : "";
 }

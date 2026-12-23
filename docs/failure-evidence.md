@@ -305,3 +305,11 @@ npm run --silent eval:rename -- --replicate
 ## 文字工具標記
 
 在 v0.68.0 的合成回歸中，工具物件若包在 XML 裡，寬鬆的結論解析會擷取內部 JSON，導致文字被誤當成工具請求。v0.69.0 在產生工具步驟前拒絕，原始事件保存 `MODEL_RESPONSE_REJECTED` 的 `kind=invalid-response`、`reason=text-tool`、角色及嘗試次數。測試涵蓋可見的文字標記、一般說明、再次回傳錯誤格式、禁止工具和重新開啟事件庫。實機最小探測本次沒有重現 XML，故另列[合成測試與編程實驗](agent-arena.md)。
+
+## v0.79 專案管理與探索
+
+起點為 v0.78.0。給專案加入一個 GitLab 巢狀路徑與本機庫，從既有對話要求以固定版本加入兩庫。舊契約拒絕協作庫及更新專案，清單也沒有平台欄位。以 `projects.origin`、`work.edit`、`work.promote.multi`、`work.promote.membership` 固定預期，並用 `desk.promote.multi` 核對加入後不偷偷換掉舊版號、預覽排除未選對話。
+
+第一次隔離 Git 環境也套到本機初始化，依賴使用者目錄的 Git 啟動程式無法建立範例。改為先解析 Git 安裝目錄，只有遠端傳輸隔離 HOME。保留 `sources.gitlab.clone` 的實際執行檔檢查與 `sources.secrets` 的建庫案例。以移動過安裝位置的新版 Git 執行 hook，PATH 優先找到新版程式，清掉其執行目錄提示卻讓網路子程序選到系統舊版。原本單跑通過，模擬 hook 則回 400。只沿用已在 PATH 內的絕對執行目錄，同一案例核對兩次 Git 版本。瀏覽器首測的「驗收條件」同時命中摘要勾選框，改用完整標籤並比對落盤內容。
+
+同一模型的第 36 次探索回報有效提案後，即使下一輪沒有可驗收的積壓，舊規則仍會拒絕新選題。`improvement.budget` 用 60 次有效選題和不同待測深度重現，另保留連續異常退避與跨模型隔離。高探索次數本身不算功能提升。

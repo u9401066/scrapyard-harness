@@ -57,6 +57,7 @@
 	import SideIcon from "~icons/lucide/messages-square";
 	import { isWebSideQuestion, webSideQuestion } from "#lib/utils/sideQuestion";
 	import ScrapyardProjects from "./ScrapyardProjects.svelte";
+	import type { ProjectTarget } from "./ProjectSources.svelte";
 	import ScrapyardPromote from "./ScrapyardPromote.svelte";
 	import ScrapyardTaskCenter from "./ScrapyardTaskCenter.svelte";
 	import SettingsIcon from "~icons/lucide/settings-2";
@@ -149,6 +150,19 @@
 		});
 	}
 	let manageProjects = $state(false);
+	let sourceTarget = $state<ProjectTarget>("all");
+	let addedRepo = $state("");
+	let selectedProject = $state("");
+	function openRepositories(target: ProjectTarget = "all") {
+		addedRepo = "";
+		sourceTarget = target;
+		manageProjects = true;
+	}
+	function returnFromCatalog(id = "") {
+		manageProjects = false;
+		addedRepo = id;
+		catalogRevision++;
+	}
 	let settings = $state<SettingsSection>();
 	let organization = $state<{ conv: ConvSidebar; action: OrganizeSessionRequest["action"] }>();
 	let catalogVersion = 0;
@@ -187,7 +201,9 @@
 		catalogRevision = $state(0),
 		taskCenter = $state(false),
 		taskRevision = $state(0);
-	async function openCenter(projects = false, improvement = false) {
+	async function openCenter(projects = false, improvement = false, project = "") {
+		selectedProject = project;
+		addedRepo = "";
 		showImprovement = improvement;
 		showProjects = projects;
 		closeMobileNav();
@@ -505,7 +521,7 @@
 		quotes: { seq: number; by: string; content: string }[];
 		suggested: string;
 	}>();
-	let joined = $state<{ id: string; name: string; objective: string }>();
+	let joined = $state<{ id: string; name: string; objective: string; projectId: string }>();
 	const promotable = $derived(
 		!!current &&
 			!current.repoId &&
@@ -532,6 +548,7 @@
 			}))
 			.reverse();
 		const latest = quotes.find((q) => q.by === "我" && !q.content.startsWith("/"))?.content ?? "";
+		addedRepo = "";
 		promotion = {
 			id: sid,
 			throughSeq: last.seq,
@@ -539,11 +556,11 @@
 			suggested: latest.length <= 2000 ? latest : "",
 		};
 	}
-	async function joinedProject(id: string, name: string, objective: string) {
+	async function joinedProject(id: string, name: string, objective: string, projectId: string) {
 		if (sid !== id) throw Error("請回到原對話確認工作。");
 		await visitProject(id);
 		if (sid !== id || !current?.repoId) throw Error("請重試以更新對話狀態。");
-		joined = { id, name, objective };
+		joined = { id, name, objective, projectId };
 		promotion = undefined;
 		catalogRevision++;
 	}
@@ -1116,6 +1133,14 @@
 					if (q.get("view") === "board" && route) switchView("board");
 					if (q.get("view") === "verification" && route) switchView("verification");
 					if (q.get("view") === "tasks") await openCenter();
+					if (q.get("view") === "projects") {
+						const project = q.get("project") ?? "";
+						await openCenter(
+							true,
+							false,
+							/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(project) ? project : ""
+						);
+					}
 					if (q.get("view") === "glimmer") await openImprovement();
 					if (q.get("view") === "promote") {
 						if (selected && sid === id && promotable) reviewChat();
@@ -1319,7 +1344,7 @@
 				label: chatLabels.repositories,
 				keywords: "環境 建置 同步 repo",
 				icon: FolderIcon,
-				run: () => (manageProjects = true),
+				run: () => openRepositories(),
 			});
 		if (promotable && !promotionBusy)
 			items.push({
@@ -1510,7 +1535,7 @@
 					disabled={working || sending}
 					onclick={() => {
 						closeTools();
-						manageProjects = true;
+						openRepositories();
 					}}><SettingsIcon />{chatLabels.repositories}</button
 				>
 				<button
@@ -1693,19 +1718,21 @@
 		initialProjects={showProjects}
 		initialImprovement={showImprovement}
 		{catalogRevision}
+		{addedRepo}
+		{selectedProject}
 		{sid}
 		live={syncLabel}
 		onvisit={visitTask}
 		onclose={() => (taskCenter = false)}
-		onprojects={() => {
-			manageProjects = true;
-		}}
+		onprojects={openRepositories}
 	/>
 {/if}
 {#if promotion}
 	<ScrapyardPromote
 		{api}
 		source={promotion}
+		{addedRepo}
+		onimport={openRepositories}
 		onclose={() => (promotion = undefined)}
 		onjoined={joinedProject}
 		onbind={async (id, target, sha) => {
@@ -1728,12 +1755,11 @@
 		{sessions}
 		{sid}
 		initial={current?.repoId || repo}
+		target={sourceTarget}
+		onadded={taskCenter || promotion ? returnFromCatalog : undefined}
 		onscan={scanned}
 		onvisit={visitProject}
-		onclose={() => {
-			manageProjects = false;
-			catalogRevision++;
-		}}
+		onclose={() => returnFromCatalog()}
 	/>
 {/if}
 <ChatLayout
@@ -1828,7 +1854,14 @@
 			</div>{/if}
 		{#if joined?.id === sid && joined && route && !route.steps.length}
 			<div class="joined" role="status">
-				<span>已加入「{joined.name}」 · 送出需求後開始規劃</span>
+				<span
+					>已加入「<button
+						type="button"
+						aria-label="查看已加入的專案"
+						onclick={() => joined && openCenter(true, false, joined.projectId)}
+						>{joined.name}</button
+					>」 · 送出需求後開始規劃</span
+				>
 				<button
 					type="button"
 					onclick={() => {
@@ -2526,12 +2559,12 @@
 			gap: 0;
 			padding: 6px 14px;
 		}
-		.joined button:first-of-type {
+		.joined > button:first-of-type {
 			grid-column: 1;
 			justify-self: start;
 			padding-left: 0;
 		}
-		.joined button:last-of-type {
+		.joined > button:last-of-type {
 			grid-row: 1/3;
 			grid-column: 2;
 			font-size: 20px;

@@ -17,6 +17,7 @@ import {
 } from "../packages/server/tests/helpers.ts";
 import { pairedWeb } from "../packages/server/tests/orca-web-host.ts";
 import { measureAgentActivity } from "./orca-agent-activity.mts";
+import { measureProjects } from "./orca-projects.mts";
 import { measureGlimmer, measureInbox } from "./orca-usability.mts";
 
 const source = process.argv[2];
@@ -24,7 +25,8 @@ if (!source) throw new Error("Pass the directory of the pinned Orca Web release"
 readRenderer(source);
 process.env.NODE_ENV = "test";
 const baseline = process.argv.includes("--measure-baseline");
-const measuring = baseline || process.argv.includes("--measure");
+const projectOnly = process.argv.includes("--measure-projects");
+const measuring = projectOnly || baseline || process.argv.includes("--measure");
 const folder = measuring
   ? await mkdtemp(resolve(tmpdir(), "scrapyard-orca-measure-"))
   : process.argv.includes("--screenshots")
@@ -131,6 +133,19 @@ try {
   app = server;
   await server.listen({ port: 0, host: "127.0.0.1" });
   await pairedWeb(server, source, async (pair) => {
+    const projects = async () => {
+      if (!folder) throw Error("Missing measurement directory");
+      const count = () => modelRequests.filter((r) => r.startsWith("POST ")).length;
+      const before = count();
+      const result = await measureProjects(server, fixture.settings.repositoryRoot, pair, folder);
+      assert.equal(count(), before);
+      await writeFile(
+        resolve(folder, "projects.json"),
+        JSON.stringify({ ...result, modelCalls: count() - before }, null, 2) + "\n",
+      );
+      console.log("Verified mixed sources, mobile project links, same chat and reviewed README");
+    };
+    if (projectOnly) return projects();
     const page = await pair({ width: 1440, height: 900 }, "/");
     const observer = await pair({ width: 390, height: 844 }, "/orca?view=glimmer");
     // Pairing must preserve the requested view, including on an empty installation.
@@ -525,12 +540,14 @@ try {
       console.log(
         "Verified inline subagents, live tool and result updates and return to each draft",
       );
+      await projects();
     }
   });
 
-  console.log(
-    "Verified pairing, chat promotion, assembly, approval, inspection, isolated edit, mobile diff and draft continuity.",
-  );
+  if (!projectOnly)
+    console.log(
+      "Verified pairing, chat promotion, assembly, approval, inspection, isolated edit, mobile diff and draft continuity.",
+    );
   if (folder) console.log("Synthetic screenshots", folder);
 } finally {
   model.closeAllConnections();

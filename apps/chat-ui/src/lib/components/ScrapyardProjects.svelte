@@ -1,7 +1,9 @@
 <!-- Scrapyard project manager, Apache-2.0. -->
 <script lang="ts">
-	import ProjectSources from "./ProjectSources.svelte";
-	import type { ProjectAccount, ProjectChallenge } from "@scrapyard/protocol";
+	import ProjectSources, { type ProjectAccess } from "./ProjectSources.svelte";
+	import { sources, type SourceTarget, type ProviderFilter } from "./ProjectEditor.svelte";
+	import Search from "~icons/lucide/search";
+	import Back from "~icons/lucide/arrow-left";
 	import Upload from "~icons/lucide/cloud-upload";
 	import { onMount } from "svelte";
 	import type {
@@ -29,6 +31,8 @@
 		sessions,
 		sid,
 		initial,
+		target = "all",
+		onadded,
 		onscan,
 		onvisit,
 		onclose,
@@ -37,6 +41,8 @@
 		sessions: WorkspaceSession[];
 		sid: string;
 		initial: string;
+		target?: SourceTarget;
+		onadded?: (repoId: string) => void;
 		onscan: (ids: string[]) => void;
 		onvisit: (id: string, instructions?: string) => Promise<void>;
 		onclose: () => void;
@@ -91,8 +97,9 @@
 	let retrySync = $state(false);
 	let focus = $state("");
 	let exporting = $state<ProjectStatus>();
-	let connection = $state<ProjectChallenge>();
-	let account = $state<ProjectAccount>();
+	let access = $state<ProjectAccess>({ github: { page: 1 }, gitlab: { page: 1 } });
+	let provider = $state<ProviderFilter>("all");
+	const origin = (p: ProjectStatus) => p.provider ?? "local";
 	let profile = $state("");
 	let rounds = $state(2);
 	let comparison = $state<"sequential" | "parallel">("sequential");
@@ -110,11 +117,19 @@
 		].join("\n")
 	);
 	let opened = $state<{ repoId: string; id: string }[]>([]);
+	let awaitingScan = $state("");
 	let attached = $derived(sessions.find((s) => s.id === sid)?.repoId);
 	let projects = $derived(catalog?.projects ?? []);
 	let rows = $derived(
-		projects.filter((p) => p.repoId.toLowerCase().includes(query.trim().toLowerCase()))
+		projects.filter(
+			(p) =>
+				(provider === "all" || provider === origin(p)) &&
+				[p.repoId, p.source, p.branch, p.upstream].some((value) =>
+					value?.toLowerCase().includes(query.trim().toLowerCase())
+				)
+		)
 	);
+	let hiddenCount = $derived(selected.filter((id) => !rows.some((p) => p.repoId === id)).length);
 	let currentGroup = $derived(catalog?.groups.find((g) => g.id === group));
 	let choices = $derived(
 		selected
@@ -195,6 +210,7 @@
 		selected = saved ? [...saved.repoIds] : [];
 		base = saved?.base ?? "head";
 		query = "";
+		provider = "all";
 		retrySync = false;
 		notice = "";
 		error = "";
@@ -214,12 +230,37 @@
 		onscan(data.projects.filter((p) => p.head).map((p) => p.repoId));
 		if (first) {
 			selected = data.projects.some((p) => p.repoId === initial && p.head) ? [initial] : [];
-			if (!data.projects.length) tab = "add";
+			if (target !== "all" || !data.projects.length) tab = "add";
 		} else if (group && !data.groups.some((g) => g.id === group)) group = "";
+	}
+	async function added(id: string) {
+		// A failed refresh must never turn into a second clone or upload.
+		awaitingScan = id;
+		group = "";
+		query = "";
+		provider = "all";
+		profile = "";
+		base = "head";
+		selected = [id];
+		await scan();
+		finishAdd(id);
+	}
+	function finishAdd(id: string) {
+		if (!projects.some((p) => p.repoId === id && p.head)) {
+			throw Error("儲存庫已建立，但尚未掃描到可用版本。請重新掃描。");
+		}
+		awaitingScan = "";
+		if (onadded) {
+			onadded(id);
+			return;
+		}
+		show("repos");
+		notice = "已加入 " + id + "，選擇開啟即可開始新對話。";
 	}
 	function refresh() {
 		void run("正在掃描", async () => {
 			await scan();
+			if (awaitingScan) return finishAdd(awaitingScan);
 			notice = "已重新掃描 " + projects.length + " 個儲存庫";
 			if (tab === "add" && projects.length) tab = "repos";
 		});
@@ -357,6 +398,11 @@
 	}}
 >
 	<header>
+		{#if target !== "all" || onadded}
+			<button type="button" class="back subtle" disabled={!!busy} onclick={() => dialog.close()}>
+				<Back />返回專案編輯
+			</button>
+		{/if}
 		<h2 id="manager-title"><Folder /> 儲存庫管理</h2>
 		<button
 			type="button"
@@ -366,7 +412,7 @@
 			onclick={() => dialog.close()}><Close /></button
 		>
 	</header>
-	<nav aria-label="儲存庫管理分頁" inert={!!busy}>
+	<nav aria-label="儲存庫管理分頁" inert={!!busy || !!awaitingScan}>
 		<button aria-pressed={tab === "repos"} onclick={() => show("repos")}
 			><Branch />儲存庫 <span>{projects.length}</span></button
 		>
@@ -381,19 +427,22 @@
 	<div class="body scrollbar-custom" inert={!!busy || !!confirm}>
 		{#if !catalog}
 			<p>{busy || "無法載入專案。請確認 Harness 版本與連線。"}</p>
+		{:else if awaitingScan}
+			<p>已建立 {awaitingScan}。重新掃描後即可選取，不需要再次建立。</p>
 		{:else if tab === "repos"}
 			<div class="tools">
-				<select
-					aria-label="儲存庫群組"
-					value={group}
-					onchange={(e) => chooseGroup(e.currentTarget.value)}
-				>
-					<option value="">自訂選取</option>
-					{#each catalog.groups as g (g.id)}<option value={g.id}
-							>{g.name} · {g.repoIds.length}{g.pins ? " · 已固定" : ""}</option
-						>{/each}
+				<label class="search">
+					<Search /><input
+						type="search"
+						aria-label="搜尋儲存庫"
+						placeholder="搜尋儲存庫"
+						bind:value={query}
+					/>
+				</label>
+				<select aria-label="儲存庫來源" bind:value={provider}>
+					<option value="all">全部來源</option>
+					{#each sources as source}<option value={source.id}>{source.label}</option>{/each}
 				</select>
-				<input type="search" aria-label="搜尋儲存庫" placeholder="搜尋儲存庫" bind:value={query} />
 				<button class="subtle" disabled={!!busy} onclick={refresh}><Refresh />重新掃描</button>
 			</div>
 			<div class="bar">
@@ -409,6 +458,16 @@
 								: [...new Set([...selected, ...all])])}
 					/>已選 {selected.length} / 20</label
 				>
+				<select
+					aria-label="儲存庫群組"
+					value={group}
+					onchange={(e) => chooseGroup(e.currentTarget.value)}
+				>
+					<option value="">自訂選取</option>
+					{#each catalog.groups as g (g.id)}<option value={g.id}
+							>{g.name} · {g.repoIds.length}{g.pins ? " · 已固定" : ""}</option
+						>{/each}
+				</select>
 				<button
 					class="subtle"
 					disabled={!selected.length || !!missing.length}
@@ -424,6 +483,17 @@
 						onclick={() => (confirm = "remove")}><Trash /></button
 					>{/if}
 			</div>
+			{#if hiddenCount && (query || provider !== "all")}
+				<button
+					class="subtle hidden-selection"
+					onclick={() => {
+						query = "";
+						provider = "all";
+					}}
+				>
+					另有 {hiddenCount} 個已選項目未顯示，清除篩選
+				</button>
+			{/if}
 			{#if currentGroup?.pins}
 				<p class="hint" class:warning={changed}>
 					{changed
@@ -437,6 +507,7 @@
 			<div class="list">
 				{#each rows as p (p.repoId)}
 					{@const last = sessions.find((s) => s.repoId === p.repoId)}
+					{@const source = sources.find((s) => s.id === origin(p))!}
 					<article class:chosen={selected.includes(p.repoId)}>
 						<label class="repo">
 							<input
@@ -446,8 +517,10 @@
 								disabled={!selected.includes(p.repoId) && (!p.head || selected.length >= 20)}
 								onchange={() => toggle(p.repoId)}
 							/>
+							<span class="provider"><source.icon /></span>
 							<span class="name">
 								<strong>{p.repoId}</strong>
+								<small>{source.label}{p.source ? " · " + p.source : ""}</small>
 								<small
 									><Branch />{p.branch ?? "HEAD"}
 									{#if p.upstream}<Arrow />{p.upstream}{/if}</small
@@ -461,7 +534,8 @@
 								: undefined}
 						>
 							<span
-								class:good={!failed(p) && !!p.remoteHead && p.remoteHead === p.head}
+								class="state"
+								class:good={!failed(p) && !p.error && !!p.remoteHead && p.remoteHead === p.head}
 								class:warning={!!failed(p) || !!p.error || p.behind > 0}>{projectState(p)}</span
 							>
 							{#if selected.includes(p.repoId) && drift(p)}<small class="warning"
@@ -476,8 +550,8 @@
 							<button
 								disabled={!p.head}
 								class="subtle"
-								aria-label={p.repoId + " 匯出至 GitHub"}
-								title="匯出至 GitHub"
+								aria-label={p.repoId + " 匯出至 GitHub 或 GitLab"}
+								title="匯出至 GitHub 或 GitLab"
 								onclick={() => {
 									show("add");
 									exporting = p;
@@ -656,19 +730,11 @@
 					{api}
 					{run}
 					{sessions}
+					{target}
+					connectors={catalog.connectors}
 					project={exporting}
-					bind:connection
-					bind:account
-					added={async (id) => {
-						group = "";
-						query = "";
-						profile = "";
-						base = "head";
-						selected = [id];
-						await scan();
-						show("repos");
-						notice = "已加入 " + id + "，選擇開啟即可開始新對話。";
-					}}
+					bind:access
+					{added}
 				/>
 			{/key}
 		{/if}
@@ -819,13 +885,13 @@
 		color: var(--ink);
 		background: var(--paper);
 		border: 1px solid var(--line);
-		width: min(720px, calc(100vw - 28px));
+		width: min(860px, calc(100vw - 28px));
 		margin: auto;
 		max-width: none;
 		max-height: none;
-		height: min(666px, 92dvh);
+		height: min(730px, 92dvh);
 		padding: 0;
-		border-radius: 20px;
+		border-radius: 14px;
 		box-shadow: 0 25px 80px #0003;
 		font-size: 14px;
 		line-height: 1.5;
@@ -840,14 +906,14 @@
 		backdrop-filter: blur(3px);
 	}
 	:global(.dark) .manager {
-		--line: #3a3a3c;
-		--quiet: #b2b4ba;
-		--sub: #28282b;
-		--paper: #1c1c1e;
-		--ink: #fafafa;
-		--ok: #87daba;
+		--line: #354542;
+		--quiet: #b2c2bc;
+		--sub: #1a2623;
+		--paper: #101715;
+		--ink: #f4f8f6;
+		--ok: #91e6c1;
 		--warn: #ffb77a;
-		--tint: #1f302b;
+		--tint: #1d352e;
 		color-scheme: dark;
 	}
 	header,
@@ -868,6 +934,14 @@
 	}
 	header {
 		padding: 18px 22px 8px;
+	}
+	.back {
+		color: var(--ok);
+	}
+	.back + h2 {
+		margin-right: auto;
+		padding-left: 14px;
+		border-left: 1px solid var(--line);
 	}
 	h2,
 	h3,
@@ -891,6 +965,7 @@
 	h2 :global(svg) {
 		width: 21px;
 		height: 21px;
+		color: var(--ok);
 	}
 	h3 {
 		font-size: 15px;
@@ -968,12 +1043,12 @@
 		background: var(--sub);
 	}
 	button.primary {
-		background: var(--ink);
+		background: var(--ok);
 		color: var(--paper);
-		border-color: var(--ink);
+		border-color: var(--ok);
 	}
 	button.primary:hover:not(:disabled) {
-		background: var(--ink);
+		background: var(--ok);
 		opacity: 0.87;
 	}
 	button:disabled {
@@ -997,14 +1072,36 @@
 		padding: 20px 24px;
 		overscroll-behavior: contain;
 	}
-	.tools input,
+	.search,
 	.actions input,
 	.fields label {
 		flex: 1;
 		min-width: 0;
 	}
+	.search {
+		position: relative;
+	}
+	.search :global(svg) {
+		position: absolute;
+		left: 11px;
+		color: var(--quiet);
+		pointer-events: none;
+	}
+	.search input[type="search"] {
+		width: 100%;
+		padding-left: 36px;
+	}
 	.tools select {
-		max-width: 42%;
+		width: 25%;
+		min-width: 98px;
+	}
+	.bar select {
+		max-width: 34%;
+		padding: 5px 8px;
+	}
+	.hidden-selection {
+		color: var(--ok);
+		margin-bottom: 5px;
 	}
 	.bar {
 		margin: 14px 0 8px;
@@ -1023,7 +1120,7 @@
 	}
 	.list {
 		border: 1px solid var(--line);
-		border-radius: 14px;
+		border-radius: 10px;
 		overflow: hidden;
 	}
 	article {
@@ -1031,13 +1128,36 @@
 		grid-template-columns: minmax(0, 1fr) 109px auto;
 		gap: 10px;
 		align-items: center;
-		padding: 15px 14px;
+		padding: 12px 14px;
 	}
 	article + article {
 		border-top: 1px solid var(--line);
 	}
 	article.chosen {
 		background: var(--tint);
+		box-shadow: inset 3px 0 var(--ok);
+	}
+	.provider {
+		display: inline-flex;
+		align-items: center;
+	}
+	.provider :global(svg) {
+		width: 19px;
+		height: 19px;
+	}
+	.state {
+		display: inline-flex;
+		gap: 6px;
+		align-items: center;
+		color: var(--quiet);
+	}
+	.state::before {
+		content: "";
+		border-radius: 50%;
+		background: currentColor;
+		width: 7px;
+		height: 7px;
+		flex: none;
 	}
 	.repo {
 		min-width: 0;
@@ -1054,6 +1174,12 @@
 	}
 	.status {
 		font-size: 13px;
+	}
+	.status .state.good {
+		color: var(--ok);
+	}
+	.status .state.warning {
+		color: var(--warn);
 	}
 	.name small {
 		flex-wrap: wrap;
@@ -1227,6 +1353,11 @@
 		}
 		header {
 			padding: 12px 14px 4px;
+			gap: 5px;
+		}
+		.back + h2 {
+			font-size: 15px;
+			padding-left: 8px;
 		}
 		.body,
 		footer {
@@ -1254,11 +1385,23 @@
 			gap: 6px;
 			flex-wrap: wrap;
 		}
-		.tools select {
-			max-width: 38%;
+		.bar {
+			padding-inline: 0;
 		}
-		.tools input {
-			min-width: 78px;
+		.bar select {
+			max-width: 32%;
+			padding-inline: 4px;
+		}
+		.search input[type="search"] {
+			padding-right: 4px;
+			padding-left: 30px;
+		}
+		.search :global(svg) {
+			left: 8px;
+		}
+		.tools select {
+			min-width: 88px;
+			padding-inline: 4px;
 		}
 		.tools button {
 			padding: 4px 0;
@@ -1267,6 +1410,13 @@
 			grid-template-columns: minmax(0, 1fr) auto;
 			gap: 6px;
 			padding: 12px;
+		}
+		.repo {
+			gap: 8px;
+		}
+		.provider {
+			border-right: 1px solid var(--line);
+			padding-right: 8px;
 		}
 		.row-actions {
 			grid-column: 1/-1;

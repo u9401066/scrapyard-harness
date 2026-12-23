@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.78.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.78.0) · Web v0.75.0 · [VSIX v0.53.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.78.0/scrapyard-vscode-client-0.53.0.vsix)
+[Harness Server / Client v0.79.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.79.0) · Web v0.76.0 · [VSIX v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.79.0/scrapyard-vscode-client-0.54.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.76.0**　在 Orca Web 或輕量工作區開啟「專案管理」，可跨來源勾選、同一表單匯入、複製配對連結。手機保留底部確認列。從聊天轉為專案時，逐庫選擇參照或獨立規劃，選填 README 先顯示預覽。見[雙裝置驗收](../../docs/project-hub.md)。
 
 **Web v0.75.0**　在專案對話展開[子代理活動](../../docs/agent-activity.md)，點一列看時間軸。桌機、手機瀏覽器和輕量模式使用相同活動。返回或按 Escape 保留原草稿。收件匣的維護者回放把原版與候選分開計分。
 

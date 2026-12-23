@@ -531,6 +531,43 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     allPorts ||
     paths.some((p) =>
+      /ProjectEditor|ProjectSources|Scrapyard(Projects|Promote|Workspace|TaskCenter|WorkBoard)|github\/(projects|gitlab)|gitlab-projects|work-board|(?:http|protocol\/src)\/projects|http\/rpc|workflow\/engine|store\/event-store|vscode-client\/src\/extension|client\/src\/presentation|orca-projects/.test(
+        p,
+      ),
+    )
+  ) {
+    tests.add("packages/server/tests/gitlab-projects.test.ts");
+    tests.add("packages/server/tests/projects.test.ts");
+    tests.add("packages/server/tests/work-board.test.ts");
+    tests.add(conversationTest);
+    for (const id of [
+      "projects.hub",
+      "desk.promote.multi",
+      "sources.gitlab",
+      "projects.providers",
+      "sources.boundary",
+      "desk.promote",
+      "desk.nav",
+      "projects.manage",
+      "sources.github",
+      "sources.add",
+      "work.ui",
+    ])
+      flows.add(id);
+  }
+  if (
+    allPorts ||
+    paths.some((p) =>
+      /improvement-lanes|improvement-feed|(?:client|protocol)\/src\/improvement\.ts/.test(p),
+    )
+  ) {
+    tests.add("packages/server/tests/improvement-lanes.test.ts");
+    tests.add("packages/server/tests/improvement-feed.test.ts");
+    flows.add("improvement.lanes");
+  }
+  if (
+    allPorts ||
+    paths.some((p) =>
       /agent-activity|AgentActivity|agents\/multi-agent|workflow\/engine|store\/event-store|client\/src\/presentation|protocol\/src\/index|http\/(rpc|workspace-updates)|chat-agents|ScrapyardWorkspace|ChatWindow/.test(
         p,
       ),

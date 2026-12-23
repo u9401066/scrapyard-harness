@@ -20,6 +20,8 @@ import {
   jsonRpcResponseSchema,
   organizeSessionRequestSchema,
   pluginInspectionRequestSchema,
+  projectDecisionSchema,
+  projectReviewRequestSchema,
   recipeRequestSchema,
   reviseGoalsRequestSchema,
   type SideChatRequest,
@@ -278,11 +280,13 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     params: Record<string, unknown>,
   ): Promise<unknown> {
     if (method === "project.github.review" || method === "project.github.decide") {
-      const code = requiredString(params, "code");
-      if (method === "project.github.review") return this.services.projectSources.review(code);
-      if (typeof params.approved !== "boolean") throw new Error("Missing decision");
-      this.services.projectSources.review(code, params.approved);
-      return { approved: params.approved };
+      if (method === "project.github.review") {
+        const { code, provider } = projectReviewRequestSchema.parse(params);
+        return this.services.projectSources.review(code, undefined, provider);
+      }
+      const { code, approved, provider } = projectDecisionSchema.parse(params);
+      this.services.projectSources.review(code, approved, provider);
+      return { approved };
     }
     if (method === "web.pair.approve" || method === "observer.pair.approve") {
       if (!this.webAccess) throw new Error("Browser pairing is unavailable");

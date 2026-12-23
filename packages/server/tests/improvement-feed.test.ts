@@ -204,6 +204,15 @@ it("[improvement.receipts] projects model lanes, limits and test, review and int
     expect(lanes[2]!.title).toBe("DS1214 · 待派工 · 剩餘 35 次");
     expect(view.details[1]!.model).toBe("DS1214");
     expect(view.label).toBe("Glimmer / Inkling / DS1214");
+    await write({
+      ...status,
+      lanes: [{ ...status.lanes[0], state: "review-backlog", discoveries24h: 41 }],
+    });
+    const adaptive = readProgress(root, now);
+    expect(adaptive.lanes?.[0]?.remaining).toBeUndefined();
+    const lane = presentImprovement(adaptive).workers[0]!;
+    expect(lane.title).toBe("Glimmer · 優先驗證 · 近 24 小時探索 41 次");
+    expect(lane.lines.join(" ")).toContain("仍可處理現有工作");
     await write({ ...status, lanes: status.lanes.slice(0, 2) });
     const pair = presentImprovement(readProgress(root, now));
     expect(pair.label).toBe("Glimmer / Inkling");

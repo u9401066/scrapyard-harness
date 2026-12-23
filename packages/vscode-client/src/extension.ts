@@ -37,6 +37,7 @@ import {
   type OrganizeSessionRequest,
   organizeSessionRequestSchema,
   outputReportSchema,
+  type ProjectProvider,
   refinementReportSchema,
   type SideChatSummary,
   sessionOrganizationSchema,
@@ -631,19 +632,23 @@ export function activate(context: vscode.ExtensionContext): void {
     renderStatus(status, sessionId);
   }
 
-  async function reviewGithub(code: string) {
+  async function reviewProject(code: string, provider: ProjectProvider) {
+    const host = provider === "gitlab" ? "GitLab" : "GitHub";
     if (!vscode.workspace.isTrusted || !/^[A-F0-9]{12}$/.test(code))
-      throw new Error("請從可信任的視窗核對 GitHub 操作代碼。");
+      throw new Error("請從可信任的視窗核對 " + host + " 操作代碼。");
     const client = await ensureConnected();
-    const request = githubReviewSchema.parse(await client.call("project.github.review", { code }));
+    const request = githubReviewSchema.parse(
+      await client.call("project.github.review", { code, provider }),
+    );
+    if ((request.provider ?? "github") !== provider) throw new Error("核准平台與連結不符。");
     const publish = request.action === "publish";
     const text = publish
-      ? "發布到 GitHub · " + (request.visibility === "public" ? "所有人可見" : "私人")
-      : "允許讀取 GitHub 儲存庫？";
+      ? "發布到 " + host + " · " + (request.visibility === "public" ? "所有人可見" : "私人")
+      : "允許讀取 " + host + " 儲存庫？";
     const detail = publish
       ? [
           request.repoId + " @ " + request.sha,
-          request.destination + " · " + request.count + " 個檔案",
+          provider + ".com/" + request.destination + " · " + request.count + " 個檔案",
           "只建立新的儲存庫。核准後仍須回到網頁確認送出。",
         ].join("\n")
       : "允許這個瀏覽器在 15 分鐘內列出並複製 " +
@@ -661,9 +666,11 @@ export function activate(context: vscode.ExtensionContext): void {
       "拒絕",
     );
     if (client !== rpc || !vscode.workspace.isTrusted) throw new Error("連線已切換，請重新核對。");
-    await client.call("project.github.decide", { code, approved: answer === approve });
+    await client.call("project.github.decide", { code, provider, approved: answer === approve });
     void vscode.window.showInformationMessage(
-      answer === approve ? "已核准，請回到儲存庫管理繼續。" : "已拒絕 GitHub 操作。",
+      answer === approve
+        ? "已核准 " + host + "，請回到儲存庫管理繼續。"
+        : "已拒絕 " + host + " 操作。",
     );
   }
 
@@ -992,9 +999,13 @@ export function activate(context: vscode.ExtensionContext): void {
           await configureServer(connectionSuggestion(uri.query));
           return;
         }
-        if (uri.path === "/review-github") {
-          const code = new URLSearchParams(uri.query).get("code");
-          await reviewGithub(code ?? "");
+        if (uri.path === "/review-github" || uri.path === "/review-gitlab") {
+          const params = new URLSearchParams(uri.query);
+          if (uri.fragment || params.size !== 1) throw new Error("核准連結無效。");
+          await reviewProject(
+            params.get("code") ?? "",
+            uri.path === "/review-gitlab" ? "gitlab" : "github",
+          );
           return;
         }
         if (uri.path !== "/approve-browser") return;
@@ -1069,10 +1080,15 @@ export function activate(context: vscode.ExtensionContext): void {
         .catch(() => undefined);
     }),
     vscode.commands.registerCommand("scrapyard.reviewGithubProject", async () => {
-      const code = await vscode.window.showInputBox({
-        prompt: "輸入儲存庫管理顯示的 12 位 GitHub 操作代碼",
+      const host = await vscode.window.showQuickPick(["GitHub", "GitLab"], {
+        title: "選擇核准平台",
       });
-      if (code) await reviewGithub(code.trim().toUpperCase());
+      if (!host) return;
+      const code = await vscode.window.showInputBox({
+        prompt: "輸入儲存庫管理顯示的 12 位 " + host + " 操作代碼",
+      });
+      if (code)
+        await reviewProject(code.trim().toUpperCase(), host === "GitLab" ? "gitlab" : "github");
     }),
     vscode.commands.registerCommand("scrapyard.approveWebBrowser", async () => {
       const code = await vscode.window.showInputBox({

@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ProjectOpen,
+  projectReadme,
   type TaskSubmission,
   type WorkItem,
   type WorkRequest,
@@ -93,15 +94,20 @@ export function registerWorkBoard(
     if (input.action === "promote") {
       const { target } = input;
       return services.engine.promoteChat(input, async () => {
-        if (target.kind === "fresh")
-          return (await services.projectSources.scaffold(target.repoId)).sha;
-        if (
-          target.kind === "project" &&
-          !readProjects().some(
-            (p) => p.id === target.projectId && p.repoIds.includes(target.repoId),
-          )
-        )
-          conflict("儲存庫不屬於選定的專案。");
+        const related = input.companions ?? [];
+        if (target.kind === "project") {
+          const project = readProjects().find((p) => p.id === target.projectId);
+          if (!project || [target, ...related].some((r) => !project.repoIds.includes(r.repoId)))
+            conflict("儲存庫不屬於選定的專案。");
+        }
+        // Verify every already-existing member before creating anything on disk.
+        for (const { repoId, sha } of related) await validate({ base: "head", repoId, sha });
+        if (target.kind === "fresh") {
+          const readme = target.includeBrief
+            ? projectReadme(target.repoId, input.objective, input.acceptance)
+            : undefined;
+          return (await services.projectSources.scaffold(target.repoId, readme)).sha;
+        }
         await validate({ base: "head", repoId: target.repoId, sha: target.sha });
         return target.sha;
       });
@@ -115,6 +121,32 @@ export function registerWorkBoard(
         input.action === "deliver" ? input : undefined,
       );
     if (input.action === "environment" || input.action === "verify") return environments.run(input);
+    if (input.action === "updateProject") {
+      const { id, name, repoIds, expected } = input;
+      const known = new Set(await services.registry.list());
+      if (repoIds.some((r) => !known.has(r) && !expected.repoIds.includes(r)))
+        conflict("只能加入已登錄的儲存庫。請重新掃描。");
+      // Check both the edited snapshot and all durable memberships in the same write.
+      const changed = db
+        .prepare(`
+        UPDATE work_projects SET name=?, members=?
+        WHERE id=? AND name=? AND members=?
+          AND NOT EXISTS (
+            SELECT 1 FROM work_members m JOIN work_items i ON i.id=m.item_id
+            WHERE i.project_id=work_projects.id AND m.repo_id NOT IN (SELECT value FROM json_each(?))
+          )`)
+        .run(
+          name,
+          JSON.stringify(repoIds),
+          id,
+          expected.name,
+          JSON.stringify(expected.repoIds),
+          JSON.stringify(repoIds),
+        );
+      if (!changed.changes)
+        conflict("專案已更新，或移除的儲存庫仍有工作紀錄。請重新整理後確認成員。");
+      return;
+    }
     if (input.action === "project") {
       const existing = readProjects().find((p) => p.id === input.id);
       const { id, name, repoIds } = input;
@@ -166,6 +198,9 @@ export function registerWorkBoard(
       for (const { sha, base, repoId } of members) await validate({ sha, base, repoId });
       db.exec("BEGIN IMMEDIATE");
       try {
+        const currentProject = readProjects().find((p) => p.id === projectId);
+        if (!currentProject || members.some((m) => !currentProject.repoIds.includes(m.repoId)))
+          conflict("專案成員已更新，請重新選擇儲存庫。");
         db.prepare(
           "INSERT INTO work_items(id,project_id,objective,acceptance,created_at) VALUES(?,?,?,?,?)",
         ).run(id, projectId, objective, acceptance, Date.now());

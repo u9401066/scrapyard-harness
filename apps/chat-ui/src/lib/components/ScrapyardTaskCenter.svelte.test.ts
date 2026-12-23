@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import { presentImprovement } from "@scrapyard/client/presentation";
-import type { ImprovementProgress, ImprovementRun } from "@scrapyard/protocol";
+import {
+	type ImprovementProgress,
+	type ImprovementRun,
+	type WorkBoard,
+	workRequestSchema,
+} from "@scrapyard/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { improvementFixture } from "../../../../../packages/client/tests/improvement-fixture";
 import WorkspaceHost from "./__tests__/WorkspaceHost.svelte";
+import TaskCenter from "./ScrapyardTaskCenter.svelte";
 
 const button = (name: string | RegExp) =>
 	page.getByRole("button", { name, exact: typeof name === "string" });
@@ -250,12 +256,189 @@ it("[environment.plan] uses the saved template and only adds each project's own 
 	expect(submissions[1]?.objective).not.toContain("npm ci");
 });
 
+it("[projects.hub] preserves selections across sources, locks working repositories and edits only the chosen project", async () => {
+	await page.viewport(1280, 850);
+	const id = crypto.randomUUID();
+	const fullId = crypto.randomUUID();
+	const sha = "a".repeat(40);
+	const full = Array.from({ length: 20 }, (_, i) => `library-${i}`);
+	const board: WorkBoard = {
+		projects: [
+			{ id: fullId, name: "共用程式庫", repoIds: full },
+			{ id, name: "商店", repoIds: ["api", "shop"] },
+			{ id: "invalid", name: "異常識別碼", repoIds: ["mirror"] },
+		],
+		items: [
+			{
+				id: crypto.randomUUID(),
+				projectId: id,
+				objective: "處理付款逾時",
+				acceptance: "重送只扣一次款",
+				members: [
+					{
+						repoId: "api",
+						sha,
+						base: "head",
+						referenceOnly: false,
+						sessionId: null,
+						environments: [],
+						review: null,
+					},
+				],
+				leadRepoId: null,
+				revision: null,
+				accepted: false,
+				github: [],
+				createdAt: Date.now(),
+			},
+		],
+	};
+	const repo = (repoId: string, provider?: string, source?: string) => ({
+		repoId,
+		provider,
+		source,
+		branch: "main",
+		head: sha,
+	});
+	const projects = [
+		repo("api"),
+		repo("shop", "github", "store/shop"),
+		repo("metrics", "gitlab", "observability/metrics"),
+		repo("mirror", "other"),
+		...full.map((name) => repo(name)),
+	];
+	const writes: object[] = [];
+	let reads = 0;
+	const onprojects = vi.fn();
+	const props = {
+		initialProjects: true,
+		selectedProject: id,
+		revision: 0,
+		catalogRevision: 0,
+		sid: "",
+		live: "",
+		onvisit: vi.fn(),
+		onclose: vi.fn(),
+		onprojects,
+		api: async <T>(path: string, body?: object) => {
+			if (path === "workspace/tasks") return { tasks: [], groups: [] } as T;
+			if (path === "workspace/projects") {
+				reads++;
+				return structuredClone({ projects, groups: [] }) as T;
+			}
+			if (path !== "workspace/projects/work") throw Error("Unexpected request");
+			const request = workRequestSchema.parse(body);
+			if (request.action === "updateProject") {
+				writes.push(request);
+				board.projects[1] = { id: request.id, name: request.name, repoIds: request.repoIds };
+			} else if (request.action !== "read") throw Error("Unexpected work mutation");
+			return structuredClone(board) as T;
+		},
+	};
+	const host = await render(TaskCenter, props);
+	const check = (name: RegExp) => page.getByRole("checkbox", { name });
+	const name = page.getByLabelText("專案名稱");
+	await expect.element(page.getByText("處理付款逾時")).toBeVisible();
+	const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+	const original = location.href;
+	const previous = history.state;
+	try {
+		for (const path of ["/orca", "/workspaces"]) {
+			history.replaceState(null, "", `${path}?session=example&view=private#draft`);
+			await button("複製專案連結").click();
+			expect(write).toHaveBeenLastCalledWith(
+				`${location.origin}${path}?view=projects&project=${id}`,
+			);
+		}
+		write.mockRejectedValueOnce(new Error("clipboard unavailable"));
+		await button("複製專案連結").click();
+		await expect.element(page.getByRole("alert")).toHaveTextContent(/剪貼簿權限/);
+		await button("異常識別碼").click();
+		await button("複製專案連結").click();
+		await expect.element(page.getByRole("alert")).toHaveTextContent(/無法辨識/);
+		expect(write).toHaveBeenCalledTimes(3);
+		await button("商店").click();
+	} finally {
+		history.replaceState(previous, "", original);
+		write.mockRestore();
+	}
+	await button("編輯專案").click();
+	await button("加入儲存庫").click();
+	expect(onprojects).toHaveBeenCalledWith("local");
+	await name.fill("結帳平台");
+	await expect.element(check(/api/)).toBeDisabled();
+	await expect.element(check(/api/)).toBeChecked();
+	await check(/shop/).click();
+	await check(/全選搜尋結果/).click();
+	await expect.element(page.getByRole("status")).toHaveTextContent(/最多 20/);
+	await expect.element(check(/全選搜尋結果/)).not.toBeChecked();
+	const search = page.getByRole("searchbox", { name: "搜尋儲存庫" });
+	await search.fill("observability");
+	await expect.element(check(/metrics/)).toBeVisible();
+	await expect.element(check(/api/)).not.toBeInTheDocument();
+	await search.fill("");
+	await button(/^GitHub/).click();
+	await expect.element(check(/shop/)).not.toBeChecked();
+	await expect.element(check(/metrics/)).not.toBeInTheDocument();
+	await button("加入儲存庫").click();
+	expect(onprojects).toHaveBeenCalledWith("github");
+	projects.push(
+		repo("wallet", "github", "store/wallet"),
+		repo("unrelated", "github", "store/unrelated"),
+	);
+	await host.rerender({ ...props, catalogRevision: 1, addedRepo: "wallet" });
+	await expect.element(check(/wallet/)).toBeChecked();
+	await expect.element(check(/unrelated/)).not.toBeChecked();
+	await expect.element(name).toHaveValue("結帳平台");
+	await check(/wallet/).click();
+	const before = reads;
+	await button("重新讀取專案工作").click();
+	await vi.waitFor(() => expect(reads).toBeGreaterThan(before));
+	await expect.element(check(/wallet/)).not.toBeChecked();
+	await expect.element(name).toHaveValue("結帳平台");
+	await check(/wallet/).click();
+	expect(writes).toEqual([]);
+	await button("儲存變更").click();
+	await expect.element(button("編輯專案")).toBeVisible();
+	expect(writes).toEqual([
+		{
+			action: "updateProject",
+			id,
+			name: "結帳平台",
+			repoIds: ["api", "wallet"],
+			expected: { name: "商店", repoIds: ["api", "shop"] },
+		},
+	]);
+	await page.viewport(390, 844);
+	await page.getByRole("combobox", { name: "目前專案" }).selectOptions(fullId);
+	await button("編輯專案").click();
+	projects.push(repo("extra"));
+	await host.rerender({ ...props, catalogRevision: 2, addedRepo: "extra" });
+	await expect.element(check(/extra/)).toBeDisabled();
+	await expect.element(check(/extra/)).not.toBeChecked();
+	await expect.element(page.getByRole("status")).toHaveTextContent(/20/);
+	await expect.element(name).toHaveValue("共用程式庫");
+	const dialog = page.getByRole("dialog").element();
+	expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth + 1);
+	await name.fill("未送出的修改");
+	board.projects[0].name = "其他裝置已變更";
+	await button("重新讀取專案工作").click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent(/已更新專案/);
+	await expect.element(button("儲存變更")).toBeDisabled();
+	await expect.element(name).toHaveValue("未送出的修改");
+	await button("取消").click();
+	await expect.element(page.getByRole("heading", { name: "其他裝置已變更" })).toBeVisible();
+	expect(writes).toHaveLength(1);
+});
+
 it("[work.ui] saves a multi-repository work item without submitting a plan", async () => {
 	await page.viewport(375, 812);
 	const { submissions } = setup();
 	await button("收件匣").click();
 	await button("專案工作").click();
+	await button("新增專案").click();
 	await page.getByLabelText("專案名稱").fill("測試商店");
+	await expect.element(page.getByRole("combobox", { name: "目前專案" })).not.toBeInTheDocument();
 	await page.getByRole("checkbox", { name: /api/ }).click();
 	await page.getByRole("checkbox", { name: /web/ }).click();
 	await button("建立專案").click();
@@ -364,7 +547,7 @@ it("[desk.nav] returns from the repository manager to an unsaved project without
 	await name.fill("暫存商店");
 	await page.getByRole("checkbox", { name: /api/ }).click();
 	await page
-		.getByRole("dialog", { name: "專案工作" })
+		.getByRole("dialog", { name: "專案管理" })
 		.getByRole("button", { name: "儲存庫管理" })
 		.click();
 	await button("關閉儲存庫管理").click();

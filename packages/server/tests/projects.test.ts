@@ -499,3 +499,26 @@ it("[sources.publish] pins a new public or private repository to one reviewed sn
   expect(push).toHaveBeenCalledTimes(2);
   expect(await git(f.repoPath, "rev-parse", "HEAD")).toBe(current);
 });
+
+it("[projects.origin] classifies the tracked host without disclosing a host URL or credentials", async () => {
+  const repo = () =>
+    catalog().then((data) => data.projects.find((p: { repoId: string }) => p.repoId === "demo"));
+  expect((await repo()).provider).toBe("local");
+  await git(f.repoPath, "remote", "add", "origin", "https://github.com/team/frontend.git");
+  expect(await repo()).toMatchObject({ provider: "github", source: "team/frontend" });
+  for (const [url, provider, source] of [
+    ["git@gitlab.com:team/nested/backend.git", "gitlab", "team/nested/backend"],
+    ["ssh://git@github.com/team/frontend.git", "github", "team/frontend"],
+    ["https://gitlab.com/red/nested/frontend", "gitlab", "red/nested/frontend"],
+    ["https://gitlab.com.untrusted.example/private/path", "other", undefined],
+    ["https://placeholder@github.com/private/path", "other", undefined],
+    ["https://github.com/private/path?token=placeholder", "other", undefined],
+    ["file:///private/path", "other", undefined],
+  ] as const) {
+    await git(f.repoPath, "remote", "set-url", "origin", url);
+    const entry = await repo();
+    expect(entry.provider).toBe(provider);
+    expect(entry.source).toBe(source);
+    expect(JSON.stringify(entry)).not.toMatch(/placeholder|private\/path|@github|gitlab\.com/);
+  }
+});

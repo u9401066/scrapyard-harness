@@ -109,10 +109,14 @@ web_client:
       tests: [web.pairing, chat.diagnostics, connect.web]
     hf.projects:
       upstream: 聊天輸入區提供工具操作入口，專案管理及 Git 流程由 Scrapyard 自行實作
-      retained: 在同一對話加入專案，檢查伺服器與依賴、保存多庫群組與固定版本、核對變更、確認抓取並以指定版本建立隔離工作樹，可以在斷網容器安裝、建置及測試 npm 專案並保留結果
+      retained: 從 Orca 與輕量 Web 在原對話加入多來源專案，依平台篩選與跨裝置編輯，鎖定工作成員，檢查伺服器與依賴、保存多庫群組與固定版本、核對變更、確認抓取並以指定版本建立隔離工作樹，可以在斷網容器安裝、建置及測試 npm 專案並保留結果
       tests:
         [
           projects.manage,
+          projects.origin,
+          projects.providers,
+          projects.hub,
+          work.edit,
           projects.setup,
           projects.plan,
           projects.catalog,
@@ -529,6 +533,47 @@ references:
       source.organizations:
         difference: 尚未提供個人 OAuth、組織建庫或覆寫既有儲存庫
         acceptance: 依個人身分和組織政策核對權限與目標，撤銷後拒絕操作，保留原有版本
+  - name: GitLab CLI project connection
+    repository: https://gitlab.com/gitlab-org/cli
+    revision: 891223a45848a277aa6baec87b1dfaa1a336a5c3
+    documentation: https://docs.gitlab.com/cli/api/
+    license: MIT
+    source_policy: no-binary-bundle-no-source-copy
+    extraction_scope: [glab 1.141.0 api user and projects, glab auth git-credential for gitlab.com]
+    current_adaptation:
+      - packages/server/src/github/gitlab.ts
+      - packages/server/src/github/projects.ts
+      - packages/protocol/src/projects.ts
+      - packages/server/src/http/projects.ts
+      - packages/server/src/http/rpc.ts
+      - packages/vscode-client/src/extension.ts
+      - apps/chat-ui/src/lib/components/ProjectSources.svelte
+      - apps/chat-ui/src/lib/components/ProjectEditor.svelte
+    contract:
+      input: gitlab.com 的群組與專案路徑、裝置核准、固定提交或同庫 ACT checkpoint、新名稱與可見度
+      output: 成員清單、隔離複製，或核對新建個人儲存庫及首筆提交
+      roles: 主機管理員、已配對的 Web 使用者與受信任的 VS Code 視窗
+      permissions: 公開複製限固定 HTTPS。帳號預設關閉，讀取和單次發布各自核准，拒絕跨平台授權、模型工具、覆寫既有庫
+    capabilities:
+      source.gitlab:
+        upstream: 查詢登入身分、成員專案和巢狀群組 Git 路徑
+        retained: 主機 glab 處理授權，分頁選擇與公開複製分開，核准限平台、帳號及裝置，匯入後重新掃描可單獨重試
+        tests:
+          [
+            sources.gitlab.access,
+            sources.gitlab.clone,
+            sources.gitlab,
+            sources.boundary,
+            sources.gitlab.ide,
+          ]
+      source.gitlab.publish:
+        upstream: 建立私人或公開專案後以 Git 推送
+        retained: 預覽固定快照與排除項，獨立確認個人目的地與可見度，只推送新快照並核對遠端提交
+        tests: [sources.gitlab.publish, sources.secrets, sources.gitlab.ide, sources.gitlab]
+    gaps:
+      source.gitlab.hosts:
+        difference: 目前僅連到 gitlab.com，不建立群組專案，也不處理 Merge Request
+        acceptance: 經管理者核准主機與憑證範圍，驗證跨主機拒絕及各群組權限，讀寫 Merge Request 需明確核准
   - name: Claw Code task registry and recovery
     repository: https://github.com/ultraworkers/claw-code
     revision: 94571bfb6d5570bdbaf48e1ae8a802cde7fad9a5
@@ -1595,7 +1640,7 @@ references:
           ]
       hub.improvement:
         upstream: 從工作清單追蹤背景代理的執行與待審狀態
-        retained: Scrapyard 另收取管理者指定的工作者摘要，依本機設定輪替 Glimmer、Inkling 和 DS1214，分開記錄選題餘額和退避，透過既有工作區授權轉送最近 20 輪的角色、工具、缺口、行為測試與採納進度。依確定的提案關係顯示目標、試作版本、工具與判定依據。三端僅可觀察，沒有命令或合併權，不回傳原始推理、工具輸入與私有識別資訊。專案對話另依工作階段和派工 ID 分列最多 32 位代理及各 48 筆事件，不以相同角色推斷交接
+        retained: Scrapyard 另收取管理者指定的工作者摘要，依本機設定輪替 Glimmer、Inkling 和 DS1214，各自統計近 24 小時選題量，依待測量和重複或失敗紀錄放慢新選題，透過既有工作區授權轉送最近 20 輪的角色、工具、缺口、行為測試與採納進度。依確定的提案關係顯示目標、試作版本、工具與判定依據。三端僅可觀察，沒有命令或合併權，不回傳原始推理、工具輸入與私有識別資訊。專案對話另依工作階段和派工 ID 分列最多 32 位代理及各 48 筆事件，不以相同角色推斷交接
         tests:
           [
             improvement.feed,
@@ -1621,7 +1666,7 @@ references:
           ]
       hub.planning:
         upstream: 將工作分派到不同工作樹並追蹤狀態
-        retained: 每庫建立固定版本的獨立 PLAN，重送沿用對話，重複的模型步驟 ID 不會相撞，中斷與失敗可見。Scrapyard 另支援先聊天再以核對過的摘要就地建工作
+        retained: 每庫建立固定版本的獨立 PLAN，重送沿用對話，重複的模型步驟 ID 不會相撞，中斷與失敗可見。Scrapyard 另支援將聊天摘要寫入新庫，主庫沿用對話，逐庫指定僅參照或另行規劃
         tests:
           [
             hub.dispatch,
@@ -1633,12 +1678,16 @@ references:
             work.promote.guard,
             work.promote.race,
             desk.promote,
+            desk.promote.multi,
+            work.promote.multi,
+            work.promote.membership,
           ]
     gaps:
       hub.history:
         difference: 工作者進度只顯示最近 20 輪，舊格式只提供每輪合計和工具順序
         acceptance: 更早紀錄需另設授權分頁，保持時間順序並排除原始提示和工作樹內容
       hub.promotion:
+        closed_by: hub.planning
         difference: 一段對話只綁定一個執行庫，可在多庫專案中選一個成員
         acceptance: 跨庫延伸應建立可追溯的同級工作樹，逐庫核准並保留來源對話
       hub.delivery:

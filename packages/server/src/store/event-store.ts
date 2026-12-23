@@ -566,10 +566,21 @@ export class EventStore {
         if (this.checkPromotion(input, digest)) throw new WorkflowConflictError("對話已連結。");
         const { target, objective, acceptance } = input;
         const projectId = target.kind === "project" ? target.projectId : randomUUID();
+        const companions = input.companions ?? [];
+        const repositories = [repoId, ...companions.map((member) => member.repoId)];
         if (target.kind !== "project")
           this.database
             .prepare("INSERT INTO work_projects(id,name,members) VALUES(?,?,?)")
-            .run(projectId, target.name, JSON.stringify([repoId]));
+            .run(projectId, target.name, JSON.stringify(repositories));
+        else {
+          // Worktree creation may have yielded to a concurrent project edit.
+          const project = this.database
+            .prepare("SELECT members FROM work_projects WHERE id=?")
+            .get(projectId);
+          const members = new Set<string>(project ? JSON.parse(String(project.members)) : []);
+          if (repositories.some((r) => !members.has(r)))
+            throw new WorkflowConflictError("專案成員已變更，請重新選擇。");
+        }
         this.database
           .prepare(
             "INSERT INTO work_items(id,project_id,objective,acceptance,created_at) VALUES(?,?,?,?,?)",
@@ -580,6 +591,17 @@ export class EventStore {
             "INSERT INTO work_members(item_id,repo_id,base,sha,request_id) VALUES(?,?,'head',?,?)",
           )
           .run(input.id, repoId, sha, input.id);
+        for (const member of companions) {
+          this.database
+            .prepare(
+              "INSERT INTO work_members(item_id,repo_id,base,sha,request_id) VALUES(?,?,'head',?,?)",
+            )
+            .run(input.id, member.repoId, member.sha, randomUUID());
+          if (member.referenceOnly)
+            this.database
+              .prepare("INSERT INTO work_references(item_id,repo_id) VALUES(?,?)")
+              .run(input.id, member.repoId);
+        }
         this.database
           .prepare("INSERT INTO workspace_submissions(request_id,digest,session_id) VALUES(?,?,?)")
           .run(input.id, digest, id);

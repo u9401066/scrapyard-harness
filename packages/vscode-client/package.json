@@ -2,7 +2,7 @@
   "name": "@scrapyard/vscode-client",
   "displayName": "Scrapyard Harness",
   "description": "Native VS Code node for scrapyard-harness sessions",
-  "version": "0.53.0",
+  "version": "0.54.0",
   "private": true,
   "license": "Apache-2.0",
   "publisher": "scrapyard",
@@ -177,7 +177,7 @@
       },
       {
         "command": "scrapyard.reviewGithubProject",
-        "title": "Scrapyard: Review GitHub Project"
+        "title": "Scrapyard: Review GitHub or GitLab Project"
       },
       {
         "command": "scrapyard.approveWebBrowser",
@@ -429,8 +429,8 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@scrapyard/client": "0.78.0",
-    "@scrapyard/protocol": "0.78.0",
+    "@scrapyard/client": "0.79.0",
+    "@scrapyard/protocol": "0.79.0",
     "ws": "^8.18.3"
   },
   "devDependencies": {

@@ -1,6 +1,6 @@
 {
 	"name": "@scrapyard/chat-ui",
-	"version": "0.75.0",
+	"version": "0.76.0",
 	"private": true,
 	"type": "module",
 	"imports": {
@@ -18,8 +18,8 @@
 		"test:browser": "svelte-kit sync && vitest run --reporter=default --reporter=./scripts/port-coverage.ts"
 	},
 	"dependencies": {
-		"@scrapyard/client": "0.78.0",
-		"@scrapyard/protocol": "0.78.0",
+		"@scrapyard/client": "0.79.0",
+		"@scrapyard/protocol": "0.79.0",
 		"@huggingface/inference": "4.13.23",
 		"@polka/compression": "1.0.0-next.28",
 		"@zumer/snapdom": "2.23.1",

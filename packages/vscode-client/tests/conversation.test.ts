@@ -18,6 +18,7 @@ const host = vi.hoisted(() => ({
   address: "",
   commands: new Map<string, (...args: unknown[]) => Promise<void>>(),
   registerView: vi.fn(),
+  registerUri: vi.fn(),
   createPanel: vi.fn(),
   registerTree: vi.fn(),
   quickPick: vi.fn(),
@@ -49,7 +50,7 @@ vi.mock("vscode", () => {
       showQuickPick: host.quickPick,
       showInformationMessage: host.info,
       showWarningMessage: host.warning,
-      registerUriHandler: disposable,
+      registerUriHandler: host.registerUri.mockImplementation(disposable),
       showInputBox: host.input,
       createOutputChannel: () => ({
         ...disposable(),
@@ -994,6 +995,75 @@ it("[ide.agent.thread] follows a real delegated task over WebSocket and clears r
     expect(states.at(-1)).toMatchObject({ id: other.id, agentActivity: [] });
     expect(states.at(-1)?.showAgent).toBeUndefined();
     expect(states.filter((s) => s.showAgent)).toHaveLength(1);
+  } finally {
+    for (const sub of subscriptions) sub?.dispose();
+    deactivate();
+    await app.close();
+    await fixture.cleanup();
+  }
+});
+
+it("[sources.gitlab.ide] binds review links and decisions to the displayed platform and snapshot over the real socket", async () => {
+  const fixture = await fixtureWorkspace();
+  const app = createApp(
+    { ...fixture.settings, projectGithub: true, projectGitlab: true },
+    new FakePlanningModel(),
+  );
+  const subscriptions: { dispose(): void }[] = [];
+  const project = app.services.projectSources;
+  vi.spyOn(project.gitlab, "owner").mockResolvedValue("dev.user");
+  vi.spyOn(project.github, "owner").mockResolvedValue("other");
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update: async () => {} },
+    } as unknown as ExtensionContext);
+    const handler = host.registerUri.mock.calls.at(-1)?.[0];
+    const review = (provider: string, code: string) =>
+      handler.handleUri({ path: "/review-" + provider, query: "code=" + code });
+    const source = async (payload: object) =>
+      (await app.inject({ method: "POST", url: "/v1/workspace/projects/source", payload })).json();
+    const grant = await source({ action: "connect", approved: true, provider: "gitlab" });
+    const gh = await source({ action: "connect", approved: true });
+    host.warning.mockClear();
+    await expect(review("github", grant.code)).rejects.toThrow();
+    await expect(review("gitlab", gh.code)).rejects.toThrow();
+    await expect(review("gitlab", grant.code + "&provider=github")).rejects.toThrow();
+    expect(host.warning).not.toHaveBeenCalled();
+    host.warning.mockResolvedValueOnce("核准讀取");
+    await review("gitlab", grant.code);
+    expect(host.warning.mock.calls.at(-1)?.[0]).toContain("讀取 GitLab");
+    expect(host.warning.mock.calls.at(-1)?.[1]).toMatchObject({
+      modal: true,
+      detail: expect.stringContaining("dev.user"),
+    });
+    const demo = await source({ action: "demo", approved: true, name: "experiment" });
+    const preview = await source({
+      action: "preview",
+      provider: "gitlab",
+      proof: grant.proof,
+      repoId: demo.repoId,
+      sha: demo.sha,
+      name: "approved-snapshot",
+      visibility: "public",
+    });
+    host.warning.mockResolvedValueOnce("拒絕");
+    await review("gitlab", preview.code);
+    const [title, options, approve] = host.warning.mock.calls.at(-1)!;
+    expect(title).toContain("GitLab · 所有人可見");
+    expect(options.detail).toContain(demo.sha);
+    expect(options.detail).toContain("gitlab.com/dev.user/approved-snapshot");
+    expect(approve).toBe("核准公開發布");
+    await expect(review("gitlab", preview.code)).rejects.toThrow();
+    host.quickPick.mockResolvedValueOnce("GitHub");
+    host.input.mockResolvedValueOnce(gh.code);
+    host.warning.mockResolvedValueOnce("拒絕");
+    await host.commands.get("scrapyard.reviewGithubProject")?.();
+    expect(host.warning.mock.calls.at(-1)?.[0]).toContain("讀取 GitHub");
+    expect(host.warning.mock.calls.at(-1)?.[1].detail).toContain("other");
   } finally {
     for (const sub of subscriptions) sub?.dispose();
     deactivate();

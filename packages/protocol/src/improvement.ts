@@ -6,6 +6,7 @@ const count = z.number().int().nonnegative().safe();
 const area = z.enum(["search", "memory", "planning", "editing", "client", "other"]);
 export const improvementState = z.enum([
   "daily-cap",
+  "review-backlog",
   "discovery-backoff",
   "no-new-work",
   "endpoint",
@@ -56,6 +57,7 @@ const next = z.enum([
   "draft",
   "discovery",
   "daily-cap",
+  "review-backlog",
   "no-new-work",
   "discovery-backoff",
   "safety-stop",
@@ -70,6 +72,7 @@ const schedule = {
   earliest: stamp.positive().optional(),
   lastSuccess: stamp.positive().optional(),
   remaining: count.optional(),
+  discoveries24h: count.optional(),
   health: z.enum(["healthy", "unavailable", "unknown"]).optional(),
   next: next.optional(),
 };

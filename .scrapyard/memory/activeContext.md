@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.78.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.78.0) · Web v0.75.0 · [VSIX v0.53.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.78.0/scrapyard-vscode-client-0.53.0.vsix)
+[Harness Server / Client v0.79.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.79.0) · Web v0.76.0 · [VSIX v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.79.0/scrapyard-vscode-client-0.54.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.79.0**　混合來源專案、跨裝置連結、保留聊天 ID 的多庫交接和 GitLab 核准流程。用隔離 Git 和兩個獨立配對的瀏覽器驗證建立、改名、選擇性 README、參照角色與零推論，另以公開範例實測兩個平台的匿名複製。私人讀取與發布採模擬測試。
 
 **v0.78.0**　Web、手機瀏覽器與 VS Code 共用專案對話的唯讀派工歷程。收件匣以獨立維護者紀錄核對後續行為驗收。經隔離審查採用 Glimmer 的壓縮門檻修正，80 個斷言從 70 個通過增至 80 個。換行題原版同為 38/38，保留原版。
 

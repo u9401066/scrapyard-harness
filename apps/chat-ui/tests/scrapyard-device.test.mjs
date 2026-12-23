@@ -129,6 +129,28 @@ test("pairing preserves only known settings targets, never mutations or arbitrar
 	}
 });
 
+test("project links return to both shells without forwarding source actions or credentials", async () => {
+	const project = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+	for (const shell of ["/orca", "/workspaces"]) {
+		for (const key of [project, "invalid"]) {
+			await assert.rejects(
+				workspaceGate(
+					request(
+						shell + "?view=projects&project=" + key + "&action=publish&proof=private&approved=true",
+					),
+				),
+				{
+					status: 303,
+					location:
+						"/workspaces/pair?view=projects" +
+						(key === project ? "&project=" + project : "") +
+						(shell === "/orca" ? "&surface=orca" : ""),
+				},
+			);
+		}
+	}
+});
+
 test("Orca pairing restores only the requested session and approved view, never an action or URL", async (t) => {
 	const sid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 	const start = request(

@@ -4,7 +4,6 @@ import { improvementLaneIds } from "@scrapyard/protocol";
 // The local supervisor owns one exclusive queue. Only discovery admission is per lane.
 export const lanes = improvementLaneIds;
 export type Lane = (typeof lanes)[number];
-export const dailyDiscoveries = 36;
 const hour = 3600000;
 const day = 24 * hour;
 
@@ -16,22 +15,31 @@ interface Trial {
   ended?: number;
 }
 
-export function discoveryWindow(history: readonly Trial[], lane: Lane, now: number) {
-  // The original worker only ran Glimmer. Count legacy usage without rewriting receipts.
+// Count activity across releases without turning the count into a stop signal.
+// The supervisor supplies only groups from the pinned revision awaiting tests.
+// A delayed discovery never blocks verifying or drafting an existing proposal.
+export function discoveryWindow(
+  history: readonly Trial[],
+  lane: Lane,
+  now: number,
+  awaitingTests = 0,
+) {
+  if (!Number.isSafeInteger(awaitingTests) || awaitingTests < 0)
+    throw Error("Invalid review backlog");
   const scans = history
     .filter(
       (r) =>
-        (r.lane === undefined ? "glimmer" : r.lane) === lane &&
+        (r.lane ?? "glimmer") === lane &&
         r.kind === "discovery" &&
         r.status !== "busy" &&
-        r.started > now - day,
+        r.status !== "running" &&
+        r.started > now - day &&
+        r.started <= now,
     )
     .sort((a, b) => a.started - b.started);
   const last = scans.slice(-3);
   const ended = last.at(-1)?.ended;
-  const remaining = Math.max(0, dailyDiscoveries - scans.length);
-  const expired = scans.at(-dailyDiscoveries);
-  const resume = expired ? expired.started + day : 0;
+  const discoveries24h = scans.length;
   const repeated = (statuses: string[]) =>
     last.length === 3 && last.every((r) => statuses.includes(r.status));
   if (
@@ -39,15 +47,18 @@ export function discoveryWindow(history: readonly Trial[], lane: Lane, now: numb
     ended + hour > now &&
     repeated(["unavailable", "timeout", "worker-error", "invalid"])
   )
-    return { state: "discovery-backoff", earliest: Math.max(ended + hour, resume), remaining };
-  if (!remaining) return { state: "daily-cap", earliest: resume, remaining };
-  if (ended && ended + hour / 2 > now && repeated(["duplicate", "skip", "invalid"]))
-    return { state: "no-new-work", earliest: ended + hour / 2, remaining };
-  return { state: "ready", remaining };
+    return { state: "discovery-backoff", earliest: ended + hour, discoveries24h };
+  const quiet = ended && repeated(["duplicate", "skip", "invalid"]) ? ended + hour / 2 : 0;
+  // Spread new proposals while tests catch up. Recheck the queue on every tick
+  // so clearing a backlog immediately restores normal cadence.
+  const pace = awaitingTests >= 6 ? hour : awaitingTests >= 3 ? hour / 2 : 0;
+  if (ended && pace && ended + pace > now && ended + pace > quiet)
+    return { state: "review-backlog", earliest: ended + pace, discoveries24h };
+  if (quiet > now) return { state: "no-new-work", earliest: quiet, discoveries24h };
+  return { state: "ready", discoveries24h };
 }
 
-// Pauses, safety stops, leases and user work are shared. A full discovery
-// budget never prevents the other model's open proposal from being tested.
+// Pauses, safety stops, leases and user work are shared.
 // Only rotate explicitly configured workers. A catalog entry alone grants no work.
 export function dispatchOrder(previous?: Lane, enabled: readonly Lane[] = lanes): readonly Lane[] {
   if (

@@ -377,7 +377,12 @@ export function createServices(
     store,
     deltaBus,
     registry,
-    projectSources: new ProjectSources(registry, store, settings.projectGithub === true),
+    projectSources: new ProjectSources(
+      registry,
+      store,
+      settings.projectGithub === true,
+      settings.projectGitlab === true,
+    ),
     backend,
     engine,
     agentDefinitions,

@@ -51,6 +51,7 @@ const settingsSchema = z.object({
     .transform((value) => value === true || value === "true" || value === "1")
     .default(false),
   projectGithub: z.boolean().optional(),
+  projectGitlab: z.boolean().optional(),
   githubEnabled: z
     .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
     .transform((value) => value === true || value === "true" || value === "1")
@@ -144,6 +145,7 @@ export function loadSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     modelImages: environment.SCRAPYARD_MODEL_IMAGES ?? "false",
     modelStreaming: environment.SCRAPYARD_MODEL_STREAMING,
     projectGithub: environment.SCRAPYARD_PROJECT_GITHUB === "1",
+    projectGitlab: environment.SCRAPYARD_PROJECT_GITLAB === "1",
     githubEnabled: environment.SCRAPYARD_GITHUB_ENABLED,
     apiToken: environment.SCRAPYARD_API_TOKEN || undefined,
     webUrl: environment.SCRAPYARD_WEB_URL || undefined,

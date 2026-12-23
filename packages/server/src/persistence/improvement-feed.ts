@@ -61,6 +61,7 @@ const schedule = z.object({
   earliest: improvementSchema.shape.earliest,
   lastSuccess: improvementSchema.shape.lastSuccess,
   remaining: improvementSchema.shape.remaining,
+  discoveries24h: improvementSchema.shape.discoveries24h,
   health: improvementSchema.shape.health,
 });
 const worker = schedule.extend({ lane: improvementLaneSchema.shape.lane });
@@ -138,7 +139,8 @@ function readRun(directory: string, name: string, now: number) {
 }
 
 function publicSchedule(input: z.infer<typeof schedule>, now: number, last = input.checked) {
-  const { checked, state, pending, earliest, lastSuccess, remaining, health } = input;
+  const { checked, state, pending, earliest, lastSuccess, remaining, discoveries24h, health } =
+    input;
   if (last > now + 60_000 || (lastSuccess && lastSuccess > now + 60_000))
     throw Error("Status clock mismatch");
   return {
@@ -147,7 +149,11 @@ function publicSchedule(input: z.infer<typeof schedule>, now: number, last = inp
     ...(pending ? { next: pending.kind } : {}),
     ...(earliest ? { earliest } : {}),
     ...(lastSuccess ? { lastSuccess } : {}),
-    ...(remaining !== undefined ? { remaining } : {}),
+    ...(discoveries24h !== undefined
+      ? { discoveries24h }
+      : remaining !== undefined
+        ? { remaining }
+        : {}),
     ...(health ? { health } : {}),
   };
 }

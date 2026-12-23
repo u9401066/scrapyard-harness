@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import WorkspaceHost from "./__tests__/WorkspaceHost.svelte";
+import ScrapyardProjects from "./ScrapyardProjects.svelte";
 
 const button = (name: string | RegExp) =>
 	page.getByRole("button", { name, exact: typeof name === "string" });
@@ -12,10 +13,15 @@ afterEach(async () => {
 	await page.viewport(desktop.width, desktop.height);
 });
 
-function workspace(empty = false) {
+function workspace(
+	empty = false,
+	intercept?: (body: Record<string, unknown>) => object | undefined,
+) {
 	const session = { id: "first", repoId: "", updatedAt: Date.now() };
 	const projects = ["api", "web"].map((repoId) => ({
 		repoId,
+		provider: repoId === "api" ? "github" : "gitlab",
+		source: repoId === "api" ? "coder/api" : "studio/frontend/web",
 		branch: "main",
 		upstream: "origin/main",
 		head: "a".repeat(40),
@@ -50,35 +56,63 @@ function workspace(empty = false) {
 			return Response.json({ controls: { paused: false }, approvals: [] });
 		if (path === "sessions/first/checkpoints") return Response.json([]);
 		if (path === "workspace/projects/source") {
+			const override = intercept?.(body);
+			if (override) return Response.json(override);
+			const lab = body.provider === "gitlab";
+			const scope = lab ? { provider: "gitlab" } : {};
+			const owner = lab ? "lab-user" : "coder";
 			if (body.action === "connect")
-				return Response.json({ code: "ABCD1234ABCD", proof: "connect" });
-			if (body.action === "repos")
 				return Response.json({
-					owner: "coder",
+					...scope,
+					code: "ABCD1234ABCD",
+					proof: lab ? "lab-access" : "connect",
+				});
+			if (body.action === "cancel") return Response.json({ ok: true });
+			if (body.action === "repos") {
+				if (lab)
+					return Response.json({
+						...scope,
+						owner,
+						repos:
+							body.page === 1
+								? [{ source: "studio/examples", private: false }]
+								: [{ source: "studio/team/library", private: true }],
+						more: body.page === 1,
+					});
+				return Response.json({
+					owner,
 					repos: [{ source: "coder/library", private: true }],
 					more: false,
 				});
+			}
 			if (body.action === "preview")
 				return Response.json({
+					...scope,
 					code: "1234567890AB",
-					proof: "publish",
+					proof: lab ? "lab-preview" : "publish",
 					paths: ["README.md"],
 					bytes: 25,
 					excluded: 1,
 					sha: body.sha,
 					visibility: body.visibility,
-					destination: "coder/" + body.name,
+					destination: owner + "/" + body.name,
 				});
 			if (body.action === "publish")
 				return Response.json({
-					url: "https://github.com/coder/api",
+					...scope,
+					url: (lab ? "https://gitlab.com/" : "https://github.com/") + body.confirm,
 					sha: "c".repeat(40),
 					visibility: body.visibility,
 				});
 			if (body.action === "begin") return Response.json({ proof: "test" });
 			if (body.action === "batch") return Response.json({ received: 1 });
 			const repoId = body.name ?? "sample";
-			projects.push({ ...projects[0]!, repoId });
+			projects.push({
+				...projects[0]!,
+				repoId,
+				provider: body.action === "clone" ? (body.provider ?? "github") : "local",
+				source: body.source ?? "",
+			});
 			return Response.json({ repoId });
 		}
 		if (path === "workspace/projects")
@@ -289,7 +323,7 @@ it("[sources.add] creates a demo, then filters local files before any upload", a
 	await expect.element(page.getByRole("checkbox", { name: "選取 temperature-lab" })).toBeChecked();
 	expect(requests[0]?.body).toEqual({ action: "demo", name: "temperature-lab", approved: true });
 	await button("新增儲存庫").click();
-	await button("本機資料夾").click();
+	await button("本機").click();
 	const picker = page.getByLabelText("選擇本機資料夾").element() as HTMLInputElement;
 	const transfer = new DataTransfer();
 	for (const path of [
@@ -340,7 +374,7 @@ it("[sources.github] imports a selected private repository and reviews a public 
 		action: "clone",
 		proof: "connect",
 	});
-	await button("api 匯出至 GitHub").click();
+	await button("api 匯出至 GitHub 或 GitLab").click();
 	await expect.element(button("私人")).toHaveAttribute("aria-pressed", "true");
 	await button("公開").click();
 	await button("預覽匯出").click();
@@ -359,4 +393,265 @@ it("[sources.github] imports a selected private repository and reviews a public 
 		visibility: "public",
 		approved: true,
 	});
+});
+
+it("[sources.gitlab] browses nested projects, cancels a preview and separately confirms private and public snapshots", async () => {
+	await page.viewport(360, 740);
+	const requests = workspace();
+	await button("更多對話工具").click();
+	await button("儲存庫管理").click();
+	await button("新增儲存庫").click();
+	await button("GitLab").click();
+	const name = page.getByPlaceholder("group/subgroup/repository");
+	for (const invalid of [
+		"https://github.com/studio/library",
+		"github.com/studio/library",
+		"studio/../library",
+		"studio/library?ref=main",
+		"https://user@gitlab.com/studio/library",
+	]) {
+		await name.fill(invalid);
+		await expect.element(button("確認複製專案")).toBeDisabled();
+	}
+	expect(requests).toHaveLength(0);
+	await button("連線 GitLab").click();
+	await expect
+		.element(page.getByRole("link", { name: "在 VS Code 核對" }))
+		.toHaveAttribute(
+			"href",
+			"vscode://scrapyard.scrapyard-vscode-client/review-gitlab?code=ABCD1234ABCD",
+		);
+	await button("已核准，載入儲存庫").click();
+	await expect.element(button(/studio\/examples/)).toBeVisible();
+	await button("下一頁").click();
+	await expect.element(button("下一頁")).toBeDisabled();
+	await page.getByPlaceholder("篩選本頁專案").fill("team");
+	await button(/studio\/team\/library/).click();
+	await expect.element(name).toHaveValue("studio/team/library");
+	await button("確認複製專案").click();
+	await expect.element(page.getByRole("checkbox", { name: "選取 library" })).toBeChecked();
+	expect(requests.map((r) => r.body)).toEqual([
+		{ action: "connect", provider: "gitlab", approved: true },
+		{ action: "repos", provider: "gitlab", proof: "lab-access", page: 1 },
+		{ action: "repos", provider: "gitlab", proof: "lab-access", page: 2 },
+		{
+			action: "clone",
+			provider: "gitlab",
+			approved: true,
+			name: "library",
+			source: "studio/team/library",
+			proof: "lab-access",
+		},
+	]);
+	await button("api 匯出至 GitHub 或 GitLab").click();
+	await expect.element(button("預覽匯出")).toBeDisabled();
+	await button("GitLab").click();
+	await expect.element(button("私人")).toHaveAttribute("aria-pressed", "true");
+	await button("公開").click();
+	await button("預覽匯出").click();
+	await expect
+		.element(page.getByText(/任何人都能讀取/))
+		.toHaveTextContent("gitlab.com/lab-user/api");
+	await expect.element(button("確認公開發布")).toBeDisabled();
+	await expect.element(button("GitHub")).not.toBeInTheDocument();
+	await button("取消預覽").click();
+	await button("私人").click();
+	await button("預覽匯出").click();
+	await page.getByText("核對將發布的檔案").click();
+	await expect.element(page.getByText("README.md")).toBeVisible();
+	await expect
+		.element(page.getByRole("link", { name: "使用 Insiders" }))
+		.toHaveAttribute(
+			"href",
+			"vscode-insiders://scrapyard.scrapyard-vscode-client/review-gitlab?code=1234567890AB",
+		);
+	await page.getByPlaceholder("lab-user/api").fill("coder/api");
+	await expect.element(button("確認私人發布")).toBeDisabled();
+	await page.getByPlaceholder("lab-user/api").fill("lab-user/api");
+	await button("確認私人發布").click();
+	await expect.element(page.getByText("已發布 · 私人")).toBeVisible();
+	await expect
+		.element(page.getByRole("link", { name: /gitlab.com\/lab-user/ }))
+		.toHaveAttribute("href", "https://gitlab.com/lab-user/api");
+	const preview = {
+		action: "preview",
+		provider: "gitlab",
+		repoId: "api",
+		sha: "a".repeat(40),
+		name: "api",
+		proof: "lab-access",
+	};
+	expect(requests.slice(4).map((r) => r.body)).toEqual([
+		{ ...preview, visibility: "public" },
+		{ action: "cancel", provider: "gitlab", proof: "lab-preview" },
+		{ ...preview, visibility: "private" },
+		{
+			action: "publish",
+			provider: "gitlab",
+			proof: "lab-preview",
+			approved: true,
+			visibility: "private",
+			confirm: "lab-user/api",
+		},
+	]);
+	await button("返回儲存庫").click();
+	await button("web 匯出至 GitHub 或 GitLab").click();
+	await expect.element(button("GitLab")).toHaveAttribute("aria-pressed", "true");
+	await expect.element(button("私人")).toHaveAttribute("aria-pressed", "true");
+	await page.getByLabelText("新儲存庫名稱").fill("web-snapshot");
+	await button("公開").click();
+	await button("預覽匯出").click();
+	await expect.element(button("確認公開發布")).toBeDisabled();
+	await page.getByPlaceholder("lab-user/web-snapshot").fill("lab-user/web-snapshot");
+	await button("確認公開發布").click();
+	await expect.element(page.getByText("已發布 · 公開")).toBeVisible();
+	expect(requests.slice(-2).map((r) => r.body)).toEqual([
+		{ ...preview, repoId: "web", name: "web-snapshot", visibility: "public" },
+		{
+			action: "publish",
+			provider: "gitlab",
+			proof: "lab-preview",
+			visibility: "public",
+			confirm: "lab-user/web-snapshot",
+			approved: true,
+		},
+	]);
+	const dialog = page.getByRole("dialog").element();
+	expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+});
+
+it("[sources.boundary] keeps authorizations separate and rejects wrong-platform or altered snapshot replies", async () => {
+	let wrongPlatform = true;
+	const requests = workspace(false, (body) => {
+		if (body.action === "connect" && body.provider === "gitlab" && wrongPlatform) {
+			wrongPlatform = false;
+			return { code: "1234567890AB", proof: "unexpected" };
+		}
+		if (body.action === "preview")
+			return {
+				provider: "gitlab",
+				destination: "lab-user/api",
+				sha: body.sha,
+				visibility: "public",
+				proof: "unexpected",
+			};
+	});
+	await button("更多對話工具").click();
+	await button("儲存庫管理").click();
+	await button("新增儲存庫").click();
+	await button("GitHub").click();
+	await button("連線 GitHub").click();
+	await button("已核准，載入儲存庫").click();
+	await button(/coder\/library/).click();
+	await button("GitLab").click();
+	await expect.element(page.getByPlaceholder("group/subgroup/repository")).toHaveValue("");
+	await expect.element(button(/coder\/library/)).not.toBeInTheDocument();
+	await button("連線 GitLab").click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("平台回覆不符");
+	await expect.element(button("已核准，載入儲存庫")).not.toBeInTheDocument();
+	await button("連線 GitLab").click();
+	await button("已核准，載入儲存庫").click();
+	await button(/^儲存庫\s*2$/).click();
+	await button("api 匯出至 GitHub 或 GitLab").click();
+	await button("公開").click();
+	await button("GitLab").click();
+	await expect.element(button("私人")).toHaveAttribute("aria-pressed", "true");
+	await button("預覽匯出").click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("版本不符");
+	await expect.element(button("確認公開發布")).not.toBeInTheDocument();
+	await button("中斷連線").click();
+	expect(requests.at(-1)?.body).toEqual({
+		action: "cancel",
+		provider: "gitlab",
+		proof: "lab-access",
+	});
+	await button("GitHub").click();
+	await expect.element(page.getByText("GitHub · coder")).toBeVisible();
+	await button("預覽匯出").click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("平台回覆不符");
+	expect(requests.at(-1)?.body).toMatchObject({
+		action: "preview",
+		proof: "connect",
+		visibility: "private",
+	});
+	expect(requests.some((r) => r.body.action === "publish")).toBe(false);
+});
+
+it("[projects.providers] filters without losing selection and returns a rescanned public clone to the caller", async () => {
+	await page.viewport(360, 740);
+	const events: string[] = [];
+	let missedRefresh = false;
+	const projects = [
+		{ repoId: "api", head: "a".repeat(40), provider: "github", source: "dev/api" },
+		{ repoId: "web", head: "b".repeat(40), provider: "gitlab", source: "studio/frontend/web" },
+	];
+	const onclose = vi.fn();
+	await render(ScrapyardProjects, {
+		props: {
+			sid: "",
+			sessions: [],
+			initial: "api",
+			target: "gitlab",
+			onscan: (ids) => events.push("scan " + ids.join(",")),
+			onadded: (id) => events.push("added " + id),
+			onvisit: async () => {
+				throw Error("Unrequested navigation");
+			},
+			onclose,
+			api: async <T>(path: string, body?: object) => {
+				if (path === "workspace/projects") {
+					if (projects.length === 3 && !missedRefresh) {
+						missedRefresh = true;
+						throw Error("重新掃描時失去連線");
+					}
+					return {
+						projects: [...projects],
+						groups: [],
+						connectors: { github: true, gitlab: false },
+					} as T;
+				}
+				expect(path).toEqual("workspace/projects/source");
+				expect(body).toEqual({
+					action: "clone",
+					provider: "gitlab",
+					source: "studio/ops/checks",
+					name: "checks",
+					approved: true,
+				});
+				projects.push({
+					repoId: "checks",
+					head: "c".repeat(40),
+					provider: "gitlab",
+					source: "studio/ops/checks",
+				});
+				return { repoId: "checks" } as T;
+			},
+		},
+	});
+	await expect.element(button("GitLab")).toHaveAttribute("aria-pressed", "true");
+	await expect.element(button("連線 GitLab")).toBeDisabled();
+	await expect.element(button("返回專案編輯")).toBeVisible();
+	await button(/^儲存庫\s*2$/).click();
+	await page.getByLabelText("儲存庫來源").selectOptions("gitlab");
+	await page.getByPlaceholder("搜尋儲存庫").fill("frontend");
+	await expect.element(page.getByLabelText("選取 web")).toBeVisible();
+	await expect.element(page.getByLabelText("選取 api")).not.toBeInTheDocument();
+	await button(/清除篩選/).click();
+	await expect.element(page.getByLabelText("選取 api")).toBeChecked();
+	await button("web 匯出至 GitHub 或 GitLab").click();
+	await expect.element(button("預覽匯出")).toBeDisabled();
+	await button("返回儲存庫").click();
+	await button("新增儲存庫").click();
+	await page
+		.getByPlaceholder("group/subgroup/repository")
+		.fill("https://gitlab.com/studio/ops/checks.git");
+	await button("確認複製專案").click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("重新掃描時失去連線");
+	await expect.element(button("確認複製專案")).not.toBeInTheDocument();
+	expect(events).toEqual(["scan api,web"]);
+	await button("重新掃描").click();
+	await expect.poll(() => events).toEqual(["scan api,web", "scan api,web,checks", "added checks"]);
+	expect(onclose).not.toHaveBeenCalled();
+	await button("返回專案編輯").click();
+	await expect.poll(() => onclose.mock.calls.length).toBe(1);
 });

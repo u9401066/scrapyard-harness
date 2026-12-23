@@ -5,6 +5,7 @@ import { describeTools, describeWork, groupWork } from "./improvement-threads.js
 
 const progressStates: Record<ImprovementProgress["state"], string> = {
   "daily-cap": "已達單日上限",
+  "review-backlog": "優先驗證",
   "no-new-work": "等待新方向",
   "discovery-backoff": "探索暫緩",
   duplicate: "重複提案",
@@ -160,6 +161,7 @@ function resultChecks(r: ImprovementRun) {
 const waits: Partial<Record<ImprovementProgress["state"], string>> = {
   paused: "需人工恢復派工。",
   "daily-cap": "等待單日名額釋出。",
+  "review-backlog": "待測提案較多，暫緩新選題，仍可處理現有工作。",
   "discovery-backoff": "暫緩探索，稍後重新評估。",
   "production-busy": "先處理使用者工作，空閒後再評估。",
   busy: "等待資源釋出。",
@@ -194,7 +196,12 @@ function scheduling(s: ImprovementLane | ImprovementProgress, runs: ImprovementR
     : current?.status === "timeout"
       ? "上一輪推論逾時"
       : "推論狀態未確認";
-  const quota = s.remaining === undefined ? "剩餘名額未回報" : "剩餘 " + s.remaining + " 次";
+  const quota =
+    s.discoveries24h !== undefined
+      ? "近 24 小時探索 " + s.discoveries24h + " 次"
+      : s.remaining === undefined
+        ? "剩餘名額未回報"
+        : "剩餘 " + s.remaining + " 次";
   const earliest = s.earliest
     ? "最早再評估 " + time(s.earliest) + "，不保證開工。"
     : "再評估時間未定。";
@@ -299,7 +306,12 @@ export function presentImprovement(p: ImprovementProgress) {
   });
   const workers = p.lanes?.length
     ? p.lanes.map((s) => scheduling(s, p.runs))
-    : p.lane || p.earliest || p.health || p.remaining !== undefined || p.lastSuccess
+    : p.lane ||
+        p.earliest ||
+        p.health ||
+        p.discoveries24h !== undefined ||
+        p.remaining !== undefined ||
+        p.lastSuccess
       ? [scheduling(p, p.runs)]
       : [];
   // A retired model may have recent receipts. Do not label it an active worker.

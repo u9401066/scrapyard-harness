@@ -98,3 +98,8 @@ The new conversation effort controls use the Harness server only.
 Scrapyard Web 0.75.0 modifies the ChatWindow and ScrapyardWorkspace
 conversation adapter. The original AgentActivity component renders only
 Harness activity for the paired session. No new renderer code was imported.
+
+Scrapyard Web 0.76.0 modifies ScrapyardWorkspace, ScrapyardTaskCenter,
+ScrapyardWorkBoard, ScrapyardProjects, ProjectSources, ScrapyardPromote
+and the server workspace adapter. ProjectEditor is original Scrapyard
+code. No additional Orca or GitLab source or binaries are distributed.

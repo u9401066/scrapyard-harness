@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import {
   environmentRequestSchema,
+  githubProjectSchema,
+  gitlabProjectSchema,
   groupRequestSchema,
   type ProjectCatalog,
   type ProjectOpen,
@@ -163,6 +165,36 @@ async function tracking(dir: string, branch: string | null) {
     return null;
   return { remote, source, dest, upstream: dest.slice(13) };
 }
+// Return a validated public path only. Never expose remote URLs, userinfo,
+// filesystem paths, unknown hosts or Git configuration to a workspace.
+async function origin(
+  dir: string,
+  tracked?: string,
+): Promise<Pick<ProjectStatus, "provider" | "source">> {
+  try {
+    const names = (await git(dir, "remote")).split("\n").filter(Boolean);
+    if (!names.length) return { provider: "local" };
+    const remote =
+      tracked ?? (names.includes("origin") ? "origin" : names.length === 1 ? names[0] : undefined);
+    if (!remote || !/^[a-zA-Z0-9_][a-zA-Z0-9._-]*$/.test(remote)) return { provider: "other" };
+    const url = await git(dir, "remote", "get-url", "--all", remote);
+    const match =
+      /^(?:(?:https:\/\/|ssh:\/\/git@)(github|gitlab)\.com\/|git@(github|gitlab)\.com:)([^\s]+?)\/?$/i.exec(
+        url,
+      );
+    if (match) {
+      const source = match[3]!.replace(/\.git$/i, "");
+      const host = (match[1] ?? match[2])!.toLowerCase();
+      if (host === "github" && githubProjectSchema.safeParse(source).success)
+        return { provider: "github", source };
+      if (host === "gitlab" && gitlabProjectSchema.safeParse(source).success)
+        return { provider: "gitlab", source };
+    }
+  } catch {
+    // A missing or inaccessible remote must never be classified as local.
+  }
+  return { provider: "other" };
+}
 async function inspect(
   services: Services,
   store: ProjectStore,
@@ -200,6 +232,7 @@ async function inspect(
     const remote = remoteHead && remoteHead !== head ? await recipe(dir, remoteHead) : local;
     return {
       repoId,
+      ...(await origin(dir, tracked?.remote)),
       head,
       branch,
       dirty: status.split("\n").some((line) => /^[12u?] /.test(line)),
@@ -245,6 +278,10 @@ export function registerProjectRoutes(
       );
     const groups = store.list();
     return {
+      connectors: {
+        github: settings.projectGithub === true,
+        gitlab: settings.projectGitlab === true,
+      },
       environment: {
         node: process.versions.node,
         runtime,

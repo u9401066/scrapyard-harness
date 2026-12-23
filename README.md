@@ -8,9 +8,17 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.78.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.78.0) · Web v0.75.0 · [VSIX v0.53.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.78.0/scrapyard-vscode-client-0.53.0.vsix)
+[Harness Server / Client v0.79.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.79.0) · Web v0.76.0 · [VSIX v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.79.0/scrapyard-vscode-client-0.54.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.79.0**　[專案管理圖解](docs/project-hub.md) · [新增來源與發布](docs/project-sources.md) · [本機模型排程](docs/local-subagent.md)
+
+在 Orca Web 或輕量版開啟「專案管理」，可以混選本機、GitHub 與 GitLab，編輯成員、複製連結，並把既有聊天整理成多庫工作。新庫可逐字核對 README，其他庫預設只供參照。
+
+![商店平台的多庫專案編輯畫面](docs/images/project-hub-v079.png)
+
+背景模型的近 24 小時探索次數改供觀察。新選題看待測數與最近失敗，持續保留人工暫停、使用者優先及提交審查。
 
 **v0.78.0**　有派工的對話會在訊息下方列出[子代理活動](docs/agent-activity.md)。點一位代理，查看分工、交接、工具、耗時與回報，返回後可以接著寫原本的草稿。收件匣另附[四份真實候選的回放結果](docs/failure-evidence.md)。
 

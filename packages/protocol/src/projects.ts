@@ -102,6 +102,8 @@ export type EnvironmentCheck = z.infer<typeof environmentCheckSchema>;
 export type ProjectSyncResult = { repoId: string; ok: boolean; message: string };
 export type ProjectSyncReceipt = { ok: boolean; message: string; at: number };
 export type ProjectStatus = {
+  provider?: "local" | ProjectProvider | "other";
+  source?: string;
   checks?: EnvironmentCheck[];
   lastSync: ProjectSyncReceipt | null;
   repoId: string;
@@ -119,6 +121,7 @@ export type ProjectStatus = {
   error: string | null;
 };
 export type ProjectCatalog = {
+  connectors?: { github: boolean; gitlab: boolean };
   environment: {
     node: string;
     runtime: { image: string; available: boolean };
@@ -135,11 +138,22 @@ export type ProjectCatalog = {
 };
 
 // Project sources are human workspace actions. They are not model tools.
+// Exclude credential-like path segments before a host URL is constructed.
+// This same check also runs before writing an uploaded or exported snapshot.
+export function hasProjectCredential(text: string) {
+  return (
+    /(?:gl(?:pat|oas|dt|rtr?|cbt|jsrt|ptt|ft|imt|agent|wt|soat|ffct|hcat)-|_gitlab_session=)[a-zA-Z0-9_.-]{12,}|gh[pousr]_[a-zA-Z0-9]{30,}|github_pat_[a-zA-Z0-9_]{40,}/.test(
+      text,
+    ) || /https?:\/\/[^/\s@]+@(?:github|gitlab)\.com\b/i.test(text)
+  );
+}
 export const projectNameSchema = z
   .string()
   .regex(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/)
   .refine(
-    (name) => !/^(?:node_modules|con|prn|aux|nul|com\d|lpt\d)(?:\.|$)|\.git$|\.$/i.test(name),
+    (name) =>
+      !hasProjectCredential(name) &&
+      !/^(?:node_modules|con|prn|aux|nul|com\d|lpt\d)(?:\.|$)|\.git$|\.$/i.test(name),
   );
 export const githubProjectSchema = z
   .string()
@@ -148,16 +162,38 @@ export const githubProjectSchema = z
     const [owner, name, ...more] = value.split("/");
     return (
       !more.length &&
+      !hasProjectCredential(value) &&
       !!owner &&
       /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/.test(owner) &&
       projectNameSchema.safeParse(name).success
     );
   });
+export const projectProviderSchema = z.enum(["github", "gitlab"]);
+export type ProjectProvider = z.infer<typeof projectProviderSchema>;
+// Only slash-separated slugs cross the API. Neither provider accepts a URL,
+// ref, credential, redirect or alternate host from the browser.
+export const gitlabSlugSchema = z
+  .string()
+  .max(255)
+  .regex(/^[a-zA-Z0-9](?:[._-]?[a-zA-Z0-9])*$/)
+  .refine((value) => !hasProjectCredential(value) && !/\.(?:git|atom)$/i.test(value));
+export const gitlabProjectSchema = z
+  .string()
+  .max(512)
+  .refine((value) => {
+    if (value.length > 512) return false;
+    const parts = value.split("/");
+    return parts.length >= 2 && parts.every((part) => gitlabSlugSchema.safeParse(part).success);
+  });
+const provider = projectProviderSchema.optional();
+const validPath = (value: string, host?: ProjectProvider) =>
+  (host === "gitlab" ? gitlabProjectSchema : githubProjectSchema).safeParse(value).success;
 export const projectLimits = { files: 1000, bytes: 16 * 1024 * 1024, batch: 512 * 1024 };
 export function portableProjectPath(name: string) {
   return (
     name.length > 0 &&
     name.length <= 512 &&
+    !hasProjectCredential(name) &&
     name
       .split("/")
       .every(
@@ -208,22 +244,27 @@ export const projectSourceSchema = z.discriminatedUnion("action", [
         .max(100),
     })
     .strict(),
-  z.object({ action: z.literal("cancel"), proof }).strict(),
+  z.object({ action: z.literal("cancel"), provider, proof }).strict(),
   z.object({ action: z.literal("finish"), proof }).strict(),
   z
     .object({
       action: z.literal("clone"),
+      provider,
       name,
-      source: githubProjectSchema,
+      source: z.string(),
       approved,
       proof: proof.optional(),
     })
+    .strict()
+    .refine((req) => validPath(req.source, req.provider)),
+  z.object({ action: z.literal("connect"), provider, approved }).strict(),
+  z
+    .object({ action: z.literal("repos"), provider, proof, page: z.number().int().min(1).max(100) })
     .strict(),
-  z.object({ action: z.literal("connect"), approved }).strict(),
-  z.object({ action: z.literal("repos"), proof, page: z.number().int().min(1).max(100) }).strict(),
   z
     .object({
       action: z.literal("preview"),
+      provider,
       proof,
       repoId,
       sha: revision,
@@ -231,20 +272,29 @@ export const projectSourceSchema = z.discriminatedUnion("action", [
       name,
       visibility,
     })
-    .strict(),
+    .strict()
+    .refine((req) => req.provider !== "gitlab" || gitlabSlugSchema.safeParse(req.name).success),
   z
     .object({
       action: z.literal("publish"),
+      provider,
       proof,
       approved,
-      confirm: githubProjectSchema,
+      confirm: z.string(),
       visibility,
     })
-    .strict(),
+    .strict()
+    .refine((req) => validPath(req.confirm, req.provider)),
 ]);
 export type ProjectSourceRequest = z.infer<typeof projectSourceSchema>;
-export type ProjectChallenge = { code: string; proof: string; expires: number };
+export type ProjectChallenge = {
+  code: string;
+  proof: string;
+  expires: number;
+  provider?: ProjectProvider;
+};
 export type ProjectAccount = {
+  provider?: ProjectProvider;
   owner: string;
   repos: { source: string; private: boolean }[];
   more: boolean;
@@ -257,19 +307,31 @@ export type ProjectPreview = ProjectChallenge & {
   excluded: number;
   bytes: number;
 };
+export const projectReviewRequestSchema = z.strictObject({
+  provider,
+  code: z.string().regex(/^[A-F0-9]{12}$/),
+});
+export const projectDecisionSchema = projectReviewRequestSchema.extend({ approved: z.boolean() });
 export const githubReviewSchema = z.discriminatedUnion("action", [
   z
-    .object({ action: z.literal("connect"), owner: z.string().regex(/^[a-zA-Z0-9-]{1,39}$/) })
-    .strict(),
+    .object({ action: z.literal("connect"), provider, owner: z.string() })
+    .strict()
+    .refine((req) =>
+      req.provider === "gitlab"
+        ? gitlabSlugSchema.safeParse(req.owner).success
+        : /^[a-zA-Z0-9-]{1,39}$/.test(req.owner),
+    ),
   z
     .object({
       action: z.literal("publish"),
-      destination: githubProjectSchema,
+      provider,
+      destination: z.string(),
       visibility,
       repoId,
       sha: revision,
       count: z.number().int().positive(),
     })
-    .strict(),
+    .strict()
+    .refine((req) => validPath(req.destination, req.provider)),
 ]);
 export type GithubReview = z.infer<typeof githubReviewSchema>;

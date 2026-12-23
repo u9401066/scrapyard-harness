@@ -1,25 +1,43 @@
 <!-- Scrapyard project sources and snapshot publication, Apache-2.0. -->
+<script module lang="ts">
+	import type { ProjectAccount, ProjectChallenge, ProjectProvider } from "@scrapyard/protocol";
+	import type { SourceTarget } from "./ProjectEditor.svelte";
+
+	export type ProjectTarget = SourceTarget;
+	export type ProjectAccess = Record<
+		ProjectProvider,
+		{
+			connection?: ProjectChallenge;
+			account?: ProjectAccount;
+			page: number;
+		}
+	>;
+</script>
+
 <script lang="ts">
 	import {
 		githubProjectSchema,
+		gitlabProjectSchema,
+		gitlabSlugSchema,
 		portableProjectPath,
 		projectLimits,
 		projectNameSchema,
-		type ProjectAccount,
-		type ProjectChallenge,
+		type ProjectCatalog,
 		type ProjectPreview,
 		type ProjectSourceRequest,
 		type ProjectStatus,
 		type WorkspaceSession,
 	} from "@scrapyard/protocol";
 	import Github from "~icons/bi/github";
+	import Gitlab from "~icons/lucide/gitlab";
+	import Search from "~icons/lucide/search";
 	import Folder from "~icons/lucide/folder-open";
 	import Flask from "~icons/lucide/flask-conical";
 	import Lock from "~icons/lucide/lock-keyhole";
 	import Globe from "~icons/lucide/globe";
 	import Arrow from "~icons/lucide/arrow-right";
 	import Check from "~icons/lucide/check";
-	import { tick } from "svelte";
+	import { tick, untrack } from "svelte";
 
 	let {
 		api,
@@ -27,37 +45,75 @@
 		added,
 		sessions,
 		project,
-		connection = $bindable(),
-		account = $bindable(),
+		target,
+		connectors,
+		access = $bindable(),
 	}: {
 		api: <T>(path: string, body?: object) => Promise<T>;
 		run: (label: string, work: () => Promise<void>) => Promise<void>;
 		added: (id: string) => Promise<void>;
 		sessions: WorkspaceSession[];
 		project: ProjectStatus | undefined;
-		connection: ProjectChallenge | undefined;
-		account: ProjectAccount | undefined;
+		target: SourceTarget;
+		connectors: ProjectCatalog["connectors"];
+		access: ProjectAccess;
 	} = $props();
+	const providers = {
+		github: {
+			id: "github",
+			icon: Github,
+			label: "GitHub",
+			cli: "GitHub CLI",
+			host: "github.com",
+			schema: githubProjectSchema,
+		},
+		gitlab: {
+			id: "gitlab",
+			icon: Gitlab,
+			label: "GitLab",
+			cli: "glab",
+			host: "gitlab.com",
+			schema: gitlabProjectSchema,
+		},
+	} as const;
 	const choices = [
+		{ id: "local", icon: Folder, label: "本機" },
+		providers.github,
+		providers.gitlab,
 		{ id: "demo", icon: Flask, label: "測試專案" },
-		{ id: "local", icon: Folder, label: "本機資料夾" },
-		{ id: "github", icon: Github, label: "GitHub" },
 	] as const;
 	const send = <T,>(req: ProjectSourceRequest) => api<T>("workspace/projects/source", req);
-	let mode = $state<"demo" | "local" | "github">("demo");
-	let local = $state("temperature-lab"),
-		source = $state(""),
-		page = $state(1);
-	let remote = $derived(
-		source
-			.trim()
-			.replace(/^https:\/\/github\.com\//i, "")
-			.replace(/\/$/, "")
-			.replace(/\.git$/, "")
+	let mode = $state<Exclude<SourceTarget, "all">>(
+		untrack(() =>
+			project
+				? project.provider === "gitlab"
+					? "gitlab"
+					: "github"
+				: target === "all"
+					? "demo"
+					: target
+		)
 	);
-	let folder = $derived(local || remote.split("/")[1] || "");
+	let provider = $derived(mode === "gitlab" ? providers.gitlab : providers.github);
+	let blocked = $derived(connectors?.[provider.id] === false);
+	let isRemote = $derived(mode === "github" || mode === "gitlab");
+	let scope = $derived(mode === "gitlab" ? { provider: "gitlab" as const } : {});
+	let connection = $derived(access[provider.id].connection);
+	let account = $derived(access[provider.id].account);
+	let page = $derived(access[provider.id].page);
+	let local = $state(untrack(() => (mode === "demo" ? "temperature-lab" : ""))),
+		source = $state("");
+	let remote = $derived.by(() => {
+		const path = source.trim();
+		const prefix = "https://" + provider.host + "/";
+		if (/^(?:gitlab|github)\.com\//i.test(path)) return "";
+		return (path.toLowerCase().startsWith(prefix) ? path.slice(prefix.length) : path)
+			.replace(/\/$/, "")
+			.replace(/\.git$/, "");
+	});
+	let validSource = $derived(provider.schema.safeParse(remote).success);
+	let folder = $derived(local || (validSource ? remote.split("/").at(-1) : "") || "");
 	let valid = $derived(projectNameSchema.safeParse(folder).success);
-	let validSource = $derived(githubProjectSchema.safeParse(remote).success);
 	let picker = $state<HTMLInputElement>();
 	let candidates = $state.raw<{ path: string; file: File }[]>([]),
 		skipped = $state(0),
@@ -75,21 +131,35 @@
 		sessionId = $state(""),
 		sha = $state("");
 	let checkpoints = $state<{ sha: string; label: string }[]>([]);
+	type Publication = { provider?: ProjectProvider; url: string; sha: string; visibility: string };
 	let preview = $state<ProjectPreview>(),
 		confirm = $state(""),
-		receipt = $state<{ url: string; sha: string; visibility: string }>();
+		receipt = $state<Publication>();
 	let download = $derived(name || project?.repoId.split("/").at(-1) || "");
+	let validDownload = $derived(
+		projectNameSchema.safeParse(download).success &&
+			(mode !== "gitlab" || gitlabSlugSchema.safeParse(download).success)
+	);
 	let heading = $state<HTMLElement>();
 	let active = $derived(
 		sessions.filter((s) => s.repoId === project?.repoId && s.workflowMode === "ACT")
 	);
 	function pick(next: typeof mode) {
+		if (next === mode || preview || receipt) return;
 		mode = next;
 		source = "";
+		search = "";
+		visibility = "private";
+		confirm = "";
 		local = next === "demo" ? "temperature-lab" : "";
 		candidates = [];
 		excluded = [];
 		skipped = 0;
+	}
+	function verifyProvider(result: { provider?: ProjectProvider }) {
+		if ((result.provider ?? "github") !== provider.id) {
+			throw Error("平台回覆不符，請重新確認來源與授權。");
+		}
 	}
 	function select(filesList: FileList | null) {
 		let input = Array.from(filesList ?? []);
@@ -147,6 +217,7 @@
 		}
 	}
 	function create() {
+		if (!valid || (isRemote && !validSource)) return;
 		void run("正在建立專案", async () => {
 			const result =
 				mode === "local"
@@ -156,38 +227,63 @@
 								? { action: "demo", approved: true, name: folder }
 								: {
 										action: "clone",
+										...scope,
 										approved: true,
 										name: folder,
 										source: remote,
-										...(account && connection ? { proof: connection.proof } : {}),
+										...(!blocked && account && connection ? { proof: connection.proof } : {}),
 									}
 						);
 			await added(result.repoId);
 		});
 	}
 	function connect() {
+		if (blocked) return;
 		void run("正在要求核准", async () => {
-			connection = await send<ProjectChallenge>({ action: "connect", approved: true });
+			const challenge = await send<ProjectChallenge>({
+				action: "connect",
+				...scope,
+				approved: true,
+			});
+			verifyProvider(challenge);
+			access[provider.id] = { connection: challenge, page: 1 };
 		});
 	}
 	function list(n: number) {
-		void run("正在讀取 GitHub", async () => {
-			if (!connection) return;
-			account = await send<ProjectAccount>({ action: "repos", proof: connection.proof, page: n });
-			page = n;
+		void run("正在讀取 " + provider.label, async () => {
+			if (blocked || !connection) return;
+			const result = await send<ProjectAccount>({
+				action: "repos",
+				...scope,
+				proof: connection.proof,
+				page: n,
+			});
+			verifyProvider(result);
+			if (
+				result.owner.includes("/") ||
+				!provider.schema.safeParse(result.owner + "/project").success ||
+				(account && account.owner !== result.owner) ||
+				result.repos.some((repo) => !provider.schema.safeParse(repo.source).success)
+			) {
+				throw Error("帳號或儲存庫來源已變更，請重新連線。");
+			}
+			access[provider.id] = { connection, account: result, page: n };
 			search = "";
+			source = "";
+			local = "";
 		});
 	}
 	function disconnect() {
 		void run("正在中斷連線", async () => {
-			if (preview) await send({ action: "cancel", proof: preview.proof });
-			if (connection) await send({ action: "cancel", proof: connection.proof });
-			connection = undefined;
-			account = undefined;
+			if (preview) await send({ action: "cancel", ...scope, proof: preview.proof });
+			if (connection) await send({ action: "cancel", ...scope, proof: connection.proof });
+			access[provider.id] = { page: 1 };
 			preview = undefined;
 			confirm = "";
 			source = "";
+			local = "";
 			search = "";
+			visibility = "private";
 		});
 	}
 	function versions(id: string) {
@@ -202,16 +298,27 @@
 	}
 	function prepare() {
 		void run("正在檢查快照", async () => {
-			if (!project?.head || !connection) return;
-			preview = await send<ProjectPreview>({
+			if (blocked || !validDownload || !project?.head || !connection || !account) return;
+			const revision = sessionId ? sha : project.head;
+			const result = await send<ProjectPreview>({
 				action: "preview",
+				...scope,
 				repoId: project.repoId,
-				sha: sessionId ? sha : project.head,
+				sha: revision,
 				...(sessionId ? { sessionId } : {}),
 				proof: connection.proof,
 				name: download,
 				visibility,
 			});
+			verifyProvider(result);
+			if (
+				result.destination !== account.owner + "/" + download ||
+				result.visibility !== visibility ||
+				result.sha !== revision
+			) {
+				throw Error("目的地、公開範圍或版本不符，請重新複核快照。");
+			}
+			preview = result;
 			confirm = "";
 			await tick();
 			heading?.scrollIntoView({ block: "nearest" });
@@ -219,16 +326,18 @@
 	}
 	function cancel() {
 		void run("正在取消預覽", async () => {
-			if (preview) await send({ action: "cancel", proof: preview.proof });
+			if (preview) await send({ action: "cancel", ...scope, proof: preview.proof });
 			preview = undefined;
 			confirm = "";
 		});
 	}
 	function publish() {
-		void run("正在建立 GitHub 儲存庫", async () => {
-			if (!preview || confirm !== preview.destination) return;
-			receipt = await send({
+		void run("正在建立 " + provider.label + " 儲存庫", async () => {
+			if (blocked || !preview || confirm !== preview.destination) return;
+			verifyProvider(preview);
+			const result = await send<Publication>({
 				action: "publish",
+				...scope,
 				proof: preview.proof,
 				approved: true,
 				confirm,
@@ -236,29 +345,50 @@
 			});
 			preview = undefined;
 			confirm = "";
+			if (
+				(result.provider ?? "github") !== provider.id ||
+				result.visibility !== visibility ||
+				result.url !== "https://" + provider.host + "/" + account?.owner + "/" + download
+			) {
+				throw Error("發布結果無法核對，請先到 " + provider.label + " 檢查，勿重複建立。");
+			}
+			receipt = result;
 		});
 	}
 </script>
 
 {#snippet challenge(item: ProjectChallenge)}
 	<div class="challenge">
-		<strong>請在編輯器核對 <code>{item.code}</code></strong>
+		<strong
+			>請在編輯器核對 {provider.label}
+			{preview ? "發布" : "連線"}碼 <code>{item.code}</code></strong
+		>
 		<div class="bar">
 			{#each ["vscode", "vscode-insiders"] as scheme}<a
-					href={scheme + "://scrapyard.scrapyard-vscode-client/review-github?code=" + item.code}
+					href={scheme +
+						"://scrapyard.scrapyard-vscode-client/review-" +
+						provider.id +
+						"?code=" +
+						encodeURIComponent(item.code)}
 					>{scheme === "vscode" ? "在 VS Code 核對" : "使用 Insiders"}</a
 				>{/each}
 		</div>
-		<small>5 分鐘內有效。也可執行 Scrapyard: Review GitHub Project。</small>
+		<small>5 分鐘內有效。請確認平台、帳號與權限後再核准。</small>
 	</div>
 {/snippet}
 {#snippet auth()}
-	{#if account}
+	{#if blocked}
 		<div class="bar">
-			<Github /><strong>{account.owner}</strong><small>讀取授權 15 分鐘</small><button
-				class="quiet"
-				onclick={disconnect}>中斷連線</button
+			<button disabled><provider.icon />連線 {provider.label}</button>
+			<small class="warn"
+				>主機未啟用 {provider.label} 連線，僅能複製公開儲存庫。私人存取與發布需管理員啟用 {provider.cli}。</small
 			>
+		</div>
+	{:else if account}
+		<div class="bar connected">
+			<provider.icon /><strong>{provider.label} · {account.owner}</strong><small
+				>讀取授權 15 分鐘</small
+			><button class="quiet" onclick={disconnect}>中斷連線</button>
 		</div>
 	{:else if connection}
 		{@render challenge(connection)}
@@ -269,16 +399,30 @@
 		</div>
 	{:else}
 		<div class="bar">
-			<button onclick={connect}><Github />連線 GitHub</button><small
-				>經 VS Code 核准後，使用主機的 GitHub CLI 帳號。</small
+			<button onclick={connect}><provider.icon />連線 {provider.label}</button><small
+				>透過 VS Code 核准主機的 {provider.cli} 帳號。發布需另行核准。</small
 			>
 		</div>
 	{/if}
 {/snippet}
 <section class="sources">
+	{#if !preview && !receipt}
+		<div
+			class="choices"
+			class:publishing={!!project}
+			role="group"
+			aria-label={project ? "發布平台" : "加入來源"}
+		>
+			{#each project ? [providers.github, providers.gitlab] : choices as option}
+				<button aria-pressed={mode === option.id} onclick={() => pick(option.id)}>
+					<option.icon />{option.label}
+				</button>
+			{/each}
+		</div>
+	{/if}
 	{#if project}
-		<h3 bind:this={heading}><Github />匯出至 GitHub</h3>
-		<p>{project.repoId} · 只建立新儲存庫，不修改來源或同步之後的變更。</p>
+		<h3 bind:this={heading}><provider.icon />匯出至 {provider.label}</h3>
+		<p>{project.repoId} · 在 {provider.host} 個人帳號建立新儲存庫。來源與之後的變更不會同步。</p>
 		{#if receipt}
 			<div class="challenge">
 				<strong><Check />已發布 · {receipt.visibility === "private" ? "私人" : "公開"}</strong><a
@@ -290,7 +434,7 @@
 		{:else if preview}
 			<div class="summary" class:warn={preview.visibility === "public"}>
 				<strong
-					>{preview.visibility === "private" ? "私人儲存庫" : "公開儲存庫，任何人都能讀取"} · {preview.destination}</strong
+					>{preview.visibility === "private" ? "私人儲存庫" : "公開儲存庫，任何人都能讀取"} · {provider.host}/{preview.destination}</strong
 				>
 				<div>
 					來源 {preview.sha.slice(0, 12)} · {preview.paths.length} 個檔案 · {Math.ceil(
@@ -317,7 +461,7 @@
 				<button onclick={cancel}>取消預覽</button><button
 					class="primary"
 					class:public={preview.visibility === "public"}
-					disabled={confirm !== preview.destination}
+					disabled={blocked || confirm !== preview.destination}
 					onclick={publish}
 					>{preview.visibility === "private" ? "確認私人發布" : "確認公開發布"}</button
 				>
@@ -344,6 +488,8 @@
 					>不含未提交修改或對話工作樹。若要帶走 Agent 的成果，請選 ACT 對話的 checkpoint。</small
 				>{/if}
 			<label>新儲存庫名稱<input bind:value={name} placeholder={download} /></label>
+			{#if !validDownload}<small class="warn">請用 {provider.label} 可接受的單層儲存庫名稱。</small
+				>{/if}
 			<div class="bar">
 				<button aria-pressed={visibility === "private"} onclick={() => (visibility = "private")}
 					><Lock />私人</button
@@ -353,20 +499,12 @@
 				>
 				<button
 					class="primary"
-					disabled={!account ||
-						!projectNameSchema.safeParse(download).success ||
-						(!!sessionId && !sha)}
+					disabled={blocked || !account || !validDownload || (!!sessionId && !sha)}
 					onclick={prepare}>預覽匯出 <Arrow /></button
 				>
 			</div>
 		{/if}
 	{:else}
-		<div class="choices">
-			{#each choices as option}<button
-					aria-pressed={mode === option.id}
-					onclick={() => pick(option.id)}><option.icon />{option.label}</button
-				>{/each}
-		</div>
 		{#if mode === "demo"}
 			<div class="sample">
 				<Flask />
@@ -424,13 +562,15 @@
 			{#if progress}<p role="status">{progress}</p>{/if}
 		{:else}
 			{@render auth()}
-			{#if account}
-				<input
-					type="search"
-					aria-label="篩選本頁專案"
-					placeholder="篩選本頁專案"
-					bind:value={search}
-				/>
+			{#if account && !blocked}
+				<label class="search"
+					><Search /><input
+						type="search"
+						aria-label="篩選本頁專案"
+						placeholder="篩選本頁專案"
+						bind:value={search}
+					/></label
+				>
 				<div class="results">
 					{#each account.repos.filter((r) => r.source
 							.toLowerCase()
@@ -440,41 +580,50 @@
 							onclick={() => {
 								source = r.source;
 								local = "";
-							}}>{r.source}<small>{r.private ? "私人" : "公開"}</small></button
+							}}
+							><provider.icon /><span>{r.source}</span><small>{r.private ? "私人" : "公開"}</small
+							></button
 						>
 					{:else}<small>本頁沒有相符的專案。</small>{/each}
 				</div>
 				<div class="bar">
 					<button disabled={page === 1} onclick={() => list(page - 1)}>上一頁</button><small
 						>第 {page} 頁</small
-					><button disabled={!account.more} onclick={() => list(page + 1)}>下一頁</button>
+					><button disabled={!account.more || page >= 100} onclick={() => list(page + 1)}
+						>下一頁</button
+					>
 				</div>
 			{/if}
 			<label
-				>GitHub 擁有者／專案<input
-					placeholder="owner/repository"
+				>{mode === "gitlab" ? "GitLab 群組或使用者／專案" : "GitHub 擁有者／專案"}<input
+					placeholder={mode === "gitlab" ? "group/subgroup/repository" : "owner/repository"}
 					bind:value={source}
 					autocomplete="off"
 				/></label
 			>
 			{#if source && !validSource}<p class="warn">
-					請填入 owner/repository 或 GitHub HTTPS 網址，勿輸入網址參數或密鑰。
+					請填入 {mode === "gitlab" ? "群組／子群組／專案" : "owner/repository"} 或 https://{provider.host}/
+					網址，勿輸入網址參數或密鑰。
 				</p>{/if}
-			<small>公開儲存庫可直接複製。私人專案需先連線。只取預設分支，不執行安裝腳本。</small>
+			<small
+				>從 {provider.host} 複製預設分支，不執行安裝腳本。{!account && !blocked
+					? "公開儲存庫可直接複製，私人專案需先連線。"
+					: ""}</small
+			>
 		{/if}
 		<label
 			>本機名稱<input
-				placeholder={mode === "github" ? folder : "my-project"}
+				placeholder={isRemote ? folder : "my-project"}
 				bind:value={local}
 				autocomplete="off"
 			/></label
 		>
 		{#if folder && !valid}<small class="warn">名稱須為單層，請用英數、連字號或底線。</small>{/if}
-		<div class="bar">
+		<div class="bar create">
 			<button
 				class="primary"
 				disabled={!valid ||
-					(mode === "github" && !validSource) ||
+					(isRemote && !validSource) ||
 					(mode === "local" && (!files.length || overflow))}
 				onclick={create}
 				>{mode === "demo"
@@ -482,7 +631,7 @@
 					: mode === "local"
 						? "確認匯入副本"
 						: "確認複製專案"}<Arrow /></button
-			><small>加入後，共用工作區的成員都能存取。</small>
+			><small>共用工作區成員均可存取。</small>
 		</div>
 		{#if mode === "local"}
 			<details>
@@ -510,9 +659,11 @@
 				把可信任的 Git 專案放在 Harness 主機的 SCRAPYARD_REPOSITORY_ROOT 內，確認已有初始
 				commit，再按「重新掃描」。主機會直接使用該儲存庫，對話仍在隔離工作樹執行。
 			</p>
-			{#if mode === "github" && valid && validSource}
+			{#if isRemote && valid && validSource}
 				{@const cmd =
-					"git clone -- https://github.com/" +
+					"git clone -- https://" +
+					provider.host +
+					"/" +
 					remote +
 					'.git "$' +
 					"{SCRAPYARD_REPOSITORY_ROOT:?請先設定專案根目錄}/" +
@@ -546,9 +697,39 @@
 	}
 	.choices {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(4, minmax(0, 1fr));
 		gap: 8px;
 		margin-bottom: 6px;
+	}
+	.choices.publishing {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.choices button {
+		padding: 12px 8px;
+	}
+	.choices button[aria-pressed="true"] {
+		box-shadow: inset 0 -2px var(--ok);
+	}
+	.search {
+		display: flex;
+		align-items: center;
+		position: relative;
+	}
+	.search :global(svg) {
+		width: 16px;
+		height: 16px;
+		position: absolute;
+		left: 10px;
+		color: var(--quiet);
+		pointer-events: none;
+	}
+	.search input {
+		padding-left: 36px;
+	}
+	.connected {
+		padding: 8px 10px;
+		border-radius: 8px;
+		background: var(--tint);
 	}
 	.bar,
 	.meta,
@@ -642,13 +823,14 @@
 		color: var(--ok);
 	}
 	button.primary {
-		background: #146c58;
-		color: #fff;
+		background: var(--ok);
+		color: var(--paper);
 		border-color: transparent;
 	}
 	button.primary:hover:not(:disabled) {
-		background: #115948;
-		color: #fff;
+		background: var(--ok);
+		color: var(--paper);
+		opacity: 0.9;
 	}
 	button.public,
 	button.public:hover:not(:disabled) {
@@ -657,6 +839,10 @@
 	button:disabled {
 		opacity: 0.45;
 		cursor: not-allowed;
+	}
+	:is(input, button, select, summary, a):focus-visible {
+		outline: 2px solid var(--ok);
+		outline-offset: 2px;
 	}
 	.quiet {
 		padding: 3px 9px;
@@ -701,7 +887,8 @@
 		grid-template-columns: minmax(0, 1fr);
 	}
 	.results button {
-		justify-content: space-between;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
 		text-align: left;
 		overflow-wrap: anywhere;
 	}
@@ -728,11 +915,20 @@
 		.choices {
 			gap: 5px;
 		}
+		.choices.publishing button {
+			flex-direction: row;
+		}
 		.meta {
 			gap: 8px;
 		}
 		.bar {
 			gap: 6px;
+		}
+		.create {
+			flex-wrap: nowrap;
+		}
+		.create button {
+			flex: none;
 		}
 	}
 </style>

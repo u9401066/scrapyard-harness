@@ -59,28 +59,52 @@ export const workBoardSchema = z.strictObject({
   items: z.array(workItemSchema),
 });
 const pinned = source.pick({ repoId: true, sha: true }).shape;
-export const promoteChatSchema = z.strictObject({
-  action: z.literal("promote"),
-  id,
-  sessionId: id,
-  throughSeq: z.int().positive(),
-  approved: z.literal(true),
-  objective,
-  acceptance,
-  target: z.discriminatedUnion("kind", [
-    z.strictObject({ kind: z.literal("project"), projectId: id, ...pinned }),
-    z.strictObject({
-      kind: z.literal("repository"),
-      name: workProjectSchema.shape.name,
-      ...pinned,
-    }),
-    z.strictObject({
-      kind: z.literal("fresh"),
-      name: workProjectSchema.shape.name,
-      repoId: projectNameSchema,
-    }),
-  ]),
-});
+// Indented Markdown keeps any inline HTML, links or fenced blocks in the
+// reviewed fields literal. The rest of the conversation is not an input.
+export function projectReadme(repoId: string, goal: string, criteria: string) {
+  const block = (value: string) =>
+    value
+      .trim()
+      .split(/\r\n?|\n/)
+      .map((line) => "    " + line)
+      .join("\n");
+  return (
+    ["# " + repoId, "## 工作目標", block(goal), "## 驗收條件", block(criteria)].join("\n\n") + "\n"
+  );
+}
+export const promoteChatSchema = z
+  .strictObject({
+    action: z.literal("promote"),
+    id,
+    sessionId: id,
+    throughSeq: z.int().positive(),
+    approved: z.literal(true),
+    objective,
+    acceptance,
+    companions: z
+      .array(z.strictObject({ ...pinned, referenceOnly: z.boolean() }))
+      .min(1)
+      .max(19)
+      .optional(),
+    target: z.discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("project"), projectId: id, ...pinned }),
+      z.strictObject({
+        kind: z.literal("repository"),
+        name: workProjectSchema.shape.name,
+        ...pinned,
+      }),
+      z.strictObject({
+        kind: z.literal("fresh"),
+        name: workProjectSchema.shape.name,
+        repoId: projectNameSchema,
+        includeBrief: z.literal(true).optional(),
+      }),
+    ]),
+  })
+  .refine(({ target, companions }) => {
+    const ids = [target.repoId, ...(companions ?? []).map((c) => c.repoId)];
+    return ids.length === new Set(ids).size;
+  });
 export type PromoteChat = z.infer<typeof promoteChatSchema>;
 
 export const workRequestSchema = z.discriminatedUnion("action", [
@@ -112,6 +136,10 @@ export const workRequestSchema = z.discriminatedUnion("action", [
     downloads: z.boolean(),
   }),
   workProjectSchema.extend({ action: z.literal("project") }),
+  workProjectSchema.extend({
+    action: z.literal("updateProject"),
+    expected: workProjectSchema.omit({ id: true }),
+  }),
   z.strictObject({
     action: z.literal("create"),
     id,

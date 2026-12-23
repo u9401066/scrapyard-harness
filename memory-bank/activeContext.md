@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.78.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.78.0) · Web v0.75.0 · [VSIX v0.53.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.78.0/scrapyard-vscode-client-0.53.0.vsix)
+[Harness Server / Client v0.79.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.79.0) · Web v0.76.0 · [VSIX v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.79.0/scrapyard-vscode-client-0.54.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.79.0**　專案成員修改須核對原始狀態及工作歷史。既有 GitHub 與新增的 gitlab.com 帳號授權分開，預設停用。尚未支援自管 GitLab、群組建庫與個人 OAuth。下一步為逐庫同步預覽和失敗重試。背景探索移除每日次數硬上限，維持每次工作上限並視待測壓力調節。
 
 **v0.78.0**　每次投影保留最多 32 次派工、每次 48 筆事件。交接依明確回條顯示。沒有證據時不推測。後續回放不覆寫原始嘗試，不自動合併。歷史分頁與獨立 Orca 原生用戶端仍待接入。
 

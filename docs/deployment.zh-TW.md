@@ -188,6 +188,8 @@ git -C "$REPOS/demo" commit -m "Initial demo"
 
 ### 配對與安裝
 
+可選用[混合來源的專案管理](project-hub.md)。匿名複製不需登入。主機帳號讀取及發布由服務管理者分別設定 `SCRAPYARD_PROJECT_GITHUB=1` 或 `SCRAPYARD_PROJECT_GITLAB=1`。先依[連線步驟](project-sources.md)安裝並登入對應的 gh 或 glab，確認服務 PATH 及系統鑰匙圈可用，再逐一啟用。重啟後於「加入儲存庫」核對相應平台的連線按鈕。VS Code 核准與 Web 配對分開。
+
 1. 在同一台主機開啟 `http://127.0.0.1:3080/workspaces`。遠端使用者請先完成第 6 節。配對頁可下載 VSIX 並前往 GitHub。
 2. 在 VS Code 1.100 以上開啟命令選擇區，執行 **Extensions: Install from VSIX…**。依提示重新載入，執行 **Scrapyard: Connect to Harness**。輸入 `ws://127.0.0.1:8080/v1/ws` 或正式 WSS 入口。Remote SSH 的回環位置取決於擴充套件在哪台主機執行。
 3. 透過受信任管道取得 IDE 權杖，交給編輯器的 SecretStorage。核對自己瀏覽器顯示的十位配對碼，再從已連線編輯器核准。僅用 Web 時，可由管理員在同一個資料庫核准。
@@ -202,7 +204,7 @@ unset CODE
 
 - 先純聊天，確認模型確實回答。再將 `demo` 加進原對話，要求在 README 加一行。先看 PLAN，核准後進 ACT。核對工作樹差異與測試結果，確認來源庫沒有被直接寫入。
 - 關閉瀏覽器再開，應保留配對。Web 與 IDE 應指向同一對話。裝置授權與計畫或工具核准分開。
-- 多庫請放在同一根目錄下的不同子目錄，分別檢查分支、上游及未提交變更。參見[專案來源與 GitHub](project-sources.md)及[使用者連線手冊](connect.md)。
+- 多庫請放在同一根目錄下的不同子目錄，分別檢查分支、上游及未提交變更。參見[專案來源與 GitHub、GitLab](project-sources.md)及[使用者連線手冊](connect.md)。
 
 ## 06　開放團隊入口與排錯
 

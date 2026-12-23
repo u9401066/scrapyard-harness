@@ -6,6 +6,8 @@
 	import type { TaskCenter, WorkspaceTask } from "@scrapyard/protocol";
 	import type { WorkspaceView } from "#lib/orca-mobile/MobileHomeTabBar.svelte";
 	import Tasks from "~icons/lucide/list-checks";
+	import Folder from "~icons/lucide/folder";
+	import Inbox from "~icons/lucide/inbox";
 	import Close from "~icons/lucide/x";
 	import Plus from "~icons/lucide/plus";
 	import Refresh from "~icons/lucide/refresh-cw";
@@ -15,6 +17,7 @@
 	import Board from "~icons/lucide/columns-3";
 	import Diff from "~icons/lucide/git-compare-arrows";
 	import WorkBoard from "./ScrapyardWorkBoard.svelte";
+	import type { SourceTarget } from "./ProjectEditor.svelte";
 	let portfolio = $state(false),
 		workId = $state(""),
 		includeArchive = $state(false);
@@ -27,6 +30,8 @@
 		initialProjects = false,
 		initialImprovement = false,
 		catalogRevision = 0,
+		addedRepo,
+		selectedProject,
 		api,
 		revision,
 		sid,
@@ -38,13 +43,15 @@
 		initialProjects?: boolean;
 		initialImprovement?: boolean;
 		catalogRevision?: number;
+		addedRepo?: string;
+		selectedProject?: string;
 		api: <T>(path: string, body?: object) => Promise<T>;
 		revision: number;
 		sid: string;
 		live: string;
 		onclose: () => void;
 		onvisit: (id: string, next: WorkspaceView) => Promise<void>;
-		onprojects: () => void;
+		onprojects: (target?: SourceTarget) => void;
 	} = $props();
 	let dialog: HTMLDialogElement;
 	let showingImprovement = $state(untrack(() => initialImprovement));
@@ -145,6 +152,7 @@
 <dialog
 	bind:this={dialog}
 	class:inspecting={showingImprovement}
+	class:portfolio
 	data-sy-shell
 	aria-labelledby="task-center"
 	{onclose}
@@ -154,11 +162,15 @@
 >
 	<header>
 		<h2 id="task-center">
-			<Tasks />{portfolio ? "專案工作" : creating ? "快速規劃" : chatLabels.taskCenter}
+			{#if portfolio}<Folder />專案管理{:else}<Tasks />{creating
+					? "快速規劃"
+					: chatLabels.taskCenter}{/if}
 		</h2>
-		{#if portfolio}<button class="sources" disabled={busy} onclick={onprojects}
-				><Repo />{chatLabels.repositories}</button
-			><button disabled={busy} onclick={() => (portfolio = false)}>收件匣</button
+		{#if portfolio}<button
+				class="inbox"
+				aria-label="收件匣"
+				disabled={busy}
+				onclick={() => (portfolio = false)}><Inbox /><span>收件匣</span></button
 			>{:else if showingImprovement}
 			<span class="sync">{live}</span>
 			<button class="worktab" onclick={() => (showingImprovement = false)}>回到任務</button>
@@ -192,9 +204,22 @@
 		>
 	</header>
 	{#if portfolio}
-		<WorkBoard {catalogRevision} {workId} {revision} {api} {visit} {tasks} bind:busy {refresh} />
+		<WorkBoard
+			{catalogRevision}
+			{addedRepo}
+			{selectedProject}
+			{onprojects}
+			oncancel={() => dialog.close()}
+			{workId}
+			{revision}
+			{api}
+			{visit}
+			{tasks}
+			bind:busy
+			{refresh}
+		/>
 	{:else if creating}
-		<TaskForm {api} initial={scope} bind:busy onback={back} {onprojects} />
+		<TaskForm {api} initial={scope} bind:busy onback={back} onprojects={() => onprojects()} />
 	{:else}
 		{#if !showingImprovement}
 			<div class="controls">
@@ -290,7 +315,7 @@
 						onclick={() => (includeArchive = !includeArchive)}
 						>{includeArchive ? "隱藏已封存" : "包含已封存"}</button
 					>{/if}
-				<button onclick={onprojects}><Repo />儲存庫管理</button><span
+				<button onclick={() => onprojects()}><Repo />儲存庫管理</button><span
 					>{visible.length} 個工作階段</span
 				>
 			</footer>
@@ -300,11 +325,8 @@
 
 <style>
 	@media (max-width: 560px) {
-		header .sources :global(svg) {
+		header .inbox span {
 			display: none;
-		}
-		header .sources {
-			font-size: 12px;
 		}
 		header {
 			flex-wrap: wrap;
@@ -328,6 +350,31 @@
 		--tint: color-mix(in srgb, var(--sy-accent) 8%, transparent);
 	}
 	@media (min-width: 801px) {
+		dialog.portfolio {
+			width: min(1120px, 95vw);
+			height: min(760px, 92dvh);
+			border-radius: 14px;
+		}
+		dialog.portfolio header {
+			padding-block: 13px;
+		}
+		dialog.portfolio .inbox {
+			margin-right: 5px;
+		}
+		dialog.portfolio .icon {
+			margin-left: 4px;
+		}
+		dialog.portfolio .inbox::after {
+			content: "";
+			position: absolute;
+			right: -0.85rem;
+			top: 20%;
+			bottom: 20%;
+			border-right: 1px solid var(--line);
+		}
+		dialog.portfolio .inbox {
+			position: relative;
+		}
 		dialog.inspecting {
 			width: min(1180px, 95vw);
 			height: min(850px, 93dvh);
@@ -344,6 +391,16 @@
 	dialog[open] {
 		display: flex;
 		flex-direction: column;
+	}
+	dialog.portfolio h2 :global(svg) {
+		display: block;
+	}
+	dialog.portfolio header :global(button svg) {
+		width: 20px;
+		height: 20px;
+	}
+	dialog.portfolio header {
+		flex: none;
 	}
 	.worktab,
 	footer button[aria-pressed="true"] {
