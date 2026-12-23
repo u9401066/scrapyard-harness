@@ -1,8 +1,10 @@
 # Scrapyard Harness 部署手冊
 
+建置後，可在已套用目標模型設定的終端執行 `node packages/server/dist/cli.js gateway capacity`。先確認每一項的來源和實際視窗，再進行閒置檢查、備份與切版。這個命令使用當前終端的設定，不會讀取其他服務的私密環境。詳見[路由校正](local-inference.md)和[輸出設定](context-compaction.md)。
+
 ## 01　先決定服務放在哪裡
 
-以 **v0.69.0、單台 Linux 主機、單一受信任團隊** 為例。先在同機驗證，再開放 HTTPS。主機可以沒有 GPU，推論由已核准的本機或私網模型服務負責。
+以 **v0.70.0、單台 Linux 主機、單一受信任團隊** 為例。先在同機驗證，再開放 HTTPS。主機可以沒有 GPU，推論由已核准的本機或私網模型服務負責。
 
 | 元件     | 範例入口                    | 責任                             |
 | -------- | --------------------------- | -------------------------------- |
@@ -40,7 +42,7 @@ curl -fsS http://127.0.0.1:8081/v1/models
 set -euo pipefail
 umask 077
 export BASE="$HOME/.local/share/scrapyard-harness"
-export TAG=v0.69.0
+export TAG=v0.70.0
 export RELEASE="$BASE/releases/$TAG"
 export REPOS="$BASE/repos" STATE="$BASE/data"
 export CONF="$HOME/.config/scrapyard"

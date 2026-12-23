@@ -10,6 +10,7 @@ import {
   conversationHeading,
   describeRefinement,
   presentImprovement,
+  presentOutput,
   workflowState,
 } from "@scrapyard/client/presentation";
 import {
@@ -31,6 +32,7 @@ import {
   multiAgentResultSchema,
   type OrganizeSessionRequest,
   organizeSessionRequestSchema,
+  outputReportSchema,
   refinementReportSchema,
   type SideChatSummary,
   sessionOrganizationSchema,
@@ -142,6 +144,11 @@ export function activate(context: vscode.ExtensionContext): void {
   let retryTimer: NodeJS.Timeout | undefined;
   let disposed = false;
   let progress = "";
+  const readOutput = (value: unknown) =>
+    value === undefined
+      ? undefined
+      : presentOutput(outputReportSchema.safeParse(value).data ?? null);
+  let outputNotice: ReturnType<typeof presentOutput>;
   let conversationTitle = "";
   let tone = "neutral";
   let planPending = false;
@@ -194,6 +201,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (
       !sessionId ||
       !source ||
+      source.failed ||
       (excerpt && (!source.assistant || !source.content.includes(excerpt)))
     )
       throw new Error("請先在主對話中選擇一則訊息。");
@@ -205,7 +213,10 @@ export function activate(context: vscode.ExtensionContext): void {
     );
   }
   function startLatestSide(question = "") {
-    const latest = [...transcript.keys()].reduce((last, seq) => Math.max(last, seq), 0);
+    const latest = [...transcript.values()].reduce(
+      (last, line) => (line.failed ? last : Math.max(last, line.seq)),
+      0,
+    );
     if (!latest) return vscode.window.showInformationMessage("請先傳送一則主對話訊息。");
     startSide(latest, "", question);
   }
@@ -216,6 +227,7 @@ export function activate(context: vscode.ExtensionContext): void {
       project,
       title: conversationTitle ? conversationHeading(conversationTitle) : "",
       progress,
+      output: outputNotice,
       planPending,
       ...(planPending && activeRoute?.planSeq ? { planSeq: activeRoute.planSeq } : {}),
       tone,
@@ -297,11 +309,13 @@ export function activate(context: vscode.ExtensionContext): void {
         : message.sourceClient === "VSCODE"
           ? "你 · VS Code"
           : "你 · Web";
+    const failed = message.payload.role === "assistant" && message.payload.failed === true;
     transcript.set(message.seq, {
       seq: message.seq,
       author: role,
       assistant: message.payload.role === "assistant",
-      content: String(message.payload.content),
+      ...(failed ? { failed } : {}),
+      content: failed ? chatLabels.failedReply : String(message.payload.content),
     });
   }
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 20);
@@ -372,6 +386,7 @@ export function activate(context: vscode.ExtensionContext): void {
       progress = "";
       advertisedWebUrl = "";
       transcript.clear();
+      outputNotice = undefined;
       approvals.clear();
       diagnosticRows.clear();
       planPending = false;
@@ -464,8 +479,10 @@ export function activate(context: vscode.ExtensionContext): void {
         });
       if (incoming.eventType === "APPROVAL_RESOLVED") approvals.delete(String(data.approvalId));
       if (incoming.eventType === "SESSION_CHAT") recordMessage(incoming);
+      if (data.output !== undefined) outputNotice = readOutput(data.output);
       if (
         route.success ||
+        data.output !== undefined ||
         [
           "SESSION_CHAT",
           "SESSION_REPOSITORY_ATTACHED",
@@ -524,6 +541,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (sessionId !== targetSessionId) {
       sessionId = targetSessionId;
       transcript.clear();
+      outputNotice = undefined;
       diagnosticRows.clear();
       approvals.clear();
       planPending = false;
@@ -560,6 +578,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (request !== selection || client !== rpc) return;
     if (isRecord(attached) && isRecord(attached.session))
       project = String(attached.session.repoId || "");
+    outputNotice = isRecord(attached) ? readOutput(attached.output) : undefined;
     if (isRecord(attached) && Array.isArray(attached.messages)) {
       for (const message of attached.messages) recordMessage(message);
       chat.update();

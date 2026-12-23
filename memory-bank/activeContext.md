@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.69.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.69.0) · Web v0.66.0 · [VSIX v0.44.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.69.0/scrapyard-vscode-client-0.44.0.vsix)
+[Harness Server / Client v0.70.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.70.0) · Web v0.67.0 · [VSIX v0.45.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.70.0/scrapyard-vscode-client-0.45.0.vsix)
 
 <!-- /scrapyard:release -->
+
+v0.70.0 新增 `gateway capacity`，在服務啟動時校正原生模型視窗，支援選用的每次 Agent 執行輸出總額和交付預留。限額重試須有用量，對未收完的工具參數不做補字串操作。後續追蹤鍵值題的誤報完成、並行計費和熱切換後的容量重查。
 
 v0.69.0 的[工作者驗收](../docs/tool-quality.md)包括一鍵進度、保留草稿與巢狀診斷。正式 Server 的推論前檢查和手動路由器診斷分開。兩個原生入口都通過最小工具測試，程式交付另以行為測例審查。[原生工具與補測](../docs/agent-arena.md)保留 Inkling 的首次 29/36，以及人工指定 Glimmer 後的 7/7。下一批檢查縮排、鍵值更新和截斷後重複耗用。
 

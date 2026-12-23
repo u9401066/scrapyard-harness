@@ -53,8 +53,8 @@ web_client:
       tests: [lab.compare, context.eval, dynamic.adaptive, dynamic.history]
     hf.context:
       upstream: 在對話中檢視狀態，壓縮操作與數據由 Harness 實作
-      retained: 看板按需載入視窗規劃、估計用量及原文可查筆數，顯示排隊、跳過及授權錯誤，切換對話保留草稿
-      tests: [context.web, context.planner, thinking.web]
+      retained: 看板按需載入視窗規劃、估計用量及原文可查筆數，顯示排隊、跳過及授權錯誤，同步單次輸出上限、截斷或中斷後的新計畫，切換對話保留草稿
+      tests: [context.web, context.planner, thinking.web, output.web, output.transport]
     hf.media:
       upstream: Markdown 可呈現圖片和媒體
       retained: 只載入獲允許的本機內容，移除遠端圖片、影片、封面與音訊
@@ -725,6 +725,8 @@ references:
       - packages/server/src/model/usage.ts
       - packages/server/src/context/usage-planner.ts
       - packages/server/src/model/output-budget.ts
+      - packages/server/src/model/openai-agent.ts
+      - packages/server/src/context/report.ts
       - packages/server/src/model/thinking.ts
       - packages/server/src/context/chat-memory.ts
       - packages/server/src/store/session-branch.ts
@@ -751,7 +753,7 @@ references:
         tests: [context.lineage, context.branchcut]
       pi.window:
         upstream: 依視窗預算保留近期回合，支持自動和手動壓縮
-        retained: 各路由可配置預算，套用指令時保留整批工具與呼叫配對，重複壓縮回到原始觀察。無法編碼的內容視為超過視窗，依供應者用量檢查後續請求。Scrapyard 另以明確截斷訊號在預留範圍內調整單次輸出
+        retained: 各路由可配置預算，套用指令時保留整批工具與呼叫配對，重複壓縮回到原始觀察。無法編碼的內容視為超過視窗，依供應者用量檢查後續請求。Scrapyard 另依結束訊號區分額度與串流故障，受限修改只允許對已讀取的檔案重新提出單一更新
         tests:
           [
             thinking.levels,
@@ -767,6 +769,16 @@ references:
             model.outputbounds,
             model.outputstop,
             model.outputchat,
+            model.streamend,
+            model.narrow,
+            model.clamp,
+            model.recoveryguard,
+            model.narrowscope,
+            model.recoveryreport,
+            model.runreserve,
+            model.early,
+            model.streamframes,
+            model.finish,
             context.planning,
             context.constraints,
           ]
@@ -775,6 +787,9 @@ references:
         retained: 寫程式時最多重送一次模型請求，既有工具和核准不重跑
         tests: [context.overflow]
     gaps:
+      pi.receipts:
+        difference: 未宣告的推論上限只能從兩次長度停點推測，沒有結束訊號時無法知道伺服器實際成本
+        acceptance: 有可信用量或可查詢收據才能核對成本，對不明成本的限額工作階段拒絕自動重試
       pi.navigation:
         difference: 未實作 Pi 的工作階段樹切換摘要及外部壓縮掛鉤
         acceptance: 切換分支後能依來源重建摘要，驗證來源可見性、取消、回滾及耗用上限
@@ -959,6 +974,8 @@ references:
     current_adaptation:
       - packages/server/src/context/tokenizer.ts
       - packages/server/src/context/run-context.ts
+      - packages/server/src/model/capacity.ts
+      - packages/server/src/model/inference-catalog.ts
       - packages/server/src/model/thinking.ts
       - packages/server/src/model/output-budget.ts
       - packages/server/src/model/openai-agent.ts
@@ -973,6 +990,10 @@ references:
         upstream: 對支援的模板分開指定推理 token 限額與總輸出上限
         retained: 依供應端和視窗裁切預留，關閉時明確傳零，分開顯示指定預算與實際回報，限制一次離群值的影響
         tests: [thinking.llama, thinking.wire, thinking.reserve, context.planner]
+      llama.window:
+        upstream: 模型目錄可回傳載入時的視窗設定
+        retained: 依相符的原生模型讀取 n_ctx，尊重較小設定，預檢只顯示數字與狀態，不採用訓練長度
+        tests: [model.capacity, router.scope]
       llama.measure:
         upstream: 伺服器渲染對話模板及分詞
         retained: 個別路由自願啟用兩個端點，保守判斷壓縮門檻，失效時明示估算，分開顯示重試前的輸入用量
@@ -1088,8 +1109,17 @@ references:
     capabilities:
       ide.navigation:
         upstream: 從工作階段清單開啟對話
-        retained: 從 Web 提示連線網址，分別確認憑證與授權，重開原伺服器 ID 並標示等待決策的對話
-        tests: [sidebar.sessions, sidebar.approvals, connect.ide, connect.link, connect.tls]
+        retained: 從 Web 提示連線網址，分別確認憑證與授權，重開原伺服器 ID 並標示等待決策的對話，傳送輸出計畫與已篩選的中斷狀態
+        tests:
+          [
+            sidebar.sessions,
+            sidebar.approvals,
+            connect.ide,
+            connect.link,
+            connect.tls,
+            output.ide,
+            output.transport,
+          ]
       ide.sidechat:
         upstream: 從選取內容或 /btw 開啟並排追問
         retained: 固定來源回合、獨立重試、重開歷史及草稿帶回
@@ -1585,7 +1615,7 @@ references:
         tests: [arena.pi, arena.isolation, arena.matrix, arena.score, arena.scrapyard]
       arena.local:
         upstream: 自訂 OpenAI 相容端點
-        retained: 限本機及核准私網，鎖定模型、呼叫次數與輸出，先驗原生工具和用量
+        retained: 限本機及核准私網，鎖定模型、呼叫次數與輸出，先驗原生工具和用量，另以同題配對比較固定與自適應上限並檢查逐次收據
         tests:
           [
             arena.boundary,
@@ -1594,6 +1624,12 @@ references:
             arena.probe,
             arena.native,
             arena.retry,
+            arena.output.bridge,
+            arena.output.agent,
+            arena.output.score,
+            arena.recovery.matrix,
+            arena.recovery.score,
+            arena.recovery.archive,
             arena.recovery,
           ]
     gaps:

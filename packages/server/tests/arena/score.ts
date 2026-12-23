@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { limits, usageSchema } from "./bridge.js";
+import { limits, outputCall, outputCaps, outputModes, outputTotal, usageSchema } from "./bridge.js";
 import { cases } from "./cases.js";
 import { image } from "./sandbox.js";
 
@@ -29,6 +29,18 @@ export const trialSchema = z
   })
   .strict();
 export type Trial = z.infer<typeof trialSchema>;
+export function trialFailure(
+  ms: number,
+  usage: Trial["usage"],
+  fallback: Trial["failure"],
+): Trial["failure"] {
+  if (ms >= limits.ms) return "timeout";
+  if (usage.blocked) return "protocol";
+  if (usage.exhausted) return "budget";
+  if (usage.transport) return "transport";
+  return usage.requests ? fallback : "agent";
+}
+
 function at<T>(items: readonly T[], index: number) {
   const item = items[index];
   if (item === undefined) throw Error("Incomplete trial matrix");
@@ -159,6 +171,121 @@ export function effortReport(input: unknown[]) {
   const group = (effort: (typeof efforts)[number]) =>
     rows.filter((r) => r.effort === effort).map((r) => r.trial);
   return efforts.map((effort) => ({ effort, ...summarize(group(effort), group("omitted")) }));
+}
+
+// Never let an output pair enter the three-agent, effort, or retry tables.
+export const outputReceipt = z.strictObject({
+  experiment: z.literal("scrapyard-output-1"),
+  policy: z.enum(outputModes),
+  calls: z.array(outputCall).min(1).max(limits.requests),
+  trial: trialSchema,
+});
+export function outputSchedule() {
+  return cases.flatMap((task, i) =>
+    (i % 2 ? [...outputModes].reverse() : outputModes).map((policy) => ({
+      arm: "scrapyard" as const,
+      seed: seeds[0],
+      task,
+      policy,
+    })),
+  );
+}
+export function checkOutput({
+  policy,
+  calls,
+  trial,
+}: Omit<z.infer<typeof outputReceipt>, "experiment">) {
+  checkCounters(trial);
+  const usage = trial.usage;
+  let completion = 0,
+    prompt = 0,
+    cached = 0,
+    truncated = 0,
+    receipts = 0;
+  for (const [i, call] of calls.entries()) {
+    const expected = Math.min(call.requested, outputCaps[policy], outputTotal - completion);
+    if (
+      call.requested > outputCaps[policy] ||
+      call.effective !== expected ||
+      (i === 0 && call.effort !== "omitted")
+    )
+      throw Error("Invalid output allocation");
+    if (call.finish === "transport") {
+      if (i !== calls.length - 1) throw Error("Invalid unmetered continuation");
+      break;
+    }
+    if (call.used > call.effective || call.cached > call.prompt)
+      throw Error("Invalid output counters");
+    completion += call.used;
+    prompt += call.prompt;
+    cached += call.cached;
+    if (call.finish === "length") truncated++;
+    receipts++;
+  }
+  if (
+    calls.length !== usage.requests ||
+    usage.receipts !== receipts ||
+    usage.completion !== completion ||
+    usage.prompt !== prompt ||
+    usage.cached !== cached ||
+    usage.truncated !== truncated ||
+    usage.transport !== (receipts !== calls.length) ||
+    (usage.exhausted && completion !== outputTotal && calls.length !== limits.requests)
+  )
+    throw Error("Invalid output ledger");
+  const expectedFailure = trialFailure(
+    trial.ms,
+    usage,
+    trial.failure === "agent" ? "agent" : "none",
+  );
+  if (
+    trial.failure !== expectedFailure ||
+    (trial.final &&
+      (trial.failure === "agent" || usage.transport || calls.at(-1)?.finish === "length")) ||
+    (trial.grade === "pass" && !trial.changed)
+  )
+    throw Error("Invalid output outcome");
+}
+export function outputStats(
+  rows: Pick<z.infer<typeof outputReceipt>, "calls" | "trial">[],
+  baseline?: Trial[],
+) {
+  const trials = rows.map((r) => r.trial);
+  const calls = rows.flatMap((r) => r.calls);
+  const { wins, losses, ...summary } = summarize(trials, baseline ?? trials);
+  return {
+    ...summary,
+    ...(baseline ? { wins, losses } : {}),
+    requested: calls.reduce((n, c) => n + c.requested, 0),
+    effective: calls.reduce((n, c) => n + c.effective, 0),
+    clipped: calls.filter((c) => c.requested > c.effective).length,
+    enlarged: calls.filter((c) => c.effective > outputCaps.fixed).length,
+    explicitNone: calls.filter((c) => c.effort === "none").length,
+  };
+}
+export function outputReport(input: unknown[]) {
+  const order = outputSchedule();
+  if (input.length !== order.length) throw Error("Incomplete output matrix");
+  const rows = input.map((raw, i) => {
+    const row = outputReceipt.parse(raw);
+    const expected = at(order, i);
+    const r = row.trial;
+    if (
+      row.policy !== expected.policy ||
+      r.arm !== expected.arm ||
+      r.seed !== expected.seed ||
+      r.task !== expected.task.id
+    )
+      throw Error("Invalid or repeated output pairing");
+    checkOutput(row);
+    return row;
+  });
+  if (new Set(rows.map((row) => row.trial.model)).size !== 1) throw Error("Mixed model identities");
+  const baseline = rows.filter((r) => r.policy === "fixed").map((r) => r.trial);
+  return outputModes.map((policy) => {
+    const own = rows.filter((r) => r.policy === policy);
+    return { policy, ...outputStats(own, baseline) };
+  });
 }
 
 // A supervised second attempt always starts from the immutable public fixture.

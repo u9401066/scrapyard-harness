@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { chatAttachmentsSchema } from "./attachments.js";
+import type { OutputReport, outputRejectionSchema } from "./context.js";
 import { activationTraceSchema, executionProfileSchema } from "./recipes.js";
 import type { RefinementReport } from "./refinement.js";
 import type { QueuedPrompt, SessionControlState } from "./tools/controls.js";
@@ -26,7 +27,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.69.0" as const;
+export const HARNESS_VERSION = "0.70.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -166,6 +167,7 @@ export type WorkspaceWorkbench = {
 };
 
 export type WorkspaceUpdates = {
+  output?: OutputReport | null;
   tasks?: boolean;
   improvementAvailable?: boolean;
   catalog: boolean;
@@ -680,7 +682,7 @@ export type ModelResponseRejection = {
 } & (
   | { kind: "unknown-tool" }
   | { kind: "invalid-response"; reason?: "text-tool" }
-  | { kind: "output-limit"; outputTokens: number | null; nextOutputTokens: number | null }
+  | z.infer<typeof outputRejectionSchema>
 );
 
 // A failed attempt can be followed by a successful step in the same run.

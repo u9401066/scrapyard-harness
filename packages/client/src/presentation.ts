@@ -10,6 +10,7 @@ import type {
 } from "@scrapyard/protocol";
 export const chatLabels = {
   pending: "待核准",
+  failedReply: "回覆未完成，沒有可交付的答案。",
   rename: "重新命名",
   archive: "封存對話",
   restore: "還原對話",
@@ -339,3 +340,5 @@ export function describeRefinement(report: RefinementReport) {
 }
 
 export { presentImprovement } from "./improvement.js";
+
+export { presentOutput } from "./output.js";

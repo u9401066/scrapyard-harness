@@ -106,7 +106,7 @@ import {
   StoreError,
   WorkflowConflictError,
 } from "../errors.js";
-import { OutputBudget, outputPolicy, wasTruncated } from "../model/output-budget.js";
+import { completionWasCut, OutputBudget, outputPolicy } from "../model/output-budget.js";
 import { fetchCompletion } from "../model/retry-after.js";
 import { thinkingFields } from "../model/thinking.js";
 import type { AgentModel, PlanningModel } from "../model/types.js";
@@ -216,7 +216,7 @@ export function createApp(
         decoded = await response.json();
         const usage = chargeResponse(decoded, ledger);
         budget.observe(usage);
-        if (!wasTruncated(decoded)) break;
+        if (!completionWasCut(decoded)) break;
         budget.truncated(usage, attempt, 3);
       }
       const data = z

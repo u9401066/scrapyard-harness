@@ -6,8 +6,9 @@ import { MicroKernel } from "@scrapyard/kernel";
 import { ToolRouter } from "../../src/agents/tool-router.js";
 import { createApp } from "../../src/http/app.js";
 import { OpenAICompatibleAgentModel } from "../../src/model/openai-agent.js";
+import { outputPolicy } from "../../src/model/output-budget.js";
 import { createPlan, FakePlanningModel, fixtureWorkspace } from "../helpers.js";
-import { limits } from "./bridge.js";
+import { limits, type OutputMode, outputCaps, outputTotal } from "./bridge.js";
 import type { Problem, Submission } from "./cases.js";
 
 export function fixedPlan(objective: string) {
@@ -19,7 +20,12 @@ export function fixedPlan(objective: string) {
   return plan;
 }
 
-export async function scrapyard({ files, objective }: Problem, base: string) {
+export async function scrapyard(
+  { files, objective }: Problem,
+  base: string,
+  policy?: OutputMode,
+  recovery = false,
+) {
   const f = await fixtureWorkspace();
   let app: ReturnType<typeof createApp> | undefined;
   try {
@@ -78,15 +84,37 @@ export async function scrapyard({ files, objective }: Problem, base: string) {
       undefined,
       undefined,
       messageCodec,
+      policy
+        ? outputPolicy({
+            outputBudget: {
+              ...(policy === "fixed" ? { initialTokens: outputCaps.fixed } : {}),
+              maxTokens: outputCaps[policy],
+              ...(recovery ? { agentRunTokens: outputTotal } : { editRecovery: "at-cap" as const }),
+            },
+          })
+        : undefined,
     );
     let tools = 0,
       errors = 0,
       failed = false,
       final = false;
+    let remaining = outputTotal;
+    // Use the actual response meter between retries, not just between turns.
+    const meter = recovery
+      ? {
+          outputTokensUsed: () => outputTotal - remaining,
+          beforeRequest() {
+            if (remaining <= 0) throw Error("No remaining output allowance");
+          },
+          charge({ completionTokens }: { completionTokens: number }) {
+            remaining -= completionTokens;
+          },
+        }
+      : undefined;
     const kernel = new MicroKernel(
       {
         async next(turn, signal) {
-          return (await model.step(def, turn, descriptors, signal)).step;
+          return (await model.step(def, turn, descriptors, signal, undefined, meter)).step;
         },
       },
       {
@@ -124,7 +152,8 @@ export async function scrapyard({ files, objective }: Problem, base: string) {
         agentRunId,
         objective,
         systemPrompt: def.systemPrompt,
-        artifacts: { requiresWorkspaceEdit: true, thinkingLevel: "off" },
+        // Both output arms omit effort; explicit native-call repairs can still request none.
+        artifacts: { requiresWorkspaceEdit: true, ...(policy ? {} : { thinkingLevel: "off" }) },
       });
       final = Boolean(outcome.content.trim());
     } catch {

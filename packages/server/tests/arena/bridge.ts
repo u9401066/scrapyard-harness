@@ -9,6 +9,38 @@ import { z } from "zod";
 import { localFetch, localUrl } from "../../src/local-network.js";
 
 export const limits = { requests: 8, output: 1024, ms: 90000 };
+// Keep limits immutable for the original three-agent suite fingerprint.
+export const outputModes = ["fixed", "adaptive"] as const;
+export type OutputMode = (typeof outputModes)[number];
+export const outputCaps = { fixed: limits.output, adaptive: 4096 };
+export const outputTotal = 8192;
+const outputRequest = z.object({
+  max_tokens: z.int().positive().max(1_048_576),
+  reasoning_effort: z.literal("none").optional(),
+});
+const outputFinish = z.enum(["length", "stop", "tool_calls", "function_call", "content_filter"]);
+const allocation = {
+  requested: outputRequest.shape.max_tokens,
+  effective: z.int().positive().max(outputCaps.adaptive),
+  effort: z.enum(["omitted", "none"]),
+};
+export const outputCall = z.union([
+  z.strictObject({
+    ...allocation,
+    used: z.int().nonnegative(),
+    prompt: z.int().positive(),
+    cached: z.int().nonnegative(),
+    finish: outputFinish,
+  }),
+  z.strictObject({
+    ...allocation,
+    used: z.null(),
+    prompt: z.null(),
+    cached: z.null(),
+    finish: z.literal("transport"),
+  }),
+]);
+type OutputCall = z.infer<typeof outputCall>;
 export const usageSchema = z
   .object({
     requests: z.number().int().nonnegative().max(limits.requests),
@@ -106,6 +138,25 @@ const receipt = z.object({
     .object({ cached_tokens: z.number().int().nonnegative().optional() })
     .nullish(),
 });
+// Only the non-streaming Scrapyard adapter participates in the output comparison.
+// Validate the entire provider response before any unmetered tool call can reach the kernel.
+const outputResponse = z.object({
+  choices: z.tuple([z.object({ finish_reason: outputFinish })]),
+  usage: receipt,
+});
+function settleOutput(text: string, call: OutputCall, usage: ReturnType<typeof blankUsage>) {
+  const { choices, usage: u } = outputResponse.parse(JSON.parse(text));
+  const cached = u.prompt_tokens_details?.cached_tokens ?? 0;
+  if (!u.prompt_tokens || cached > u.prompt_tokens || u.completion_tokens > call.effective)
+    throw Error("Invalid output receipt");
+  const finish = choices[0].finish_reason;
+  Object.assign(call, { finish, used: u.completion_tokens, prompt: u.prompt_tokens, cached });
+  usage.prompt += u.prompt_tokens;
+  usage.completion += u.completion_tokens;
+  usage.cached += cached;
+  if (finish === "length") usage.truncated++;
+  usage.receipts++;
+}
 export function meter(text: string, stream: boolean, usage: ReturnType<typeof blankUsage>) {
   const events = stream
     ? text
@@ -146,30 +197,69 @@ export async function bridge(
   seed: number,
   external: boolean,
   effort: Effort = "omitted",
+  policy?: OutputMode,
 ) {
   endpoint(base);
+  if (policy && (external || effort !== "omitted")) throw Error("Invalid output comparison");
   const usage = blankUsage();
+  const calls: OutputCall[] = [];
+  let settled = Promise.resolve();
   const dir = await mkdtemp(join(tmpdir(), "scrapyard-inference-"));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), limits.ms);
   const server = createServer(async (req, res) => {
     let payload: ReturnType<typeof modelRequest>;
+    let requested: number | undefined;
     try {
       if (req.method !== "POST" || req.url !== "/v1/chat/completions") throw Error("Blocked");
-      payload = modelRequest(await body(req), model, seed, effort);
+      const input = await body(req);
+      const demand = policy ? outputRequest.parse(input) : undefined;
+      requested = demand?.max_tokens;
+      payload = modelRequest(input, model, seed, demand?.reasoning_effort ?? effort);
+      if (policy && payload.stream) throw Error("Invalid output protocol");
     } catch {
       usage.blocked = true;
       res.writeHead(400).end();
       return;
     }
-    // Reserve after reading the body. Concurrent requests must share one ceiling.
-    if (usage.requests >= limits.requests) {
-      usage.exhausted = true;
-      res.writeHead(403).end();
-      return;
+    // Output-mode requests are serial, so each allowance uses settled completion tokens.
+    let release: (() => void) | undefined;
+    if (policy) {
+      const previous = settled;
+      settled = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await previous;
     }
-    usage.requests++;
     try {
+      if (policy && (usage.transport || controller.signal.aborted)) {
+        res.writeHead(502).end();
+        return;
+      }
+      if (usage.requests >= limits.requests || (policy && usage.completion >= outputTotal)) {
+        usage.exhausted = true;
+        res.writeHead(403).end();
+        return;
+      }
+      let call: OutputCall | undefined;
+      if (policy && requested !== undefined) {
+        payload.max_tokens = Math.min(
+          requested,
+          outputCaps[policy],
+          outputTotal - usage.completion,
+        );
+        call = {
+          requested,
+          effective: payload.max_tokens,
+          effort: payload.reasoning_effort === "none" ? "none" : "omitted",
+          used: null,
+          prompt: null,
+          cached: null,
+          finish: "transport",
+        };
+        calls.push(call);
+      }
+      usage.requests++;
       const r = await localFetch(`${base}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -177,23 +267,31 @@ export async function bridge(
         signal: controller.signal,
       });
       if (!r.ok || !r.body) throw Error("Model transport");
-      res.writeHead(200, {
-        "content-type": payload.stream ? "text/event-stream" : "application/json",
-      });
+      if (!call)
+        res.writeHead(200, {
+          "content-type": payload.stream ? "text/event-stream" : "application/json",
+        });
       const chunks: Buffer[] = [];
       let size = 0;
       for await (const data of r.body) {
         size += data.length;
         if (size > 4194304) throw Error("Large response");
         chunks.push(Buffer.from(data));
-        res.write(data);
+        if (!call) res.write(data);
       }
-      meter(Buffer.concat(chunks).toString("utf8"), payload.stream, usage);
+      const bytes = Buffer.concat(chunks);
+      if (call) {
+        settleOutput(bytes.toString("utf8"), call, usage);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.write(bytes);
+      } else meter(bytes.toString("utf8"), payload.stream, usage);
       res.end();
     } catch {
       usage.transport = true;
       if (!res.headersSent) res.writeHead(502);
       res.end();
+    } finally {
+      release?.();
     }
   });
   const socket = join(dir, "model.sock");
@@ -202,6 +300,7 @@ export async function bridge(
     controller.abort();
     server.closeAllConnections();
     server.close();
+    await settled;
     await rm(dir, { recursive: true, force: true });
   }
   try {
@@ -213,6 +312,7 @@ export async function bridge(
     return {
       dir,
       usage,
+      calls,
       close,
       base: address && typeof address !== "string" ? `http://127.0.0.1:${address.port}/v1` : "",
     };

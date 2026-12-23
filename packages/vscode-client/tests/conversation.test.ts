@@ -638,3 +638,107 @@ it("[improvement.ide] opens a read-only worker report through Harness with no ac
     await f.cleanup();
   }
 }, 21000);
+
+it("[output.ide] follows the selected output receipt across attach, retry, failed response and chat switch", async () => {
+  const f = await fixtureWorkspace();
+  const app = createApp(f.settings, new FakePlanningModel());
+  const subscriptions: { dispose(): void }[] = [];
+  const states: ChatState[] = [];
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { store, engine } = app.services;
+    const { id } = await engine.createSession("demo");
+    const other = await engine.createSession();
+    const run = store.getOrchestratorRunId(id);
+    const plan = {
+      phase: "act",
+      basis: "phase",
+      attempt: 1,
+      inputSource: "estimate",
+      inputTokens: 600,
+      windowTokens: 8192,
+      reserveTokens: 512,
+      maxTokens: 4096,
+      targetTokens: 1024,
+      outputTokens: 1024,
+      limitedBy: "target",
+    };
+    const cut = {
+      kind: "output-limit",
+      attempt: 1,
+      limit: 2,
+      outputTokens: 1024,
+      nextOutputTokens: 2048,
+    };
+    store.appendEvent(id, run, "CONTEXT_USAGE_PLANNED", plan);
+    store.appendEvent(id, run, "MODEL_RESPONSE_REJECTED", {
+      ...cut,
+      role: "coder",
+      private: "fixture-private",
+    });
+    host.registerView.mockReturnValue({ dispose() {} });
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update: async () => {} },
+    } as unknown as ExtensionContext);
+    const view = host.registerView.mock.calls.at(-1)?.[1] as ChatView;
+    view.resolveWebviewView({
+      webview: {
+        onDidReceiveMessage: vi.fn(),
+        asWebviewUri: (s: string) => s,
+        postMessage: async (msg: ChatState & { type: string }) => {
+          if (msg.type === "state") states.push(msg);
+          return true;
+        },
+      },
+      onDidDispose: vi.fn(),
+    } as unknown as WebviewView);
+    const attach = host.commands.get("scrapyard.attachSession")!;
+    await attach(id);
+    expect(states.at(-1)?.output).toMatchObject({
+      cap: "單次輸出上限 1,024 tokens",
+      status: "最近一次輸出截斷 · 可加量重試至 2,048 tokens",
+    });
+    store.appendEvent(id, run, "CONTEXT_USAGE_PLANNED", {
+      ...plan,
+      basis: "length",
+      attempt: 2,
+      outputTokens: 2048,
+    });
+    await vi.waitFor(() =>
+      expect(states.at(-1)?.output?.status).toContain("已規劃加量重試至 2,048 tokens"),
+    );
+    store.appendEvent(id, run, "MODEL_RESPONSE_REJECTED", {
+      ...cut,
+      role: "coder",
+      kind: "stream-incomplete",
+      action: "stop",
+      attempt: 2,
+      outputTokens: 2048,
+      nextOutputTokens: null,
+    });
+    store.appendEvent(id, run, "SESSION_CHAT", {
+      role: "assistant",
+      failed: true,
+      content: "fixture-private",
+    });
+    await vi.waitFor(() =>
+      expect(states.at(-1)?.lines.at(-1)).toMatchObject({
+        failed: true,
+        content: "回覆未完成，沒有可交付的答案。",
+      }),
+    );
+    expect(states.at(-1)?.output?.status).toContain("最近一次串流中斷 · 已停止重試");
+    expect(JSON.stringify(states)).not.toContain("fixture-private");
+    await attach(other.id);
+    expect(states.at(-1)?.output).toBeUndefined();
+    expect(states.at(-1)?.lines).toHaveLength(0);
+  } finally {
+    for (const sub of subscriptions) sub?.dispose();
+    deactivate();
+    await app.close();
+    await f.cleanup();
+  }
+});

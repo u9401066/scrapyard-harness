@@ -88,7 +88,7 @@ function line(m: ChatLine) {
     who = document.createElement("strong");
   who.textContent = m.author;
   row.append(who);
-  if (m.assistant) {
+  if (m.assistant && !m.failed) {
     const selectedText = () => {
       const range = window.getSelection();
       if (!range || !row.contains(range.anchorNode) || !row.contains(range.focusNode)) return "";
@@ -188,11 +188,12 @@ window.addEventListener("message", ({ data }) => {
       rendered.clear();
       log.replaceChildren();
       drawer.open = false;
+      element<HTMLDetailsElement>(".sy-output").open = false;
       element(".activity-rows").replaceChildren();
     }
     id = s.id;
     side = !!s.side;
-    latest = s.lines.at(-1)?.seq ?? 0;
+    latest = s.lines.findLast((line) => !line.failed)?.seq ?? 0;
     const source = element("#source");
     source.hidden = !s.side?.excerpt;
     if (source.textContent !== (s.side?.excerpt ?? "")) source.textContent = s.side?.excerpt ?? "";
@@ -205,6 +206,14 @@ window.addEventListener("message", ({ data }) => {
     const progress = [s.project, s.progress].filter(Boolean).join(" · ");
     element("#progress").dataset.tone = s.tone;
     if (element("#progress").textContent !== progress) element("#progress").textContent = progress;
+    const output = side ? undefined : s.output;
+    const summary = element(".sy-output");
+    summary.hidden = !output;
+    summary.dataset.tone = output?.tone ?? "";
+    element(".sy-output b").textContent = output?.cap ?? "";
+    const notice = element(".sy-output span");
+    if (notice.textContent !== (output?.status ?? "")) notice.textContent = output?.status ?? "";
+    element(".sy-output p").textContent = output?.detail ?? "";
     renderDecisions(s);
     let changed = false;
     // Reconcile by immutable event sequence. Background updates leave code selection,

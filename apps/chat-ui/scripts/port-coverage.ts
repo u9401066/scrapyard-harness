@@ -75,6 +75,7 @@ export const clientFlows = [
 	"goals.web",
 	"context.web",
 	"context.planner",
+	"output.web",
 	"harness2.web",
 	"thinking.web",
 	"privacy.media",

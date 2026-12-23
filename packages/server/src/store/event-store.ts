@@ -1979,7 +1979,7 @@ export class EventStore {
       !(
         eventType === "MODEL_RESPONSE_REJECTED" &&
         payload.role === "orchestrator" &&
-        payload.kind === "output-limit"
+        (payload.kind === "output-limit" || payload.kind === "stream-incomplete")
       ) &&
       ![
         "SESSION_CHAT",

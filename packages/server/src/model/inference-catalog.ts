@@ -9,7 +9,13 @@ export function validInferenceModel(id: string) {
 }
 
 const catalog = z.object({
-  data: z.array(z.object({ id: z.string().min(1), owned_by: z.string().nullish() })),
+  data: z.array(
+    z.object({
+      id: z.string().min(1),
+      owned_by: z.string().nullish(),
+      meta: z.unknown().optional(),
+    }),
+  ),
 });
 
 export async function assertModelCatalog(
@@ -48,4 +54,7 @@ export async function assertModelCatalog(
     throw new InferenceBoundaryError(
       "Check adapter route against the advertised inference service",
     );
+  // n_ctx_train describes the training configuration, not the live slot.
+  const window = z.object({ n_ctx: z.int().min(1024).max(4_194_304) }).safeParse(matches[0]?.meta);
+  return window.success ? window.data.n_ctx : undefined;
 }

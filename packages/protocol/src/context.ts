@@ -111,6 +111,7 @@ export const contextWindowPlanSchema = z.strictObject({
   reserveTokens: count.positive(),
   maxTokens: count.positive(),
   remainingTokens: count.optional(),
+  remainingOutputTokens: count.optional(),
   targetTokens: count.positive(),
   outputTokens: count,
   thinking: z
@@ -122,13 +123,28 @@ export const contextWindowPlanSchema = z.strictObject({
       requestedCap: z.literal("llama-cpp").optional(),
     })
     .optional(),
-  limitedBy: z.enum(["target", "route", "reserve", "window", "session"]),
+  limitedBy: z.enum(["target", "route", "reserve", "window", "session", "output"]),
   attempt: count.positive(),
 });
 export type ContextWindowPlan = z.infer<typeof contextWindowPlanSchema>;
-export const contextReportSchema = z.strictObject({
+export const outputRejectionSchema = z.strictObject({
+  kind: z.enum(["output-limit", "stream-incomplete"]),
+  attempt: count.positive(),
+  limit: count.positive(),
+  outputTokens: count.positive().nullable(),
+  nextOutputTokens: count.positive().nullable(),
+  action: z.enum(["grow", "narrow", "restart", "stop"]).optional(),
+});
+export const outputReportSchema = z.strictObject({
   plan: contextWindowPlanSchema.optional(),
   truncations: count.optional(),
+  streamInterruptions: count.optional(),
+  latestRejection: outputRejectionSchema.optional(),
+  retryStarted: z.boolean().optional(),
+});
+export type OutputReport = z.infer<typeof outputReportSchema>;
+export const contextReportSchema = z.strictObject({
+  ...outputReportSchema.shape,
   memory: z.array(memoryCardSchema).max(516).optional(),
   meter: contextMeterSchema.optional(),
   cache: z

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { KernelTurn, ToolObservation } from "@scrapyard/kernel";
 import {
   type AgentDefinition,
+  applyPatchInputSchema,
   type KernelStep,
   kernelStepSchema,
   thinkingLevelSchema,
@@ -23,7 +24,7 @@ import {
 } from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
 import { InferenceBoundaryError } from "./inference-catalog.js";
-import { OutputBudget, outputPolicy, wasTruncated } from "./output-budget.js";
+import { completionWasCut, OutputBudget, outputPolicy } from "./output-budget.js";
 import { retryAfterMs, retryWindowMs } from "./retry-after.js";
 import { answerNow, thinkingFields, watchdogLimit } from "./thinking.js";
 import { beginsWithToolMarkup } from "./tool-markup.js";
@@ -38,6 +39,8 @@ import { chargeResponse, providerUsage } from "./usage.js";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_REPAIR_ATTEMPTS = 2;
+const narrowEdit =
+  "Output limit reached. No edit ran. Send one native apply_patch update to a file already read. Use one small, complete SEARCH/REPLACE hunk with exact old lines. Omit explanations and unchanged lines. Wait for the tool result.";
 class UnknownToolError extends Error {}
 class MissingEditError extends Error {}
 class TextToolError extends Error {}
@@ -123,6 +126,8 @@ type StreamContext = {
 type DecodedCompletion = z.infer<typeof responseSchema> & {
   reasoningAbortHint?: string;
   truncated?: boolean;
+  incomplete?: boolean;
+  blocked?: boolean;
   interruptedForAnswerNow?: boolean;
 };
 
@@ -233,6 +238,19 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     let lastError = "invalid agent model output";
     let textTools = false;
     let nativeRepair = false;
+    let narrow = false;
+    const readPaths = new Set(
+      turn.observations.flatMap((o) => {
+        const path = o.arguments?.path;
+        return o.ok &&
+          o.name === "filesystem.read_file" &&
+          typeof path === "string" &&
+          path &&
+          !path.startsWith("evidence:")
+          ? [path]
+          : [];
+      }),
+    );
     const edited = turn.observations.some(
       (o) => o.ok && nameToDescriptor.get(o.name)?.readOnly === false,
     );
@@ -250,7 +268,12 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     );
 
     for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
-      const effectiveTools = forceAnswerNow || textTools ? [] : openAiTools;
+      const effectiveTools =
+        forceAnswerNow || textTools
+          ? []
+          : narrow
+            ? openAiTools.filter((t) => t.function.name === encodeToolName("apply_patch"))
+            : openAiTools;
       const request: Record<string, unknown> = {
         model: this.modelId,
         temperature: definition.role === "verifier" ? 0 : 0.15,
@@ -268,6 +291,10 @@ export class OpenAICompatibleAgentModel implements AgentModel {
               : "act",
           attempt + 1,
           Boolean(this.context),
+          definition.role === "coder" &&
+            turn.artifacts.requiresWorkspaceEdit === true &&
+            !edited &&
+            !forceAnswerNow,
         ),
         stream: this.streaming,
         ...(this.streaming ? { stream_options: { include_usage: true } } : {}),
@@ -297,16 +324,35 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       totalCompletionTokens += decoded.usage?.completion_tokens ?? 0;
 
       budget.observe(decoded.usage);
+      if (decoded.blocked) throw new ModelError("Provider rejected the streamed response");
+      if (decoded.incomplete) {
+        budget.interrupted(decoded.usage, attempt + 1, onRejected);
+        continue;
+      }
       if (decoded.truncated) {
-        budget.truncated(
+        const canNarrow =
+          preparingEdit &&
+          !nativeRepair &&
+          !forceAnswerNow &&
+          !textTools &&
+          readPaths.size > 0 &&
+          nameToDescriptor.get("apply_patch")?.readOnly === false;
+        const action = budget.truncated(
           decoded.usage,
           attempt + 1,
           nativeRepair ? attempt + 1 : MAX_REPAIR_ATTEMPTS + 1,
           onRejected,
+          canNarrow ? estimateTokens(narrowEdit) + 64 : undefined,
         );
+        if (action === "narrow") {
+          narrow = true;
+          nativeRepair = true;
+          correct({ role: "user", content: narrowEdit });
+        }
         continue;
       }
 
+      budget.requireReceipt(decoded.usage?.completion_tokens);
       if (decoded.interruptedForAnswerNow && attempt < MAX_REPAIR_ATTEMPTS) {
         this.controls?.consumeAnswerNow(turn.sessionId);
         forceAnswerNow = true;
@@ -336,6 +382,20 @@ export class OpenAICompatibleAgentModel implements AgentModel {
           encodedToDescriptor,
           nameToDescriptor,
         );
+        if (narrow) {
+          const patch =
+            step.type === "tool" &&
+            step.call.name === "apply_patch" &&
+            sanitizedMessage?.tool_calls?.length === 1
+              ? applyPatchInputSchema.safeParse(step.call.arguments)
+              : undefined;
+          if (
+            !patch?.success ||
+            patch.data.action !== "update" ||
+            !readPaths.has(patch.data.filePath)
+          )
+            throw new Error("Expected one native update to an already read file");
+        }
         if (nativeRepair && step.type === "tool" && !sanitizedMessage?.tool_calls?.length)
           throw new TextToolError("Expected a native function call");
         if (
@@ -538,7 +598,12 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       const contentType = response.headers.get("content-type") ?? "";
       if (this.streaming || contentType.includes("text/event-stream")) {
         try {
-          const result = await readSseCompletion(response, streamContext, localAbort);
+          const result = await readSseCompletion(
+            response,
+            streamContext,
+            localAbort,
+            combinedSignal,
+          );
           chargeResponse(result, meter);
           return result;
         } finally {
@@ -562,7 +627,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       const usage = chargeResponse(body, meter);
       // A truncated function can lack even its name or arguments. Check the
       // envelope before validating, emitting or interpreting any partial edit.
-      if (wasTruncated(body))
+      if (completionWasCut(body))
         return { choices: [{ message: {} }], truncated: true, ...(usage ? { usage } : {}) };
       const payload = responseSchema.safeParse(body);
       if (!payload.success) {
@@ -651,10 +716,15 @@ async function readSseCompletion(
   response: Response,
   streamContext: StreamContext,
   localAbort: AbortController,
+  signal: AbortSignal,
 ): Promise<DecodedCompletion> {
   let content = "";
   let reasoning = "";
   let truncated = false;
+  let doneMarker = false;
+  let terminal = false;
+  let damaged = false;
+  let blocked = false;
   let inThinkTag = false;
   let tagCarry = "";
   let lastInspectedReasoningChars = 0;
@@ -695,18 +765,10 @@ async function readSseCompletion(
     return false;
   };
 
-  const publishText = (chunk: string): void => {
-    if (!chunk) {
-      return;
-    }
+  // The monitor can show live thinking, but a discarded attempt must never
+  // be concatenated with its replacement by DeltaBus subscribers.
+  const publishText = (chunk: string) => {
     content += chunk;
-    streamContext.deltaBus?.publish({
-      sessionId: streamContext.sessionId,
-      agentRunId: streamContext.agentRunId,
-      kind: "text.delta",
-      chunk,
-      timestamp: Date.now(),
-    });
   };
 
   const processContentFragment = (fragment: string): boolean => {
@@ -754,29 +816,59 @@ async function readSseCompletion(
 
   const processLine = (rawLine: string): boolean => {
     const line = rawLine.trim();
-    if (!line.startsWith("data:")) {
-      return false;
-    }
+    if (line === "event: error") blocked = true;
+    if (!line.startsWith("data:")) return false;
     const data = line.slice("data:".length).trim();
-    if (!data || data === "[DONE]") {
-      return false;
+    if (!data) return false;
+    if (data === "[DONE]") {
+      doneMarker = true;
+      return true;
     }
-    let chunk: Record<string, unknown>;
+    let chunk: unknown;
     try {
-      chunk = JSON.parse(data) as Record<string, unknown>;
+      chunk = JSON.parse(data);
     } catch {
+      damaged = true;
       return false;
     }
-    if (isRecord(chunk.usage)) {
-      usage = chunk.usage as z.infer<typeof responseSchema>["usage"];
+    if (!isRecord(chunk)) {
+      damaged = true;
+      return false;
     }
-    if (wasTruncated(chunk)) truncated = true;
-    if (truncated) return false;
-    const choices = Array.isArray(chunk.choices) ? chunk.choices : [];
-    const delta = isRecord(choices[0]) && isRecord(choices[0].delta) ? choices[0].delta : null;
+    if (chunk.error != null) blocked = true;
+    if (isRecord(chunk.usage)) usage = chunk.usage;
+    if (truncated || blocked) return false;
+    if (!Array.isArray(chunk.choices)) {
+      if (!chunk.usage) damaged = true;
+      return false;
+    }
+    if (!chunk.choices.length) return false;
+    const choice = chunk.choices[0];
+    if (!isRecord(choice) || terminal) {
+      damaged = true;
+      return false;
+    }
+    if (choice.finish_reason === "length") {
+      truncated = true;
+      return false;
+    }
+    if (choice.finish_reason != null) {
+      if (choice.finish_reason !== "stop" && choice.finish_reason !== "tool_calls") {
+        blocked = true;
+        return false;
+      }
+      terminal = true;
+    }
+    const delta = isRecord(choice.delta) ? choice.delta : null;
     if (!delta) {
+      if (!terminal) damaged = true;
       return false;
     }
+    if (
+      (delta.content != null && typeof delta.content !== "string") ||
+      (delta.tool_calls != null && !Array.isArray(delta.tool_calls))
+    )
+      damaged = true;
     const reasoningChunk =
       typeof delta.reasoning_content === "string"
         ? delta.reasoning_content
@@ -797,7 +889,14 @@ async function readSseCompletion(
     }
     if (Array.isArray(delta.tool_calls)) {
       for (const item of delta.tool_calls) {
-        if (!isRecord(item)) {
+        if (
+          !isRecord(item) ||
+          !isRecord(item.function) ||
+          (item.index != null && (!Number.isSafeInteger(item.index) || Number(item.index) < 0)) ||
+          (item.function.name != null && typeof item.function.name !== "string") ||
+          (item.function.arguments != null && typeof item.function.arguments !== "string")
+        ) {
+          damaged = true;
           continue;
         }
         const index = typeof item.index === "number" ? item.index : 0;
@@ -821,15 +920,20 @@ async function readSseCompletion(
 
   if (response.body) {
     const reader = response.body.getReader();
-    const decoder = new TextDecoder();
+    const decoder = new TextDecoder("utf-8", { fatal: true });
     let lineBuffer = "";
     try {
       while (true) {
-        const { value, done } = await reader.read();
-        if (done) {
+        try {
+          const { value, done } = await reader.read();
+          lineBuffer += decoder.decode(value, { stream: !done });
+          if (done) break;
+        } catch (error) {
+          if (signal.aborted) throw error;
+          damaged = true;
+          await reader.cancel().catch(() => {});
           break;
         }
-        lineBuffer += decoder.decode(value, { stream: true });
         const lines = lineBuffer.split(/\r?\n/);
         lineBuffer = lines.pop() ?? "";
         for (const line of lines) {
@@ -838,11 +942,9 @@ async function readSseCompletion(
             break;
           }
         }
-        if (reasoningAbortHint) {
-          break;
-        }
+        if (reasoningAbortHint || doneMarker) break;
       }
-      if (!reasoningAbortHint && lineBuffer.trim()) {
+      if (!reasoningAbortHint && !doneMarker && lineBuffer.trim()) {
         processLine(lineBuffer);
       }
     } catch (error) {
@@ -865,6 +967,11 @@ async function readSseCompletion(
     }
   }
 
+  if (signal.aborted && !reasoningAbortHint) {
+    if (localAbort.signal.reason === "answer_now")
+      return { choices: [{ message: {} }], interruptedForAnswerNow: true };
+    throw new ModelError("agent model request was aborted");
+  }
   if (tagCarry) {
     if (inThinkTag) {
       publishReasoning(tagCarry);
@@ -873,12 +980,20 @@ async function readSseCompletion(
     }
   }
 
-  if (truncated)
+  if (
+    !reasoningAbortHint &&
+    (blocked ||
+      truncated ||
+      damaged ||
+      !(terminal || doneMarker) ||
+      [...toolCalls.values()].some((t) => !t.name || !t.arguments))
+  ) {
     return {
       choices: [{ message: {} }],
-      truncated: true,
+      ...(blocked ? { blocked: true } : truncated ? { truncated: true } : { incomplete: true }),
       usage: providerUsage.optional().parse(usage),
     };
+  }
 
   const orderedCalls = [...toolCalls.entries()]
     .sort(([left], [right]) => left - right)
@@ -892,21 +1007,27 @@ async function readSseCompletion(
     }))
     .filter((call) => call.function.name.length > 0);
 
-  return {
-    ...responseSchema.parse({
-      choices: [
-        {
-          message: {
-            content: content || null,
-            ...(reasoning ? { reasoning_content: reasoning } : {}),
-            ...(orderedCalls.length > 0 ? { tool_calls: orderedCalls } : {}),
-          },
+  const responseData = responseSchema.parse({
+    choices: [
+      {
+        message: {
+          content: content || null,
+          ...(reasoning ? { reasoning_content: reasoning } : {}),
+          ...(orderedCalls.length > 0 ? { tool_calls: orderedCalls } : {}),
         },
-      ],
-      ...(usage ? { usage } : {}),
-    }),
-    ...(reasoningAbortHint ? { reasoningAbortHint } : {}),
-  };
+      },
+    ],
+    ...(usage ? { usage } : {}),
+  });
+  if (content && !reasoningAbortHint)
+    streamContext.deltaBus?.publish({
+      sessionId: streamContext.sessionId,
+      agentRunId: streamContext.agentRunId,
+      kind: "text.delta",
+      chunk: content,
+      timestamp: Date.now(),
+    });
+  return { ...responseData, ...(reasoningAbortHint ? { reasoningAbortHint } : {}) };
 }
 
 function trailingTagPrefixIndex(text: string, tag: string): number {

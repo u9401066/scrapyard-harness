@@ -5,7 +5,7 @@ import { correctionWriter } from "../context/input-refinement.js";
 import type { ILlamaContextEngine } from "../context/llama.js";
 import { ModelError } from "../errors.js";
 import { remapGeneration } from "../workflow/plan.js";
-import { OutputBudget, outputPolicy, wasTruncated } from "./output-budget.js";
+import { completionWasCut, OutputBudget, outputPolicy } from "./output-budget.js";
 import { fetchCompletion } from "./retry-after.js";
 import { thinkingFields } from "./thinking.js";
 import type { ModelMeter, PlanGeneration, PlanningModel } from "./types.js";
@@ -161,7 +161,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
       totalCachedTokens += usage?.prompt_tokens_details?.cached_tokens ?? 0;
       totalCompletionTokens += usage?.completion_tokens ?? 0;
       budget.observe(usage);
-      if (wasTruncated(decoded)) {
+      if (completionWasCut(decoded)) {
         budget.truncated(usage, attempt + 1, MAX_REPAIR_ATTEMPTS + 1);
         continue;
       }

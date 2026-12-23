@@ -2,11 +2,17 @@
 import { loadSettings } from "./config.js";
 import { createApp } from "./http/app.js";
 import { requireNativeInference } from "./local-network.js";
+import { resolveModelWindows } from "./model/capacity.js";
 import { systemdWatchdog } from "./persistence/gateway-health.js";
 
-const settings = loadSettings();
 requireNativeInference();
+const { settings, capacity } = await resolveModelWindows(loadSettings());
 const app = createApp(settings);
+if (capacity.some((c) => c.source === "unavailable"))
+  app.log.warn(
+    "Model window lookup failed. Using configured limits with per-request catalog checks.",
+  );
+app.log.info({ capacity }, "Inference window plans");
 
 let stopWatchdog: () => void = () => {};
 let closing = false;

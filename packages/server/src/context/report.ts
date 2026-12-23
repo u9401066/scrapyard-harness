@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { type ContextReport, contextReportSchema } from "@scrapyard/protocol";
+import {
+  type ContextReport,
+  contextReportSchema,
+  type OutputReport,
+  outputReportSchema,
+} from "@scrapyard/protocol";
 import type { EventStore } from "../store/event-store.js";
 import { inheritedMemory } from "./chat-memory.js";
 import { memoryCards } from "./memory-map.js";
@@ -16,6 +21,54 @@ export function reviewUsage(store: EventStore, sessionId: string) {
     .get(sessionId);
   return row?.state ? row : undefined;
 }
+// Both transports expose only the numeric plan and safe rejection fields.
+// A promised retry can be cancelled. Count only the next plan for this run.
+export function outputReport(store: EventStore, sessionId: string): OutputReport {
+  const plan = store.database
+    .prepare(
+      "SELECT payload_json FROM events WHERE session_id=? AND event_type='CONTEXT_USAGE_PLANNED' ORDER BY session_seq DESC LIMIT 1",
+    )
+    .get(sessionId);
+  const row = store.database
+    .prepare(`SELECT session_seq,agent_run_id,payload_json,
+    count(*) FILTER (WHERE json_extract(payload_json,'$.kind')='output-limit') OVER () cuts,
+    count(*) FILTER (WHERE json_extract(payload_json,'$.kind')='stream-incomplete') OVER () interruptions
+    FROM events WHERE session_id=? AND event_type='MODEL_RESPONSE_REJECTED'
+    AND json_extract(payload_json,'$.kind') IN ('output-limit','stream-incomplete')
+    ORDER BY session_seq DESC LIMIT 1`)
+    .get(sessionId);
+  if (!plan && !row) return {};
+  const base = {
+    ...(plan ? { plan: JSON.parse(String(plan.payload_json)) } : {}),
+    truncations: Number(row?.cuts ?? 0),
+    streamInterruptions: Number(row?.interruptions ?? 0),
+  };
+  if (!row) return outputReportSchema.parse(base);
+  const { kind, attempt, limit, outputTokens, nextOutputTokens, action } = JSON.parse(
+    String(row.payload_json),
+  );
+  const retry =
+    nextOutputTokens &&
+    store.database
+      .prepare(`SELECT
+    json_extract(payload_json,'$.attempt') attempt, json_extract(payload_json,'$.outputTokens') tokens
+    FROM events WHERE session_id=? AND agent_run_id IS ? AND session_seq>?
+    AND event_type='CONTEXT_USAGE_PLANNED' ORDER BY session_seq LIMIT 1`)
+      .get(sessionId, row.agent_run_id ?? null, Number(row.session_seq));
+  return outputReportSchema.parse({
+    ...base,
+    latestRejection: {
+      kind,
+      attempt,
+      limit,
+      outputTokens,
+      nextOutputTokens,
+      ...(action ? { action } : {}),
+    },
+    retryStarted: retry?.attempt === attempt + 1 && retry.tokens > 0,
+  });
+}
+
 export function contextReport(
   store: EventStore,
   sessionId: string,
@@ -24,16 +77,6 @@ export function contextReport(
   const conversation = store.getConversation(sessionId);
   const policy = store.contextPolicy(sessionId);
   const review = reviewUsage(store, sessionId);
-  const plan = store.database
-    .prepare(
-      "SELECT payload_json FROM events WHERE session_id=? AND event_type='CONTEXT_USAGE_PLANNED' ORDER BY session_seq DESC LIMIT 1",
-    )
-    .get(sessionId);
-  const truncations = store.database
-    .prepare(
-      "SELECT COUNT(*) total FROM events WHERE session_id=? AND event_type='MODEL_RESPONSE_REJECTED' AND json_extract(payload_json,'$.kind')='output-limit'",
-    )
-    .get(sessionId);
   const sample = store.database
     .prepare(`SELECT json_extract(payload_json,'$.contextMeter') meter FROM events
     WHERE session_id=? AND event_type='LEASE_RENEWED' AND json_type(payload_json,'$.contextMeter')='object'
@@ -70,9 +113,7 @@ export function contextReport(
   const cards = policy.recall ? memoryCards(store, sessionId, undefined, policy.pins) : undefined;
   return contextReportSchema.parse({
     ...(cards ? { memory: cards } : {}),
-    ...(plan
-      ? { plan: JSON.parse(String(plan.payload_json)), truncations: truncations?.total }
-      : {}),
+    ...outputReport(store, sessionId),
     sessionId,
     ...(cache?.samples ? { cache } : {}),
     ...(sample ? { meter: JSON.parse(String(sample.meter)) } : {}),

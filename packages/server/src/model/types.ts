@@ -24,6 +24,8 @@ export interface ModelMeter {
   readonly thinking?: Thinking;
   readonly outputHistory?: OutputHistory;
   remainingTokens?(): number | undefined;
+  /** Cumulative charged completions for this run, excluding prompts. */
+  outputTokensUsed?(): number;
   recordOutputLimit?(rejection: OutputRejection): void;
   readonly promptMeter?: ContextMeter | undefined;
   recordPlan?(plan: ContextWindowPlan): void;

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.69.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.69.0) · Web v0.66.0 · [VSIX v0.44.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.69.0/scrapyard-vscode-client-0.44.0.vsix)
+[Harness Server / Client v0.70.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.70.0) · Web v0.67.0 · [VSIX v0.45.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.70.0/scrapyard-vscode-client-0.45.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.67.0**　展開對話上方的「單次輸出上限」，可看見階段、限制原因和最近一次重試。Web 透過 SSE 接收本對話的計畫。中斷的回答顯示未完成提示，保留編輯中的草稿與焦點。詳見[跨端驗收](../../docs/client-ports.md)。
 
 **Web v0.66.0**　空程式碼區塊與 VS Code 共用行數規則，空字串顯示 0 行。部署自主工作者後，聊天輸入列與 Ctrl+K 都能直接開啟「Glimmer 進度」。面板預先展開最新一輪，可回到任務清單或關閉後續寫。以 [Chromium 三種視窗](../../docs/tool-quality.md)量測點擊與捲動。未設定工作者時不顯示捷徑。
 

@@ -5,10 +5,28 @@ import { createServer } from "node:http";
 import { planSpecSchema } from "@scrapyard/protocol";
 import { expect, it } from "vitest";
 import { createUnifiedPatch } from "../src/code-mutate/unified-diff.js";
-import { blankUsage, bridge, endpoint, limits, meter, modelRequest } from "./arena/bridge.js";
+import {
+  blankUsage,
+  bridge,
+  endpoint,
+  limits,
+  meter,
+  modelRequest,
+  type OutputMode,
+  outputModes,
+} from "./arena/bridge.js";
 import { cases } from "./arena/cases.js";
 import { eventsFor } from "./arena/container.mjs";
 import { inspectProtocol } from "./arena/probe.js";
+import {
+  gradeHidden,
+  hiddenCases,
+  hiddenSuite,
+  inklingComparison,
+  recoveryReceipt,
+  recoveryReport,
+  recoverySchedule,
+} from "./arena/recovery.js";
 import { completedResponse, syntheticRead } from "./arena/responses.js";
 import { dockerArgs, grade, image, matches, submission } from "./arena/sandbox.js";
 import {
@@ -17,6 +35,9 @@ import {
   effortReport,
   effortSchedule,
   hash,
+  outputReceipt,
+  outputReport,
+  outputSchedule,
   pass,
   report,
   retryPlan,
@@ -167,6 +188,131 @@ it("[arena.usage] counts streamed and plain receipts once and never invents miss
       blankUsage(),
     ),
   ).toThrow();
+});
+it("[arena.output.bridge] meters each reply before granting concurrent demand and fails closed without valid usage", async () => {
+  const requests: Record<string, unknown>[] = [];
+  const charges = [96, 4096, 4000, 1025, null];
+  const backend = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    requests.push(JSON.parse(body));
+    const used = charges.shift();
+    res.end(
+      JSON.stringify({
+        choices: [{ finish_reason: "stop", message: { content: "done" } }],
+        usage: used === null ? null : { ...counted, completion_tokens: used },
+      }),
+    );
+  });
+  backend.listen(0, "127.0.0.1");
+  await once(backend, "listening");
+  try {
+    const address = backend.address();
+    if (!address || typeof address === "string") throw Error("Missing address");
+    const base = `http://127.0.0.1:${address.port}/v1`;
+    const send = async (url: string, options: Record<string, unknown> = {}) => {
+      const response = await fetch(`${url}/chat/completions`, {
+        method: "POST",
+        body: JSON.stringify({ ...message, max_tokens: 4096, ...options }),
+      });
+      await response.text();
+      return response.status;
+    };
+    const b = await bridge(base, "fixture", 641, false, "omitted", "adaptive");
+    try {
+      expect(await send(b.base)).toBe(200);
+      const results = await Promise.all(
+        Array.from({ length: 3 }, () => send(b.base, { reasoning_effort: "none" })),
+      );
+      expect(results.sort()).toEqual([200, 200, 403]);
+      expect(b.usage).toMatchObject({
+        requests: 3,
+        receipts: 3,
+        completion: 8192,
+        exhausted: true,
+      });
+      expect(requests.map((r) => r.max_tokens)).toEqual([4096, 4096, 4000]);
+      expect(requests.map((r) => r.reasoning_effort)).toEqual([undefined, "none", "none"]);
+      for (const r of requests) expect(r.chat_template_kwargs).toEqual({ enable_thinking: false });
+      expect(b.calls[2]).toEqual({
+        requested: 4096,
+        effective: 4000,
+        used: 4000,
+        finish: "stop",
+        effort: "none",
+        prompt: 41,
+        cached: 9,
+      });
+    } finally {
+      await b.close();
+    }
+    for (const i of [3, 4]) {
+      const fixed = await bridge(base, "fixture", 641, false, "omitted", "fixed");
+      try {
+        expect(await send(fixed.base)).toBe(502);
+        expect(await send(fixed.base)).toBe(502);
+        expect(requests[i]?.max_tokens).toBe(1024);
+        expect(fixed.usage).toMatchObject({ requests: 1, receipts: 0, transport: true });
+        expect(fixed.calls).toMatchObject([{ used: null, finish: "transport" }]);
+      } finally {
+        await fixed.close();
+      }
+    }
+    expect(requests).toHaveLength(5);
+  } finally {
+    backend.closeAllConnections();
+    backend.close();
+  }
+});
+
+it("[arena.output.agent] makes the real agent aware of its ceiling and keeps effort omitted across truncation retries", async () => {
+  for (const policy of outputModes) await scriptedEdit(policy);
+  const c = cases[0];
+  if (!c) throw Error("Missing case");
+  const caps: number[] = [];
+  const backend = createServer(async (req, res) => {
+    let text = "";
+    for await (const chunk of req) text += chunk;
+    const payload = JSON.parse(text);
+    caps.push(payload.max_tokens);
+    res.end(
+      JSON.stringify({
+        choices: [{ finish_reason: "length", message: { content: "truncated" } }],
+        usage: { ...counted, completion_tokens: payload.max_tokens },
+      }),
+    );
+  });
+  backend.listen(0, "127.0.0.1");
+  await once(backend, "listening");
+  try {
+    const addr = backend.address();
+    if (!addr || typeof addr === "string") throw Error("Missing port");
+    for (const policy of outputModes) {
+      const b = await bridge(
+        `http://127.0.0.1:${addr.port}/v1`,
+        "fixture",
+        641,
+        false,
+        "omitted",
+        policy,
+      );
+      try {
+        const result = await scrapyard({ objective: c.objective, files: c.files }, b.base, policy);
+        expect(result).toMatchObject({ failed: true, final: false, files: c.files, tools: 0 });
+        expect(b.calls.map((r) => r.requested)).toEqual(
+          policy === "fixed" ? [1024] : [1024, 2048, 4096],
+        );
+        expect(b.calls.every((r) => r.effort === "omitted" && r.finish === "length")).toBe(true);
+        expect(b.usage.transport).toBe(false);
+      } finally {
+        await b.close();
+      }
+    }
+    expect(caps).toEqual([1024, 1024, 2048, 4096]);
+  } finally {
+    backend.closeAllConnections();
+    backend.close();
+  }
 });
 it("[arena.isolation] keeps the independent grader outside the CLI sandbox and rejects changed scope", async () => {
   const cli = dockerArgs("a", { bridge: "/synthetic/relay", tools: "/synthetic/tools" });
@@ -341,6 +487,9 @@ it("[arena.responses] accepts only a completed, metered call to the exact synthe
 });
 
 it("[arena.scrapyard] exercises a full read and patch against a local stub without exposing the oracle", async () => {
+  await scriptedEdit();
+});
+async function scriptedEdit(policy?: OutputMode) {
   const c = cases.find((item) => item.id === "offset");
   if (!c) throw Error("Missing case");
   const before = c.files["index.ts"],
@@ -357,6 +506,7 @@ it("[arena.scrapyard] exercises a full read and patch against a local stub witho
     },
   ];
   const offered: string[][] = [];
+  const granted: number[] = [];
   let exposed = false;
   const backend = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -368,6 +518,7 @@ it("[arena.scrapyard] exercises a full read and patch against a local stub witho
     )
       exposed = true;
     const request = JSON.parse(text);
+    granted.push(request.max_tokens);
     offered.push(
       request.tools?.map((d: { function: { name: string } }) => d.function.name).sort() ?? [],
     );
@@ -396,9 +547,16 @@ it("[arena.scrapyard] exercises a full read and patch against a local stub witho
   try {
     const addr = backend.address();
     if (!addr || typeof addr === "string") throw Error("Missing address");
-    const b = await bridge(`http://127.0.0.1:${addr.port}/v1`, "fixture", 11, false);
+    const b = await bridge(
+      `http://127.0.0.1:${addr.port}/v1`,
+      "fixture",
+      641,
+      false,
+      "omitted",
+      policy,
+    );
     try {
-      const result = await scrapyard({ files: c.files, objective: c.objective }, b.base);
+      const result = await scrapyard({ files: c.files, objective: c.objective }, b.base, policy);
       expect(result).toEqual({
         final: true,
         failed: false,
@@ -408,6 +566,8 @@ it("[arena.scrapyard] exercises a full read and patch against a local stub witho
         files: c.control,
       });
       expect(b.usage).toMatchObject({ requests: 3, receipts: 3, blocked: false, transport: false });
+      expect(granted).toEqual([1024, policy === "adaptive" ? 2048 : 1024, 1024]);
+      expect(b.calls.map((c) => c.requested)).toEqual(policy ? granted : []);
       expect(offered).toEqual(
         Array.from({ length: 3 }, () => ["apply_patch", "filesystem__read_file"]),
       );
@@ -419,7 +579,7 @@ it("[arena.scrapyard] exercises a full read and patch against a local stub witho
     backend.closeAllConnections();
     backend.close();
   }
-});
+}
 
 it("[arena.archive] reproduces the published 108 receipts and their full metering without a model", () => {
   const raw = readFileSync("docs/evidence/arena-v0.68.0.jsonl", "utf8");
@@ -502,6 +662,138 @@ it("[arena.effort] balances a single model's effort pairs and never pools them w
   expect(() => trialSchema.parse(first)).toThrow();
 });
 
+it("[arena.output.score] replays every grant and rejects tampered, reordered, mixed or incomplete output pairs", () => {
+  const order = outputSchedule();
+  expect(order).toHaveLength(24);
+  expect(order.filter((r, i) => !(i % 2) && r.policy === "fixed")).toHaveLength(6);
+  expect(order.every((r) => r.seed === 641 && r.arm === "scrapyard")).toBe(true);
+  const sample = trials()[0];
+  const rows = order.map(({ policy, arm, seed, task }) => {
+    const read = {
+      requested: 1024,
+      effective: 1024,
+      used: 4,
+      prompt: 10,
+      cached: 2,
+      finish: "tool_calls",
+      effort: "omitted",
+    };
+    const edit = policy === "fixed" ? 1024 : 2048;
+    return outputReceipt.parse({
+      experiment: "scrapyard-output-1",
+      policy,
+      calls: [read, { ...read, requested: edit, effective: edit }, { ...read, finish: "stop" }],
+      trial: {
+        ...sample,
+        arm,
+        seed,
+        task: task.id,
+        usage: { ...blankUsage(), requests: 3, receipts: 3, prompt: 30, completion: 12, cached: 6 },
+      },
+    });
+  });
+  const [first, second] = rows;
+  if (!first || !second) throw Error("Missing paired fixture");
+  first.trial.grade = "behavior";
+  expect(outputReport(rows)).toMatchObject([
+    { policy: "fixed", solved: 11, attempts: 12, completion: 144, enlarged: 0, falseCompletion: 1 },
+    {
+      policy: "adaptive",
+      solved: 12,
+      attempts: 12,
+      wins: 1,
+      losses: 0,
+      enlarged: 12,
+      tokensPerSolved: 42,
+    },
+  ]);
+  expect(() => outputReport(rows.slice(1))).toThrow("Incomplete");
+  expect(() => outputReport([second, first, ...rows.slice(2)])).toThrow("pairing");
+  expect(() => effortReport(rows)).toThrow();
+  expect(() => report(rows)).toThrow("Incomplete");
+  const capped = structuredClone(second);
+  capped.calls = [
+    { requested: 1024, effective: 1024, used: 256, finish: "tool_calls" as const },
+    { requested: 2048, effective: 2048, used: 2048, finish: "length" as const },
+    { requested: 4096, effective: 4096, used: 4096, finish: "tool_calls" as const },
+    { requested: 2048, effective: 1792, used: 1792, finish: "stop" as const },
+  ].map((c) => ({ ...c, prompt: 10, cached: 2, effort: "omitted" }));
+  Object.assign(capped.trial.usage, {
+    requests: 4,
+    receipts: 4,
+    prompt: 40,
+    completion: 8192,
+    cached: 8,
+    truncated: 1,
+  });
+  const replay = () => outputReport([first, capped, ...rows.slice(2)]);
+  expect(replay()[1]).toMatchObject({ clipped: 1, truncated: 1 });
+  const last = capped.calls.at(-1);
+  if (!last) throw Error("Missing capped call");
+  last.effective++;
+  expect(replay).toThrow("allocation");
+  for (const changes of [
+    { arm: "pi" },
+    { model: hash("wrong") },
+    { seed: 859 },
+    { failure: "budget" },
+    { ms: 90000 },
+    ...[
+      { prompt: 1 },
+      { receipts: 2 },
+      { completion: 11 },
+      { cached: 4 },
+      { truncated: 1 },
+      { exhausted: true },
+      { transport: true },
+    ].map((delta) => ({ usage: { ...first.trial.usage, ...delta } })),
+  ]) {
+    expect(() =>
+      outputReport([{ ...first, trial: { ...first.trial, ...changes } }, ...rows.slice(1)]),
+    ).toThrow();
+  }
+  for (const delta of [
+    { requested: 1023 },
+    { requested: 4096 },
+    { effective: 1023 },
+    { used: 1025 },
+    { cached: 11 },
+    { effort: "none" },
+    { finish: "length" },
+    { finish: "untrusted" },
+    { text: "not allowed" },
+  ]) {
+    const calls = [{ ...first.calls[0], ...delta }, ...first.calls.slice(1)];
+    expect(() => outputReport([{ ...first, calls }, ...rows.slice(1)])).toThrow();
+  }
+  const transport = {
+    ...second,
+    calls: [
+      ...second.calls.slice(0, 2),
+      { ...second.calls[2], used: null, prompt: null, cached: null, finish: "transport" },
+    ],
+    trial: {
+      ...second.trial,
+      final: false,
+      failure: "transport",
+      usage: {
+        ...second.trial.usage,
+        receipts: 2,
+        prompt: 20,
+        completion: 8,
+        cached: 4,
+        transport: true,
+      },
+    },
+  };
+  expect(outputReport([first, transport, ...rows.slice(2)])[1]).toMatchObject({
+    solved: 11,
+    verified: 12,
+    transport: 1,
+    tokensPerSolved: null,
+  });
+});
+
 it("[arena.retry] retries only unchanged, fully metered truncations from the fixed suite and binds both receipts", () => {
   const original = trials();
   const eligible = original.find((r) => r.arm === "scrapyard");
@@ -567,6 +859,152 @@ it("[arena.retry] retries only unchanged, fully metered truncations from the fix
     ),
   ).toThrow();
   expect(() => effortReport([row])).toThrow("Incomplete");
+});
+
+it("[arena.recovery.matrix] keeps each unseen check outside the legacy suite and reuses only the public workspaces", async () => {
+  const order = recoverySchedule();
+  expect(order.map(({ seed, task }) => [seed, task.id])).toEqual(
+    seeds.flatMap((seed) => cases.map((c) => [seed, c.id])),
+  );
+  expect(order.every((r) => r.arm === "scrapyard" && r.policy === "adaptive")).toBe(true);
+  expect(cases.flatMap(hiddenCases).map((c) => c.id)).toEqual([
+    "escapes-1",
+    "escapes-2",
+    "dedent-1",
+    "dedent-2",
+    "revision-1",
+    "revision-2",
+  ]);
+  for (const task of cases) {
+    const extra = hiddenCases(task);
+    const inputs = task.checks.map(([input]) => input);
+    for (const c of extra) {
+      expect(c.checks).toHaveLength(1);
+      expect(c.files).toBe(task.files);
+      expect(c.control).toBe(task.control);
+      expect(c.objective).toEqual(task.objective);
+      const test = c.checks[0];
+      if (!test) throw Error("Missing extra check");
+      const [input, expected] = test;
+      expect(inputs).not.toContainEqual(input);
+      inputs.push(input);
+      expect(matches(c, [[expected, input]])).toBe(true);
+      const broken = Array.isArray(input)
+        ? input.filter((line) => line.includes("="))
+        : task.id === "escapes"
+          ? String(input).split(",")
+          : String(input).trim();
+      expect(matches(c, [[broken, input]])).toBe(false);
+    }
+    expect(await gradeHidden(task, undefined, false)).toEqual(
+      extra.map(({ id }) => ({ id, grade: "missing" })),
+    );
+    expect(await gradeHidden(task, task.files, true)).toEqual(
+      extra.map(({ id }) => ({ id, grade: "scope" })),
+    );
+  }
+  expect(cases.flatMap((c) => c.checks)).toHaveLength(52);
+});
+
+it("[arena.recovery.score] separates the original grade, unseen behavior and historical comparisons, and rejects clipped calls", () => {
+  const sample = trials()[0];
+  const rows = recoverySchedule().map(({ task, seed, arm, policy }) => {
+    const call = {
+      requested: 1024,
+      effective: 1024,
+      used: 4,
+      prompt: 10,
+      cached: 1,
+      effort: "omitted",
+    };
+    return recoveryReceipt.parse({
+      experiment: "scrapyard-recovery-1",
+      policy,
+      hiddenSuite,
+      hidden: hiddenCases(task).map(({ id }) => ({ id, grade: "pass" })),
+      calls: [
+        { ...call, finish: "tool_calls" },
+        { ...call, finish: "stop" },
+      ],
+      trial: {
+        ...sample,
+        task: task.id,
+        seed,
+        arm,
+        tools: 1,
+        usage: { ...blankUsage(), requests: 2, receipts: 2, prompt: 20, cached: 2, completion: 8 },
+      },
+    });
+  });
+  const [first, second] = rows;
+  if (!first || !second?.hidden[0]) throw Error("Missing recovery fixture");
+  second.hidden[0].grade = "behavior";
+  expect(recoveryReport(rows)).toMatchObject({
+    attempts: 36,
+    solved: 36,
+    verified: 36,
+    hiddenChecks: 18,
+    hiddenPassed: 17,
+    hiddenTasks: 9,
+    hiddenVerified: 8,
+    solvedWithHidden: 35,
+    clipped: 0,
+  });
+  expect(() => recoveryReport(rows.slice(1))).toThrow("Incomplete");
+  expect(() => recoveryReport([second, first, ...rows.slice(2)])).toThrow("pairing");
+  expect(() =>
+    recoveryReport([
+      { ...first, trial: { ...first.trial, model: hash("mixed") } },
+      ...rows.slice(1),
+    ]),
+  ).toThrow("Mixed");
+  for (const changes of [
+    { hidden: [] },
+    { hidden: [...second.hidden].reverse() },
+    { hiddenSuite: hash("wrong") },
+    { policy: "fixed" },
+    { experiment: "scrapyard-output-1" },
+  ]) {
+    expect(() => recoveryReport([first, { ...second, ...changes }, ...rows.slice(2)])).toThrow();
+  }
+  expect(() => outputReceipt.parse(first)).toThrow();
+  expect(() => trialSchema.parse(first)).toThrow();
+  const archive = readFileSync("docs/evidence/arena-inkling-v0.69.0.jsonl", "utf8");
+  expect(inklingComparison(rows, archive)).toBeUndefined();
+  expect(() => inklingComparison(rows, `${archive}\n`)).toThrow("historical");
+  const model = trialSchema.parse(JSON.parse(archive.split("\n")[0] ?? "")).model;
+  const compare = inklingComparison(
+    rows.map((r) => ({ ...r, trial: { ...r.trial, model } })),
+    archive,
+  );
+  expect(compare).toHaveLength(36);
+  expect(compare?.filter((r) => r.before)).toHaveLength(29);
+  expect(compare?.filter((r) => r.after)).toHaveLength(36);
+  const calls = [
+    [1024, 1024, "length"],
+    [2048, 2048, "length"],
+    [4096, 4096, "tool_calls"],
+    [2048, 1024, "stop"],
+  ].map(([requested, effective, finish]) => ({
+    requested,
+    effective,
+    used: effective,
+    finish,
+    prompt: 10,
+    cached: 1,
+    effort: "omitted",
+  }));
+  const usage = {
+    ...blankUsage(),
+    requests: 4,
+    receipts: 4,
+    completion: 8192,
+    prompt: 40,
+    cached: 4,
+    truncated: 2,
+  };
+  const clipped = { ...first, calls, trial: { ...first.trial, usage } };
+  expect(() => recoveryReport([clipped, ...rows.slice(1)])).toThrow("recovery allocation");
 });
 
 it("[arena.recovery] reproduces supervised second attempts without changing the initial ranking", () => {
@@ -694,4 +1132,64 @@ it("[arena.native] checks the native Inkling comparison and both paired effort a
       ),
     ).toMatchObject(expected);
   }
+});
+
+it("[arena.recovery.archive] preserves the first delivery shortfall and the independent three-seed outcomes", () => {
+  function read(name: string, digest: string) {
+    const text = readFileSync("docs/evidence/arena-" + name + "-v0.70.0.jsonl", "utf8");
+    expect(hash(text)).toBe(digest);
+    return text
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line) as unknown);
+  }
+  const input = read(
+    "output-inkling",
+    "64836bfd45971a92c0691ccf1a6d28a0942e49b85e54d25582f9f02a0e9b3f35",
+  );
+  expect(outputReport(input)).toMatchObject([
+    { solved: 11, verified: 11, clipped: 0 },
+    { solved: 11, verified: 12, clipped: 2, exhausted: 1 },
+  ]);
+  const last = input.map((row) => outputReceipt.parse(row)).find((x) => x.trial.usage.exhausted);
+  expect(last?.calls.at(-1)).toMatchObject({
+    requested: 1024,
+    effective: 92,
+    used: 92,
+    finish: "length",
+  });
+  expect(
+    outputReport(
+      read("output-glimmer", "9328e648d229bfcc5a5f72cfb04a0b43ae770eb492137ad1df52dc5049bfd771"),
+    ),
+  ).toMatchObject([{ solved: 12 }, { solved: 11, falseCompletion: 1 }]);
+  const ink = read(
+    "recovery-inkling",
+    "69f39ab7b75d92aa7a1a2d499d88577f1a66e4b9a63a71dc6ad1d897851c3ed3",
+  );
+  const glim = read(
+    "recovery-glimmer",
+    "95f6940354136f4eb45eacc793b15c48967341e2f7bdf8441171db939f79fd18",
+  );
+  expect(recoveryReport(ink)).toMatchObject({
+    solved: 36,
+    verified: 36,
+    truncated: 3,
+    hiddenPassed: 18,
+    clipped: 0,
+    toolErrors: 1,
+  });
+  expect(recoveryReport(glim)).toMatchObject({
+    solved: 35,
+    falseCompletion: 1,
+    truncated: 0,
+    hiddenPassed: 17,
+    clipped: 0,
+    toolErrors: 2,
+  });
+  const previous = readFileSync("docs/evidence/arena-inkling-v0.69.0.jsonl", "utf8");
+  const pairs = inklingComparison(ink, previous);
+  expect(pairs?.filter((row) => !row.before && row.after)).toHaveLength(7);
+  expect(pairs?.filter((row) => row.before && !row.after)).toHaveLength(0);
+  expect(inklingComparison(glim, previous)).toBeUndefined();
 });

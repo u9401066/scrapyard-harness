@@ -6,9 +6,33 @@ import {
   type WorkspaceDiagnostics,
   type WorkspaceUpdates,
 } from "@scrapyard/protocol";
+import { ZodError } from "zod";
+import { outputReport } from "../context/report.js";
 import type { Services } from "../services.js";
 import { type EventStore, isTranscriptEvent } from "../store/event-store.js";
 import type { DeltaBus } from "./delta-bus.js";
+
+export function affectsOutput(event: EventRecord) {
+  return (
+    event.eventType === "CONTEXT_USAGE_PLANNED" ||
+    (event.eventType === "MODEL_RESPONSE_REJECTED" &&
+      (event.payload.kind === "output-limit" || event.payload.kind === "stream-incomplete"))
+  );
+}
+
+// Both conversation transports use the same numeric projection. Never forward a
+// raw rejection payload or fetch the rest of the context report on every step.
+export function outputUpdate(store: EventStore, sessionId: string) {
+  try {
+    const output = outputReport(store, sessionId);
+    return output.plan || output.latestRejection ? { output } : {};
+  } catch (error) {
+    // Report invalid historical data to the client without exposing payloads
+    // or letting a schema error break the SSE timer or the event subscriber.
+    if (error instanceof ZodError) return { output: null };
+    throw error;
+  }
+}
 
 export function pendingApprovalCounts(services: Services) {
   const counts = new Map<string, number>();
@@ -84,6 +108,7 @@ export function workspaceUpdates(
   const initial = !!sessionId;
   let tasks = false;
   let catalog = true,
+    output = initial,
     messages = initial,
     route = initial,
     operations = initial,
@@ -99,6 +124,7 @@ export function workspaceUpdates(
         tasks ||= /^(?:TASK_|CHECKPOINT_|MODEL_REQUESTED$|AGENT_RECOVERED$)/.test(event.eventType);
         if (event.sessionId === sessionId) {
           const type = event.eventType;
+          output ||= affectsOutput(event);
           messages ||= isTranscriptEvent(event);
           route ||= affectsTaskRoute(type);
           operations ||=
@@ -107,7 +133,7 @@ export function workspaceUpdates(
               : affectsWorkspaceControls(type);
           review ||= type === "REVIEW_COMMENTED";
         }
-        if (catalog || tasks || messages || route || operations || review) notify();
+        if (catalog || tasks || output || messages || route || operations || review) notify();
       });
       return () => {
         stop?.();
@@ -119,13 +145,14 @@ export function workspaceUpdates(
         catalog,
         ...(improvement ? { improvementAvailable: true } : {}),
         ...(tasks ? { tasks: true } : {}),
+        ...(output && sessionId ? outputUpdate(store, sessionId) : {}),
         project: messages || route || operations || review,
         messages,
         route,
         operations,
         review,
       };
-      tasks = catalog = messages = route = operations = review = false;
+      output = tasks = catalog = messages = route = operations = review = false;
       return changes;
     },
     15,

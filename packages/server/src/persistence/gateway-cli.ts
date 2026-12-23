@@ -6,7 +6,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Command } from "commander";
+import { loadSettings } from "../config.js";
 import { localFetch } from "../local-network.js";
+import { resolveModelWindows } from "../model/capacity.js";
 import { runSoak } from "./gateway-soak.js";
 
 const exec = promisify(execFile);
@@ -155,6 +157,19 @@ export async function inspectGateway(port: number) {
 
 export function registerGateway(program: Command) {
   const gateway = program.command("gateway").description("Manage the local Linux user service");
+  gateway
+    .command("capacity")
+    .description("Inspect configured inference windows without sending a prompt")
+    .action(async () => {
+      try {
+        const { capacity } = await resolveModelWindows(loadSettings());
+        console.log(JSON.stringify(capacity, null, 2));
+        if (capacity.some((c) => c.source === "unavailable")) process.exitCode = 1;
+      } catch {
+        console.error("Invalid model or context budget configuration");
+        process.exitCode = 1;
+      }
+    });
   gateway
     .command("install")
     .requiredOption("--root <path>", "existing repository registry root")

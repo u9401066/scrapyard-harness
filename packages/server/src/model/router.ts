@@ -46,6 +46,16 @@ const routeTargetSchema = z
   .strict();
 
 const routesSchema = z.record(z.string().min(1), routeTargetSchema);
+export function parseRoutes(input: string) {
+  return routesSchema.parse(JSON.parse(input.trim() || "{}"));
+}
+export function routeConnection(settings: Settings, target: z.infer<typeof routeTargetSchema>) {
+  const baseUrl = target.baseUrl ?? settings.modelBaseUrl;
+  const apiKey =
+    target.apiKey ??
+    (new URL(baseUrl).origin === new URL(settings.modelBaseUrl).origin ? settings.modelApiKey : "");
+  return { baseUrl, apiKey };
+}
 
 export class RoutedAgentModel implements AgentModel {
   readonly modelId: string;
@@ -67,9 +77,9 @@ export class RoutedAgentModel implements AgentModel {
     if (!trimmed || trimmed === "{}") {
       return;
     }
-    const parsed = routesSchema.parse(JSON.parse(trimmed));
+    const parsed = parseRoutes(trimmed);
     for (const [routeName, target] of Object.entries(parsed)) {
-      const baseUrl = target.baseUrl ?? settings.modelBaseUrl;
+      const { baseUrl, apiKey } = routeConnection(settings, target);
       const provider = target.provider ?? settings.modelProvider;
       const useLlama = shouldUseLlamaContext({
         modelProvider: provider,
@@ -81,10 +91,7 @@ export class RoutedAgentModel implements AgentModel {
         new OpenAICompatibleAgentModel(
           baseUrl,
           target.model,
-          target.apiKey ??
-            (new URL(baseUrl).origin === new URL(settings.modelBaseUrl).origin
-              ? settings.modelApiKey
-              : ""),
+          apiKey,
           settings.modelTimeoutSeconds,
           useLlama ? llamaContext : undefined,
           settings.modelStreaming,

@@ -224,6 +224,15 @@ it("[context.planner] explains the numeric cap and a blocked dispatch on a narro
 		sessionId: sid,
 		pending: false,
 		truncations: 1,
+		streamInterruptions: 2,
+		latestRejection: {
+			kind: "output-limit",
+			attempt: 1,
+			limit: 3,
+			outputTokens: 1024,
+			nextOutputTokens: 1500,
+		},
+		retryStarted: true,
 		totals: { auto: 0, manual: 0, overflow: 0, repair: 0 },
 		plan: {
 			phase: "edit",
@@ -266,7 +275,11 @@ it("[context.planner] explains the numeric cap and a blocked dispatch on a narro
 	);
 	await render(ScrapyardContext, { sid, disabled: false });
 	const group = page.getByRole("group", { name: "最近一次視窗規劃" });
-	await expect.element(group).toHaveTextContent("輸出上限 1,500 tokens");
+	await expect.element(group).toHaveTextContent("單次輸出上限 1,500 tokens");
+	await expect.element(group).toHaveTextContent("累計截斷 1 次，串流中斷 2 次");
+	const rejected = page.getByRole("group", { name: "最近一次未完成的輸出" });
+	await expect.element(rejected).toHaveTextContent("已規劃加量重試至 1,500 tokens");
+	await expect.element(rejected).toHaveTextContent("未採用這次不完整的回覆");
 	await expect.element(group).toHaveTextContent("對話預算限制");
 	await expect.element(group).toHaveTextContent("預估推理 1,024，回答 476 tokens");
 	await expect.element(group).toHaveTextContent("另向 llama.cpp 指定推理上限");
@@ -276,6 +289,7 @@ it("[context.planner] explains the numeric cap and a blocked dispatch on a narro
 	expect(group.element().scrollWidth).toBeLessThanOrEqual(group.element().clientWidth);
 	await page.getByRole("button", { name: "重新整理上下文" }).click();
 	await expect.element(group).toHaveTextContent("空間不足，未送出");
+	await expect.element(rejected).not.toHaveTextContent("已規劃加量");
 	await expect.element(group).not.toHaveTextContent("1,500");
 });
 
@@ -349,4 +363,110 @@ it("[privacy.media] strips external images, video, posters and audio before rend
 	expect(html).not.toContain("src=");
 	expect(renderText("![本機](/image.png)")).toContain('src="/image.png"');
 	expect(renderText("[手動開啟](https://outside.invalid/)")).toContain('rel="noreferrer"');
+});
+
+it("[output.web] displays request limits and distinguishes incomplete SSE attempts without losing drafts or leaking them to another session", async () => {
+	await page.viewport(320, 568);
+	const sessions = ["改寫測試", "另一個對話"].map((title) => ({
+		id: crypto.randomUUID(),
+		title,
+		repoId: null,
+		updatedAt: Date.now(),
+	}));
+	let feed: { onmessage?: (event: MessageEvent) => void };
+	const publish = (output: unknown) =>
+		feed.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ output }) }));
+	const plan = {
+		phase: "chat",
+		basis: "phase",
+		attempt: 1,
+		inputSource: "estimate",
+		inputTokens: 600,
+		windowTokens: 8192,
+		reserveTokens: 512,
+		maxTokens: 4096,
+		targetTokens: 1024,
+		outputTokens: 1024,
+		limitedBy: "target",
+	};
+	const cut = {
+		kind: "output-limit",
+		attempt: 1,
+		limit: 3,
+		outputTokens: 1024,
+		nextOutputTokens: 2048,
+	};
+	vi.stubGlobal(
+		"EventSource",
+		class {
+			onmessage?: (event: MessageEvent) => void;
+			constructor() {
+				feed = this;
+			}
+			close() {}
+		},
+	);
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "models") return Response.json({ data: [] });
+		if (path === "sessions?approvals=counts") return Response.json(sessions);
+		if (path.endsWith("/messages"))
+			return Response.json({
+				messages: path.includes(sessions[0]!.id)
+					? [
+							{ seq: 1, payload: { role: "user", content: "改寫這段程式的測試" } },
+							{ seq: 2, payload: { role: "assistant", content: "private-partial", failed: true } },
+						]
+					: [],
+				more: false,
+			});
+		throw Error(path);
+	});
+	await render(WorkspaceHost);
+	const draft = page.getByPlaceholder("輸入訊息…");
+	await draft.fill("保留草稿");
+	await expect.element(page.getByText(chatLabels.failedReply)).toBeVisible();
+	expect(document.body.innerText).not.toContain("private-partial");
+	publish({ plan });
+	const summary = page.getByLabelText("模型輸出紀錄");
+	await expect.element(summary).toHaveTextContent("單次輸出上限 1,024 tokens");
+	await expect.element(draft).toHaveFocus();
+	await page.getByText("單次輸出上限 1,024 tokens").click();
+	await draft.click();
+	publish({ plan, latestRejection: cut, retryStarted: false });
+	await expect.element(summary).toHaveTextContent("可加量重試至 2,048 tokens");
+	publish({
+		plan: { ...plan, attempt: 2, outputTokens: 2048 },
+		latestRejection: cut,
+		retryStarted: true,
+	});
+	await expect.element(summary).toHaveTextContent("已規劃加量重試至 2,048 tokens");
+	await expect.element(summary).not.toHaveTextContent("成功");
+	publish({ plan, latestRejection: { ...cut, nextOutputTokens: 1024, action: "narrow" } });
+	await expect.element(summary).toHaveTextContent("縮小範圍重試");
+	publish({
+		plan,
+		latestRejection: {
+			...cut,
+			kind: "stream-incomplete",
+			action: "restart",
+			nextOutputTokens: 1024,
+		},
+	});
+	await expect.element(summary).toHaveTextContent("最近一次串流中斷 · 可重新產生");
+	publish({ plan, latestRejection: { ...cut, attempt: 3, nextOutputTokens: null } });
+	await expect.element(summary).toHaveTextContent("最近一次輸出截斷 · 無法再加量");
+	expect(summary.element().hasAttribute("open")).toBe(true);
+	expect(summary.element().scrollWidth).toBeLessThanOrEqual(summary.element().clientWidth + 1);
+	await expect.element(draft).toHaveFocus();
+	await expect.element(draft).toHaveValue("保留草稿");
+	const staleFeed = feed!;
+	publish(null);
+	await expect.element(summary).toHaveTextContent("用量資料格式異常");
+	await page.viewport(1280, 840);
+	await page.getByRole("link", { name: sessions[1]!.title }).click();
+	staleFeed.onmessage?.(
+		new MessageEvent("message", { data: JSON.stringify({ output: { plan } }) }),
+	);
+	await expect.element(summary).not.toBeInTheDocument();
 });

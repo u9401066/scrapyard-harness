@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.69.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.69.0) · Web v0.66.0 · [VSIX v0.44.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.69.0/scrapyard-vscode-client-0.44.0.vsix)
+[Harness Server / Client v0.70.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.70.0) · Web v0.67.0 · [VSIX v0.45.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.70.0/scrapyard-vscode-client-0.45.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.45.0**　展開主對話的「單次輸出上限」，查看加量、縮小修改範圍、重新產生或停止的原因。重連後從同一工作階段取得最近紀錄。重試計畫不保證工具已執行，請核對最後回覆與驗收結果。[操作與限制](https://github.com/u9401066/scrapyard-harness/blob/main/docs/client-ports.md)
 
 **VSIX v0.44.0**　空程式碼區塊在兩端均顯示 0 行。共用 Client 將語法、修改範圍和行為測試分開呈現。行為測試「已執行」只代表有執行紀錄，採用結果見[獨立驗收](https://github.com/u9401066/scrapyard-harness/blob/v0.69.0/docs/tool-quality.md)。Web 新增一鍵進度入口，IDE 沿用狀態列和輸出面板。
 

@@ -1,6 +1,7 @@
 <!-- Scrapyard modification: session-scoped usage planning and context statistics. Apache-2.0. -->
 <script lang="ts">
 	import { contextReportSchema, type ContextChange, type ContextReport } from "@scrapyard/protocol";
+	import { presentOutput } from "@scrapyard/client/presentation";
 	import { base } from "#lib/base";
 	import { onMount, untrack } from "svelte";
 	import Refresh from "~icons/lucide/refresh-cw";
@@ -11,19 +12,11 @@
 	const root = base + "/workspaces/api/sessions/" + encodeURIComponent(owner) + "/";
 	const lifetime = new AbortController();
 	const labels = { auto: "自動壓縮", manual: "手動壓縮", overflow: "溢位壓縮", repair: "修復" };
-	const phases = { chat: "聊天", plan: "規劃", act: "執行", edit: "準備修改", review: "審查" };
 	const bases = {
 		phase: "依任務階段",
 		profile: "依模型設定",
 		history: "依本次執行用量",
 		length: "上次輸出遭截斷",
-	};
-	const limits = {
-		target: "符合需求",
-		route: "模型設定限制",
-		reserve: "回覆預留限制",
-		window: "視窗空間不足",
-		session: "對話預算限制",
 	};
 	const sources = { estimate: "估算", tokenizer: "分詞", provider: "模型回報" };
 	const reviewLabels = {
@@ -227,20 +220,25 @@
 					{/if}
 				</fieldset>
 			{/if}
-			{#if report.plan}
+			{@const output = presentOutput(report)}
+			{#if output && report.latestRejection}
+				<div class="sample" role="group" aria-label="最近一次未完成的輸出">
+					<strong class:warn={output.tone === "attention"}>{output.status}</strong>
+					<p>{output.detail}</p>
+				</div>
+			{/if}
+			{#if report.plan && output}
 				{@const plan = report.plan}
 				<div class="sample" role="group" aria-label="最近一次視窗規劃">
 					<div class="line">
 						<h4>最近一次視窗規劃</h4>
-						<span>{phases[plan.phase]} · 第 {plan.attempt} 次請求</span>
+						<span>{output.phase}</span>
 					</div>
 					<div class="line">
 						<strong class:warn={!plan.outputTokens}
-							>{plan.outputTokens
-								? "輸出上限 " + number.format(plan.outputTokens) + " tokens"
-								: "空間不足，未送出"}</strong
+							>{output.cap}{plan.outputTokens ? "" : " · 空間不足，未送出"}</strong
 						>
-						<span>{limits[plan.limitedBy]}</span>
+						<span>{output.reason}</span>
 					</div>
 					<div class="allocation" aria-hidden="true">
 						<i style:width={Math.min(100, (100 * plan.inputTokens) / plan.windowTokens) + "%"}></i>
@@ -254,7 +252,9 @@
 					<p>
 						{bases[plan.basis]}，目標 {number.format(plan.targetTokens)} tokens。此對話累計截斷 {number.format(
 							report.truncations ?? 0
-						)} 次。
+						)} 次{report.streamInterruptions
+							? "，串流中斷 " + number.format(report.streamInterruptions) + " 次"
+							: ""}。
 					</p>
 					{#if plan.thinking && plan.outputTokens}
 						<p>

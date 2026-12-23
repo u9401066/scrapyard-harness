@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.69.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.69.0) · Web v0.66.0 · [VSIX v0.44.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.69.0/scrapyard-vscode-client-0.44.0.vsix)
+[Harness Server / Client v0.70.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.70.0) · Web v0.67.0 · [VSIX v0.45.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.70.0/scrapyard-vscode-client-0.45.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.70.0**　[輸出恢復與路由容量](docs/context-compaction.md)會辨認回覆中斷、工具參數不完整與可用額度不足。Web 和 VS Code 可展開單次上限，查看最近一次重試。用 `gateway capacity` 分辨服務視窗、回覆預留和單次上限。[固定與自適應實測](docs/agent-arena.md)分開統計修改通過與完整交付。
 
 **v0.69.0**　輸入列的「Glimmer 進度」可直接查看最後一次工具呼叫與驗證。三種視窗所需點擊從 3／4／4 降到 1／1／1，關閉後保留草稿。[操作量測與三份候選的驗收](docs/tool-quality.md)記錄了實際改善和未採用的原因。部署前請核對[原生推論條件](docs/local-inference.md)。
 

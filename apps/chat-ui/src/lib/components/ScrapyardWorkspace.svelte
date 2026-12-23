@@ -25,6 +25,7 @@
 		planEnvelope,
 		projectPlanEnvelope,
 		chatLabels,
+		presentOutput,
 		workbenchLabels,
 		pendingDecisions,
 		workflowState,
@@ -61,7 +62,11 @@
 	import ScrapyardReview, { type DraftNote } from "./ScrapyardReview.svelte";
 	import ChatLayout from "./ChatLayout.svelte";
 	import ChatWindow from "./chat/ChatWindow.svelte";
-	import type { ChatAttachment, ChatAttachmentSummary } from "@scrapyard/protocol";
+	import {
+		type ChatAttachment,
+		type ChatAttachmentSummary,
+		outputReportSchema,
+	} from "@scrapyard/protocol";
 	import WorkspaceAttachments from "./WorkspaceAttachments.svelte";
 	import WorkspaceAttachmentList from "./WorkspaceAttachmentList.svelte";
 	import SharedDraft from "./SharedDraft.svelte";
@@ -111,6 +116,7 @@
 		draft = $state(""),
 		sending = $state(false),
 		chatError = $state("");
+	let output = $state<ReturnType<typeof presentOutput>>();
 	let ready = $state(false);
 	let picker = $state<WorkspaceAttachments>();
 	let attachments = $state.raw<ChatAttachment[]>([]);
@@ -221,7 +227,10 @@
 		messages.map((entry) => ({
 			id: sid + "/" + entry.seq,
 			from: entry.payload.role === "user" ? "user" : "assistant",
-			content: entry.payload.content ?? "",
+			content:
+				entry.payload.role === "assistant" && entry.payload.failed
+					? chatLabels.failedReply
+					: (entry.payload.content ?? ""),
 		}))
 	);
 	const drafts = createComposerDrafts();
@@ -593,6 +602,8 @@
 			if (feed !== source) return;
 			const change: WorkspaceUpdates = JSON.parse(event.data);
 			improvementAvailable = change.improvementAvailable === true;
+			if (id && sid === id && change.output !== undefined)
+				output = presentOutput(outputReportSchema.safeParse(change.output).data ?? null);
 			live = "online";
 			if (taskCenter && (change.tasks || change.catalog)) taskRevision++;
 			pendingCatalog ||= change.catalog;
@@ -656,6 +667,7 @@
 		commandsOpen = false;
 		followCheckpoint = true;
 		messages = [];
+		output = undefined;
 		older = false;
 		if (!keepDraft) {
 			drafts.saveComposerDraft(sid, { draft, retry, files: attachments });
@@ -1771,6 +1783,12 @@
 			>
 				{message || chatError}
 			</p>{/if}
+		{#if output && (!panelVisible || split)}
+			<details class="sy-output" data-tone={output.tone} aria-label="模型輸出紀錄">
+				<summary>{output.cap} <span aria-live="polite">{output.status}</span></summary>
+				<p>{output.detail}</p>
+			</details>
+		{/if}
 		<div class="deck">
 			{#if route && (stepsDone || route.status === "COMPLETED" || route.status === "FAILED" || workbench?.approvals.length || route.steps.some((step) => step.status === "BLOCKED"))}
 				<div class="decisions scrollbar-custom max-h-[28dvh] shrink-0 overflow-auto px-5 md:px-8">
@@ -2496,6 +2514,10 @@
 	.chat-pane .utility :global(svg) {
 		height: 18px;
 		width: 18px;
+	}
+	.sy-output {
+		padding: 0.2rem clamp(0.85rem, 2vw, 1.5rem);
+		border-bottom: 1px solid var(--divider);
 	}
 	.deck {
 		display: flex;

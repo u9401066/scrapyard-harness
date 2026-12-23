@@ -2,6 +2,12 @@
 
 v0.63.0 起，Harness Server 執行 Agent。對話、計畫、操作、側問與背景摘要可使用管理者指定的內網推論服務。Scrapyard 沒有委派外部 Agent 的模型路由。DSH 是本機工具派送層。`reasoning.critique` 用本機規則，已移除 SystemOne 顧問與實驗用的託管 Agent CLI 轉接器。
 
+## 啟動與容量預檢
+
+`node packages/server/dist/cli.js gateway capacity` 使用目前程序的模型設定，依序列出預設服務及各條路由的數字。只向管理員指定的本機或私網來源讀取模型目錄，不送工作內容。其他來源的路由不繼承預設服務的憑證。身分不符、虛擬模型混入或讀取失敗時回報 `unavailable` 並以非零狀態結束。對無法取得視窗的已驗證模型顯示 `configured`。
+
+服務啟動時也會查一次，既有客戶端在模型離線時仍能連回伺服器。容量預檢不會取代每次推論前的模型身分檢查。模型熱更換後重新預檢並重啟服務才能採用新的視窗。離線案例為 `model.capacity`、`router.scope`。
+
 ## 升級前先核對
 
 1. 推論服務、模型路由、分詞與 llama slot 位址使用 HTTP(S) 的迴路、RFC 1918 私有 IPv4 或 IPv6 ULA。可用 `localhost` 或容器名稱 `llama-server`，連線時檢查實際解析位址。其他網域、公網、URL 內帳密、查詢字串、片段及重新導向都拒絕。另一路由切換來源時不繼承預設金鑰。

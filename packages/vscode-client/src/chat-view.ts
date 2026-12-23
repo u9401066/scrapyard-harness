@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { chatLabels } from "@scrapyard/client/presentation";
+import { chatLabels, type presentOutput } from "@scrapyard/client/presentation";
 import type { DiagnosticEvent } from "@scrapyard/protocol";
 import * as vscode from "vscode";
 
 export type ChatLine = {
   seq: number;
   assistant?: boolean;
+  failed?: boolean;
   messageId?: string;
   author: string;
   content: string;
@@ -15,6 +16,7 @@ export type ChatState = {
   project: string;
   title: string;
   progress: string;
+  output?: ReturnType<typeof presentOutput>;
   tone: string;
   lines: ChatLine[];
   side?: { sourceSeq: number; excerpt: string };
@@ -154,5 +156,9 @@ export function chatHtml(web: vscode.Webview, dist: vscode.Uri) {
     #source{margin:2px 0 6px;border-left:3px solid var(--vscode-textLink-foreground);background:var(--vscode-textBlockQuote-background);padding:8px 12px;max-height:22vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
     .aux{background:transparent;color:var(--vscode-textLink-foreground);padding:2px 4px;float:right;font-size:.93em}article{display:flow-root;padding:12px 0}article .prose{margin:6px 0;clear:both}
     #decisions:empty{display:none}#send{margin-left:auto}textarea{border-radius:5px;display:block;margin-bottom:7px}#progress{color:var(--vscode-descriptionForeground)}
-    </style></head><body data-sy-shell><strong id="title">尚未選擇對話</strong><blockquote id="source" hidden></blockquote><button id="new">開始新對話</button><small class="sy-state" id="progress" role="status"></small><div id="decisions"></div><div id="messages" role="log" aria-label="對話紀錄" aria-live="polite"></div><details id="activity"><summary>${chatLabels.diagnostics}</summary><div class="activity-rows"></div></details><form><textarea aria-label="訊息" rows="3" placeholder="輸入訊息…"></textarea><div class="actions"><button type="button" id="selection">加入選取程式碼</button><button type="button" id="review">${chatLabels.changes}</button><button id="send" disabled>${chatLabels.send}</button></div></form><div role="alert" id="error"></div><script nonce="${nonce}" src="${web.asWebviewUri(vscode.Uri.joinPath(dist, "chat-webview.js"))}"></script></body></html>`;
+    </style></head><body data-sy-shell><strong id="title">尚未選擇對話</strong><blockquote id="source" hidden></blockquote><button id="new">開始新對話</button><small class="sy-state" id="progress" role="status"></small>
+    <details class="sy-output" aria-label="模型輸出紀錄" hidden>
+      <summary><b></b> <span aria-live="polite"></span></summary>
+      <p></p>
+    </details><div id="decisions"></div><div id="messages" role="log" aria-label="對話紀錄" aria-live="polite"></div><details id="activity"><summary>${chatLabels.diagnostics}</summary><div class="activity-rows"></div></details><form><textarea aria-label="訊息" rows="3" placeholder="輸入訊息…"></textarea><div class="actions"><button type="button" id="selection">加入選取程式碼</button><button type="button" id="review">${chatLabels.changes}</button><button id="send" disabled>${chatLabels.send}</button></div></form><div role="alert" id="error"></div><script nonce="${nonce}" src="${web.asWebviewUri(vscode.Uri.joinPath(dist, "chat-webview.js"))}"></script></body></html>`;
 }

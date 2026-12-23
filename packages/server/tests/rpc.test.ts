@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { type RpcSocket, ScrapyardRpcClient } from "@scrapyard/client";
 import type { JsonRpcResponse } from "@scrapyard/protocol";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { createApp } from "../src/http/app.js";
+import { workspaceUpdates } from "../src/http/workspace-updates.js";
 import { FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
 describe("VS Code JSON-RPC node", () => {
@@ -14,6 +16,102 @@ describe("VS Code JSON-RPC node", () => {
 
   afterEach(async () => {
     await fixture.cleanup();
+  });
+
+  it("[output.transport] scopes safe retry plans to the selected conversation on SSE and compact RPC", async () => {
+    const app = createApp(fixture.settings, new FakePlanningModel());
+    const { engine, store } = app.services;
+    const { id } = await engine.createSession();
+    const other = await engine.createSession();
+    const run = store.getOrchestratorRunId(id);
+    const plan = {
+      phase: "chat",
+      basis: "phase",
+      inputSource: "estimate",
+      inputTokens: 600,
+      windowTokens: 8192,
+      reserveTokens: 512,
+      maxTokens: 4096,
+      targetTokens: 1024,
+      outputTokens: 1024,
+      limitedBy: "target",
+      attempt: 1,
+    };
+    const rejection = {
+      kind: "output-limit",
+      attempt: 1,
+      limit: 2,
+      outputTokens: 1024,
+      nextOutputTokens: 2048,
+    };
+    store.appendEvent(id, run, "CONTEXT_USAGE_PLANNED", plan);
+    store.appendEvent(id, run, "MODEL_RESPONSE_REJECTED", {
+      ...rejection,
+      role: "orchestrator",
+      raw: "fixture-private",
+    });
+    const feed = workspaceUpdates(store, id);
+    const unrelated = workspaceUpdates(store, other.id);
+    const address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const rpc = new ScrapyardRpcClient(
+      address.replace(/^http/, "ws") + "/v1/ws",
+      (url) => new WebSocket(url) as unknown as RpcSocket,
+    );
+    try {
+      const initial = JSON.parse(feed.read().toString().slice(6));
+      expect(initial.output).toMatchObject({
+        plan,
+        latestRejection: rejection,
+        retryStarted: false,
+        truncations: 1,
+      });
+      expect(JSON.stringify(initial)).not.toContain("fixture-private");
+      expect(unrelated.read().toString()).not.toContain('"output"');
+      await rpc.connect();
+      const attached = await rpc.call("session.attach", { sessionId: id, view: "conversation" });
+      expect(attached).toMatchObject({ output: initial.output });
+      expect(JSON.stringify(attached)).not.toContain("fixture-private");
+      const events: unknown[] = [];
+      rpc.onEvent((event) => events.push(event));
+      const retry = {
+        ...plan,
+        attempt: 2,
+        outputTokens: 2048,
+        targetTokens: 2048,
+        basis: "length",
+      };
+      store.appendEvent(id, run, "CONTEXT_USAGE_PLANNED", retry);
+      await vi.waitFor(() => expect(feed.readableLength).toBeGreaterThan(0));
+      const update = JSON.parse(feed.read().toString().slice(6));
+      expect(update).toMatchObject({
+        messages: false,
+        project: false,
+        output: { plan: retry, retryStarted: true },
+      });
+      await vi.waitFor(() =>
+        expect(events.at(-1)).toMatchObject({
+          payload: { event: { payload: { output: update.output } } },
+        }),
+      );
+      // A malformed historical record must be visible as unavailable and stay out of the UI.
+      store.appendEvent(id, run, "CONTEXT_USAGE_PLANNED", {
+        ...retry,
+        privateText: "fixture-private",
+      });
+      await vi.waitFor(() => expect(feed.readableLength).toBeGreaterThan(0));
+      expect(JSON.parse(feed.read().toString().slice(6)).output).toBeNull();
+      await vi.waitFor(() =>
+        expect(events.at(-1)).toMatchObject({ payload: { event: { payload: { output: null } } } }),
+      );
+      expect(JSON.stringify(events)).not.toContain("fixture-private");
+      expect(unrelated.readableLength).toBe(0);
+      expect(store.sessionMessages(id).messages).toHaveLength(0);
+    } finally {
+      rpc.close();
+      feed.destroy();
+      unrelated.destroy();
+      await app.close();
+    }
   });
 
   it("attaches sessions, streams events, and executes reverse LSP capability calls", async () => {

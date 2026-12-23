@@ -3,9 +3,19 @@ import { mkdir, mkdtemp, open, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { z } from "zod";
-import { bridge, endpoint, limits } from "./bridge.js";
+import { bridge, type Effort, endpoint, limits, type OutputMode } from "./bridge.js";
 import { cases } from "./cases.js";
 import { probe } from "./probe.js";
+import {
+  checkRecoveryAllocation,
+  gradeHidden,
+  hiddenCases,
+  hiddenSuite,
+  inklingComparison,
+  recoveryReceipt,
+  recoveryReport,
+  recoverySchedule,
+} from "./recovery.js";
 import { responsesProbe } from "./responses.js";
 import { grade, isolated, submission } from "./sandbox.js";
 import {
@@ -13,6 +23,9 @@ import {
   effortReport,
   effortSchedule,
   hash,
+  outputReceipt,
+  outputReport,
+  outputSchedule,
   pass,
   pins,
   report,
@@ -22,16 +35,17 @@ import {
   schedule,
   suite,
   type Trial,
+  trialFailure,
   trialSchema,
 } from "./score.js";
 import { scrapyard } from "./scrapyard.js";
 
-async function controls() {
-  for (const c of cases) {
+async function controls(tasks = cases) {
+  for (const c of tasks) {
     const [start, answer] = await Promise.all([grade(c, c.files), grade(c, c.control)]);
     if (start !== "behavior" || answer !== "pass") throw Error(`Failed control: ${c.id}`);
   }
-  console.log("Positive and negative controls passed", cases.length);
+  console.log("Positive and negative controls passed", tasks.length);
 }
 async function checkedTools() {
   const tools = process.env.EVAL_ARENA_TOOLS;
@@ -56,7 +70,10 @@ async function checkedTools() {
   return tools;
 }
 
-async function live(mode: "probe" | "live" | "effort" | "retry", prior?: unknown[]) {
+async function live(
+  mode: "probe" | "live" | "effort" | "retry" | "output" | "recovery",
+  prior?: unknown[],
+) {
   const paired = mode === "effort";
   const base = endpoint(process.env.EVAL_BASE ?? "");
   const model = process.env.EVAL_MODEL;
@@ -77,20 +94,30 @@ async function live(mode: "probe" | "live" | "effort" | "retry", prior?: unknown
   const trials: unknown[] = [];
   try {
     await controls();
+    if (mode === "recovery") await controls(cases.flatMap(hiddenCases));
     await probe(base, model);
-    const order = paired
-      ? effortSchedule()
-      : (retry?.order ?? schedule()).map((entry) => ({ ...entry, effort: undefined }));
-    for (const { seed, task, arm, effort } of order) {
+    const order: Array<
+      ReturnType<typeof schedule>[number] & { policy?: OutputMode; effort?: Effort }
+    > =
+      mode === "recovery"
+        ? recoverySchedule()
+        : mode === "output"
+          ? outputSchedule()
+          : paired
+            ? effortSchedule()
+            : (retry?.order ?? schedule());
+    for (const { seed, task, arm, policy, effort } of order) {
       const { objective, files } = task;
-      const proxy = await bridge(base, model, seed, arm !== "scrapyard", effort);
+      const proxy = await bridge(base, model, seed, arm !== "scrapyard", effort, policy);
       const start = performance.now();
       const usage = proxy.usage;
       let result: z.infer<typeof submission> | undefined;
       let failure: Trial["failure"] = "none";
       try {
         if (arm === "scrapyard") {
-          result = submission.parse(await scrapyard({ files, objective }, proxy.base));
+          result = submission.parse(
+            await scrapyard({ files, objective }, proxy.base, policy, mode === "recovery"),
+          );
         } else {
           if (!tools) throw Error("Expected exactly one local tool installation");
           result = submission.parse(
@@ -105,11 +132,7 @@ async function live(mode: "probe" | "live" | "effort" | "retry", prior?: unknown
         await proxy.close();
       }
       const ms = Math.round(performance.now() - start);
-      if (ms >= limits.ms) failure = "timeout";
-      else if (usage.blocked) failure = "protocol";
-      else if (usage.exhausted) failure = "budget";
-      else if (usage.transport) failure = "transport";
-      else if (!usage.requests) failure = "agent";
+      failure = trialFailure(ms, usage, failure);
       const trial = trialSchema.parse({
         suite,
         model: hash(model),
@@ -126,18 +149,37 @@ async function live(mode: "probe" | "live" | "effort" | "retry", prior?: unknown
         errors: result?.errors ?? 0,
         grade: result ? (result.outside ? "scope" : await grade(task, result.files)) : "missing",
       });
-      const receipt = retry
-        ? retryReceipt.parse({ experiment: "scrapyard-retry-1", source: retry.source, trial })
-        : effort
-          ? effortReceipt.parse({ experiment: "scrapyard-effort-1", effort, trial })
-          : trial;
+      const receipt =
+        mode === "recovery"
+          ? recoveryReceipt.parse({
+              experiment: "scrapyard-recovery-1",
+              policy,
+              calls: proxy.calls,
+              trial,
+              hiddenSuite,
+              hidden: await gradeHidden(task, result?.files, trial.outside),
+            })
+          : policy
+            ? outputReceipt.parse({
+                experiment: "scrapyard-output-1",
+                policy,
+                calls: proxy.calls,
+                trial,
+              })
+            : retry
+              ? retryReceipt.parse({ experiment: "scrapyard-retry-1", source: retry.source, trial })
+              : effort
+                ? effortReceipt.parse({ experiment: "scrapyard-effort-1", effort, trial })
+                : trial;
       await handle.writeFile(`${JSON.stringify(receipt)}\n`);
       await handle.sync();
+      // Keep the rejected attempt, then stop before spending the next case's budget.
+      if (mode === "recovery") checkRecoveryAllocation(proxy.calls);
       trials.push(receipt);
       console.log(
         trials.length,
         task.id,
-        effort ?? arm,
+        policy ?? effort ?? arm,
         pass(trial) ? "pass" : failure === "none" ? "not-solved" : failure,
         trial.grade,
         ms,
@@ -147,7 +189,15 @@ async function live(mode: "probe" | "live" | "effort" | "retry", prior?: unknown
         throw Error("Check adapter protocol before running further trials");
     }
     console.table(
-      prior ? [retryReport(prior, trials)] : paired ? effortReport(trials) : report(trials),
+      mode === "recovery"
+        ? [recoveryReport(trials)]
+        : mode === "output"
+          ? outputReport(trials)
+          : prior
+            ? [retryReport(prior, trials)]
+            : paired
+              ? effortReport(trials)
+              : report(trials),
     );
   } finally {
     await handle.close();
@@ -164,6 +214,25 @@ async function readReceipts(file: string) {
 }
 async function main() {
   const [mode, file, ...rest] = process.argv.slice(2);
+  if (mode === "--recovery" && !file && !rest.length) return live("recovery");
+  if (mode === "--score-recovery" && file && !rest.length) {
+    const input = await readReceipts(file);
+    console.table([recoveryReport(input)]);
+    const comparison = inklingComparison(
+      input,
+      await readFile("docs/evidence/arena-inkling-v0.69.0.jsonl", "utf8"),
+    );
+    if (comparison) {
+      console.log("Same-model Scrapyard comparison with v0.69.0, original checks only");
+      console.table(comparison);
+    }
+    return;
+  }
+  if (mode === "--score-output" && file && !rest.length) {
+    console.table(outputReport(await readReceipts(file)));
+    return;
+  }
+  if (mode === "--output" && !file && !rest.length) return live("output");
   if ((mode === "--score" || mode === "--score-effort") && file && !rest.length) {
     const summarize = mode === "--score" ? report : effortReport;
     const text = await readFile(file, "utf8");
@@ -194,7 +263,7 @@ async function main() {
   if ((mode === "--live" || mode === "--probe") && !file)
     return live(mode === "--probe" ? "probe" : "live");
   throw Error(
-    "Specify --controls, --probe, --probe-tools, --probe-router, --probe-responses, --live, --effort, --retry-truncations <file>, --score[-effort] <file> or --score-retry <original> <retry>",
+    "Specify --controls, --probe, --probe-tools, --probe-router, --probe-responses, --live, --effort, --output, --recovery, --retry-truncations <file>, --score[-effort|-output|-recovery] <file> or --score-retry <original> <retry>",
   );
 }
 main().catch((error) => {

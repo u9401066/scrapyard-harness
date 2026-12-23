@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.69.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.69.0) · Web v0.66.0 · [VSIX v0.44.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.69.0/scrapyard-vscode-client-0.44.0.vsix)
+[Harness Server / Client v0.70.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.70.0) · Web v0.67.0 · [VSIX v0.45.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.70.0/scrapyard-vscode-client-0.45.0.vsix)
 
 <!-- /scrapyard:release -->
+
+v0.70.0 在[視窗規劃](../../docs/context-compaction.md)分開有效上限、實際用量及完成訊號。只在既有讀檔和修改權限內縮小修補範圍。兩端顯示同一份安全投影。歷史實驗與新收據請依[評測說明](../../docs/agent-arena.md)分開回算。
 
 v0.69.0 加入進度捷徑與[跨尺寸實測](../../docs/tool-quality.md)，分開三份 Glimmer 草稿和維護者修正。原生模型清單需唯一命中，合成路由器診斷不得用於正式任務。兩個原生入口都完成八組工具測試。跨模型補測限維護者以合成題另行指定，7 次失敗均保留。共用 Client 採用一份已驗收的 Glimmer 空字串行數修正。尚待跨裝置實機觸控。
 

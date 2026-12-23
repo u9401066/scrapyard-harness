@@ -56,3 +56,33 @@
   outline: 2px solid var(--vscode-focusBorder, var(--sy-accent));
   outline-offset: 2px;
 }
+.sy-output {
+  min-width: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color: var(--sy-muted);
+  overflow-wrap: anywhere;
+}
+.sy-output summary {
+  cursor: pointer;
+  padding-block: 0.25em;
+}
+.sy-output span {
+  font-weight: 600;
+}
+.sy-output span:not(:empty) {
+  display: inline-block;
+  margin-inline-start: 0.55em;
+  max-width: calc(100% - 0.55em);
+  text-wrap: balance;
+}
+.sy-output[data-tone="attention"] span {
+  color: var(--vscode-editorWarning-foreground, var(--vscode-foreground, var(--sy-attention)));
+}
+.sy-output[data-tone="active"] span {
+  color: var(--sy-accent);
+}
+.sy-output p {
+  margin: 0.2em 0 0.45em;
+}

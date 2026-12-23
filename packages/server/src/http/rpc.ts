@@ -42,7 +42,12 @@ import { projectUiNotification } from "./ui-projection.js";
 import type { WebAccess } from "./web-access.js";
 import { workflow } from "./workflow.js";
 import { checkpointDocuments, review } from "./workspace.js";
-import { affectsConversationCatalog, pendingApprovalCounts } from "./workspace-updates.js";
+import {
+  affectsConversationCatalog,
+  affectsOutput,
+  outputUpdate,
+  pendingApprovalCounts,
+} from "./workspace-updates.js";
 
 type PendingRequest = {
   resolve: (value: unknown) => void;
@@ -647,6 +652,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       const project = session.executionMode !== "CHAT_ONLY";
       return {
         session,
+        ...outputUpdate(this.services.store, sessionId),
         messages: this.services.store.sessionMessages(sessionId).messages,
         diagnostics: this.services.store.diagnosticEvents(sessionId),
         pendingApprovals: project
@@ -705,7 +711,9 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
           ? { repoId: payload.repoId }
           : eventType === "APPROVAL_REQUESTED" || eventType === "APPROVAL_RESOLVED"
             ? { approvalId: payload.approvalId, summary: payload.summary, tool: payload.tool }
-            : {};
+            : compact && affectsOutput(record)
+              ? outputUpdate(this.services.store, sessionId)
+              : {};
     const taskRoute =
       affectsTaskRoute(eventType) &&
       this.services.store.getConversation(sessionId).executionMode !== "CHAT_ONLY"

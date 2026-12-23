@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { join } from "node:path";
+import { presentOutput } from "@scrapyard/client/presentation";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 import { expect, it, vi } from "vitest";
@@ -15,7 +16,15 @@ it("[ide.side] runs the bundled webview with a selection, /btw during a turn, si
     platform: "browser",
     outdir: "dist",
     write: false,
+    metafile: true,
   });
+  // Validate transport receipts in the host. Pulling the schema runtime into
+  // this thin renderer previously added over 850 KiB to each chat bundle.
+  const entry = Object.values(bundle.metafile.outputs).find((output) => output.entryPoint);
+  expect(entry).toBeDefined();
+  expect(Object.keys(entry!.inputs).some((path) => /node_modules[/\\]zod[/\\]/.test(path))).toBe(
+    false,
+  );
   const origin = "https://webview.test";
   const html = chatHtml(
     {
@@ -83,6 +92,33 @@ it("[ide.side] runs the bundled webview with a selection, /btw during a turn, si
     await receive(main);
     const input = page.locator("textarea");
     await input.fill("保留我的草稿");
+    const notice = page.getByLabel("模型輸出紀錄");
+    const cut = {
+      kind: "output-limit",
+      attempt: 1,
+      limit: 2,
+      outputTokens: 1024,
+      nextOutputTokens: 2048,
+    } as const;
+    await receive({ ...main, output: presentOutput({ latestRejection: cut }) });
+    expect(await notice.innerText()).toContain("可加量重試至 2,048 tokens");
+    await notice.locator("summary").click();
+    await input.focus();
+    await receive({
+      ...main,
+      output: presentOutput({
+        latestRejection: { ...cut, attempt: 2, outputTokens: 2048, nextOutputTokens: null },
+      }),
+    });
+    expect(await notice.innerText()).toContain("無法再加量");
+    expect(await notice.innerText()).toContain("未採用這次不完整的回覆");
+    expect(await input.evaluate((node) => document.activeElement === node)).toBe(true);
+    expect(await input.inputValue()).toBe("保留我的草稿");
+    expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.SCRAPYARD_QA_CAPTURE)
+      await page.screenshot({ path: join(process.env.SCRAPYARD_QA_CAPTURE, "output-ide.png") });
+    await receive(main);
+    expect(await notice.isVisible()).toBe(false);
     const reply = page.locator("article").first();
     expect(await reply.getAttribute("data-vscode-context")).toContain("scrapyardReply");
     await reply.locator(".prose").evaluate((node) => {

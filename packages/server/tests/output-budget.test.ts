@@ -252,6 +252,9 @@ it("[model.outputchat] never delivers a partial chat and charges both requests e
   expect(report.statusCode).toBe(200);
   expect(report.json()).toMatchObject({
     truncations: 1,
+    latestRejection: { kind: "output-limit", outputTokens: 2048, nextOutputTokens: 4096 },
+    streamInterruptions: 0,
+    retryStarted: true,
     plan: {
       phase: "chat",
       attempt: 2,

@@ -27,6 +27,7 @@ const constraints: readonly Constraint[] = [
   { name: "route", allowance: (p) => p.maxTokens },
   { name: "reserve", allowance: (p) => p.reserveTokens },
   { name: "window", allowance: (p) => p.windowTokens - p.inputTokens },
+  { name: "output", allowance: (p) => p.remainingOutputTokens ?? Infinity },
   { name: "session", allowance: (p) => (p.remainingTokens ?? Infinity) - p.inputTokens },
 ];
 

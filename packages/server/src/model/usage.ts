@@ -69,6 +69,9 @@ export class RunUsage implements ModelMeter {
     return readThinking(this.store, this.sessionId);
   }
   readonly outputHistory: OutputHistory = { short: 0 };
+  outputTokensUsed() {
+    return this.store.getAgentRun(this.runId).completionTokens;
+  }
   remainingTokens() {
     return this.limit === undefined ? undefined : this.limit - this.spent();
   }
@@ -96,8 +99,12 @@ export class RunUsage implements ModelMeter {
       ...(rejection.kind === "invalid-response" && rejection.reason === "text-tool"
         ? { reason: "text-tool" }
         : {}),
-      ...(rejection.kind === "output-limit"
-        ? { outputTokens: rejection.outputTokens, nextOutputTokens: rejection.nextOutputTokens }
+      ...(rejection.kind === "output-limit" || rejection.kind === "stream-incomplete"
+        ? {
+            outputTokens: rejection.outputTokens,
+            nextOutputTokens: rejection.nextOutputTokens,
+            ...(rejection.action ? { action: rejection.action } : {}),
+          }
         : {}),
     });
   }
