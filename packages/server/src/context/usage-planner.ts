@@ -6,7 +6,8 @@ import { type ContextBudget, triggerTokens } from "./budget.js";
 // lends reserved space to history or changes the stable prompt prefix.
 export function planInputWindow(budget: ContextBudget, softLimit = Infinity) {
   const inputLimit = budget.contextWindow - budget.reserveTokens;
-  const trigger = Math.min(triggerTokens(budget), softLimit);
+  const effectiveSoftLimit = Number.isFinite(softLimit) ? softLimit : Infinity;
+  const trigger = Math.min(triggerTokens(budget), effectiveSoftLimit);
   return {
     inputLimit,
     needsCompaction(estimated: number, lastEstimate = 0, lastActual = 0) {

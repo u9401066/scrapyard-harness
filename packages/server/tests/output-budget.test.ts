@@ -655,3 +655,29 @@ it("[thinking.llama] sends a bounded reasoning cap, forgets unreported samples a
     max_tokens: 1024,
   });
 });
+
+it("[context.nonfinite] preserves the budget trigger when a soft input limit is not finite", () => {
+  for (const reserveTokens of [1000, 2048]) {
+    const budget = contextBudget({ contextWindow: 4096, reserveTokens, triggerRatio: 0.75 });
+    const usual = reserveTokens === 1000 ? 3072 : 2048;
+    for (const [limit, target] of [
+      [Number.NaN, usual],
+      [Infinity, usual],
+      [-Infinity, usual],
+      [undefined, usual],
+      [1000, 1000],
+      [9000, usual],
+      [0, 0],
+    ] as const) {
+      const win = planInputWindow(budget, limit);
+      expect(win.inputLimit).toBe(4096 - reserveTokens);
+      expect(win.needsCompaction(target)).toBe(true);
+      expect(win.needsCompaction(target + 1)).toBe(true);
+      expect(win.needsCompaction(target, 101, 100)).toBe(true);
+      if (target > 0) {
+        expect(win.needsCompaction(target - 1)).toBe(false);
+        expect(win.needsCompaction(target - 1, 100, 101)).toBe(true);
+      }
+    }
+  }
+});
