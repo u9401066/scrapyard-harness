@@ -17,6 +17,13 @@ import {
   recoveryReport,
   recoverySchedule,
 } from "./recovery.js";
+import {
+  checkRescueModels,
+  type RescueArm,
+  rescuePlan,
+  rescueReceipt,
+  rescueReport,
+} from "./rescue.js";
 import { responsesProbe } from "./responses.js";
 import { grade, isolated, submission } from "./sandbox.js";
 import {
@@ -72,7 +79,7 @@ async function checkedTools() {
 }
 
 async function live(
-  mode: "probe" | "live" | "effort" | "retry" | "output" | "recovery",
+  mode: "probe" | "live" | "effort" | "retry" | "output" | "recovery" | "rescue" | "rescue-full",
   prior?: unknown[],
 ) {
   const paired = mode === "effort";
@@ -80,6 +87,16 @@ async function live(
   const model = process.env.EVAL_MODEL;
   if (!model) throw Error("Expected exactly one approved model");
   if (mode === "probe") return probe(base, model);
+  const rescue =
+    mode === "rescue" || mode === "rescue-full" ? rescuePlan(mode === "rescue-full") : undefined;
+  const backup =
+    mode === "rescue"
+      ? {
+          base: endpoint(process.env.EVAL_RESCUE_BASE ?? ""),
+          model: process.env.EVAL_RESCUE_MODEL ?? "",
+        }
+      : undefined;
+  if (rescue) checkRescueModels(rescue, model, backup?.model);
   const retry = mode === "retry" ? retryPlan(prior ?? [], hash(model)) : undefined;
   const tools = mode === "live" ? await checkedTools() : undefined;
   if (
@@ -97,19 +114,34 @@ async function live(
     await controls();
     if (mode === "recovery") await controls(cases.flatMap(hiddenCases));
     await probe(base, model);
+    if (backup) await probe(backup.base, backup.model);
     const order: Array<
-      ReturnType<typeof schedule>[number] & { policy?: OutputMode; effort?: Effort }
-    > =
-      mode === "recovery"
+      ReturnType<typeof schedule>[number] & {
+        policy?: OutputMode;
+        effort?: Effort;
+        variant?: RescueArm;
+      }
+    > = rescue
+      ? rescue.steps
+      : mode === "recovery"
         ? recoverySchedule()
         : mode === "output"
           ? outputSchedule()
           : paired
             ? effortSchedule()
             : (retry?.order ?? schedule());
-    for (const { seed, task, arm, policy, effort } of order) {
+    for (const { seed, task, arm, policy, effort, variant } of order) {
       const { objective, files } = task;
-      const proxy = await bridge(base, model, seed, arm !== "scrapyard", effort, policy);
+      const route = variant === "glimmer" && backup ? backup : { base, model };
+      const proxy = await bridge(
+        route.base,
+        route.model,
+        seed,
+        arm !== "scrapyard",
+        effort,
+        policy,
+        Boolean(rescue),
+      );
       const start = performance.now();
       const usage = proxy.usage;
       let result: z.infer<typeof submission> | undefined;
@@ -136,7 +168,7 @@ async function live(
       failure = trialFailure(ms, usage, failure);
       const trial = trialSchema.parse({
         suite,
-        model: hash(model),
+        model: hash(route.model),
         task: task.id,
         seed,
         arm,
@@ -150,8 +182,9 @@ async function live(
         errors: result?.errors ?? 0,
         grade: result ? (result.outside ? "scope" : await grade(task, result.files)) : "missing",
       });
-      const receipt =
-        mode === "recovery"
+      const receipt = rescue
+        ? rescueReceipt.parse({ ...rescue.metadata, variant, policy, calls: proxy.calls, trial })
+        : mode === "recovery"
           ? recoveryReceipt.parse({
               experiment: "scrapyard-recovery-1",
               policy,
@@ -180,7 +213,7 @@ async function live(
       console.log(
         trials.length,
         task.id,
-        policy ?? effort ?? arm,
+        variant ?? policy ?? effort ?? arm,
         pass(trial) ? "pass" : failure === "none" ? "not-solved" : failure,
         trial.grade,
         ms,
@@ -190,15 +223,17 @@ async function live(
         throw Error("Check adapter protocol before running further trials");
     }
     console.table(
-      mode === "recovery"
-        ? [recoveryReport(trials)]
-        : mode === "output"
-          ? outputReport(trials)
-          : prior
-            ? [retryReport(prior, trials)]
-            : paired
-              ? effortReport(trials)
-              : report(trials),
+      rescue
+        ? rescueReport(trials)
+        : mode === "recovery"
+          ? [recoveryReport(trials)]
+          : mode === "output"
+            ? outputReport(trials)
+            : prior
+              ? [retryReport(prior, trials)]
+              : paired
+                ? effortReport(trials)
+                : report(trials),
     );
   } finally {
     await handle.close();
@@ -215,6 +250,15 @@ async function readReceipts(file: string) {
 }
 async function main() {
   const [mode, file, ...rest] = process.argv.slice(2);
+  if (mode === "--rescue" && file === undefined) return live("rescue");
+  if (mode === "--rescue-full" && file === undefined) return live("rescue-full");
+  if (mode === "--score-rescue" && file && (rest.length === 0 || rest.length === 4)) {
+    if (rest.some((s) => !/^\d+(?:\.\d+)?$/.test(s))) throw Error("Invalid rate");
+    console.table(
+      rescueReport(await readReceipts(file), rest.length ? rest.map(Number) : undefined),
+    );
+    return;
+  }
   if (mode === "--calibrate" && file === undefined)
     return calibrate(process.env.EVAL_BASE ?? "", process.env.EVAL_MODEL ?? "");
   if (mode === "--score-calibration" && file && !rest.length)
@@ -268,7 +312,7 @@ async function main() {
   if ((mode === "--live" || mode === "--probe") && !file)
     return live(mode === "--probe" ? "probe" : "live");
   throw Error(
-    "Specify --calibrate, --score-calibration <file>, --controls, --probe, --probe-tools, --probe-router, --probe-responses, --live, --effort, --output, --recovery, --retry-truncations <file>, --score[-effort|-output|-recovery] <file> or --score-retry <original> <retry>",
+    "Specify --rescue, --rescue-full, --score-rescue <file>, --calibrate, --score-calibration <file>, --controls, --probe, --probe-tools, --probe-router, --probe-responses, --live, --effort, --output, --recovery, --retry-truncations <file>, --score[-effort|-output|-recovery] <file> or --score-retry <original> <retry>",
   );
 }
 main().catch((error) => {

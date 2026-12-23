@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.71.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.71.0) · Web v0.68.0 · [VSIX v0.46.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.71.0/scrapyard-vscode-client-0.46.0.vsix)
+[Harness Server / Client v0.72.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.72.0) · Web v0.69.0 · [VSIX v0.47.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.72.0/scrapyard-vscode-client-0.47.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.69.0**　工作者頁面沿用逐輪收據。另有一組管理員可重播的合成評測，測試用的模型切換不影響網頁對話。
 
 **Web v0.68.0**　收件匣的背景工作列分開顯示兩個模型。展開一輪可查看測試、審查與採納。單筆收據損壞時會標出缺口。
 

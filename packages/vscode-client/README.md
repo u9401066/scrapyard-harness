@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.71.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.71.0) · Web v0.68.0 · [VSIX v0.46.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.71.0/scrapyard-vscode-client-0.46.0.vsix)
+[Harness Server / Client v0.72.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.72.0) · Web v0.69.0 · [VSIX v0.47.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.72.0/scrapyard-vscode-client-0.47.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.47.0**　對話仍使用配對的 Harness。補救對照在獨立測試工作樹執行，不會把編輯器的程式碼或對話交給另一模型。
 
 **VSIX v0.46.0**　背景工作進度顯示來源模型、可選題餘額與最近驗收狀態。最早可選題時間仍受正式工作和人工暫停限制。
 

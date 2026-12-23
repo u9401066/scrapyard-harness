@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.71.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.71.0) · Web v0.68.0 · [VSIX v0.46.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.71.0/scrapyard-vscode-client-0.46.0.vsix)
+[Harness Server / Client v0.72.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.72.0) · Web v0.69.0 · [VSIX v0.47.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.72.0/scrapyard-vscode-client-0.47.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.72.0**　模型比較只用合成題。無用量、無費率或沒有補回時，對應成本保持未知。原有對話不自動換模型。
 
 **v0.71.0**　工作者以單一鎖交接同版提案，各自沿用滾動選題上限。校準結果不足以調整正式聊天設定。靜態通過的草稿仍需獨立行為測試。
 

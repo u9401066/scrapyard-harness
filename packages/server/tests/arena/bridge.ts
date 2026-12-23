@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { localFetch, localUrl } from "../../src/local-network.js";
+import { assertModelCatalog, InferenceBoundaryError } from "../../src/model/inference-catalog.js";
 
 export const limits = { requests: 8, output: 1024, ms: 90000 };
 // Keep limits immutable for the original three-agent suite fingerprint.
@@ -198,6 +199,7 @@ export async function bridge(
   external: boolean,
   effort: Effort = "omitted",
   policy?: OutputMode,
+  nativeOnly = false,
 ) {
   endpoint(base);
   if (policy && (external || effort !== "omitted")) throw Error("Invalid output comparison");
@@ -260,6 +262,13 @@ export async function bridge(
         calls.push(call);
       }
       usage.requests++;
+      if (nativeOnly)
+        await assertModelCatalog(
+          await localFetch(`${base}/models`, {
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+          }),
+          model,
+        );
       const r = await localFetch(`${base}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -286,7 +295,8 @@ export async function bridge(
         res.write(bytes);
       } else meter(bytes.toString("utf8"), payload.stream, usage);
       res.end();
-    } catch {
+    } catch (error) {
+      if (nativeOnly && error instanceof InferenceBoundaryError) usage.blocked = true;
       usage.transport = true;
       if (!res.headersSent) res.writeHead(502);
       res.end();

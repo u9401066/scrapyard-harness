@@ -162,9 +162,13 @@ function scheduling(s: ImprovementLane | ImprovementProgress, runs: ImprovementR
     s.state === "stale" || !s.health || s.health === "unknown"
       ? "服務狀態未確認"
       : s.health === "healthy"
-        ? "服務正常"
-        : "服務異常";
-  const inference = waiting ? "已送出模型請求，等待回應" : "推論狀態未確認";
+        ? "模型目錄可用"
+        : "模型目錄無法驗證";
+  const inference = waiting
+    ? "已送出模型請求，等待回應"
+    : current?.status === "timeout"
+      ? "上一輪推論逾時"
+      : "推論狀態未確認";
   const quota = s.remaining === undefined ? "剩餘名額未回報" : "剩餘 " + s.remaining + " 次";
   const earliest = s.earliest
     ? "最早再評估 " + time(s.earliest) + "，不保證開工。"

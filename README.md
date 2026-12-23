@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.71.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.71.0) · Web v0.68.0 · [VSIX v0.46.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.71.0/scrapyard-vscode-client-0.46.0.vsix)
+[Harness Server / Client v0.72.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.72.0) · Web v0.69.0 · [VSIX v0.47.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.72.0/scrapyard-vscode-client-0.47.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.72.0**　[補救對照](docs/model-rescue.md)重播七個歷史失敗。把重試、縮小修改與另一模型分開評分，留下每個選項的新增交付、耗時及缺失用量。
 
 **v0.71.0**　在收件匣看 Glimmer 和 Inkling 的選題額度與工作狀態，逐輪核對行為測試、人工審查與整合。參考[自主工作者](docs/local-subagent.md)、[校準收據](docs/model-calibration.md)與[六階段實驗](docs/roadmap-075.md)。
 

@@ -1627,7 +1627,7 @@ references:
         tests: [arena.pi, arena.isolation, arena.matrix, arena.score, arena.scrapyard]
       arena.local:
         upstream: 自訂 OpenAI 相容端點
-        retained: 限本機及核准私網，鎖定模型、呼叫次數與輸出，先驗原生工具和用量，另以同題配對比較固定與自適應上限並檢查逐次收據。三個種子交錯校準工具呼叫格式與思考設定，文字標記不執行
+        retained: 限本機及核准私網，鎖定模型、呼叫次數與輸出，先驗原生工具和用量，另以同題配對比較固定與自適應上限並檢查逐次收據。三個種子交錯校準工具呼叫格式與思考設定，文字標記不執行。歷史失敗以固定額度交錯重試，另計換模型的收益
         tests:
           [
             arena.boundary,
@@ -1648,6 +1648,11 @@ references:
             arena.calibration.score,
             arena.calibration.privacy,
             arena.calibration.archive,
+            arena.rescue.matrix,
+            arena.rescue.score,
+            arena.rescue.full,
+            arena.rescue.boundary,
+            arena.rescue.archive,
           ]
     gaps:
       arena.pi.sessions:

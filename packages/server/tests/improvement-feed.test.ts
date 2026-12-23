@@ -192,9 +192,14 @@ it("[improvement.receipts] projects model lanes, limits and test, review and int
     expect(view.details[4]!.lines.at(-1)).toContain("審查通過 · 已整合");
     expect(view.details[5]!.model).toBe("模型未標示");
     expect(view.details[5]!.lines.at(-1)).not.toContain("行為測試通過");
+    const timedOut = presentImprovement({
+      ...result,
+      runs: result.runs.map((r) => ({ ...r, status: "timeout" as const })),
+    });
+    expect(timedOut.workers[0]?.lines.join(" ")).toMatch(/模型目錄可用.*上一輪推論逾時/);
     const lanes = view.workers;
     expect(lanes[0]!.title).toContain("已達單日上限 · 剩餘 0 次");
-    expect(lanes[0]!.lines.join(" ")).toMatch(/服務正常.*最早再評估.*不保證開工.*最近成功/);
+    expect(lanes[0]!.lines.join(" ")).toMatch(/模型目錄可用.*最早再評估.*不保證開工.*最近成功/);
     expect(lanes[1]!.lines.join(" ")).toContain("需人工恢復派工。再評估時間未定");
     await write({ ...status, lanes: [status.lanes[0], status.lanes[0]] });
     expect(new ImprovementFeed(root).snapshot().state).toBe("unavailable");

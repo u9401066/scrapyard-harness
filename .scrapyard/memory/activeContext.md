@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.71.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.71.0) · Web v0.68.0 · [VSIX v0.46.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.71.0/scrapyard-vscode-client-0.46.0.vsix)
+[Harness Server / Client v0.72.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.72.0) · Web v0.69.0 · [VSIX v0.47.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.72.0/scrapyard-vscode-client-0.47.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.72.0**　新增固定預算的三組補救、全題對照和離線重算。驗收包含舊題雜湊、順序、實際上限及原生模型身分。
 
 **v0.71.0**　兩個模型各跑 24 個原生工具請求，Inkling 24 個符合，Glimmer 20 個符合、4 個逾時。跨端收據涵蓋壞檔、未測、失敗、待審、拒絕及採納。
 

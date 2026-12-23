@@ -594,7 +594,7 @@ it("[improvement.lanes] explains both workers, opens the selected review and kee
 	expect(trials[0]!.innerText).not.toContain("行為測試通過");
 	await workers.getByText("Glimmer", { exact: true }).click();
 	await expect.element(workers.getByText(/等待單日名額釋出。最早再評估/)).toBeVisible();
-	expect(workers.element().textContent).toMatch(/服務正常.*推論狀態未確認/);
+	expect(workers.element().textContent).toMatch(/模型目錄可用.*推論狀態未確認/);
 	expect(workers.element().textContent).toContain("剩餘 0 次");
 	await workers.getByText("Inkling", { exact: true }).click();
 	await expect.element(workers.getByText(/需人工恢復派工。再評估時間未定/)).toBeVisible();
@@ -617,7 +617,7 @@ it("[improvement.lanes] explains both workers, opens the selected review and kee
 	progress.lanes![0]!.health = "unavailable";
 	progress.lanes![1]!.state = "running";
 	update();
-	await expect.element(workers.getByText(/服務異常/)).toBeVisible();
+	await expect.element(workers.getByText(/模型目錄無法驗證/)).toBeVisible();
 	expect(workers.element().textContent).not.toContain("推論中");
 	for (const row of trials) row.open = true;
 	expect(trials[1]!.innerText).toContain("行為測試失敗");

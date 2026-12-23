@@ -526,6 +526,12 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     );
   if (allFlows) for (const id of clientFlows) flows.add(id);
   for (const path of paths) {
+    if (
+      path.includes("arena-rescue-") ||
+      path.endsWith("/arena/rescue.ts") ||
+      path.endsWith("/arena/bridge.ts")
+    )
+      tests.add("packages/server/tests/rescue.test.ts");
     if (path.includes("arena-calibration-") || path.endsWith("/arena/calibration.ts"))
       tests.add("packages/server/tests/calibration.test.ts");
     if (path.endsWith("/persistence/improvement-lanes.ts"))
