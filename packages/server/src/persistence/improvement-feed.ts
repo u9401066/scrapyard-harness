@@ -11,6 +11,8 @@ import {
 import { isAbsolute, join, resolve } from "node:path";
 import {
   type ImprovementProgress,
+  type ImprovementRun,
+  improvementLaneSchema,
   improvementRunSchema,
   improvementSchema,
   improvementState,
@@ -20,6 +22,7 @@ import { z } from "zod";
 const state = improvementState.catch("unknown");
 const run = improvementRunSchema.shape;
 const receipt = z.object({
+  lane: run.lane,
   started: run.started,
   ended: run.ended.optional(),
   kind: run.kind.catch("other"),
@@ -36,19 +39,32 @@ const receipt = z.object({
   roles: z.array(run.roles.element.catch("other")).max(64),
   turns: z.array(run.turns.unwrap().element.strip()).max(32).optional(),
   tools: z.array(run.tools.element.catch("other")).max(64),
+  review: run.review,
+  integration: run.integration,
+  reason: run.reason.unwrap().catch("other").optional(),
   grade: z
     .object({
       syntax: z.boolean().optional(),
       pinnedBoundary: z.boolean().optional(),
       onlyNamedBody: z.boolean().optional(),
       behaviorTested: z.boolean().optional(),
+      behaviorResult: run.behaviorResult,
     })
     .nullish(),
 });
-const summary = z.object({
+const schedule = z.object({
   pending: z.object({ kind: improvementSchema.shape.next.unwrap().catch("other") }).optional(),
   checked: run.started,
   state,
+  earliest: improvementSchema.shape.earliest,
+  lastSuccess: improvementSchema.shape.lastSuccess,
+  remaining: improvementSchema.shape.remaining,
+  health: improvementSchema.shape.health,
+});
+const worker = schedule.extend({ lane: improvementLaneSchema.shape.lane });
+const summary = schedule.extend({
+  lane: run.lane,
+  lanes: z.array(worker).max(2).optional(),
   total: run.requests,
   proposalCount: run.requests,
   controlRuns: run.requests,
@@ -64,19 +80,71 @@ const summary = z.object({
     .max(8),
 });
 
+class InvalidReceiptData extends Error {}
+
 // The operator chooses a private, read-only source. No client-controlled path,
 // execution, unbounded log reads, model prose, URLs or worktree names.
 function readObject(file: string): unknown {
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > 131072 || stat.nlink !== 1) throw Error("Invalid receipt");
+    if (!stat.isFile() || stat.nlink !== 1) throw Error("Invalid receipt identity");
+    if (stat.size > 131072) throw new InvalidReceiptData("Receipt too large");
     const bytes = Buffer.alloc(stat.size);
-    if (readSync(fd, bytes, 0, stat.size, 0) !== stat.size) throw Error("Incomplete receipt");
+    if (readSync(fd, bytes, 0, stat.size, 0) !== stat.size)
+      throw new InvalidReceiptData("Incomplete receipt");
     return JSON.parse(bytes.toString("utf8"));
   } finally {
     closeSync(fd);
   }
+}
+
+function readRun(directory: string, name: string, now: number): ImprovementRun | undefined {
+  let data: unknown;
+  try {
+    data = readObject(join(directory, name));
+  } catch (error) {
+    // Only content damage is local. Path, permissions and file identity errors
+    // invalidate the entire snapshot, including already parsed records.
+    if (error instanceof SyntaxError || error instanceof InvalidReceiptData) return;
+    throw error;
+  }
+  const parsed = receipt.safeParse(data);
+  if (!parsed.success) return;
+  const { grade, taskStatus, ended, ...safe } = parsed.data;
+  if (safe.started !== Number(name.slice(0, 13))) throw Error("Receipt identity mismatch");
+  if ((ended ?? safe.started) > now + 60_000 || (ended != null && ended < safe.started)) return;
+  const result = grade?.behaviorResult;
+  const tested = grade?.behaviorTested;
+  if (result && result !== "unknown" && tested !== undefined && tested !== (result !== "not-run"))
+    return;
+  return {
+    ...safe,
+    ended: ended ?? null,
+    task: taskStatus,
+    syntax: grade?.syntax ?? null,
+    boundary:
+      grade?.pinnedBoundary === undefined || grade.onlyNamedBody === undefined
+        ? null
+        : grade.pinnedBoundary && grade.onlyNamedBody,
+    behavior: tested ?? (result && result !== "unknown" ? result !== "not-run" : null),
+    ...(result ? { behaviorResult: result } : {}),
+  };
+}
+
+function publicSchedule(input: z.infer<typeof schedule>, now: number, last = input.checked) {
+  const { checked, state, pending, earliest, lastSuccess, remaining, health } = input;
+  if (last > now + 60_000 || (lastSuccess && lastSuccess > now + 60_000))
+    throw Error("Status clock mismatch");
+  return {
+    state: now - last > 25 * 60_000 ? ("stale" as const) : state,
+    checked,
+    ...(pending ? { next: pending.kind } : {}),
+    ...(earliest ? { earliest } : {}),
+    ...(lastSuccess ? { lastSuccess } : {}),
+    ...(remaining !== undefined ? { remaining } : {}),
+    ...(health ? { health } : {}),
+  };
 }
 
 export function readProgress(root: string, now = Date.now()): ImprovementProgress {
@@ -90,31 +158,18 @@ export function readProgress(root: string, now = Date.now()): ImprovementProgres
     .sort()
     .slice(-20)
     .reverse();
-  const runs = recent.map((name) => {
-    const { grade, taskStatus, ended, ...safe } = receipt.parse(readObject(join(directory, name)));
-    if (
-      safe.started !== Number(name.slice(0, 13)) ||
-      (ended !== undefined && ended !== null && ended < safe.started)
-    )
-      throw Error("Receipt clock mismatch");
-    return {
-      ...safe,
-      ended: ended ?? null,
-      task: taskStatus,
-      syntax: grade?.syntax ?? null,
-      boundary:
-        grade?.pinnedBoundary === undefined || grade.onlyNamedBody === undefined
-          ? null
-          : grade.pinnedBoundary && grade.onlyNamedBody,
-      behavior: grade?.behaviorTested ?? null,
-    };
-  });
+  const runs = recent
+    .map((name) => readRun(directory, name, now))
+    .filter((run) => run !== undefined);
+  const missing = recent.length - runs.length;
   const last = Math.max(status.checked, ...runs.map((r) => r.ended ?? r.started));
-  if (last > now + 60000) throw Error("Status clock mismatch");
   return improvementSchema.parse({
-    state: now - last > 25 * 60_000 ? "stale" : status.state,
-    ...(status.pending ? { next: status.pending.kind } : {}),
-    checked: status.checked,
+    ...publicSchedule(status, now, last),
+    ...(status.lane ? { lane: status.lane } : {}),
+    ...(status.lanes
+      ? { lanes: status.lanes.map((item) => ({ lane: item.lane, ...publicSchedule(item, now) })) }
+      : {}),
+    ...(missing ? { missing } : {}),
     total: status.total,
     proposals: status.proposalCount,
     controls: status.controlRuns,

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.70.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.70.0) · Web v0.67.0 · [VSIX v0.45.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.70.0/scrapyard-vscode-client-0.45.0.vsix)
+[Harness Server / Client v0.71.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.71.0) · Web v0.68.0 · [VSIX v0.46.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.71.0/scrapyard-vscode-client-0.46.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.71.0**　兩個模型各跑 24 個原生工具請求，Inkling 24 個符合，Glimmer 20 個符合、4 個逾時。跨端收據涵蓋壞檔、未測、失敗、待審、拒絕及採納。
 
 v0.70.0 在[視窗規劃](../../docs/context-compaction.md)分開有效上限、實際用量及完成訊號。只在既有讀檔和修改權限內縮小修補範圍。兩端顯示同一份安全投影。歷史實驗與新收據請依[評測說明](../../docs/agent-arena.md)分開回算。
 

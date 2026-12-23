@@ -46,6 +46,33 @@ export const improvementState = z.enum([
   "unavailable",
   "unknown",
 ]);
+const lane = z.enum(["glimmer", "inkling"]);
+const stamp = count.max(8_640_000_000_000_000);
+const next = z.enum([
+  "candidate",
+  "control",
+  "draft",
+  "discovery",
+  "daily-cap",
+  "no-new-work",
+  "discovery-backoff",
+  "safety-stop",
+  "cooldown",
+  "running",
+  "idle",
+  "other",
+]);
+const schedule = {
+  state: improvementState,
+  checked: stamp,
+  earliest: stamp.positive().optional(),
+  lastSuccess: stamp.positive().optional(),
+  remaining: count.optional(),
+  health: z.enum(["healthy", "unavailable", "unknown"]).optional(),
+  next: next.optional(),
+};
+export const improvementLaneSchema = z.strictObject({ lane, ...schedule });
+export type ImprovementLane = z.infer<typeof improvementLaneSchema>;
 const role = z.enum(["coder", "verifier", "explorer", "other"]);
 const tool = z.enum([
   "coder.filesystem.read_file",
@@ -68,8 +95,9 @@ const turn = z
   .strict();
 export const improvementRunSchema = z
   .object({
-    started: count,
-    ended: count.nullable(),
+    lane: lane.optional(),
+    started: stamp,
+    ended: stamp.nullable(),
     kind: z.enum(["draft", "candidate", "control", "discovery", "other"]),
     area,
     stage: z.enum([
@@ -96,30 +124,27 @@ export const improvementRunSchema = z
     tools: z.array(tool).max(64),
     syntax: z.boolean().nullable(),
     boundary: z.boolean().nullable(),
+    // Older receipts record execution only, never the test outcome.
     behavior: z.boolean().nullable(),
+    behaviorResult: z.enum(["not-run", "passed", "failed", "unknown"]).optional(),
+    review: z.enum(["pending", "approved", "rejected", "unknown"]).optional(),
+    integration: z.enum(["integrated", "not-integrated", "unknown"]).optional(),
+    reason: z
+      .enum(["syntax", "boundary", "behavior", "scope", "duplicate", "manual", "other"])
+      .optional(),
   })
   .strict();
 export type ImprovementRun = z.infer<typeof improvementRunSchema>;
 export const improvementSchema = z
   .object({
-    next: z
-      .enum([
-        "candidate",
-        "control",
-        "draft",
-        "discovery",
-        "daily-cap",
-        "no-new-work",
-        "discovery-backoff",
-        "safety-stop",
-        "cooldown",
-        "running",
-        "idle",
-        "other",
-      ])
+    ...schedule,
+    lane: lane.optional(),
+    lanes: z
+      .array(improvementLaneSchema)
+      .max(2)
+      .refine((items) => new Set(items.map((item) => item.lane)).size === items.length)
       .optional(),
-    state: improvementState,
-    checked: count,
+    missing: count.max(20).optional(),
     total: count,
     proposals: count,
     controls: count,

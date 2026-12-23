@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.70.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.70.0) · Web v0.67.0 · [VSIX v0.45.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.70.0/scrapyard-vscode-client-0.45.0.vsix)
+[Harness Server / Client v0.71.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.71.0) · Web v0.68.0 · [VSIX v0.46.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.71.0/scrapyard-vscode-client-0.46.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.71.0**　在收件匣看 Glimmer 和 Inkling 的選題額度與工作狀態，逐輪核對行為測試、人工審查與整合。參考[自主工作者](docs/local-subagent.md)、[校準收據](docs/model-calibration.md)與[六階段實驗](docs/roadmap-075.md)。
 
 **v0.70.0**　[輸出恢復與路由容量](docs/context-compaction.md)會辨認回覆中斷、工具參數不完整與可用額度不足。Web 和 VS Code 可展開單次上限，查看最近一次重試。用 `gateway capacity` 分辨服務視窗、回覆預留和單次上限。[固定與自適應實測](docs/agent-arena.md)分開統計修改通過與完整交付。
 

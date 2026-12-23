@@ -14,6 +14,8 @@
 
 ## 自主工作者進度
 
+`improvement.lanes` 覆蓋 Glimmer、Inkling 接力、等待原因與待審工作。Web 及 Orca Web 共用進度元件，IDE 使用相同狀態映射。歷史資料未記錄行為結果時保持未知，單一壞檔只顯示缺口，來源或檔案身分不符時整份資料停用。
+
 `glimmer.entry` 驗證桌面、窄螢幕、Ctrl+K 和原稿。只有設定回報來源才在已連線的工作區顯示捷徑。`improvement.timeline` 驗證最新一輪預設展開、階段與用量、未驗證標記、事件到達時的焦點與展開狀態。使用既有 SSE 的 `improvementAvailable`，不增加輪詢。另有[操作量測](tool-quality.md)覆蓋已發布的獨立 Orca Web 模組。尚待實機觸控及 Safari 驗收。
 
 `improvement.web` 覆蓋桌面與手機的「收件匣 → Glimmer → 某一輪」，驗證 SSE 更新保留展開狀態、寬度與輸入草稿。`improvement.ide` 在沒有開啟對話時，透過真正的 Harness WebSocket 與模擬的 VS Code 主機檢查初始快照、變動通知與斷線重連後的補送。`improvement-feed.test.ts` 檢查私密欄位、替代連結、逾時與最近 20 輪上限。工作者資料只供檢視，操作核准仍留在原本對話。

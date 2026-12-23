@@ -1499,6 +1499,7 @@ references:
       - packages/protocol/src/task-center.ts
       - packages/protocol/src/improvement.ts
       - packages/server/src/persistence/improvement-feed.ts
+      - packages/server/src/persistence/improvement-lanes.ts
       - apps/chat-ui/src/lib/components/ImprovementProgress.svelte
       - docs/tool-quality.md
       - packages/server/src/http/task-center.ts
@@ -1539,9 +1540,20 @@ references:
           ]
       hub.improvement:
         upstream: 從工作清單追蹤背景代理的執行與待審狀態
-        retained: Scrapyard 另收取管理者指定的工作者摘要，透過既有工作區授權轉送最近 20 輪的角色、工具與驗證進度。三端僅可觀察，沒有命令或合併權
+        retained: Scrapyard 另收取管理者指定的工作者摘要，各模型分開記錄選題餘額和輪替，透過既有工作區授權轉送最近 20 輪的角色、工具、缺口、行為測試與採納進度。三端僅可觀察，沒有命令或合併權
         tests:
-          [improvement.feed, improvement.web, improvement.ide, glimmer.entry, improvement.timeline]
+          [
+            improvement.feed,
+            improvement.web,
+            improvement.ide,
+            glimmer.entry,
+            improvement.timeline,
+            improvement.lanes,
+            improvement.receipts,
+            improvement.isolation,
+            improvement.budget,
+            improvement.rotation,
+          ]
       hub.planning:
         upstream: 將工作分派到不同工作樹並追蹤狀態
         retained: 每庫建立固定版本的獨立 PLAN，重送沿用對話，重複的模型步驟 ID 不會相撞，中斷與失敗可見。Scrapyard 另支援先聊天再以核對過的摘要就地建工作
@@ -1615,7 +1627,7 @@ references:
         tests: [arena.pi, arena.isolation, arena.matrix, arena.score, arena.scrapyard]
       arena.local:
         upstream: 自訂 OpenAI 相容端點
-        retained: 限本機及核准私網，鎖定模型、呼叫次數與輸出，先驗原生工具和用量，另以同題配對比較固定與自適應上限並檢查逐次收據
+        retained: 限本機及核准私網，鎖定模型、呼叫次數與輸出，先驗原生工具和用量，另以同題配對比較固定與自適應上限並檢查逐次收據。三個種子交錯校準工具呼叫格式與思考設定，文字標記不執行
         tests:
           [
             arena.boundary,
@@ -1631,6 +1643,11 @@ references:
             arena.recovery.score,
             arena.recovery.archive,
             arena.recovery,
+            arena.calibration.matrix,
+            arena.calibration.protocol,
+            arena.calibration.score,
+            arena.calibration.privacy,
+            arena.calibration.archive,
           ]
     gaps:
       arena.pi.sessions:

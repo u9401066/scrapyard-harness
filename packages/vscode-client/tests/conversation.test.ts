@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { conversationCatalogSchema } from "@scrapyard/protocol";
 import { expect, it, vi } from "vitest";
 import type { ExtensionContext, WebviewView } from "vscode";
+import { improvementFixture } from "../../client/tests/improvement-fixture.js";
 import { createApp } from "../../server/src/http/app.js";
 import {
   createPlan,
@@ -581,7 +582,13 @@ it("[improvement.ide] opens a read-only worker report through Harness with no ac
   const f = await fixtureWorkspace();
   const root = join(f.root, "progress");
   await mkdir(join(root, "runs"), { recursive: true });
+  const { status, receipts } = improvementFixture(Date.now());
+  for (const row of receipts) {
+    await writeFile(join(root, "runs", row.started + ".json"), JSON.stringify(row));
+  }
+  await writeFile(join(root, "runs", status.checked + ".json"), "{");
   const record = {
+    ...status,
     state: "paused",
     total: 7,
     proposalCount: 2,
@@ -612,6 +619,19 @@ it("[improvement.ide] opens a read-only worker report through Harness with no ac
     } as unknown as ExtensionContext);
     await host.commands.get("scrapyard.improvement")?.();
     expect(host.report).toHaveBeenCalledWith(expect.stringContaining("累計 7 輪"));
+    const text = String(host.report.mock.calls.at(-1)?.[0]);
+    expect(text).toContain("7 筆中有 1 筆損壞");
+    expect(text).toContain("Glimmer · 已達單日上限 · 剩餘 0 次");
+    expect(text).toContain("需人工恢復派工。再評估時間未定");
+    expect(text).toContain("最早再評估");
+    expect(text).toContain("待人工審查 · Inkling");
+    expect(text).toContain("行為測試未執行");
+    expect(text).toContain("行為測試失敗");
+    expect(text).toContain("行為測試通過 · 待人工審查 · 未整合");
+    expect(text).toContain("審查拒絕 · 未整合 · 原因 · 修改範圍");
+    expect(text).toContain("審查通過 · 已整合");
+    expect(text.slice(text.indexOf("模型未標示"))).not.toContain("行為測試通過");
+    expect(text).not.toContain("private-material");
     await writeFile(
       join(root, "status.json"),
       JSON.stringify({ ...record, total: 8, state: "running" }),

@@ -339,7 +339,15 @@ export function activate(context: vscode.ExtensionContext): void {
     followProgress = true;
     const view = presentImprovement(checked.data);
     progressItem.text = "$(pulse) " + view.title;
-    progressItem.tooltip = [view.summary, view.checked, "開啟自主改進進度"].join("\n");
+    progressItem.tooltip = [
+      view.summary,
+      view.checked,
+      view.missing,
+      ...view.workers.map((worker) => worker.title),
+      "開啟自主改進進度",
+    ]
+      .filter(Boolean)
+      .join("\n");
     progressItem.command = "scrapyard.improvement";
     progressItem.show();
     progressReport.replace(
@@ -347,10 +355,14 @@ export function activate(context: vscode.ExtensionContext): void {
         view.title,
         view.summary,
         view.checked,
+        ...(view.note ? [view.note] : []),
+        ...(view.missing ? [view.missing] : []),
+        ...view.workers.flatMap((worker) => ["", worker.title, ...worker.lines]),
+        ...view.pending.map((row) => ["待人工審查", row.model, row.title, row.time].join(" · ")),
         ...view.directions,
         "",
         ...view.details.flatMap((r) => [
-          r.time + "　" + r.title + "　" + r.status,
+          r.time + "　" + r.model + "　" + r.title + "　" + r.status,
           ...r.lines.map((line) => "  " + line),
           "",
         ]),

@@ -19,21 +19,59 @@
 		...view.details.slice(1),
 	]);
 
+	let panel: HTMLDetailsElement;
+	function inspectRun(started: number) {
+		const run = panel.querySelector<HTMLDetailsElement>('[data-run="' + started + '"]');
+		if (!run) return;
+		run.open = true;
+		run.querySelector("summary")?.focus({ preventScroll: true });
+		run.scrollIntoView({ block: "start" });
+	}
+
 	// Initialize each keyed disclosure once. A live receipt must not undo a manual toggle.
 	function openLatest(node: HTMLDetailsElement, latest: boolean) {
 		node.open = latest;
 	}
 </script>
 
-<details class="improvement" bind:open={expanded}>
+<details class="improvement" bind:this={panel} bind:open={expanded}>
 	<summary aria-label="Glimmer 自主改進進度">
 		<span class="heading">
-			<Activity /><b>Glimmer</b><span class="sy-state" data-tone={view.tone}>{view.state}</span>
+			<Activity /><b>{view.label}</b><span class="sy-state" data-tone={view.tone}>{view.state}</span
+			>
 			<time>{view.checked}</time>
 		</span>
 		{#if view.summary}<span class="caption">{view.summary}</span>{/if}
 		<Chevron />
 	</summary>
+	{#if view.note}<p class="gap">{view.note}</p>{/if}
+	{#if view.missing}
+		<p class="gap" role="status">{view.missing}</p>
+	{/if}
+	{#if view.workers.length}
+		<div class="workers" role="group" aria-label="模型派工狀態">
+			{#each view.workers as worker (worker.model)}
+				<details class="worker">
+					<summary>
+						<strong>{worker.model}</strong>
+						<span class="sy-state" data-tone={worker.tone}>{worker.state}</span>
+						<span class="quota">{worker.quota}</span><Chevron />
+					</summary>
+					{#each worker.lines as line}<p>{line}</p>{/each}
+				</details>
+			{/each}
+		</div>
+	{/if}
+	{#if view.pending.length}
+		<details class="reviews">
+			<summary>查看待審紀錄 · {view.pending.length} 輪<Chevron /></summary>
+			{#each view.pending as row (row.id)}
+				<button type="button" onclick={() => inspectRun(row.id)}
+					>{row.model} · {row.title} · {row.time}</button
+				>
+			{/each}
+		</details>
+	{/if}
 	{#if view.details.length > 1}
 		<div class="overview">
 			<h3>最近 {view.details.length} 輪</h3>
@@ -54,13 +92,13 @@
 				</details>
 			{/if}
 		{:else}
-			<details class="trial" use:openLatest={i === 0}>
+			<details class="trial" data-run={row.id} use:openLatest={i === 0}>
 				<summary>
 					<span class="heading">
 						{#if i === 0}<span class="latest">最新</span>{/if}
 						<b>{row.title}</b>
 						<span class="sy-state" data-tone={row.tone}>{row.status}</span>
-						<time>{row.time}</time>
+						<time><strong>{row.model}</strong> · {row.time}</time>
 					</span>
 					<span class="stage">{row.stage}</span>
 					<span class="usage">
@@ -197,9 +235,51 @@
 		font-weight: 600;
 		color: var(--sy-text);
 	}
+	.gap {
+		margin: 0;
+		padding: 0.5rem var(--inset);
+		color: var(--sy-attention);
+	}
+	.workers {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(21rem, 100%), 1fr));
+	}
+	.worker,
+	.reviews,
 	.areas,
 	.trial {
 		border-top: 1px solid var(--line);
+	}
+	.worker summary,
+	.reviews summary {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		padding: 0.48rem calc(var(--inset) + 1.35rem) 0.48rem var(--inset);
+		min-height: 2.55rem;
+		gap: 0.2rem 0.5rem;
+		font-size: 0.8rem;
+	}
+	.worker summary > :global(svg),
+	.reviews summary > :global(svg) {
+		top: calc(50% - 0.52rem);
+	}
+	.quota {
+		color: var(--sy-muted);
+		margin-left: auto;
+	}
+	.worker p {
+		margin-block: 0.2rem 0.45rem;
+	}
+	.reviews {
+		color: var(--sy-accent);
+	}
+	.reviews button {
+		display: block;
+		width: 100%;
+		text-align: left;
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 	.latest,
 	.checks span {

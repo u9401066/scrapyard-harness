@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.70.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.70.0) · Web v0.67.0 · [VSIX v0.45.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.70.0/scrapyard-vscode-client-0.45.0.vsix)
+[Harness Server / Client v0.71.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.71.0) · Web v0.68.0 · [VSIX v0.46.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.71.0/scrapyard-vscode-client-0.46.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.46.0**　背景工作進度顯示來源模型、可選題餘額與最近驗收狀態。最早可選題時間仍受正式工作和人工暫停限制。
 
 **VSIX v0.45.0**　展開主對話的「單次輸出上限」，查看加量、縮小修改範圍、重新產生或停止的原因。重連後從同一工作階段取得最近紀錄。重試計畫不保證工具已執行，請核對最後回覆與驗收結果。[操作與限制](https://github.com/u9401066/scrapyard-harness/blob/main/docs/client-ports.md)
 

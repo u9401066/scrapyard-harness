@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.70.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.70.0) · Web v0.67.0 · [VSIX v0.45.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.70.0/scrapyard-vscode-client-0.45.0.vsix)
+[Harness Server / Client v0.71.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.71.0) · Web v0.68.0 · [VSIX v0.46.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.71.0/scrapyard-vscode-client-0.46.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.68.0**　收件匣的背景工作列分開顯示兩個模型。展開一輪可查看測試、審查與採納。單筆收據損壞時會標出缺口。
 
 **Web v0.67.0**　展開對話上方的「單次輸出上限」，可看見階段、限制原因和最近一次重試。Web 透過 SSE 接收本對話的計畫。中斷的回答顯示未完成提示，保留編輯中的草稿與焦點。詳見[跨端驗收](../../docs/client-ports.md)。
 

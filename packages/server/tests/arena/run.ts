@@ -4,6 +4,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { z } from "zod";
 import { bridge, type Effort, endpoint, limits, type OutputMode } from "./bridge.js";
+import { calibrate, showCalibration } from "./calibration.js";
 import { cases } from "./cases.js";
 import { probe } from "./probe.js";
 import {
@@ -214,6 +215,10 @@ async function readReceipts(file: string) {
 }
 async function main() {
   const [mode, file, ...rest] = process.argv.slice(2);
+  if (mode === "--calibrate" && file === undefined)
+    return calibrate(process.env.EVAL_BASE ?? "", process.env.EVAL_MODEL ?? "");
+  if (mode === "--score-calibration" && file && !rest.length)
+    return showCalibration(await readReceipts(file));
   if (mode === "--recovery" && !file && !rest.length) return live("recovery");
   if (mode === "--score-recovery" && file && !rest.length) {
     const input = await readReceipts(file);
@@ -263,7 +268,7 @@ async function main() {
   if ((mode === "--live" || mode === "--probe") && !file)
     return live(mode === "--probe" ? "probe" : "live");
   throw Error(
-    "Specify --controls, --probe, --probe-tools, --probe-router, --probe-responses, --live, --effort, --output, --recovery, --retry-truncations <file>, --score[-effort|-output|-recovery] <file> or --score-retry <original> <retry>",
+    "Specify --calibrate, --score-calibration <file>, --controls, --probe, --probe-tools, --probe-router, --probe-responses, --live, --effort, --output, --recovery, --retry-truncations <file>, --score[-effort|-output|-recovery] <file> or --score-retry <original> <retry>",
   );
 }
 main().catch((error) => {

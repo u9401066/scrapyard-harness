@@ -89,7 +89,7 @@ const webRules: [RegExp, string][] = [
   ],
   [
     /ScrapyardTask(Center|Form)|ImprovementProgress|improvement|task-center/,
-    "hub.web hub.group environment.plan improvement.web improvement.timeline glimmer.entry",
+    "hub.web hub.group environment.plan improvement.web improvement.timeline improvement.lanes glimmer.entry",
   ],
   [
     /ScrapyardWorkspace|WorkbenchLinks|workspace-updates|orca-(browser|usability)/,
@@ -526,6 +526,10 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     );
   if (allFlows) for (const id of clientFlows) flows.add(id);
   for (const path of paths) {
+    if (path.includes("arena-calibration-") || path.endsWith("/arena/calibration.ts"))
+      tests.add("packages/server/tests/calibration.test.ts");
+    if (path.endsWith("/persistence/improvement-lanes.ts"))
+      tests.add("packages/server/tests/improvement-lanes.test.ts");
     if (path.startsWith("docs/evidence/arena-")) tests.add("packages/server/tests/arena.test.ts");
     if (
       /^(scripts\/(.*\.mts|tsconfig\.json)|\.githooks\/|\.github\/workflows\/|package\.json$)/.test(

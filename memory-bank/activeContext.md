@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.70.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.70.0) · Web v0.67.0 · [VSIX v0.45.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.70.0/scrapyard-vscode-client-0.45.0.vsix)
+[Harness Server / Client v0.71.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.71.0) · Web v0.68.0 · [VSIX v0.46.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.71.0/scrapyard-vscode-client-0.46.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.71.0**　工作者以單一鎖交接同版提案，各自沿用滾動選題上限。校準結果不足以調整正式聊天設定。靜態通過的草稿仍需獨立行為測試。
 
 v0.70.0 新增 `gateway capacity`，在服務啟動時校正原生模型視窗，支援選用的每次 Agent 執行輸出總額和交付預留。限額重試須有用量，對未收完的工具參數不做補字串操作。後續追蹤鍵值題的誤報完成、並行計費和熱切換後的容量重查。
 

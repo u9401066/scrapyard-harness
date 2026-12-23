@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { mkdir, symlink, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { presentImprovement } from "@scrapyard/client/presentation";
 import { taskCenterSchema } from "@scrapyard/protocol";
 import { expect, it, vi } from "vitest";
+import { improvementFixture } from "../../client/tests/improvement-fixture.js";
 import { createApp } from "../src/http/app.js";
 import { workspaceUpdates } from "../src/http/workspace-updates.js";
 import { ImprovementFeed, readProgress } from "../src/persistence/improvement-feed.js";
@@ -107,3 +109,98 @@ it("[improvement.feed] forwards only safe per-role receipts and updates a subscr
     await fixture.cleanup();
   }
 }, 16000);
+
+it("[improvement.isolation] keeps nineteen verified receipts on one broken file, rejects identity violations, and recovers after repair", async () => {
+  const f = await fixtureWorkspace();
+  const root = join(f.root, "progress");
+  const dir = join(root, "runs");
+  const now = Date.now();
+  const { status, receipts } = improvementFixture(now);
+  const feed = new ImprovementFeed(root);
+  const file = (i: number) => join(dir, now - i + ".json");
+  const receipt = (i: number) => ({ ...receipts[0], started: now - i, ended: now });
+  const denied = () =>
+    expect(feed.snapshot()).toEqual({
+      state: "unavailable",
+      checked: 0,
+      total: 0,
+      proposals: 0,
+      controls: 0,
+      directions: [],
+      runs: [],
+    });
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(root, "status.json"), JSON.stringify({ ...status, total: 21 }));
+    for (let i = 0; i <= 20; i++) await writeFile(file(i), JSON.stringify(receipt(i)));
+    for (const broken of [
+      "{",
+      "x".repeat(131073),
+      JSON.stringify({ ...receipt(4), tokens: -1 }),
+      JSON.stringify({ ...receipt(4), grade: { behaviorTested: false, behaviorResult: "passed" } }),
+    ]) {
+      await writeFile(file(4), broken);
+      const progress = feed.snapshot();
+      expect(progress.missing).toBe(1);
+      expect(progress.runs).toHaveLength(19);
+      expect(progress.runs.at(-1)?.started).toBe(now - 19);
+      expect(presentImprovement(progress).missing).toContain("20 筆中有 1 筆損壞");
+    }
+    await writeFile(file(4), JSON.stringify(receipt(3)));
+    denied();
+    await unlink(file(4));
+    await symlink(file(3), file(4));
+    denied();
+    await unlink(file(4));
+    await link(file(3), file(4));
+    denied();
+    await unlink(file(4));
+    await writeFile(file(4), JSON.stringify(receipt(4)));
+    expect(feed.snapshot().runs).toHaveLength(20);
+    expect(feed.snapshot().missing).toBeUndefined();
+    const alias = join(f.root, "alias");
+    await symlink(root, alias);
+    expect(new ImprovementFeed(alias).snapshot().runs).toEqual([]);
+    await writeFile(join(root, "status.json"), "{");
+    denied();
+  } finally {
+    await f.cleanup();
+  }
+});
+it("[improvement.receipts] projects model lanes, limits and test, review and integration evidence independently", async () => {
+  const f = await fixtureWorkspace();
+  const root = join(f.root, "progress");
+  const dir = join(root, "runs");
+  const now = Date.now();
+  const { progress, status, receipts } = improvementFixture(now);
+  try {
+    await mkdir(dir, { recursive: true });
+    const write = async (data: unknown) =>
+      writeFile(join(root, "status.json"), JSON.stringify(data));
+    await write(status);
+    for (const row of receipts)
+      await writeFile(join(dir, row.started + ".json"), JSON.stringify(row));
+    const result = readProgress(root, now);
+    expect(result).toEqual(progress);
+    expect(JSON.stringify(result)).not.toContain("private-material");
+    const view = presentImprovement(result);
+    expect(view.pending.map((r) => r.id)).toEqual([progress.runs[2]!.started]);
+    expect(view.details[0]!.lines.at(-1)).toContain("行為測試未執行");
+    expect(view.details[1]!.lines.at(-1)).toContain("行為測試失敗");
+    expect(view.details[2]!.lines.at(-1)).toContain("行為測試通過 · 待人工審查 · 未整合");
+    expect(view.details[3]!.lines.at(-1)).toContain("審查拒絕 · 未整合 · 原因 · 修改範圍");
+    expect(view.details[4]!.lines.at(-1)).toContain("審查通過 · 已整合");
+    expect(view.details[5]!.model).toBe("模型未標示");
+    expect(view.details[5]!.lines.at(-1)).not.toContain("行為測試通過");
+    const lanes = view.workers;
+    expect(lanes[0]!.title).toContain("已達單日上限 · 剩餘 0 次");
+    expect(lanes[0]!.lines.join(" ")).toMatch(/服務正常.*最早再評估.*不保證開工.*最近成功/);
+    expect(lanes[1]!.lines.join(" ")).toContain("需人工恢復派工。再評估時間未定");
+    await write({ ...status, lanes: [status.lanes[0], status.lanes[0]] });
+    expect(new ImprovementFeed(root).snapshot().state).toBe("unavailable");
+    await write({ ...status, lanes: [{ ...status.lanes[0], lane: "private-material" }] });
+    expect(new ImprovementFeed(root).snapshot().state).toBe("unavailable");
+  } finally {
+    await f.cleanup();
+  }
+});

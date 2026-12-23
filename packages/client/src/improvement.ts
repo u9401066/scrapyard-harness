@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { ImprovementProgress } from "@scrapyard/protocol";
+import type { ImprovementLane, ImprovementProgress, ImprovementRun } from "@scrapyard/protocol";
 
 const progressStates: Record<ImprovementProgress["state"], string> = {
   "daily-cap": "已達單日上限",
@@ -80,9 +80,113 @@ function progressTone(state: ImprovementProgress["state"]) {
   return "attention";
 }
 
+const models = { glimmer: "Glimmer", inkling: "Inkling" };
+const testResults = {
+  "not-run": { label: "行為測試未執行", tone: "attention" },
+  passed: { label: "行為測試通過", tone: "success" },
+  failed: { label: "行為測試失敗", tone: "error" },
+  unknown: { label: "行為測試結果未知", tone: "muted" },
+};
+const reviews = {
+  pending: { label: "待人工審查", tone: "attention" },
+  approved: { label: "審查通過", tone: "success" },
+  rejected: { label: "審查拒絕", tone: "error" },
+  unknown: { label: "審查未確認", tone: "muted" },
+};
+const integrations = {
+  integrated: { label: "已整合", tone: "success" },
+  "not-integrated": { label: "未整合", tone: "muted" },
+  unknown: { label: "整合未確認", tone: "muted" },
+};
+const reasons = {
+  syntax: "語法檢查",
+  boundary: "修改邊界",
+  behavior: "行為測試",
+  scope: "修改範圍",
+  duplicate: "重複提案",
+  manual: "人工判斷",
+  other: "其他原因",
+};
+function resultChecks(r: ImprovementRun) {
+  const gate = (label: string, value: boolean | null) => ({
+    label: label + (value === null ? "待確認" : value ? "通過" : "未通過"),
+    tone: value === null ? "muted" : value ? "success" : "error",
+  });
+  // Legacy behaviorTested says only that a check ran. It carries no verdict.
+  const test = r.behaviorResult
+    ? testResults[r.behaviorResult]
+    : r.behavior === false
+      ? testResults["not-run"]
+      : {
+          label: r.behavior ? "行為測試已執行" : "行為測試待確認",
+          tone: r.behavior ? "active" : "muted",
+        };
+  const checks =
+    r.kind === "discovery" && !r.behaviorResult
+      ? [{ label: "探索階段尚未驗證功能", tone: "muted" }]
+      : [gate("語法", r.syntax), gate("範圍", r.boundary), test];
+  if (r.review || r.integration || r.behaviorResult) {
+    checks.push(reviews[r.review ?? "unknown"], integrations[r.integration ?? "unknown"]);
+  }
+  if (r.reason) checks.push({ label: "原因 · " + reasons[r.reason], tone: "muted" });
+  return checks;
+}
+
+const waits: Partial<Record<ImprovementProgress["state"], string>> = {
+  paused: "需人工恢復派工。",
+  "daily-cap": "等待單日名額釋出。",
+  "discovery-backoff": "暫緩探索，稍後重新評估。",
+  "production-busy": "先處理使用者工作，空閒後再評估。",
+  busy: "等待資源釋出。",
+  cooldown: "等待冷卻結束。",
+  "no-new-work": "等待新提案或人工指定方向。",
+  "safety-stop": "請先人工檢查安全限制。",
+  "disk-low": "請先清理磁碟空間。",
+  "service-or-version-unavailable": "請檢查服務與版本是否相符。",
+  "worker-error": "請檢查執行服務。",
+  endpoint: "請核對模型連線設定。",
+  stale: "回報逾時，請檢查服務。",
+  unavailable: "請檢查服務及進度資料。",
+};
+const time = (value: number) => new Date(value).toLocaleString("zh-TW", { hour12: false });
+function scheduling(s: ImprovementLane | ImprovementProgress, runs: ImprovementRun[]) {
+  const model = s.lane ? models[s.lane] : "排程";
+  const current = runs.find((r) => r.lane === s.lane);
+  const waiting =
+    s.state === "running" &&
+    current?.status === "running" &&
+    current.ended === null &&
+    current.turns?.at(-1)?.phase === "request";
+  const state = progressStates[s.state];
+  const health =
+    s.state === "stale" || !s.health || s.health === "unknown"
+      ? "服務狀態未確認"
+      : s.health === "healthy"
+        ? "服務正常"
+        : "服務異常";
+  const inference = waiting ? "已送出模型請求，等待回應" : "推論狀態未確認";
+  const quota = s.remaining === undefined ? "剩餘名額未回報" : "剩餘 " + s.remaining + " 次";
+  const earliest = s.earliest
+    ? "最早再評估 " + time(s.earliest) + "，不保證開工。"
+    : "再評估時間未定。";
+  const last = s.lastSuccess ? "最近成功 " + time(s.lastSuccess) : "最近成功未回報";
+  const next = s.next && s.next in kinds ? "下一步 " + kinds[s.next as keyof typeof kinds] : "";
+  const description = [health, inference, next].filter(Boolean).join(" · ");
+  const note = waits[s.state] ?? (s.health === "unavailable" ? "請檢查模型服務。" : "");
+  const checked = s.checked ? "最後回報 " + time(s.checked) : "尚無可用回報";
+  const title = [model, state, quota].join(" · ");
+  return {
+    model,
+    state,
+    quota,
+    title,
+    tone: progressTone(s.state),
+    lines: [description, note + earliest, last, checked],
+  };
+}
+
 export function presentImprovement(p: ImprovementProgress) {
   const state = progressStates[p.state];
-  const time = (value: number) => new Date(value).toLocaleString("zh-TW", { hour12: false });
   const next =
     p.next && p.next !== "other" && p.next !== "running"
       ? { ...progressStates, ...kinds }[p.next]
@@ -104,23 +208,7 @@ export function presentImprovement(p: ImprovementProgress) {
           : r.task === "IN_PROGRESS"
             ? "進行中"
             : "";
-    // A behavior receipt records execution only. It never certifies a passing patch.
-    const gate = (label: string, value: boolean | null) => ({
-      label: label + (value === null ? "待確認" : value ? "通過" : "未通過"),
-      tone: value === null ? "muted" : value ? "success" : "error",
-    });
-    const checks =
-      r.kind === "discovery"
-        ? [{ label: "探索階段尚未驗證功能", tone: "muted" }]
-        : [
-            gate("語法", r.syntax),
-            gate("範圍", r.boundary),
-            {
-              label:
-                "行為測試" + (r.behavior === null ? "待確認" : r.behavior ? "已執行" : "未執行"),
-              tone: r.behavior === null ? "muted" : r.behavior ? "active" : "attention",
-            },
-          ];
+    const checks = resultChecks(r);
     const stage = [stages[r.stage], outcome, duration].filter(Boolean).join(" · ");
     const usage = [
       r.requests + " 次請求",
@@ -141,6 +229,8 @@ export function presentImprovement(p: ImprovementProgress) {
     const diagnostics = "工具錯誤 " + r.toolErrors + " · 截斷 " + r.truncated;
     return {
       id: r.started,
+      model: r.lane ? models[r.lane] : "模型未標示",
+      pendingReview: r.review === "pending",
       time: time(r.started),
       title: areas[r.area] + " · " + kinds[r.kind],
       status: progressStates[r.status],
@@ -165,10 +255,33 @@ export function presentImprovement(p: ImprovementProgress) {
       ],
     };
   });
+  const workers = p.lanes?.length
+    ? p.lanes.map((s) => scheduling(s, p.runs))
+    : p.lane || p.earliest || p.health || p.remaining !== undefined || p.lastSuccess
+      ? [scheduling(p, p.runs)]
+      : [];
+  const label =
+    p.lane === "inkling" ||
+    p.lanes?.some((s) => s.lane === "inkling") ||
+    p.runs.some((r) => r.lane === "inkling")
+      ? "Glimmer / Inkling"
+      : "Glimmer";
+  const missing = p.missing
+    ? "最近 " +
+      (p.runs.length + p.missing) +
+      " 筆中有 " +
+      p.missing +
+      " 筆損壞，僅列出可驗證的紀錄。"
+    : "";
   return {
     state,
+    label,
+    workers,
+    note: workers.length ? "" : (waits[p.state] ?? ""),
+    missing,
+    pending: details.filter((row) => row.pendingReview),
     tone: progressTone(p.state),
-    title: "Glimmer · " + state,
+    title: label + " · " + state,
     checked: p.checked ? "最後回報 " + time(p.checked) : "尚無可用回報",
     summary: p.checked
       ? "累計 " +
