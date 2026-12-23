@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.75.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.75.0) · Web v0.72.0 · [VSIX v0.50.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.75.0/scrapyard-vscode-client-0.50.0.vsix)
+[Harness Server / Client v0.76.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.76.0) · Web v0.73.0 · [VSIX v0.51.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.76.0/scrapyard-vscode-client-0.51.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.51.0**　從 Glimmer 進度命令看三台模型的選題額度、退避和驗證進度。DS1214 使用相同的 Harness WebSocket，IDE 不持有模型位址或派工權。
 
 **VSIX v0.50.0**　組裝圖與背景進度沿用 Harness 授權。伺服器每次原生請求前核對模型清單。回應含委派標記時會拒收，傳輸中斷且無法確認送達時不自動重送。
 

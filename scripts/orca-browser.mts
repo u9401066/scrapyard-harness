@@ -73,6 +73,7 @@ try {
   await mkdir(resolve(improvementDir, "runs"), { recursive: true });
   const workerReceipt = resolve(improvementDir, "runs", started + ".json");
   const progress = {
+    lane: "ds1214",
     started,
     kind: "draft",
     area: "editing",
@@ -103,6 +104,11 @@ try {
   await writeFile(workerReceipt, JSON.stringify(progress));
   const summary = {
     state: "running",
+    lanes: [
+      { lane: "glimmer", state: "daily-cap", remaining: 0, checked: started },
+      { lane: "inkling", state: "discovery-backoff", remaining: 31, checked: started },
+      { lane: "ds1214", state: "running", remaining: 35, checked: started },
+    ],
     total: 12,
     proposalCount: 3,
     controlRuns: 1,
@@ -134,6 +140,8 @@ try {
     for (const tab of [page, observer]) {
       const latest = panel(tab).getByText("程式編輯 · 候選修改").first();
       await latest.waitFor();
+      await panel(tab).getByText("DS1214", { exact: true }).first().waitFor();
+      assert.ok((await panel(tab).innerText()).includes("Glimmer / Inkling / DS1214"));
       if (baseline) await latest.click();
       await panel(tab)
         .getByText(/verifier · 等待模型/)
@@ -164,6 +172,9 @@ try {
       JSON.stringify({
         ...summary,
         state: "draft",
+        lanes: summary.lanes.map((s) =>
+          s.lane === "ds1214" ? { ...s, state: "queued", checked: done.ended } : s,
+        ),
         checked: done.ended,
         pending: { kind: "discovery" },
       }),

@@ -8,7 +8,7 @@ export function improvementFixture(now: number) {
     "lane" | "behavior" | "behaviorResult" | "review" | "integration" | "reason"
   >[] = [
     { lane: "glimmer", behavior: false, behaviorResult: "not-run" },
-    { lane: "inkling", behavior: true, behaviorResult: "failed", reason: "behavior" },
+    { lane: "ds1214", behavior: true, behaviorResult: "failed", reason: "behavior" },
     {
       lane: "inkling",
       behavior: true,
@@ -71,6 +71,7 @@ export function improvementFixture(now: number) {
         health: "healthy",
       },
       { lane: "inkling", state: "paused", checked: now, remaining: 4, health: "unknown" },
+      { lane: "ds1214", state: "queued", checked: now, remaining: 35, health: "healthy" },
     ],
     runs,
   };

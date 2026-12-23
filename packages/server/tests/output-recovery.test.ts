@@ -353,9 +353,31 @@ it("[model.capacity] uses verified live slot windows per route, respects explici
   );
   expect(config.contextBudget?.contextWindow).toBeUndefined();
   const solo = { ...config, modelRoutesJson: "{}" };
+  for (const [fields, reported] of [
+    [{ context_length: 262144, max_model_len: 262144 }, 262144],
+    [{ context_length: 131072, max_model_len: 32768 }, 32768],
+    [{ context_length: 32768, max_model_len: 131072 }, 32768],
+    [{ context_length: 131072, max_model_len: 131072, meta: { n_ctx: 16384 } }, 16384],
+  ] as const) {
+    calls.mockResolvedValueOnce(Response.json({ data: [{ id: "main", ...fields }] }));
+    expect((await resolveModelWindows(solo)).capacity).toMatchObject([
+      { source: "native", nativeWindow: reported, windowTokens: reported },
+    ]);
+  }
+  calls.mockResolvedValueOnce(
+    Response.json({ data: [{ id: "main", context_length: 262144, max_model_len: 262144 }] }),
+  );
+  const capped = { ...solo, contextBudget: { ...solo.contextBudget, contextWindow: 64000 } };
+  expect((await resolveModelWindows(capped)).capacity).toMatchObject([
+    { source: "native", nativeWindow: 262144, windowTokens: 64000 },
+  ]);
   for (const data of [
     [{ id: "main", meta: { n_ctx_train: 1048576 } }],
     [{ id: "main", meta: { n_ctx: 5 } }],
+    [{ id: "main", context_length: 262144 }],
+    [{ id: "main", max_model_len: 262144 }],
+    [{ id: "main", context_length: 262144, max_model_len: "262144" }],
+    [{ id: "main", context_length: 262144, max_model_len: 5 }],
   ]) {
     calls.mockResolvedValueOnce(Response.json({ data }));
     expect((await resolveModelWindows(solo)).capacity).toMatchObject([

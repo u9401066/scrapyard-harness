@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.75.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.75.0) · Web v0.72.0 · [VSIX v0.50.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.75.0/scrapyard-vscode-client-0.50.0.vsix)
+[Harness Server / Client v0.76.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.76.0) · Web v0.73.0 · [VSIX v0.51.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.76.0/scrapyard-vscode-client-0.51.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.73.0**　在「收件匣 → Glimmer」檢查 Glimmer、Inkling 和 DS1214 的派工狀態。點模型看原因與剩餘額度，點歷史紀錄可核對當時執行的模型。入口仍是 `/orca?view=glimmer`。
 
 **Web v0.72.0**　批次送出程式碼審查意見時，若回應遺失，可在原分頁用相同選取重試。伺服器依同一對話和版本核對，只有確認已寫入後才清除選取。停用分頁儲存時只在目前頁面保留重送識別。
 

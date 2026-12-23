@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.75.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.75.0) · Web v0.72.0 · [VSIX v0.50.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.75.0/scrapyard-vscode-client-0.50.0.vsix)
+[Harness Server / Client v0.76.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.76.0) · Web v0.73.0 · [VSIX v0.51.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.76.0/scrapyard-vscode-client-0.51.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.76.0**　只輪替主機明確設定的模型。保留單台和雙台部署、既有收據與別名。容量取有效上限的較小值，背景試作保留原有限制。持續追蹤獨立行為驗收與採用率。
 
 **v0.75.0**　原生模型目錄失效時不送出工作內容。送出後才識別的委派無法撤回，保留已送或未知狀態。既有長時間觀察保留，五秒演練不等於 72 小時連續穩定。舊回合無法補算遺漏資料。
 

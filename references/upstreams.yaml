@@ -1013,7 +1013,7 @@ references:
         tests: [thinking.llama, thinking.wire, thinking.reserve, context.planner]
       llama.window:
         upstream: 模型目錄可回傳載入時的視窗設定
-        retained: 依相符的原生模型讀取 n_ctx，尊重較小設定，預檢只顯示數字與狀態，不採用訓練長度
+        retained: 依相符的原生模型讀取 n_ctx 或成對的 context_length 和 max_model_len，取較小值並尊重管理者上限，預檢只顯示數字與狀態，不採用訓練長度
         tests: [model.capacity, router.scope]
       llama.measure:
         upstream: 伺服器渲染對話模板及分詞
@@ -1584,7 +1584,7 @@ references:
           ]
       hub.improvement:
         upstream: 從工作清單追蹤背景代理的執行與待審狀態
-        retained: Scrapyard 另收取管理者指定的工作者摘要，各模型分開記錄選題餘額和輪替，透過既有工作區授權轉送最近 20 輪的角色、工具、缺口、行為測試與採納進度。三端僅可觀察，沒有命令或合併權
+        retained: Scrapyard 另收取管理者指定的工作者摘要，依本機設定輪替 Glimmer、Inkling 和 DS1214，分開記錄選題餘額和退避，透過既有工作區授權轉送最近 20 輪的角色、工具、缺口、行為測試與採納進度。三端僅可觀察，沒有命令或合併權
         tests:
           [
             improvement.feed,
@@ -1597,6 +1597,7 @@ references:
             improvement.isolation,
             improvement.budget,
             improvement.rotation,
+            improvement.roster,
             improvement.allowance,
           ]
       hub.planning:

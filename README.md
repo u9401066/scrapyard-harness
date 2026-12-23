@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.75.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.75.0) · Web v0.72.0 · [VSIX v0.50.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.75.0/scrapyard-vscode-client-0.50.0.vsix)
+[Harness Server / Client v0.76.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.76.0) · Web v0.73.0 · [VSIX v0.51.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.76.0/scrapyard-vscode-client-0.51.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.76.0**　[本機自主改進](docs/local-subagent.md)可讓 Glimmer、Inkling 和 DS1214 輪流選題與試作。各自保留額度和退避，從收件匣查看模型狀態與待審差異。主機明確設定後才參與。
 
 **v0.75.0**　升級前用 [gateway preflight](docs/gateway-preflight.md) 檢查候選版。共用[原生推論檢查](docs/local-inference.md)，[閘道觀測](docs/gateway.md)另存分鐘採樣之間的中斷。Web 審查同批重送只寫一次。六組實驗、未完成項目及實測收據見[版本驗收表](docs/roadmap-075.md)。
 

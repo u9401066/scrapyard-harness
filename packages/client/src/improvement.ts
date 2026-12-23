@@ -80,7 +80,11 @@ function progressTone(state: ImprovementProgress["state"]) {
   return "attention";
 }
 
-const models = { glimmer: "Glimmer", inkling: "Inkling" };
+const models: Record<ImprovementLane["lane"], string> = {
+  glimmer: "Glimmer",
+  inkling: "Inkling",
+  ds1214: "DS1214",
+};
 const testResults = {
   "not-run": { label: "行為測試未執行", tone: "attention" },
   passed: { label: "行為測試通過", tone: "success" },
@@ -264,12 +268,15 @@ export function presentImprovement(p: ImprovementProgress) {
     : p.lane || p.earliest || p.health || p.remaining !== undefined || p.lastSuccess
       ? [scheduling(p, p.runs)]
       : [];
+  // A retired model may have recent receipts. Do not label it an active worker.
+  const active = new Set(workers.map((worker) => worker.model));
+  if (!active.size) {
+    for (const run of p.runs) if (run.lane) active.add(models[run.lane]);
+  }
   const label =
-    p.lane === "inkling" ||
-    p.lanes?.some((s) => s.lane === "inkling") ||
-    p.runs.some((r) => r.lane === "inkling")
-      ? "Glimmer / Inkling"
-      : "Glimmer";
+    Object.values(models)
+      .filter((name) => active.has(name))
+      .join(" / ") || "Glimmer";
   const missing = p.missing
     ? "最近 " +
       (p.runs.length + p.missing) +

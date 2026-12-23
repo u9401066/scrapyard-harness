@@ -629,6 +629,7 @@ it("[improvement.ide] opens a read-only worker report through Harness with no ac
     const text = String(host.report.mock.calls.at(-1)?.[0]);
     expect(text).toContain("7 筆中有 1 筆損壞");
     expect(text).toContain("Glimmer · 已達單日上限 · 剩餘 0 次");
+    expect(text).toContain("DS1214 · 待派工 · 剩餘 35 次");
     expect(text).toContain("需人工恢復派工。再評估時間未定");
     expect(text).toContain("最早再評估");
     expect(text).toContain("待人工審查 · Inkling");

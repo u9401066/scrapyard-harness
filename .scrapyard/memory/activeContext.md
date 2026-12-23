@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.75.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.75.0) · Web v0.72.0 · [VSIX v0.50.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.75.0/scrapyard-vscode-client-0.50.0.vsix)
+[Harness Server / Client v0.76.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.76.0) · Web v0.73.0 · [VSIX v0.51.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.76.0/scrapyard-vscode-client-0.51.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.76.0**　新增 DS1214 工作通道，三台各自記帳，共用隔離工作與人工審查。合成 JSON、一般工具和串流工具各通過一次，尚未證明改善品質。原生目錄支援成對容量欄位。
 
 **v0.75.0**　候選部署增加唯讀預檢。五秒中斷的合成演練在兩次成功分鐘採樣間留下開始與恢復事件。同一審查批次重送只追加一次。工作者保留分模型額度、暫停、退避及人工採用。
 

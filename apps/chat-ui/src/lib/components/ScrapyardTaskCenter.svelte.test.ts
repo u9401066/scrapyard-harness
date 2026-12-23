@@ -575,7 +575,7 @@ it("[improvement.timeline] shows the latest tools above the fold and preserves m
 	await expect.element(search).toHaveValue("訂單");
 });
 
-it("[improvement.lanes] explains both workers, opens the selected review and keeps typed evidence separate on phone and desktop", async () => {
+it("[improvement.lanes] explains all three workers, opens the selected review and keeps typed evidence separate on phone and desktop", async () => {
 	await page.viewport(320, 568);
 	const { progress } = improvementFixture(Date.now());
 	progress.missing = 1;
@@ -598,6 +598,9 @@ it("[improvement.lanes] explains both workers, opens the selected review and kee
 	expect(workers.element().textContent).toContain("剩餘 0 次");
 	await workers.getByText("Inkling", { exact: true }).click();
 	await expect.element(workers.getByText(/需人工恢復派工。再評估時間未定/)).toBeVisible();
+	await workers.getByText("DS1214", { exact: true }).click();
+	await expect.element(workers.getByText("剩餘 35 次")).toBeVisible();
+	expect(trials[1]!.innerText).toContain("DS1214");
 	expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth + 1);
 	await page.getByText("查看待審紀錄 · 1 輪").click();
 	await button(/^Inkling · 程式編輯/).click();

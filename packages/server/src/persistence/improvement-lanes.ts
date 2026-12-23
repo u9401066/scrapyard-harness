@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+import { improvementLaneIds } from "@scrapyard/protocol";
+
 // The local supervisor owns one exclusive queue. Only discovery admission is per lane.
-export const lanes = ["glimmer", "inkling"] as const;
+export const lanes = improvementLaneIds;
 export type Lane = (typeof lanes)[number];
 export const dailyDiscoveries = 36;
 const hour = 3600000;
@@ -46,8 +48,17 @@ export function discoveryWindow(history: readonly Trial[], lane: Lane, now: numb
 
 // Pauses, safety stops, leases and user work are shared. A full discovery
 // budget never prevents the other model's open proposal from being tested.
-export function dispatchOrder(previous?: Lane): readonly Lane[] {
-  return previous === "inkling" ? lanes : ["inkling", "glimmer"];
+// Only rotate explicitly configured workers. A catalog entry alone grants no work.
+export function dispatchOrder(previous?: Lane, enabled: readonly Lane[] = lanes): readonly Lane[] {
+  if (
+    !enabled.length ||
+    new Set(enabled).size !== enabled.length ||
+    enabled.some((id) => !lanes.includes(id)) ||
+    (previous !== undefined && !lanes.includes(previous))
+  )
+    throw Error("Invalid improvement lane configuration");
+  const start = previous === undefined ? 0 : (enabled.indexOf(previous) + 1) % enabled.length;
+  return [...enabled.slice(start), ...enabled.slice(0, start)];
 }
 
 // A length stop can increase the NEXT bounded proposal, never a replay of the

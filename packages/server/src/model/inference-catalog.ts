@@ -85,9 +85,15 @@ const catalog = z.object({
       id: z.string().min(1),
       owned_by: z.string().nullish(),
       meta: z.unknown().optional(),
+      context_length: z.unknown().optional(),
+      max_model_len: z.unknown().optional(),
     }),
   ),
 });
+
+const windowTokens = z.int().min(1024).max(4_194_304);
+const slot = z.object({ n_ctx: windowTokens });
+const limits = z.object({ context_length: windowTokens, max_model_len: windowTokens });
 
 export async function assertModelCatalog(
   response: Response,
@@ -130,7 +136,11 @@ export async function assertModelCatalog(
     throw new InferenceBoundaryError(
       "Check adapter route against the advertised inference service",
     );
-  // n_ctx_train describes the training configuration, not the live slot.
-  const window = z.object({ n_ctx: z.int().min(1024).max(4_194_304) }).safeParse(matches[0]?.meta);
-  return window.success ? window.data.n_ctx : undefined;
+  // A standalone context_length may be a training limit. Require the server
+  // limit too and never use the pair to enlarge a smaller active slot.
+  const window = slot.safeParse(matches[0]?.meta);
+  const pair = limits.safeParse(matches[0]);
+  if (!pair.success) return window.success ? window.data.n_ctx : undefined;
+  const reported = Math.min(pair.data.context_length, pair.data.max_model_len);
+  return window.success ? Math.min(reported, window.data.n_ctx) : reported;
 }

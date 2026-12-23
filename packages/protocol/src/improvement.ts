@@ -46,7 +46,9 @@ export const improvementState = z.enum([
   "unavailable",
   "unknown",
 ]);
-const lane = z.enum(["glimmer", "inkling"]);
+// Stable public aliases only. Hosts pin the native model ID and endpoint locally.
+export const improvementLaneIds = ["glimmer", "inkling", "ds1214"] as const;
+const lane = z.enum(improvementLaneIds);
 const stamp = count.max(8_640_000_000_000_000);
 const next = z.enum([
   "candidate",
@@ -141,7 +143,7 @@ export const improvementSchema = z
     lane: lane.optional(),
     lanes: z
       .array(improvementLaneSchema)
-      .max(2)
+      .max(improvementLaneIds.length)
       .refine((items) => new Set(items.map((item) => item.lane)).size === items.length)
       .optional(),
     missing: count.max(20).optional(),

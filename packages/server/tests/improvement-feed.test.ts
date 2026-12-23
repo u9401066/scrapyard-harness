@@ -201,6 +201,17 @@ it("[improvement.receipts] projects model lanes, limits and test, review and int
     expect(lanes[0]!.title).toContain("已達單日上限 · 剩餘 0 次");
     expect(lanes[0]!.lines.join(" ")).toMatch(/模型目錄可用.*最早再評估.*不保證開工.*最近成功/);
     expect(lanes[1]!.lines.join(" ")).toContain("需人工恢復派工。再評估時間未定");
+    expect(lanes[2]!.title).toBe("DS1214 · 待派工 · 剩餘 35 次");
+    expect(view.details[1]!.model).toBe("DS1214");
+    expect(view.label).toBe("Glimmer / Inkling / DS1214");
+    await write({ ...status, lanes: status.lanes.slice(0, 2) });
+    const pair = presentImprovement(readProgress(root, now));
+    expect(pair.label).toBe("Glimmer / Inkling");
+    expect(pair.details[1]!.model).toBe("DS1214");
+    await write({ ...status, lanes: status.lanes.slice(2) });
+    expect(presentImprovement(readProgress(root, now)).label).toBe("DS1214");
+    await write({ ...status, lanes: [...status.lanes, status.lanes[2]] });
+    expect(new ImprovementFeed(root).snapshot().state).toBe("unavailable");
     await write({ ...status, lanes: [status.lanes[0], status.lanes[0]] });
     expect(new ImprovementFeed(root).snapshot().state).toBe("unavailable");
     await write({ ...status, lanes: [{ ...status.lanes[0], lane: "private-material" }] });

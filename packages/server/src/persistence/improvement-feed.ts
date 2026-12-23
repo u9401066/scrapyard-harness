@@ -12,6 +12,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import {
   type ImprovementProgress,
   type ImprovementRun,
+  improvementLaneIds,
   improvementLaneSchema,
   improvementRunSchema,
   improvementSchema,
@@ -64,7 +65,7 @@ const schedule = z.object({
 const worker = schedule.extend({ lane: improvementLaneSchema.shape.lane });
 const summary = schedule.extend({
   lane: run.lane,
-  lanes: z.array(worker).max(2).optional(),
+  lanes: z.array(worker).max(improvementLaneIds.length).optional(),
   total: run.requests,
   proposalCount: run.requests,
   controlRuns: run.requests,
