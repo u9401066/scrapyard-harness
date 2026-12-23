@@ -2,14 +2,14 @@
 
 ## 01　先決定服務放在哪裡
 
-以 **v0.67.0、單台 Linux 主機、單一受信任團隊** 為例。先在同機驗證，再開放 HTTPS。主機可以沒有 GPU，推論由已核准的本機或私網模型服務負責。
+以 **v0.69.0、單台 Linux 主機、單一受信任團隊** 為例。先在同機驗證，再開放 HTTPS。主機可以沒有 GPU，推論由已核准的本機或私網模型服務負責。
 
 | 元件     | 範例入口                    | 責任                             |
 | -------- | --------------------------- | -------------------------------- |
 | Web      | `http://127.0.0.1:3080`     | 配對、對話、專案管理、事件串流   |
 | Harness  | `127.0.0.1:8080`            | 工作樹、權限、工具、排程、SQLite |
 | VS Code  | `ws://127.0.0.1:8080/v1/ws` | 同一對話、核准、差異檢視         |
-| 模型     | `http://127.0.0.1:8001/v1`  | 獨立提供模型清單與對話推論       |
+| 模型     | `http://127.0.0.1:8081/v1`  | 獨立提供模型清單與對話推論       |
 | Orca Web | 與 Web 同來源               | 選配的瀏覽器工作台               |
 
 ### 先確認部署邊界
@@ -27,10 +27,10 @@
 node -v && npm -v && git --version && gh --version
 systemctl --user list-units --no-pager >/dev/null
 /usr/bin/unshare --user --map-current-user --net -- true
-curl -fsS http://127.0.0.1:8001/v1/models
+curl -fsS http://127.0.0.1:8081/v1/models
 ```
 
-記下模型清單中的完整 `id`。端點還須支援 `POST /v1/chat/completions`。命名空間檢查失敗時，先修復主機的執行隔離，再開始代理任務。參見[本機推論限制](local-inference.md)。
+選擇只提供原生推論的服務，記下清單中唯一匹配的實體模型 `id`。若有虛擬 `agent` 或已知的代理路由器，請先改連模型本身。連接埠只作示例，無法單靠數字識別服務。端點還須支援 `POST /v1/chat/completions`。命名空間檢查失敗時，先修復主機的執行隔離，再開始代理任務。參見[本機推論限制](local-inference.md)。
 
 ## 02　取得同版程式和安裝包
 
@@ -40,7 +40,7 @@ curl -fsS http://127.0.0.1:8001/v1/models
 set -euo pipefail
 umask 077
 export BASE="$HOME/.local/share/scrapyard-harness"
-export TAG=v0.67.0
+export TAG=v0.69.0
 export RELEASE="$BASE/releases/$TAG"
 export REPOS="$BASE/repos" STATE="$BASE/data"
 export CONF="$HOME/.config/scrapyard"
@@ -51,6 +51,15 @@ git clone --branch "$TAG" --single-branch --depth 1 \
 cd "$RELEASE"
 git rev-parse HEAD
 npm ci
+```
+
+### 核對原生工具
+
+在無需憑證、已核准的測試入口，可先執行下列合成檢查。請替換範例中的位址和模型名稱。核對八組結果的工具、用量、純文字標記和完成狀態。此檢查不用正式專案，無法證明後續修改會成功。若服務要求金鑰，請保留其驗證機制並使用受控測試環境。
+
+```bash
+npm run build:core
+EVAL_BASE=http://127.0.0.1:8081/v1 EVAL_MODEL=local-model npm run eval:arena -- --probe-tools
 ```
 
 ### 把 Release 的 VSIX 放入 Web
@@ -74,7 +83,7 @@ npm run build
 
 ## 03　設定模型與常駐 Harness
 
-下列範例只供首次安裝。先把 `agent` 改成第 1 節看到的模型 ID。若模型在另一台已核准主機，修改模型 URL，保留 `/v1` 結尾。`openai` 指相容介面。可用本機回環或核准的私網 IP。
+下列範例只供首次安裝。先把 `local-model` 改成第 1 節看到的模型 ID。若模型在另一台已核准主機，修改模型 URL，保留 `/v1` 結尾。`openai` 指相容介面。可用本機回環或核准的私網 IP。
 
 ```bash
 cd "$RELEASE"
@@ -83,8 +92,8 @@ test ! -e "$CONF/gateway.conf"
   set -C
   cat > "$CONF/gateway.conf" <<'CONFIG'
 SCRAPYARD_MODEL_PROVIDER=openai
-SCRAPYARD_MODEL_BASE_URL=http://127.0.0.1:8001/v1
-SCRAPYARD_MODEL_NAME=agent
+SCRAPYARD_MODEL_BASE_URL=http://127.0.0.1:8081/v1
+SCRAPYARD_MODEL_NAME=local-model
 SCRAPYARD_WEB_URL=http://127.0.0.1:3080
 SCRAPYARD_CONTINUOUS_ENABLED=true
 SCRAPYARD_MAX_CONCURRENT_SESSIONS=1

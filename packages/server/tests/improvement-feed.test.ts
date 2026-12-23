@@ -78,7 +78,15 @@ it("[improvement.feed] forwards only safe per-role receipts and updates a subscr
     });
     expect(res.body).not.toContain("private-material");
     expect(readProgress(root, now + 26 * 60_000).state).toBe("stale");
-    stream.read();
+    const initial = stream.read().toString();
+    expect(initial).toContain('"improvementAvailable":true');
+    expect(initial).not.toContain("private-material");
+    const unconfigured = workspaceUpdates(app.services.store);
+    try {
+      expect(unconfigured.read().toString()).not.toContain("improvementAvailable");
+    } finally {
+      unconfigured.destroy();
+    }
     await writeFile(
       join(dir, now + ".json"),
       JSON.stringify({ ...row, requests: 3, status: "draft", ended: now + 50 }),
@@ -86,6 +94,7 @@ it("[improvement.feed] forwards only safe per-role receipts and updates a subscr
     await vi.waitFor(() => expect(stream.readableLength).toBeGreaterThan(0), { timeout: 8000 });
     const update = stream.read().toString();
     expect(update).toContain('"tasks":true');
+    expect(update).toContain('"improvementAvailable":true');
     expect(update).toContain('"messages":false');
     expect(live?.snapshot().runs[0]?.requests).toBe(3);
     expect(app.services.store.listConversations()).toHaveLength(0);

@@ -89,7 +89,11 @@ const webRules: [RegExp, string][] = [
   ],
   [
     /ScrapyardTask(Center|Form)|ImprovementProgress|improvement|task-center/,
-    "hub.web hub.group environment.plan improvement.web",
+    "hub.web hub.group environment.plan improvement.web improvement.timeline glimmer.entry",
+  ],
+  [
+    /ScrapyardWorkspace|WorkbenchLinks|workspace-updates|orca-(browser|usability)/,
+    "glimmer.entry improvement.timeline",
   ],
   [
     /ProjectSources|github\/projects|ScrapyardProjects|server\/src\/environment|server\/src\/http\/projects|protocol\/src\/projects/,
@@ -134,6 +138,10 @@ const webRules: [RegExp, string][] = [
 ];
 
 const serverRules: [RegExp, string][] = [
+  [
+    /local-network|inference-catalog|gateway-health|model\/(router|openai-agent|tool-markup)|\/src\/(server|config)\.ts|\/tests\/arena\//,
+    "inference-route",
+  ],
   [/\/tests\/arena(?:\/|\.test\.)/, "arena"],
   [/environment\.ts|exercise-(set|score|replay)|live-exercises/, "environment"],
   [/(http|store)\/projects|repository-registry/, "projects"],

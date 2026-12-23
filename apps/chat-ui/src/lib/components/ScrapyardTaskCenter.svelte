@@ -47,6 +47,7 @@
 		onprojects: () => void;
 	} = $props();
 	let dialog: HTMLDialogElement;
+	let showingImprovement = $state(untrack(() => initialImprovement));
 	let data = $state<TaskCenter>(),
 		loading = $state(false),
 		busy = $state(false),
@@ -157,7 +158,18 @@
 		{#if portfolio}<button class="sources" disabled={busy} onclick={onprojects}
 				><Repo />{chatLabels.repositories}</button
 			><button disabled={busy} onclick={() => (portfolio = false)}>收件匣</button
-			>{:else if !creating}
+			>{:else if showingImprovement}
+			<span class="sync">{live}</span>
+			<button class="worktab" onclick={() => (showingImprovement = false)}>回到任務</button>
+			<button
+				class="icon"
+				aria-label="重新整理進度"
+				aria-disabled={loading}
+				onclick={() => {
+					if (!loading) void refresh();
+				}}><Refresh /></button
+			>
+		{:else if !creating}
 			<span class="sync">{live}</span><button
 				class="worktab"
 				disabled={busy}
@@ -183,96 +195,105 @@
 	{:else if creating}
 		<TaskForm {api} initial={scope} bind:busy onback={back} {onprojects} />
 	{:else}
-		<div class="controls">
-			<label
-				><Search /><input
-					type="search"
-					aria-label="搜尋任務"
-					placeholder="搜尋任務、專案或步驟"
-					bind:value={search}
-				/></label
-			>
-			<select aria-label="篩選儲存庫或群組" bind:value={scope}>
-				<option value="">所有儲存庫</option>
-				{#if data?.groups.length}<optgroup label="儲存庫群組"
-						>{#each data.groups as g}<option value={"g:" + g.id}>{g.name}</option>{/each}</optgroup
-					>{/if}
-				<optgroup label="儲存庫"
-					>{#each repos as id}<option value={"r:" + id}>{id}</option>{/each}</optgroup
+		{#if !showingImprovement}
+			<div class="controls">
+				<label
+					><Search /><input
+						type="search"
+						aria-label="搜尋任務"
+						placeholder="搜尋任務、專案或步驟"
+						bind:value={search}
+					/></label
 				>
-			</select>
-			<button class="icon" aria-label="重新整理任務" disabled={loading} onclick={refresh}
-				><Refresh /></button
-			>
-		</div>
-		<nav aria-label="任務狀態">
-			{#each filters as [key, label]}
-				<button aria-pressed={filter === key} onclick={() => (filter = key)}
-					>{label}<span>{selected.filter((t) => matches(t, key)).length}</span></button
+				<select aria-label="篩選儲存庫或群組" bind:value={scope}>
+					<option value="">所有儲存庫</option>
+					{#if data?.groups.length}<optgroup label="儲存庫群組"
+							>{#each data.groups as g}<option value={"g:" + g.id}>{g.name}</option
+								>{/each}</optgroup
+						>{/if}
+					<optgroup label="儲存庫"
+						>{#each repos as id}<option value={"r:" + id}>{id}</option>{/each}</optgroup
+					>
+				</select>
+				<button class="icon" aria-label="重新整理任務" disabled={loading} onclick={refresh}
+					><Refresh /></button
 				>
-			{/each}
-		</nav>
+			</div>
+			<nav aria-label="任務狀態">
+				{#each filters as [key, label]}
+					<button aria-pressed={filter === key} onclick={() => (filter = key)}
+						>{label}<span>{selected.filter((t) => matches(t, key)).length}</span></button
+					>
+				{/each}
+			</nav>
+		{/if}
 		{#if error}<p role="alert">{error}</p>{/if}
 		{#if notice}<p role="status">{notice}</p>{/if}
 		<div class="list scrollbar-custom" aria-busy={loading}>
 			{#if data?.improvement}<ImprovementProgress
 					progress={data.improvement}
-					expanded={initialImprovement}
-				/>{:else if data && initialImprovement}<p role="status">
-					此服務沒有設定 Glimmer 自主改進進度。
+					bind:expanded={showingImprovement}
+				/>{:else if showingImprovement && !error}<p role="status">
+					{data ? "此服務沒有設定 Glimmer 自主改進進度。" : "正在讀取 Glimmer 進度…"}
 				</p>{/if}
-			{#each visible as t (t.id)}
-				{@const state = workflowState(t.state)}
-				<article>
-					<div class="summary">
-						<div class="meta">
-							<Repo /><b>{t.projectName ? t.projectName + " / " : ""}{t.repoId}</b><span>·</span
-							><code>{t.id.slice(0, 8)}</code>{#if t.archived}<em>{chatLabels.archived}</em
-								>{/if}{#if t.id === sid}<em>目前</em>{/if}<time>{date.format(t.updatedAt)}</time>
+			{#if !showingImprovement}
+				{#each visible as t (t.id)}
+					{@const state = workflowState(t.state)}
+					<article>
+						<div class="summary">
+							<div class="meta">
+								<Repo /><b>{t.projectName ? t.projectName + " / " : ""}{t.repoId}</b><span>·</span
+								><code>{t.id.slice(0, 8)}</code>{#if t.archived}<em>{chatLabels.archived}</em
+									>{/if}{#if t.id === sid}<em>目前</em>{/if}<time>{date.format(t.updatedAt)}</time>
+							</div>
+							<h3>
+								<button disabled={busy} onclick={() => visit(t.id, "chat")}>{t.title}</button>
+							</h3>
+							{#if t.step}<small>{t.step}</small>{/if}
 						</div>
-						<h3><button disabled={busy} onclick={() => visit(t.id, "chat")}>{t.title}</button></h3>
-						{#if t.step}<small>{t.step}</small>{/if}
-					</div>
-					<div class="progress">
-						<div class="sy-state" data-tone={state.tone}>
-							{state.label}{t.decisions > 1 ? " × " + t.decisions : ""}
+						<div class="progress">
+							<div class="sy-state" data-tone={state.tone}>
+								{state.label}{t.decisions > 1 ? " × " + t.decisions : ""}
+							</div>
+							{#if t.total}<div class="steps">
+									<progress value={t.done} max={t.total} aria-label="已完成的步驟"
+									></progress>{t.done}/{t.total} 步
+								</div>{/if}
 						</div>
-						{#if t.total}<div class="steps">
-								<progress value={t.done} max={t.total} aria-label="已完成的步驟"
-								></progress>{t.done}/{t.total} 步
-							</div>{/if}
+						<div class="actions">
+							{#if t.workId}<button disabled={busy} onclick={() => showWork(t.workId)}
+									>所屬工作</button
+								>{/if}
+							<button disabled={busy} onclick={() => visit(t.id, "chat")}
+								><Chat />{t.decisions ? "檢視核准" : "對話"}</button
+							>
+							<button disabled={busy} onclick={() => visit(t.id, "board")}><Board />看板</button>
+							{#if t.checkpoints}<button disabled={busy} onclick={() => visit(t.id, "changes")}
+									><Diff />變更</button
+								>{/if}
+						</div>
+					</article>
+				{:else}
+					<div class="empty">
+						{#if !data}{error
+								? "無法取得任務清單"
+								: "正在讀取任務…"}{:else if tasks.length}沒有符合條件的任務{:else}還沒有專案任務。選擇「快速規劃」開始規劃。{/if}
 					</div>
-					<div class="actions">
-						{#if t.workId}<button disabled={busy} onclick={() => showWork(t.workId)}
-								>所屬工作</button
-							>{/if}
-						<button disabled={busy} onclick={() => visit(t.id, "chat")}
-							><Chat />{t.decisions ? "檢視核准" : "對話"}</button
-						>
-						<button disabled={busy} onclick={() => visit(t.id, "board")}><Board />看板</button>
-						{#if t.checkpoints}<button disabled={busy} onclick={() => visit(t.id, "changes")}
-								><Diff />變更</button
-							>{/if}
-					</div>
-				</article>
-			{:else}
-				<div class="empty">
-					{#if !data}{error
-							? "無法取得任務清單"
-							: "正在讀取任務…"}{:else if tasks.length}沒有符合條件的任務{:else}還沒有專案任務。選擇「快速規劃」開始規劃。{/if}
-				</div>
-			{/each}
+				{/each}
+			{/if}
 		</div>
-		<footer>
-			{#if tasks.some((t) => t.archived)}<button
-					aria-pressed={includeArchive}
-					onclick={() => (includeArchive = !includeArchive)}
-					>{includeArchive ? "隱藏已封存" : "包含已封存"}</button
-				>{/if}
-			<button onclick={onprojects}><Repo />儲存庫管理</button><span
-				>{visible.length} 個工作階段</span
-			>
-		</footer>
+		{#if !showingImprovement}
+			<footer>
+				{#if tasks.some((t) => t.archived)}<button
+						aria-pressed={includeArchive}
+						onclick={() => (includeArchive = !includeArchive)}
+						>{includeArchive ? "隱藏已封存" : "包含已封存"}</button
+					>{/if}
+				<button onclick={onprojects}><Repo />儲存庫管理</button><span
+					>{visible.length} 個工作階段</span
+				>
+			</footer>
+		{/if}
 	{/if}
 </dialog>
 

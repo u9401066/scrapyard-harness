@@ -93,6 +93,9 @@ export class RunUsage implements ModelMeter {
       kind,
       attempt,
       limit,
+      ...(rejection.kind === "invalid-response" && rejection.reason === "text-tool"
+        ? { reason: "text-tool" }
+        : {}),
       ...(rejection.kind === "output-limit"
         ? { outputTokens: rejection.outputTokens, nextOutputTokens: rejection.nextOutputTokens }
         : {}),

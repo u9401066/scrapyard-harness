@@ -1,145 +1,365 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
 	import type { ImprovementProgress } from "@scrapyard/protocol";
-	import { untrack } from "svelte";
 	import { presentImprovement } from "@scrapyard/client/presentation";
 	import Activity from "~icons/lucide/activity";
-	let { progress, expanded = false }: { progress: ImprovementProgress; expanded?: boolean } =
-		$props();
-	let open = $state(untrack(() => expanded));
+	import Chevron from "~icons/lucide/chevron-down";
+	import Check from "~icons/lucide/check";
+	import Alert from "~icons/lucide/alert-circle";
+	let {
+		progress,
+		expanded = $bindable(false),
+	}: { progress: ImprovementProgress; expanded?: boolean } = $props();
 	const view = $derived(presentImprovement(progress));
+	const mostTokens = $derived(Math.max(0, ...view.details.map((row) => row.tokens)));
+	// A stable key retains focus on the directions summary when a new run arrives.
+	const rows = $derived([
+		...view.details.slice(0, 1),
+		"directions" as const,
+		...view.details.slice(1),
+	]);
+
+	// Initialize each keyed disclosure once. A live receipt must not undo a manual toggle.
+	function openLatest(node: HTMLDetailsElement, latest: boolean) {
+		node.open = latest;
+	}
 </script>
 
-<details class="improvement" bind:open>
+<details class="improvement" bind:open={expanded}>
 	<summary aria-label="Glimmer 自主改進進度">
-		<span class="heading"
-			><Activity /><b>Glimmer</b><span
-				class:warning={[
-					"unavailable",
-					"stale",
-					"worker-error",
-					"service-or-version-unavailable",
-					"safety-stop",
-					"disk-low",
-				].includes(progress.state)}
-				class="state">{view.state}</span
-			></span
-		>
-		<span class="caption">{view.summary}　{view.checked}</span>
+		<span class="heading">
+			<Activity /><b>Glimmer</b><span class="sy-state" data-tone={view.tone}>{view.state}</span>
+			<time>{view.checked}</time>
+		</span>
+		{#if view.summary}<span class="caption">{view.summary}</span>{/if}
+		<Chevron />
 	</summary>
-	{#if view.directions.length}
-		<details class="areas">
-			<summary>各方向的提案與審查</summary>
-			{#each view.directions as direction}<p>{direction}</p>{/each}
-		</details>
+	{#if view.details.length > 1}
+		<div class="overview">
+			<h3>最近 {view.details.length} 輪</h3>
+			{#if mostTokens}<span>用量條以最高 token 數為準</span>{/if}
+		</div>
 	{/if}
-	{#if view.details.length}
-		<h3>最近 {view.details.length} 輪</h3>
-		<p>執行結束仍需通過行為測試與審查。此處只顯示進度，不會合併變更。</p>
-		{#each view.details as row (row.id)}
-			<details class="trial">
-				<summary
-					><span class="name">{row.title}</span><span class="result">{row.status}</span><time
-						>{row.time}</time
-					></summary
-				>
-				{#each row.lines as line}<p>{line}</p>{/each}
+	{#each rows as row, i (row === "directions" ? row : row.id)}
+		{#if row === "directions"}
+			<p class="notice">
+				{view.details.length
+					? "執行結束仍需通過行為測試與審查。此處只顯示進度，不會合併變更。"
+					: "尚無可顯示的執行紀錄。"}
+			</p>
+			{#if view.directions.length}
+				<details class="areas">
+					<summary>各方向的提案與審查<Chevron /></summary>
+					{#each view.directions as direction}<p>{direction}</p>{/each}
+				</details>
+			{/if}
+		{:else}
+			<details class="trial" use:openLatest={i === 0}>
+				<summary>
+					<span class="heading">
+						{#if i === 0}<span class="latest">最新</span>{/if}
+						<b>{row.title}</b>
+						<span class="sy-state" data-tone={row.tone}>{row.status}</span>
+						<time>{row.time}</time>
+					</span>
+					<span class="stage">{row.stage}</span>
+					<span class="usage">
+						{#each row.usage as metric, index}
+							<span class:tokens={index === 1}>{metric}</span>
+						{/each}
+						{#if view.details.length > 1 && mostTokens}
+							<span aria-hidden="true" class="scale"
+								><span style:width={(100 * row.tokens) / mostTokens + "%"}></span></span
+							>
+						{/if}
+					</span>
+					<Chevron />
+				</summary>
+				<div class="body">
+					<div class="checks">
+						{#each row.checks as check}
+							<span data-tone={check.tone}>
+								{#if check.tone === "success"}<Check
+									/>{:else if check.tone === "error" || check.tone === "attention"}<Alert />{/if}
+								{check.label}
+							</span>
+						{/each}
+					</div>
+					<div class="overview">
+						<h4>{row.hasTurns ? "操作歷程 · 最新在前" : "角色與工具"}</h4>
+						<span class:warn={row.hasWarnings}>{row.diagnostics}</span>
+					</div>
+					{#if row.events.length}
+						<ol>
+							{#each row.hasTurns ? row.events.slice().reverse() : row.events as event}
+								<li>
+									<strong>{event.title}</strong>
+									{#if event.usage}<span>{event.usage}</span>{/if}
+									{#if event.tools}<code>{event.tools}</code>{/if}
+								</li>
+							{/each}
+						</ol>
+					{:else}
+						<p>尚無操作紀錄。</p>
+					{/if}
+				</div>
 			</details>
-		{/each}
-	{/if}
+		{/if}
+	{/each}
 </details>
 
 <style>
 	.improvement {
-		margin: 0.65rem 1rem 0.8rem;
-		border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+		--inset: 1.05rem;
+		margin: 0.8rem 1.4rem;
+		border: 1px solid var(--line);
 		border-radius: 12px;
-		background: color-mix(in srgb, #62ae97 6%, transparent);
 		font-size: 0.86rem;
+		font-variant-numeric: tabular-nums;
+		line-height: 1.5;
 		min-width: 0;
 		overflow-wrap: anywhere;
 	}
 	summary {
+		display: block;
 		cursor: pointer;
-		padding: 0.85rem 1rem;
-		line-height: 1.5;
+		list-style: none;
+		position: relative;
+		padding: 0.8rem var(--inset);
 	}
-	summary::marker {
-		color: #6c9f90;
+	summary::-webkit-details-marker {
+		display: none;
+	}
+	summary > :global(svg) {
+		position: absolute;
+		right: var(--inset);
+		top: 1rem;
+		color: var(--sy-muted);
+	}
+	details[open] > summary > :global(svg) {
+		transform: rotate(180deg);
+	}
+	.improvement > summary {
+		background: var(--tint);
+		border-radius: 11px;
+	}
+	.improvement[open] > summary {
+		border-radius: 11px 11px 0 0;
 	}
 	summary:hover {
-		background: color-mix(in srgb, currentColor 4%, transparent);
+		background: color-mix(in srgb, var(--sy-accent) 11%, transparent);
+	}
+	.heading,
+	.overview,
+	.usage,
+	.checks {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.3rem 0.75rem;
+		align-items: center;
+	}
+	.heading :global(svg),
+	.tokens {
+		color: var(--sy-accent);
 	}
 	.heading {
-		display: inline-flex;
-		flex-wrap: wrap;
-		gap: 0.55rem;
-		align-items: center;
-		vertical-align: middle;
+		padding-right: 1.4rem;
 	}
-	.heading :global(svg) {
-		color: #559e87;
+	b {
+		font-size: 0.94rem;
+		font-weight: 650;
 	}
-	.heading b {
-		font-size: 0.95rem;
+	time,
+	.caption,
+	p,
+	.overview,
+	.usage,
+	li span {
+		color: var(--sy-muted);
+		font-size: 0.8rem;
 	}
-	.state {
-		border-radius: 6px;
-		background: color-mix(in srgb, #68b69c 18%, transparent);
-		padding: 0.12rem 0.45rem;
-		font-weight: 600;
-	}
-	.state.warning {
-		background: color-mix(in srgb, #da9e3e 22%, transparent);
+	time {
+		margin-left: auto;
 	}
 	.caption,
-	time {
+	.stage {
 		display: block;
-		font-variant-numeric: tabular-nums;
-		opacity: 0.79;
-		font-size: 0.78rem;
-		margin: 0.3rem 0 0 1.1rem;
+		margin-top: 0.25rem;
+	}
+	.overview {
+		justify-content: space-between;
+	}
+	.improvement > .overview {
+		padding: 0.65rem var(--inset);
+	}
+	h3,
+	h4 {
+		font-weight: 600;
+		color: var(--sy-text);
 	}
 	.areas,
 	.trial {
-		border-top: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+		border-top: 1px solid var(--line);
+	}
+	.latest,
+	.checks span {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		padding: 0.18rem 0.45rem;
+		font-size: 0.78rem;
+		line-height: 1.4;
+		border-radius: 5px;
+		background: color-mix(in srgb, currentColor 9%, transparent);
+		font-weight: 550;
+	}
+	.latest,
+	[data-tone="active"] {
+		color: var(--sy-accent);
+	}
+	[data-tone="success"] {
+		color: var(--sy-success);
+	}
+	[data-tone="attention"],
+	.warn {
+		color: var(--sy-attention);
+	}
+	[data-tone="error"] {
+		color: var(--sy-error);
+	}
+	[data-tone="muted"] {
+		color: var(--sy-muted);
+	}
+	.usage {
+		margin-top: 0.45rem;
+	}
+	.tokens {
+		font-weight: 650;
+	}
+	.scale {
+		width: 7rem;
+		margin-left: auto;
+		background: var(--line);
+	}
+	.scale,
+	.scale span {
+		height: 0.32rem;
+		border-radius: 0.2rem;
+	}
+	.scale span {
+		display: block;
+		background: var(--sy-accent);
+	}
+	.body {
+		padding-inline: var(--inset);
+	}
+	.checks {
+		gap: 0.35rem;
+		padding-bottom: 0.85rem;
+	}
+	.checks :global(svg) {
+		width: 0.9rem;
+		height: 0.9rem;
+	}
+	ol {
+		list-style: none;
+		margin: 0.75rem 0 0.4rem 0.3rem;
+		padding: 0;
+	}
+	li {
+		position: relative;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		padding: 0 0 0.75rem 1.2rem;
+	}
+	li:not(:last-child)::before,
+	li::after {
+		content: "";
+		position: absolute;
+		left: 0;
+		top: 0.6rem;
+		width: 1px;
+		height: 100%;
+		background: var(--sy-border);
+	}
+	li::after {
+		top: 0.35rem;
+		left: -0.22rem;
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: 50%;
+	}
+	li:first-child::after {
+		background: var(--sy-accent);
+		box-shadow: 0 0 0 4px var(--tint);
+	}
+	strong {
+		font-weight: 550;
+	}
+	code {
+		grid-column: 1 / -1;
+		margin-top: 0.1rem;
+		color: var(--sy-accent);
+		font-size: 0.8rem;
 	}
 	p {
-		font-size: 0.8rem;
-		line-height: 1.55;
-		margin: 0 1rem 0.65rem;
-		white-space: normal;
-		overflow-wrap: anywhere;
+		margin: 0 var(--inset) 0.8rem;
 	}
-	h3 {
-		font-weight: 600;
-		margin: 0.35rem 1rem;
+	.notice {
+		padding-top: 0.1rem;
 	}
-	.name {
-		font-weight: 600;
-	}
-	.result {
-		margin-left: 0.75rem;
-		opacity: 0.85;
-	}
-	@media (max-width: 540px) {
+	@media (max-width: 560px) {
 		.improvement {
-			margin: 0.4rem;
-		}
-		.caption {
-			margin-left: 0;
+			--inset: 0.8rem;
+			margin: 0.5rem;
 		}
 		.heading {
-			gap: 0.4rem;
+			gap: 0.2rem 0.45rem;
+		}
+		time {
+			margin-left: 0;
+			flex-basis: 100%;
+		}
+		.usage {
+			gap: 0.25rem 0.7rem;
+		}
+		.scale {
+			flex-basis: 100%;
+		}
+		li {
+			display: flex;
+			flex-wrap: wrap;
+			column-gap: 0.45rem;
+			justify-content: space-between;
+		}
+		code {
+			flex-basis: 100%;
+		}
+	}
+	@media (max-width: 360px) {
+		.improvement {
+			--inset: 0.65rem;
 		}
 		summary {
-			padding: 0.7rem;
+			padding-block: 0.65rem;
 		}
-		.state {
+		.heading {
+			gap: 0.2rem 0.35rem;
+		}
+		b {
+			font-size: 0.87rem;
+		}
+		.sy-state {
 			font-size: 0.78rem;
 		}
-		.heading :global(svg) {
+		.checks span {
+			padding-inline: 0.32rem;
+		}
+		.checks :global(svg) {
 			display: none;
+		}
+		.usage {
+			column-gap: 0.48rem;
 		}
 	}
 </style>

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { presentImprovement } from "@scrapyard/client/presentation";
+import type { ImprovementProgress, ImprovementRun } from "@scrapyard/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -410,8 +412,8 @@ it("[improvement.web] keeps the worker detail open across progress updates on ph
 	const draft = page.getByPlaceholder("輸入訊息…");
 	await draft.fill("keep my draft");
 	await button("收件匣").click();
-	await page.getByText("Glimmer", { exact: true }).click();
-	await page.getByText("程式編輯 · 候選修改").click();
+	await page.getByLabelText("Glimmer 自主改進進度").click();
+	await expect.element(page.getByText("程式編輯 · 候選修改")).toBeVisible();
 	await expect.element(page.getByText(/行為測試未執行/)).toBeVisible();
 	await page.viewport(390, 844);
 	status.state = "paused";
@@ -423,6 +425,151 @@ it("[improvement.web] keeps the worker detail open across progress updates on ph
 	const panel = document.querySelector("details.improvement");
 	expect(panel?.hasAttribute("open")).toBe(true);
 	expect(panel!.scrollWidth).toBeLessThanOrEqual(panel!.clientWidth + 1);
+	status.runs.length = 0;
+	status.state = "unavailable";
+	status.checked = 0;
+	update();
+	await expect.element(page.getByText("進度暫時無法讀取")).toBeVisible();
+	await expect.element(page.getByText("尚無可顯示的執行紀錄。")).toBeVisible();
+	await expect.element(page.getByText(/coder\.apply_patch/)).not.toBeInTheDocument();
 	await button("關閉收件匣").click();
 	await expect.element(draft).toHaveValue("keep my draft");
+});
+
+it("[improvement.timeline] shows the latest tools above the fold and preserves manual choices as new runs arrive", async () => {
+	await page.viewport(390, 844);
+	const now = Date.now();
+	const latest: ImprovementRun = {
+		started: now,
+		ended: null,
+		area: "editing",
+		kind: "draft",
+		stage: "verifier",
+		status: "running",
+		task: "IN_PROGRESS",
+		roles: ["coder", "verifier"],
+		turns: [
+			{
+				role: "coder",
+				phase: "tool",
+				tokens: 950,
+				ms: 1250,
+				tools: ["coder.filesystem.read_file"],
+			},
+			{ role: "coder", phase: "tool", tokens: 982, ms: 1900, tools: ["coder.apply_patch"] },
+			{ role: "verifier", phase: "request", tokens: 0, ms: 0, tools: [] },
+		],
+		tools: [],
+		requests: 3,
+		tokens: 1932,
+		cache: 80,
+		truncated: 0,
+		ms: 3150,
+		toolErrors: 0,
+		syntax: true,
+		boundary: null,
+		behavior: false,
+	};
+	const prior: ImprovementRun = {
+		...latest,
+		area: "memory",
+		kind: "candidate",
+		started: now - 2500,
+		ended: now - 100,
+		status: "mismatch",
+		task: "DONE",
+		stage: "grade",
+		tokens: 966,
+		turns: [],
+		roles: ["verifier"],
+		tools: ["verifier.git.diff"],
+		boundary: false,
+		behavior: true,
+	};
+	const status: ImprovementProgress = {
+		checked: now,
+		state: "running",
+		total: 2,
+		proposals: 1,
+		controls: 0,
+		next: "discovery",
+		directions: [{ area: "editing", proposals: 1, readyForTests: 1, verified: 0 }],
+		runs: [latest, prior],
+	};
+	const view = presentImprovement(status);
+	expect(view.details[0]!.lines).toEqual([
+		"驗證中 · 進行中 · 尚無結束紀錄",
+		"3 次請求 · 1,932 tokens · 快取 80 · 模型 3.1 秒",
+		"#1 coder · 呼叫工具 · 950 tokens · 1.3 秒　coder.filesystem.read_file",
+		"#2 coder · 呼叫工具 · 982 tokens · 1.9 秒　coder.apply_patch",
+		"#3 verifier · 等待模型",
+		"工具錯誤 0 · 截斷 0",
+		"語法通過 · 範圍待確認 · 行為測試未執行",
+	]);
+	expect(view.details[1]!.lines.slice(-4)).toEqual([
+		"角色　verifier",
+		"工具　verifier.git.diff",
+		"工具錯誤 0 · 截斷 0",
+		"語法通過 · 範圍未通過 · 行為測試已執行",
+	]);
+	const { update } = setup(false, false, status);
+	await button("收件匣").click();
+	const search = page.getByRole("searchbox", { name: "搜尋任務" });
+	await search.fill("訂單");
+	await page.getByLabelText("Glimmer 自主改進進度").click();
+	await expect.element(page.getByText("#3 verifier · 等待模型")).toBeVisible();
+	const panel = document.querySelector<HTMLElement>("details.improvement[open]")!;
+	const viewport = panel.parentElement!;
+	expect(viewport.scrollTop).toBe(0);
+	const [current, history] = panel.querySelectorAll<HTMLDetailsElement>(".trial");
+	expect(current!.open).toBe(true);
+	expect(history!.open).toBe(false);
+	for (const [width, height] of [
+		[1152, 820],
+		[320, 568],
+		[390, 844],
+	] as const) {
+		await page.viewport(width, height);
+		const verifier = page.getByText("#3 verifier · 等待模型").element().getBoundingClientRect();
+		const patch = page.getByText("coder.apply_patch").element().getBoundingClientRect();
+		expect(verifier.top).toBeGreaterThanOrEqual(viewport.getBoundingClientRect().top);
+		expect(verifier.bottom).toBeLessThanOrEqual(patch.top);
+		expect(patch.bottom).toBeLessThanOrEqual(viewport.getBoundingClientRect().bottom);
+	}
+	expect(history!.querySelector<HTMLElement>(".scale span")!.style.width).toBe("50%");
+	await page.getByText("程式編輯 · 候選修改").click();
+	await page.getByText("記憶與上下文 · 候選驗證").click();
+	await expect.element(page.getByText("行為測試已執行")).toBeVisible();
+	expect(history!.innerText).toContain("範圍未通過");
+	expect(history!.innerText).not.toContain("行為測試通過");
+	expect(history!.innerText).toContain("verifier.git.diff");
+	const focused = history!.querySelector("summary")!;
+	focused.focus();
+	status.runs.unshift({
+		...latest,
+		started: now + 10,
+		kind: "discovery",
+		area: "planning",
+		turns: [],
+	});
+	status.total++;
+	update();
+	await expect.element(page.getByText("探索階段尚未驗證功能")).toBeVisible();
+	expect(current!.open).toBe(false);
+	expect(history!.open).toBe(true);
+	expect(document.activeElement).toBe(focused);
+	await page.getByText("各方向的提案與審查").click();
+	const directions = panel.querySelector<HTMLDetailsElement>("details.areas")!;
+	const heading = directions.querySelector("summary")!;
+	heading.focus();
+	status.runs.unshift({ ...latest, started: now + 20, area: "search", kind: "control" });
+	status.total++;
+	update();
+	await expect.element(page.getByText("程式搜尋 · 控制題")).toBeVisible();
+	expect(directions.open).toBe(true);
+	expect(document.activeElement).toBe(heading);
+	await page.viewport(320, 700);
+	expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth + 1);
+	await button("回到任務").click();
+	await expect.element(search).toHaveValue("訂單");
 });

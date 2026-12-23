@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import { localFetch } from "../../src/local-network.js";
+import { assertModelCatalog, validInferenceModel } from "../../src/model/inference-catalog.js";
+import { beginsWithToolMarkup } from "../../src/model/tool-markup.js";
 import { blankUsage, endpoint, meter } from "./bridge.js";
 
 const maxTokens = 256;
@@ -17,6 +19,7 @@ const reply = z.object({
     .optional(),
 });
 const part = z.object({
+  content: z.string().nullish(),
   tool_calls: z
     .array(
       z.object({
@@ -39,7 +42,8 @@ export function inspectProtocol(raw: string, stream: boolean) {
         .map((line) => line.slice(5).trim())
         .filter((line) => line && line !== "[DONE]")
     : [raw];
-  let name = "",
+  let text = "",
+    name = "",
     args = "",
     finish = "",
     unexpected = false;
@@ -48,6 +52,7 @@ export function inspectProtocol(raw: string, stream: boolean) {
     if (!first) continue;
     if (first.finish_reason) finish = first.finish_reason;
     const content = part.parse((stream ? first.delta : first.message) ?? {});
+    text += content.content ?? "";
     for (const call of content.tool_calls ?? []) {
       if (call.index) unexpected = true;
       name += call.function?.name ?? "";
@@ -60,7 +65,9 @@ export function inspectProtocol(raw: string, stream: boolean) {
   } catch {
     valid = false;
   }
-  const nativeTool = valid && !unexpected && name === "read_file" && finish === "tool_calls";
+  const markup = beginsWithToolMarkup(text);
+  const nativeTool =
+    !markup && valid && !unexpected && name === "read_file" && finish === "tool_calls";
   const counted =
     usage.receipts === 1 &&
     usage.prompt > 0 &&
@@ -70,72 +77,98 @@ export function inspectProtocol(raw: string, stream: boolean) {
   return {
     stream,
     nativeTool,
+    markup,
     counted,
     prompt: usage.receipts ? usage.prompt : null,
     completion: usage.receipts ? usage.completion : null,
     ready: nativeTool && counted,
   };
 }
-export async function probe(base: string, model: string) {
+type Route = "native" | "router-chat";
+
+export async function checkCatalog(base: string, model: string, route: Route = "native") {
   const url = endpoint(base);
+  if (!validInferenceModel(model)) throw Error("Expected exactly one approved model");
   const res = await localFetch(`${url}/models`, { signal: AbortSignal.timeout(5000) });
-  if (
-    !res.ok ||
-    z
-      .object({ data: z.array(z.object({ id: z.string() })) })
-      .parse(await res.json())
-      .data.filter((m) => m.id === model).length !== 1
-  )
-    throw Error("Expected exactly one approved model");
+  await assertModelCatalog(res, model, route);
+}
+
+export async function probe(base: string, model: string, mode: Route | "tools" = "native") {
+  const route = mode === "tools" ? "native" : mode;
+  const url = endpoint(base);
+  await checkCatalog(base, model, route);
+  const diagnostic = route === "router-chat";
   const results = [];
-  for (const stream of [false, true]) {
-    const body = {
-      model,
-      messages: [
-        {
-          role: "user",
-          content: "Use the read_file tool to read index.ts now. Do not answer in prose.",
-        },
-      ],
-      max_tokens: maxTokens,
-      stream,
-      ...(stream ? { stream_options: { include_usage: true } } : {}),
-      temperature: 0.15,
-      seed: 441,
-      chat_template_kwargs: { enable_thinking: false },
-      tools: [
-        {
-          type: "function",
-          function: {
-            name: "read_file",
-            description: "Read a single workspace file.",
-            parameters: {
-              type: "object",
-              properties: { path: { type: "string" } },
-              required: ["path"],
+  const variants =
+    mode === "tools"
+      ? [
+          { choice: "auto", none: true },
+          { choice: "required", none: true },
+          { choice: "auto", none: false },
+          { choice: "required", none: false },
+        ]
+      : [{ choice: "auto", none: false }];
+  for (const { choice, none } of variants) {
+    for (const stream of [false, true]) {
+      const body = {
+        model,
+        messages: [
+          {
+            role: "user",
+            content:
+              (diagnostic ? "chat: " : "") +
+              "Use the read_file tool to read index.ts now. Do not answer in prose.",
+          },
+        ],
+        max_tokens: maxTokens,
+        stream,
+        ...(stream ? { stream_options: { include_usage: true } } : {}),
+        temperature: 0.15,
+        seed: 441,
+        chat_template_kwargs: { enable_thinking: false },
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "read_file",
+              description: "Read a single workspace file.",
+              parameters: {
+                type: "object",
+                properties: { path: { type: "string" } },
+                required: ["path"],
+              },
             },
           },
+        ],
+        tool_choice: choice,
+        ...(none ? { reasoning_effort: "none" } : {}),
+      };
+      const response = await localFetch(`${url}/chat/completions`, {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: {
+          "content-type": "application/json",
+          ...(diagnostic ? { "X-Router-Bypass": "1" } : {}),
         },
-      ],
-      tool_choice: "auto",
-    };
-    const response = await localFetch(`${url}/chat/completions`, {
-      method: "POST",
-      body: JSON.stringify(body),
-      headers: { "content-type": "application/json" },
-      signal: AbortSignal.timeout(35000),
-    });
-    if (!response.ok || !response.body) throw Error("Check adapter protocol");
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    for await (const chunk of response.body) {
-      bytes += chunk.length;
-      if (bytes > 1048576) throw Error("Check adapter response size");
-      chunks.push(Buffer.from(chunk));
+        signal: AbortSignal.timeout(35000),
+      });
+      if (!response.ok || !response.body) throw Error("Check adapter protocol");
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      for await (const chunk of response.body) {
+        bytes += chunk.length;
+        if (bytes > 1048576) throw Error("Check adapter response size");
+        chunks.push(Buffer.from(chunk));
+      }
+      results.push({
+        choice,
+        effort: none ? "none" : "omitted",
+        ...inspectProtocol(Buffer.concat(chunks).toString("utf8"), stream),
+      });
     }
-    results.push(inspectProtocol(Buffer.concat(chunks).toString("utf8"), stream));
   }
-  console.table(results);
+  console.table(results.map((row) => ({ route, ...row })));
   if (results.some((r) => !r.ready))
     throw Error("Check adapter protocol and usage before live comparison");
+  return results;
 }

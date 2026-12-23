@@ -3,11 +3,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
-import { readRenderer } from "../apps/chat-ui/src/lib/server/orca.ts";
+import { orcaRelease, readRenderer } from "../apps/chat-ui/src/lib/server/orca.ts";
 import { createApp } from "../packages/server/src/http/app.ts";
 import {
   FakeAgentModel,
@@ -15,15 +16,21 @@ import {
   fixtureWorkspace,
 } from "../packages/server/tests/helpers.ts";
 import { pairedWeb } from "../packages/server/tests/orca-web-host.ts";
+import { measureGlimmer } from "./orca-usability.mts";
 
 const source = process.argv[2];
 if (!source) throw new Error("Pass the directory of the pinned Orca Web release");
 readRenderer(source);
 process.env.NODE_ENV = "test";
-const folder = process.argv.includes("--screenshots")
-  ? resolve("data", "orca-browser", randomUUID())
-  : undefined;
+const baseline = process.argv.includes("--measure-baseline");
+const measuring = baseline || process.argv.includes("--measure");
+const folder = measuring
+  ? await mkdtemp(resolve(tmpdir(), "scrapyard-orca-measure-"))
+  : process.argv.includes("--screenshots")
+    ? resolve("data", "orca-browser", randomUUID())
+    : undefined;
 if (folder) await mkdir(folder, { recursive: true, mode: 0o700 });
+if (measuring) console.log("Synthetic measurement directory", folder);
 const fixture = await fixtureWorkspace();
 const model = createServer((req, res) => {
   req.resume();
@@ -114,7 +121,9 @@ try {
     await button(page, "收件匣").first().click();
     await page.getByLabel("Glimmer 自主改進進度").click();
     for (const tab of [page, observer]) {
-      await panel(tab).getByText("程式編輯 · 候選修改").click();
+      const latest = panel(tab).getByText("程式編輯 · 候選修改").first();
+      await latest.waitFor();
+      if (baseline) await latest.click();
       await panel(tab)
         .getByText(/verifier · 等待模型/)
         .waitFor();
@@ -197,6 +206,18 @@ try {
     });
     console.log("chat");
     await shot(page, "chat");
+    if (measuring && folder) {
+      const desktop = await measureGlimmer(page, sid, "desktop", folder, baseline);
+      const handset = await pair({ width: 390, height: 844 }, `/orca?session=${sid}`);
+      const mobile = await measureGlimmer(handset, sid, "mobile", folder, baseline);
+      await handset.setViewportSize({ width: 320, height: 568 });
+      const compact = await measureGlimmer(handset, sid, "compact", folder, baseline);
+      await handset.close();
+      await writeFile(
+        resolve(folder, "usability.json"),
+        `${JSON.stringify({ renderer: orcaRelease.tag, baseline, desktop, mobile, compact }, null, 2)}\n`,
+      );
+    }
     await press("專案管理");
     await page.getByRole("dialog").first().waitFor();
     await page.getByRole("button", { name: "關閉專案工作" }).waitFor();

@@ -21,8 +21,8 @@ mkdir -p repos data
 export SCRAPYARD_REPOSITORY_ROOT="$PWD/repos"
 export SCRAPYARD_DATA_DIR="$PWD/data"
 export SCRAPYARD_MODEL_PROVIDER=openai
-export SCRAPYARD_MODEL_BASE_URL=http://127.0.0.1:8001/v1
-export SCRAPYARD_MODEL_NAME=agent
+export SCRAPYARD_MODEL_BASE_URL=http://127.0.0.1:8081/v1
+export SCRAPYARD_MODEL_NAME=local-model
 npm start
 ```
 

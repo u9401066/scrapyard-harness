@@ -76,8 +76,9 @@ export class OutputBudget {
     private readonly meter?: ModelMeter,
     start = 1024,
     private readonly thinking: Thinking | undefined = meter?.thinking,
+    history: OutputHistory = meter?.outputHistory ?? { short: 0 },
   ) {
-    this.history = meter?.outputHistory ?? { short: 0 };
+    this.history = history;
     const key = thinking ? thinking.level + "/" + thinking.boostChars : "";
     if (this.history.level !== key) {
       this.history.level = key;

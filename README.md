@@ -8,9 +8,13 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.68.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.68.0) · Web v0.65.0 · [VSIX v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.68.0/scrapyard-vscode-client-0.43.0.vsix)
+[Harness Server / Client v0.69.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.69.0) · Web v0.66.0 · [VSIX v0.44.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.69.0/scrapyard-vscode-client-0.44.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.69.0**　輸入列的「Glimmer 進度」可直接查看最後一次工具呼叫與驗證。三種視窗所需點擊從 3／4／4 降到 1／1／1，關閉後保留草稿。[操作量測與三份候選的驗收](docs/tool-quality.md)記錄了實際改善和未採用的原因。部署前請核對[原生推論條件](docs/local-inference.md)。
+
+**原生模型對照**　同一個 Inkling-2 Mini 上，Scrapyard 首輪 29/36、Pi 33/36、OpenCode 31/36。由維護者指定 Glimmer 在乾淨工作樹重做，補回 7 次，兩階段共用 394,881 token。首輪分數保留。[逐筆驗收、重跑方法與成本](docs/agent-arena.md)涵蓋兩個模型的配對測試。
 
 **本機 Agent 對照**　[實測、題庫與重跑方法](docs/agent-arena.md)比較 Scrapyard、Pi、OpenCode 在同一私網模型上的交付結果。用 `npm run eval:arena -- --score docs/evidence/arena-v0.68.0.jsonl` 離線重算成功率、失敗及每件成本。
 
@@ -214,7 +218,7 @@ session running when you close every client.
 
 ## Quick start
 
-需要 Node.js 24 或 22.17 以上、npm 11、Git，以及一個可連線的 OpenAI 相容模型端點。以下範例假設本機模型在 `127.0.0.1:8001`，模型 ID 為 `agent`。請依自己的服務調整。模型可在本機或遠端執行，對話內容會送往設定的模型服務。
+需要 Node.js 24 或 22.17 以上、npm 11、Git，以及一個可連線的 OpenAI 相容模型端點。以下範例假設本機模型在 `127.0.0.1:8081`，實體模型 ID 為 `local-model`。請以經核准的原生入口及 `/v1/models` 中的完整名稱替換。實際內容會送往該服務，請先查看[推論界線](docs/local-inference.md)。
 
 ```sh
 git clone https://github.com/u9401066/scrapyard-harness.git
@@ -227,8 +231,8 @@ git clone --no-local . repos/scrapyard-harness
 SCRAPYARD_REPOSITORY_ROOT="$PWD/repos" \
 SCRAPYARD_DATA_DIR="$PWD/data" \
 SCRAPYARD_MODEL_PROVIDER=openai \
-SCRAPYARD_MODEL_BASE_URL=http://127.0.0.1:8001/v1 \
-SCRAPYARD_MODEL_NAME=agent \
+SCRAPYARD_MODEL_BASE_URL=http://127.0.0.1:8081/v1 \
+SCRAPYARD_MODEL_NAME=local-model \
 SCRAPYARD_WEB_URL=http://127.0.0.1:3080 \
 npm start
 ```
@@ -582,7 +586,7 @@ git clone https://github.com/example/project.git repos/project
 SCRAPYARD_REPOSITORY_ROOT="$PWD/repos" \
 SCRAPYARD_DATA_DIR="$PWD/data" \
 SCRAPYARD_MODEL_PROVIDER="openai" \
-SCRAPYARD_MODEL_BASE_URL="http://127.0.0.1:8001/v1" \
+SCRAPYARD_MODEL_BASE_URL="http://127.0.0.1:8081/v1" \
 SCRAPYARD_MODEL_NAME="<model-id>" \
 npm run dev
 ```
@@ -610,8 +614,8 @@ Set the model API base to the URL ending in `/v1`. Use an ID returned by
 SCRAPYARD_REPOSITORY_ROOT="$PWD/repos" \
 SCRAPYARD_DATA_DIR="$PWD/data" \
 SCRAPYARD_MODEL_PROVIDER=openai \
-SCRAPYARD_MODEL_BASE_URL=http://127.0.0.1:8001/v1 \
-SCRAPYARD_MODEL_NAME=agent \
+SCRAPYARD_MODEL_BASE_URL=http://127.0.0.1:8081/v1 \
+SCRAPYARD_MODEL_NAME=local-model \
 npm start
 ```
 

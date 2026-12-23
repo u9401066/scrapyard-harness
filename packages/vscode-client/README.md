@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.68.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.68.0) · Web v0.65.0 · [VSIX v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.68.0/scrapyard-vscode-client-0.43.0.vsix)
+[Harness Server / Client v0.69.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.69.0) · Web v0.66.0 · [VSIX v0.44.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.69.0/scrapyard-vscode-client-0.44.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.44.0**　空程式碼區塊在兩端均顯示 0 行。共用 Client 將語法、修改範圍和行為測試分開呈現。行為測試「已執行」只代表有執行紀錄，採用結果見[獨立驗收](https://github.com/u9401066/scrapyard-harness/blob/v0.69.0/docs/tool-quality.md)。Web 新增一鍵進度入口，IDE 沿用狀態列和輸出面板。
 
 [本機 Agent 對照](https://github.com/u9401066/scrapyard-harness/blob/v0.68.0/docs/agent-arena.md)由維護者獨立執行。擴充套件不會安裝 Pi 或 OpenCode，也不會把編輯器工作區或連線憑證交給評測器。
 

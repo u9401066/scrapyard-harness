@@ -81,8 +81,8 @@ web_client:
       tests: [drafts.sync, drafts.access, drafts.web]
     hf.render:
       upstream: 對話視窗、Markdown 與程式碼工具
-      retained: 背景事件保留輸入焦點、草稿、摺疊狀態與程式原文
-      tests: [chat.live, chat.code]
+      retained: 背景事件保留輸入焦點、草稿、摺疊狀態與程式原文。Web 與 IDE 共用行數標籤，空字串顯示 0 行
+      tests: [chat.live, chat.code, client.caption]
     hf.session:
       upstream: 登入後開啟聊天工作區
       retained: 配對前可核對 Web、Harness、Client 和 VSIX 版本組合、下載 VSIX、查看來源和啟動編輯器，Harness 記住可撤銷的裝置，診斷僅在展開時訂閱
@@ -256,6 +256,49 @@ runtime_dependencies:
         acceptance: 同模型同任務比較原始與壓縮資料的有效值、完成率和實測輸入 token
 
 references:
+  - name: llama-mcp-router local inference diagnostics
+    repository: https://github.com/u9401066/llama-mcp-router
+    revision: 380ed50255acd5702f1693192ed93b6bcc464631
+    license: MIT
+    source_policy: public-reference-only-no-copy
+    extraction_scope: [模型清單、預設代理退出前綴、停止額外工具選擇的標頭與回應標記]
+    current_adaptation:
+      - packages/server/src/local-network.ts
+      - packages/server/src/model/inference-catalog.ts
+      - packages/server/src/model/tool-markup.ts
+      - packages/server/src/model/openai-agent.ts
+      - packages/server/src/server.ts
+      - packages/server/src/persistence/gateway-health.ts
+      - packages/server/src/model/router.ts
+      - packages/server/src/config.ts
+      - packages/server/tests/arena/probe.ts
+      - packages/server/tests/arena/responses.ts
+      - packages/server/tests/arena/run.ts
+    contract:
+      input: 核准的內網推論位址、實體模型 ID 與固定合成工具測例
+      output: 模型清單檢查、原生呼叫、是否有可信用量和拒絕結果
+      roles: 維護者執行獨立診斷，Server 負責實際執行與核准
+      permissions: 禁止正式對話委派給路由器代理，合成診斷不得讀取工作區或執行工具
+    capabilities:
+      router.chat:
+        upstream: 退出預設代理與停止附加工具是兩個可獨立選用的決策
+        retained: 手動合成診斷同時要求兩個設定，正式 Server 先檢查模型清單並拒收代理或注入工具的回應
+        tests:
+          [
+            router.scope,
+            router.native,
+            router.guard,
+            router.preflight,
+            router.xml,
+            router.retry,
+            arena.effort,
+            arena.probe,
+            gateway.health,
+          ]
+    gaps:
+      router.trust:
+        difference: 只能檢查服務宣告，無法從用戶端認證上游沒有轉送
+        acceptance: 在受控模型主機限制出站網路並獨立稽核流量和工具執行
   - name: Orca desktop task observer
     repository: https://github.com/stablyai/orca
     revision: 2c4d6387ff75d332e5c5189f6b1e575cd877dfef
@@ -304,6 +347,7 @@ references:
       - packages/protocol/src/tools/terminal.ts
       - packages/vscode-client/src/connection.ts
       - scripts/orca-browser.mts
+      - scripts/orca-usability.mts
       - scripts/orca-web.mts
     contract:
       input: 已核對摘要的獨立模組與兩份授權、標題、對話及儲存庫 ID、核准數、任務進度與介面狀態
@@ -317,6 +361,8 @@ references:
         tests:
           [
             orca.shell,
+            glimmer.entry,
+            improvement.timeline,
             orca.fallback,
             orca.ide,
             desk.approval,
@@ -847,8 +893,16 @@ references:
         tests: [summary.worker, summary.lifecycle, summary.cancellation, summary.consent]
       opencode.history:
         upstream: 依預算縮減較早的工具訊息並保留近期交換
-        retained: 移除顯示雜訊，舊結果附摘錄，自行加入不受提示長度限制的限權搜尋和原文分頁
-        tests: [context.recall, context.cost, context.index, context.evidence, context.isolation]
+        retained: 移除顯示雜訊，舊結果附有限長度的巢狀診斷摘錄，自行加入不受提示長度限制的限權搜尋和原文分頁
+        tests:
+          [
+            context.recall,
+            context.cost,
+            context.index,
+            context.evidence,
+            context.isolation,
+            context.nested,
+          ]
     gaps:
       opencode.background:
         difference: 未預先產生背景模型摘要。原文索引只保留同一執行的安全輸出
@@ -1456,7 +1510,8 @@ references:
       hub.improvement:
         upstream: 從工作清單追蹤背景代理的執行與待審狀態
         retained: Scrapyard 另收取管理者指定的工作者摘要，透過既有工作區授權轉送最近 20 輪的角色、工具與驗證進度。三端僅可觀察，沒有命令或合併權
-        tests: [improvement.feed, improvement.web, improvement.ide]
+        tests:
+          [improvement.feed, improvement.web, improvement.ide, glimmer.entry, improvement.timeline]
       hub.planning:
         upstream: 將工作分派到不同工作樹並追蹤狀態
         retained: 每庫建立固定版本的獨立 PLAN，重送沿用對話，重複的模型步驟 ID 不會相撞，中斷與失敗可見。Scrapyard 另支援先聊天再以核對過的摘要就地建工作
@@ -1531,7 +1586,16 @@ references:
       arena.local:
         upstream: 自訂 OpenAI 相容端點
         retained: 限本機及核准私網，鎖定模型、呼叫次數與輸出，先驗原生工具和用量
-        tests: [arena.boundary, arena.bridge, arena.usage, arena.probe]
+        tests:
+          [
+            arena.boundary,
+            arena.bridge,
+            arena.usage,
+            arena.probe,
+            arena.native,
+            arena.retry,
+            arena.recovery,
+          ]
     gaps:
       arena.pi.sessions:
         difference: 未比較跨回合工作階段恢復或第三方 Skills

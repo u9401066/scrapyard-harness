@@ -26,7 +26,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.68.0" as const;
+export const HARNESS_VERSION = "0.69.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -167,6 +167,7 @@ export type WorkspaceWorkbench = {
 
 export type WorkspaceUpdates = {
   tasks?: boolean;
+  improvementAvailable?: boolean;
   catalog: boolean;
   project: boolean;
   review: boolean;
@@ -677,7 +678,8 @@ export type ModelResponseRejection = {
   attempt: number;
   limit: number;
 } & (
-  | { kind: "unknown-tool" | "invalid-response" }
+  | { kind: "unknown-tool" }
+  | { kind: "invalid-response"; reason?: "text-tool" }
   | { kind: "output-limit"; outputTokens: number | null; nextOutputTokens: number | null }
 );
 

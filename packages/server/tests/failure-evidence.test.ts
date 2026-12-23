@@ -20,6 +20,7 @@ it("retains a failed tool attempt after a successful recovery and store restart"
     async step(definition, turn, tools, _signal, onRejected) {
       if (definition.role === "coder" && !turn.observations.length) {
         onRejected?.({ kind: "unknown-tool", attempt: 1, limit: 3 });
+        onRejected?.({ kind: "invalid-response", reason: "text-tool", attempt: 2, limit: 3 });
         return {
           step: {
             type: "tool",
@@ -60,6 +61,13 @@ it("retains a failed tool attempt after a successful recovery and store restart"
     expect(events.find((e) => e.eventType === "MODEL_RESPONSE_REJECTED")).toMatchObject({
       agentRunId: failure.agentRunId,
       payload: { kind: "unknown-tool", role: "coder", attempt: 1, limit: 3 },
+    });
+    expect(events.filter((e) => e.eventType === "MODEL_RESPONSE_REJECTED").at(1)?.payload).toEqual({
+      kind: "invalid-response",
+      reason: "text-tool",
+      role: "coder",
+      attempt: 2,
+      limit: 3,
     });
     expect(failure.payload).toEqual({
       kind: "tool-error",

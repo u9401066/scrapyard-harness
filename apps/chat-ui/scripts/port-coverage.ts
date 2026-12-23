@@ -64,6 +64,8 @@ export const clientFlows = [
 	"hub.archived",
 	"hub.web",
 	"improvement.web",
+	"improvement.timeline",
+	"glimmer.entry",
 	"hub.group",
 	"connect.web",
 	"environment.verify",

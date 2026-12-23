@@ -13,9 +13,14 @@ import { completedResponse, syntheticRead } from "./arena/responses.js";
 import { dockerArgs, grade, image, matches, submission } from "./arena/sandbox.js";
 import {
   arms,
+  effortReceipt,
+  effortReport,
+  effortSchedule,
   hash,
   pass,
   report,
+  retryPlan,
+  retryReport,
   schedule,
   seeds,
   suite,
@@ -452,4 +457,241 @@ it("[arena.archive] reproduces the published 108 receipts and their full meterin
       tokensPerSolved: 16293,
     },
   ]);
+});
+
+it("[arena.effort] balances a single model's effort pairs and never pools them with agent rankings", () => {
+  const req = modelRequest({ ...message, reasoning_effort: "high" }, "approved", 641);
+  expect(req).not.toHaveProperty("reasoning_effort");
+  expect(modelRequest(message, "approved", 641, "none")).toEqual({
+    ...req,
+    reasoning_effort: "none",
+  });
+  const scheduled = effortSchedule();
+  expect(scheduled).toHaveLength(24);
+  expect(scheduled.filter((v, i) => !(i % 2) && v.effort === "none")).toHaveLength(6);
+  const sample = trials()[0];
+  const rows = scheduled.map(({ effort, arm, task, seed }) =>
+    effortReceipt.parse({
+      experiment: "scrapyard-effort-1",
+      effort,
+      trial: { ...sample, arm, task: task.id, seed },
+    }),
+  );
+  const first = rows[0];
+  if (!first) throw Error("Missing effort trial");
+  first.trial.grade = "behavior";
+  expect(effortReport(rows)).toMatchObject([
+    { effort: "omitted", attempts: 12, solved: 11, falseCompletion: 1 },
+    { effort: "none", attempts: 12, solved: 12, wins: 1, losses: 0 },
+  ]);
+  expect(() => effortReport(rows.slice(1))).toThrow("Incomplete");
+  expect(() => effortReport([first, ...rows.slice(0, -1)])).toThrow("pairing");
+  expect(() =>
+    effortReport([{ ...first, trial: { ...first.trial, model: hash("mixed") } }, ...rows.slice(1)]),
+  ).toThrow("Mixed");
+  expect(() =>
+    effortReport([{ ...first, trial: { ...first.trial, arm: "pi" } }, ...rows.slice(1)]),
+  ).toThrow("pairing");
+  expect(() =>
+    effortReport([
+      { ...first, trial: { ...first.trial, usage: { ...first.trial.usage, cached: 999 } } },
+      ...rows.slice(1),
+    ]),
+  ).toThrow("counters");
+  expect(() => report(rows)).toThrow("Incomplete");
+  expect(() => trialSchema.parse(first)).toThrow();
+});
+
+it("[arena.retry] retries only unchanged, fully metered truncations from the fixed suite and binds both receipts", () => {
+  const original = trials();
+  const eligible = original.find((r) => r.arm === "scrapyard");
+  if (!eligible) throw Error("Missing synthetic case");
+  const other = hash("other-model");
+  expect(() => retryPlan(original, other)).toThrow("eligible");
+  const good = { ...eligible, model: other };
+  Object.assign(eligible, {
+    changed: false,
+    grade: "behavior",
+    final: false,
+    failure: "agent",
+    usage: { ...eligible.usage, truncated: 1 },
+  });
+  expect(() => retryPlan(original, eligible.model)).toThrow("different");
+  for (const change of [
+    { outside: true, grade: "scope" },
+    { changed: true },
+    { errors: 1 },
+    { final: true },
+    { failure: "timeout" },
+    { usage: { ...eligible.usage, receipts: 0 } },
+    { usage: { ...eligible.usage, blocked: true } },
+    { usage: { ...eligible.usage, transport: true } },
+    { usage: { ...eligible.usage, exhausted: true } },
+  ])
+    expect(() =>
+      retryPlan(
+        original.map((r) => (r === eligible ? { ...r, ...change } : r)),
+        other,
+      ),
+    ).toThrow("eligible");
+  const plan = retryPlan(original, other);
+  expect(plan.order).toHaveLength(1);
+  expect(plan.order[0]?.task).toBe(cases[0]);
+  const row = { experiment: "scrapyard-retry-1", source: plan.source, trial: good };
+  expect(retryReport(original, [row])).toMatchObject({
+    before: 35,
+    retries: 1,
+    recovered: 1,
+    solved: 36,
+    extraTokens: 14,
+    totalTokens: 37 * 14,
+  });
+  const failed = {
+    ...good,
+    usage: { ...good.usage, transport: true, receipts: 0 },
+    failure: "transport",
+  };
+  expect(retryReport(original, [{ ...row, trial: failed }])).toMatchObject({
+    recovered: 0,
+    solved: 35,
+    extraTokens: null,
+    tokensPerSolved: null,
+  });
+  expect(() => retryReport(original, [row, row])).toThrow("Incomplete");
+  expect(() => retryReport(original, [{ ...row, source: hash("other-file") }])).toThrow("pairing");
+  expect(() => retryReport(original, [{ ...row, trial: { ...good, seed: 1 } }])).toThrow("pairing");
+  expect(() =>
+    retryPlan(
+      original.map((r) => (r === eligible ? { ...r, objective: "arbitrary" } : r)),
+      other,
+    ),
+  ).toThrow();
+  expect(() => effortReport([row])).toThrow("Incomplete");
+});
+
+it("[arena.recovery] reproduces supervised second attempts without changing the initial ranking", () => {
+  const original = readFileSync("docs/evidence/arena-inkling-v0.69.0.jsonl", "utf8");
+  const attempts = readFileSync("docs/evidence/arena-retry-glimmer-v0.69.0.jsonl", "utf8");
+  expect(hash(attempts)).toBe("cdb3e9e0ccd9afeb5e895016558717de6820cb2dc992708c69fdb47dac4ec6c3");
+  const parse = (s: string) =>
+    s
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+  expect(retryReport(parse(original), parse(attempts))).toEqual({
+    tasks: 36,
+    before: 29,
+    retries: 7,
+    recovered: 7,
+    solved: 36,
+    extraTokens: 51415,
+    extraMs: 47936,
+    totalTokens: 394881,
+    tokensPerSolved: 10969,
+  });
+});
+
+it("[arena.native] checks the native Inkling comparison and both paired effort archives offline", () => {
+  for (const { path, digest, expected } of [
+    {
+      path: "docs/evidence/arena-inkling-v0.69.0.jsonl",
+      digest: "a949bffca6a443f29b329930a58bd54da867f897bee2c3268a682ab5a14d753e",
+      expected: [
+        {
+          arm: "scrapyard",
+          attempts: 36,
+          solved: 29,
+          verified: 29,
+          requests: 209,
+          receipts: 209,
+          truncated: 21,
+          tokensPerSolved: 11844,
+        },
+        {
+          arm: "pi",
+          attempts: 36,
+          solved: 33,
+          verified: 33,
+          requests: 145,
+          receipts: 145,
+          truncated: 3,
+          tokensPerSolved: 7636,
+        },
+        {
+          arm: "opencode",
+          attempts: 36,
+          solved: 31,
+          verified: 32,
+          requests: 182,
+          receipts: 179,
+          truncated: 1,
+          tokensPerSolved: null,
+        },
+      ],
+    },
+    {
+      path: "docs/evidence/arena-effort-glimmer-v0.69.0.jsonl",
+      digest: "88f386812295589f1cefa1c29f92319e81d561685d31e74b74735643054c8521",
+      expected: [
+        {
+          effort: "omitted",
+          attempts: 12,
+          solved: 12,
+          verified: 12,
+          requests: 36,
+          receipts: 36,
+          truncated: 0,
+          tokensPerSolved: 5667,
+        },
+        {
+          effort: "none",
+          attempts: 12,
+          solved: 10,
+          verified: 10,
+          requests: 51,
+          receipts: 51,
+          truncated: 6,
+          tokensPerSolved: 11082,
+        },
+      ],
+    },
+    {
+      path: "docs/evidence/arena-effort-inkling-v0.69.0.jsonl",
+      digest: "b916aa1bef9e7c5d763080408d2c5904dc28ede4fe435ed86dc97d7f41b34f24",
+      expected: [
+        {
+          effort: "omitted",
+          attempts: 12,
+          solved: 9,
+          verified: 9,
+          requests: 67,
+          receipts: 67,
+          truncated: 9,
+          tokensPerSolved: 12274,
+        },
+        {
+          effort: "none",
+          attempts: 12,
+          solved: 10,
+          verified: 10,
+          requests: 62,
+          receipts: 62,
+          truncated: 6,
+          tokensPerSolved: 10149,
+        },
+      ],
+    },
+  ]) {
+    const raw = readFileSync(path, "utf8");
+    expect(hash(raw)).toBe(digest);
+    const score = path.includes("effort-") ? effortReport : report;
+    expect(
+      score(
+        raw
+          .trimEnd()
+          .split("\n")
+          .map((s) => JSON.parse(s)),
+      ),
+    ).toMatchObject(expected);
+  }
 });

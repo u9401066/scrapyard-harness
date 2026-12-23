@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { loadSettings } from "./config.js";
 import { createApp } from "./http/app.js";
-
+import { requireNativeInference } from "./local-network.js";
 import { systemdWatchdog } from "./persistence/gateway-health.js";
 
 const settings = loadSettings();
+requireNativeInference();
 const app = createApp(settings);
 
 let stopWatchdog: () => void = () => {};

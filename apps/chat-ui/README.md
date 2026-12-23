@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.68.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.68.0) · Web v0.65.0 · [VSIX v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.68.0/scrapyard-vscode-client-0.43.0.vsix)
+[Harness Server / Client v0.69.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.69.0) · Web v0.66.0 · [VSIX v0.44.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.69.0/scrapyard-vscode-client-0.44.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.66.0**　空程式碼區塊與 VS Code 共用行數規則，空字串顯示 0 行。部署自主工作者後，聊天輸入列與 Ctrl+K 都能直接開啟「Glimmer 進度」。面板預先展開最新一輪，可回到任務清單或關閉後續寫。以 [Chromium 三種視窗](../../docs/tool-quality.md)量測點擊與捲動。未設定工作者時不顯示捷徑。
 
 [三方 Agent 實測](../../docs/agent-arena.md)由維護者在獨立環境執行。Web 的 Glimmer 收件匣只顯示自主改進工作者，評測不會寫入你的對話、開啟新任務或提供外部 CLI 執行權。
 

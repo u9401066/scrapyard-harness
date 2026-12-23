@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { localFetch } from "../../src/local-network.js";
 import { endpoint } from "./bridge.js";
+import { checkCatalog } from "./probe.js";
 
 const call = z.object({
   type: z.literal("function_call"),
@@ -43,6 +44,7 @@ export function syntheticRead(output: unknown[]) {
   return item;
 }
 export async function responsesProbe(base: string, model: string) {
+  await checkCatalog(base, model);
   const url = endpoint(base);
   const input: unknown[] = [
     {

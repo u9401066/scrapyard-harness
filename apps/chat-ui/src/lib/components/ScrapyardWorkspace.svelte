@@ -8,6 +8,8 @@
 	import InspectIcon from "~icons/lucide/panel-right";
 	import ScrapyardVerification from "./ScrapyardVerification.svelte";
 	import CommandIcon from "~icons/lucide/search";
+	import ActivityIcon from "~icons/lucide/activity";
+	import AssemblyIcon from "~icons/lucide/blocks";
 	import Expand from "~icons/lucide/maximize-2";
 	import Shrink from "~icons/lucide/minimize-2";
 	import Close from "~icons/lucide/x";
@@ -168,7 +170,8 @@
 		await tick();
 		changeSettings(next);
 	}
-	let showImprovement = $state(false),
+	let improvementAvailable = $state(false),
+		showImprovement = $state(false),
 		showProjects = $state(false),
 		catalogRevision = $state(0),
 		taskCenter = $state(false),
@@ -179,6 +182,9 @@
 		closeMobileNav();
 		await tick();
 		taskCenter = true;
+	}
+	function openImprovement() {
+		return openCenter(false, true);
 	}
 	async function visitTask(id: string, next: WorkspaceView) {
 		if (sid !== id) {
@@ -586,6 +592,7 @@
 		source.onmessage = (event) => {
 			if (feed !== source) return;
 			const change: WorkspaceUpdates = JSON.parse(event.data);
+			improvementAvailable = change.improvementAvailable === true;
 			live = "online";
 			if (taskCenter && (change.tasks || change.catalog)) taskRevision++;
 			pendingCatalog ||= change.catalog;
@@ -1034,7 +1041,7 @@
 					if (q.get("view") === "board" && route) switchView("board");
 					if (q.get("view") === "verification" && route) switchView("verification");
 					if (q.get("view") === "tasks") await openCenter();
-					if (q.get("view") === "glimmer") await openCenter(false, true);
+					if (q.get("view") === "glimmer") await openImprovement();
 					if (q.get("view") === "promote") {
 						if (selected && sid === id && promotable) reviewChat();
 						else message = "請先開啟尚未連結儲存庫的一般對話，並完成一輪聊天。";
@@ -1195,6 +1202,50 @@
 	] as const;
 	const commands = $derived.by(() => {
 		const items: WorkspaceCommand[] = [];
+		items.push(
+			{
+				id: "portfolio",
+				group: "工作區",
+				label: chatLabels.projects,
+				keywords: "專案管理 專案工作 工作項目 交付 驗收",
+				icon: FolderIcon,
+				run: () => void openCenter(true),
+			},
+			{
+				id: "tasks",
+				group: "工作區",
+				label: chatLabels.taskCenter,
+				keywords: "任務中心 快速規劃 待核准",
+				icon: PlanIcon,
+				run: () => void openCenter(),
+			}
+		);
+		if (ready && improvementAvailable)
+			items.push({
+				id: "glimmer",
+				group: "工作區",
+				label: "Glimmer 自主改進進度",
+				keywords: "背景任務 自我改進",
+				icon: ActivityIcon,
+				run: openImprovement,
+			});
+		items.push({
+			id: "assembly",
+			group: "工作區",
+			label: workbenchLabels.assembly,
+			keywords: "graph",
+			icon: AssemblyIcon,
+			run: () => void openSettings("assembly"),
+		});
+		if (!working && !sending)
+			items.push({
+				id: "projects",
+				group: "工作區",
+				label: chatLabels.repositories,
+				keywords: "環境 建置 同步 repo",
+				icon: FolderIcon,
+				run: () => (manageProjects = true),
+			});
 		if (promotable && !promotionBusy)
 			items.push({
 				id: "promote",
@@ -1261,31 +1312,6 @@
 				keywords: "btw",
 				run: () => openSide(),
 			});
-		items.push({
-			id: "portfolio",
-			group: "工作區",
-			label: chatLabels.projects,
-			keywords: "專案工作 工作項目 交付 驗收",
-			icon: FolderIcon,
-			run: () => void openCenter(true),
-		});
-		items.push({
-			id: "tasks",
-			group: "工作區",
-			label: chatLabels.taskCenter,
-			keywords: "任務中心 快速規劃 待核准 Glimmer 自主改進 進度",
-			icon: PlanIcon,
-			run: () => void openCenter(),
-		});
-		if (!working && !sending)
-			items.push({
-				id: "projects",
-				group: "工作區",
-				label: "儲存庫管理",
-				keywords: "專案管理 環境 建置 同步 repo",
-				icon: FolderIcon,
-				run: () => (manageProjects = true),
-			});
 		if (route)
 			for (const step of route.steps)
 				items.push({
@@ -1296,7 +1322,8 @@
 					keywords: "指引 " + workflowState(step.status).label,
 					run: () => jumpToStep(step.id),
 				});
-		for (const p of settingsPages)
+		for (const p of settingsPages) {
+			if (p.id === "assembly") continue;
 			items.push({
 				id: p.id,
 				group: "工作區設定",
@@ -1304,6 +1331,7 @@
 				icon: p.icon,
 				run: () => void openSettings(p.id),
 			});
+		}
 		return items;
 	});
 </script>
@@ -1355,6 +1383,7 @@
 			<button
 				type="button"
 				class="project-chip shrink-0"
+				class:compact={improvementAvailable}
 				disabled={promotionBusy}
 				onclick={reviewChat}
 				title={attachments.some((f) => f.type !== "text/plain")
@@ -1424,7 +1453,18 @@
 							openSide();
 						}}><SideIcon />側邊提問</button
 					>{/if}
-			</div>{/if}
+			</div>
+			{#if improvementAvailable}
+				<button
+					type="button"
+					class="project-chip improvement-link"
+					aria-label="開啟 Glimmer 進度"
+					title="Glimmer 自主改進進度"
+					aria-haspopup="dialog"
+					onclick={openImprovement}><ActivityIcon />Glimmer 進度</button
+				>
+			{/if}
+		{/if}
 	</div>
 {/snippet}
 {#snippet footer()}
@@ -2423,7 +2463,27 @@
 		min-height: 32px;
 		border-radius: 8px;
 	}
-	@media (min-width: 1080px) {
+	.chat-pane .improvement-link {
+		flex-shrink: 0;
+		margin-inline-start: auto;
+		font-weight: 600;
+		color: var(--sy-accent);
+		background: var(--soft);
+		white-space: nowrap;
+	}
+	.chat-pane .improvement-link:hover {
+		background: color-mix(in srgb, var(--sy-accent) 16%, var(--sy-canvas));
+	}
+	@container (max-width: 385px) {
+		.chat-pane :is(.improvement-link, .compact) :global(svg) {
+			display: none;
+		}
+	}
+	@container (max-width: 350px) {
+		.chat-pane .project-chip.compact,
+		.chat-pane .project-chip.improvement-link {
+			padding-inline: 2px;
+		}
 	}
 	@media (max-width: 400px) {
 		.chat-pane .project-chip {

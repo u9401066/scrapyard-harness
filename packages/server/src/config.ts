@@ -6,6 +6,7 @@ import { z } from "zod";
 import { contextBudgetSchema } from "./context/budget.js";
 
 import { validModelUrl } from "./local-network.js";
+import { validInferenceModel } from "./model/inference-catalog.js";
 import { outputBudgetSchema } from "./model/output-budget.js";
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -30,7 +31,10 @@ const settingsSchema = z.object({
     .string()
     .refine(validModelUrl, "A local inference address is required")
     .default("http://llama-server:8081/v1"),
-  modelName: z.string().min(1).default("inking2-mini-26b"),
+  modelName: z
+    .string()
+    .refine(validInferenceModel, "A local model ID is required")
+    .default("inking2-mini-26b"),
   modelApiKey: z.string().min(1).default("local"),
   modelRoutesJson: z.string().default("{}"),
   maxTokensPerSession: z.coerce.number().int().positive().optional(),

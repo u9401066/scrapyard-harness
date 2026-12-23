@@ -117,6 +117,7 @@ export function workspaceUpdates(
     (): WorkspaceUpdates => {
       const changes = {
         catalog,
+        ...(improvement ? { improvementAvailable: true } : {}),
         ...(tasks ? { tasks: true } : {}),
         project: messages || route || operations || review,
         messages,

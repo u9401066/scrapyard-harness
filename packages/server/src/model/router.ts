@@ -8,6 +8,7 @@ import type { DeltaBus } from "../http/delta-bus.js";
 import { validModelUrl } from "../local-network.js";
 import type { AgentMessageCodec } from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
+import { validInferenceModel } from "./inference-catalog.js";
 import { OpenAICompatibleAgentModel } from "./openai-agent.js";
 import { outputBudgetSchema, outputPolicy } from "./output-budget.js";
 import type {
@@ -22,7 +23,7 @@ const harnessProfileSchema = z
   .object({
     outputBudget: outputBudgetSchema.optional(),
     tokenizer: z.enum(["estimate", "llama-cpp"]).optional(),
-    reviewModel: z.string().trim().min(1).max(200).optional(),
+    reviewModel: z.string().trim().max(200).refine(validInferenceModel).optional(),
     maxTools: z.number().int().min(4).max(24).optional(),
     patchStyle: z.enum(["auto", "search-replace", "unified"]).optional(),
     maxRepairRounds: z.number().int().min(0).max(5).optional(),
@@ -38,7 +39,7 @@ const routeTargetSchema = z
   .object({
     provider: z.enum(["auto", "openai", "llama-cpp"]).optional(),
     baseUrl: z.string().refine(validModelUrl, "A local inference address is required").optional(),
-    model: z.string().min(1),
+    model: z.string().refine(validInferenceModel),
     apiKey: z.string().min(1).optional(),
     harnessProfile: harnessProfileSchema.optional(),
   })

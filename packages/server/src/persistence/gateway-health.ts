@@ -2,6 +2,7 @@
 import { execFile } from "node:child_process";
 import type { Settings } from "../config.js";
 import { localFetch } from "../local-network.js";
+import { assertModelCatalog } from "../model/inference-catalog.js";
 import type { Services } from "../services.js";
 import type { ContinuousRunner } from "./continuous-runner.js";
 
@@ -11,28 +12,8 @@ export async function probeLocalModel(settings: Settings) {
       signal: AbortSignal.timeout(2500),
       headers: { authorization: `Bearer ${settings.modelApiKey}` },
     });
-    if (!response.ok || !response.body) {
-      await response.body?.cancel();
-      return false;
-    }
-    const reader = response.body.getReader();
-    const pieces: Uint8Array[] = [];
-    let size = 0;
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > 256 * 1024) {
-        await reader.cancel();
-        return false;
-      }
-      pieces.push(value);
-    }
-    const body = JSON.parse(Buffer.concat(pieces).toString("utf8"));
-    return (
-      Array.isArray(body?.data) &&
-      body.data.some((entry: { id?: unknown } | null) => entry?.id === settings.modelName)
-    );
+    await assertModelCatalog(response, settings.modelName);
+    return true;
   } catch {
     // Fail closed. Never echo the model URL, a response body, or a transport error.
     return false;

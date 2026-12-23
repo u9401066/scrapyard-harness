@@ -78,7 +78,13 @@ const requestSchema = z.object({
     )
     .optional(),
 });
-export function modelRequest(input: unknown, model: string, seed: number) {
+export type Effort = "none" | "omitted";
+export function modelRequest(
+  input: unknown,
+  model: string,
+  seed: number,
+  effort: Effort = "omitted",
+) {
   const { stream, tools, messages } = requestSchema.parse(input);
   return {
     model,
@@ -90,6 +96,7 @@ export function modelRequest(input: unknown, model: string, seed: number) {
     temperature: 0.15,
     max_tokens: limits.output,
     chat_template_kwargs: { enable_thinking: false },
+    ...(effort === "none" ? { reasoning_effort: "none" } : {}),
   };
 }
 const receipt = z.object({
@@ -133,7 +140,13 @@ async function body(req: IncomingMessage) {
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
-export async function bridge(base: string, model: string, seed: number, external: boolean) {
+export async function bridge(
+  base: string,
+  model: string,
+  seed: number,
+  external: boolean,
+  effort: Effort = "omitted",
+) {
   endpoint(base);
   const usage = blankUsage();
   const dir = await mkdtemp(join(tmpdir(), "scrapyard-inference-"));
@@ -143,7 +156,7 @@ export async function bridge(base: string, model: string, seed: number, external
     let payload: ReturnType<typeof modelRequest>;
     try {
       if (req.method !== "POST" || req.url !== "/v1/chat/completions") throw Error("Blocked");
-      payload = modelRequest(await body(req), model, seed);
+      payload = modelRequest(await body(req), model, seed, effort);
     } catch {
       usage.blocked = true;
       res.writeHead(400).end();

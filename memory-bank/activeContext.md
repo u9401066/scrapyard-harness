@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.68.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.68.0) · Web v0.65.0 · [VSIX v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.68.0/scrapyard-vscode-client-0.43.0.vsix)
+[Harness Server / Client v0.69.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.69.0) · Web v0.66.0 · [VSIX v0.44.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.69.0/scrapyard-vscode-client-0.44.0.vsix)
 
 <!-- /scrapyard:release -->
+
+v0.69.0 的[工作者驗收](../docs/tool-quality.md)包括一鍵進度、保留草稿與巢狀診斷。正式 Server 的推論前檢查和手動路由器診斷分開。兩個原生入口都通過最小工具測試，程式交付另以行為測例審查。[原生工具與補測](../docs/agent-arena.md)保留 Inkling 的首次 29/36，以及人工指定 Glimmer 後的 7/7。下一批檢查縮排、鍵值更新和截斷後重複耗用。
 
 v0.68.0 增加維護者專用[本機評測](../docs/agent-arena.md)。允許在私網做合成對照，禁止由產品或自我改進工作者呼叫第三方 Agent。Responses 預檢成功單獨紀錄，尚未取得 Codex CLI 成績。
 

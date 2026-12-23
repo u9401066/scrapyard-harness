@@ -265,3 +265,7 @@ npm run --silent eval:rename -- --replicate
 ## 0.36 計畫遺失相依
 
 在 `6e4a07a` 送出兩個合成節點，驗證必須等準備完成。直接送入 PlanSpec 被拒，模擬模型回應則保留兩個節點、零條相依。現在 `workflow.edges` 故意讓後繼排在前面，驗證重編、分支、重啟與第二次派工。 `workflow.constraints` 覆蓋循環、重複和懸空識別碼。
+
+## 文字工具標記
+
+在 v0.68.0 的合成回歸中，工具物件若包在 XML 裡，寬鬆的結論解析會擷取內部 JSON，導致文字被誤當成工具請求。v0.69.0 在產生工具步驟前拒絕，原始事件保存 `MODEL_RESPONSE_REJECTED` 的 `kind=invalid-response`、`reason=text-tool`、角色及嘗試次數。測試涵蓋可見的文字標記、一般說明、再次回傳錯誤格式、禁止工具和重新開啟事件庫。實機最小探測本次沒有重現 XML，故另列[合成測試與編程實驗](agent-arena.md)。

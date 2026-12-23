@@ -69,6 +69,17 @@ const kinds = {
   candidate: "候選驗證",
   other: "試驗",
 };
+function progressTone(state: ImprovementProgress["state"]) {
+  if (
+    ["unavailable", "worker-error", "isolation", "timeout", "mismatch", "invalid"].includes(state)
+  )
+    return "error";
+  if (state === "running") return "active";
+  if (["queued", "idle", "cooldown", "proposed", "exact", "equivalent"].includes(state))
+    return "muted";
+  return "attention";
+}
+
 export function presentImprovement(p: ImprovementProgress) {
   const state = progressStates[p.state];
   const time = (value: number) => new Date(value).toLocaleString("zh-TW", { hour12: false });
@@ -93,66 +104,70 @@ export function presentImprovement(p: ImprovementProgress) {
           : r.task === "IN_PROGRESS"
             ? "進行中"
             : "";
-    const checks = [
-      ["語法", r.syntax],
-      ["範圍", r.boundary],
-      ["行為測試", r.behavior],
-    ] as const;
-    const evidence = checks
-      .map(
-        ([label, value]) =>
-          label +
-          (value === true
-            ? label === "行為測試"
-              ? "已執行"
-              : "通過"
-            : value === false
-              ? label === "行為測試"
-                ? "未執行"
-                : "未通過"
-              : "待確認"),
-      )
-      .join(" · ");
+    // A behavior receipt records execution only. It never certifies a passing patch.
+    const gate = (label: string, value: boolean | null) => ({
+      label: label + (value === null ? "待確認" : value ? "通過" : "未通過"),
+      tone: value === null ? "muted" : value ? "success" : "error",
+    });
+    const checks =
+      r.kind === "discovery"
+        ? [{ label: "探索階段尚未驗證功能", tone: "muted" }]
+        : [
+            gate("語法", r.syntax),
+            gate("範圍", r.boundary),
+            {
+              label:
+                "行為測試" + (r.behavior === null ? "待確認" : r.behavior ? "已執行" : "未執行"),
+              tone: r.behavior === null ? "muted" : r.behavior ? "active" : "attention",
+            },
+          ];
+    const stage = [stages[r.stage], outcome, duration].filter(Boolean).join(" · ");
+    const usage = [
+      r.requests + " 次請求",
+      r.tokens.toLocaleString("en-US") + " tokens",
+      "快取 " + r.cache.toLocaleString("en-US"),
+      "模型 " + (r.ms / 1000).toFixed(1) + " 秒",
+    ];
+    const events = r.turns?.length
+      ? r.turns.map((t, i) => ({
+          title: "#" + (i + 1) + " " + t.role + " · " + phases[t.phase],
+          usage: t.tokens ? t.tokens + " tokens · " + (t.ms / 1000).toFixed(1) + " 秒" : "",
+          tools: t.tools.join(" → "),
+        }))
+      : [
+          { title: "角色", usage: "", tools: r.roles.join(" → ") },
+          { title: "工具", usage: "", tools: r.tools.join(" → ") },
+        ].filter((e) => e.tools);
+    const diagnostics = "工具錯誤 " + r.toolErrors + " · 截斷 " + r.truncated;
     return {
       id: r.started,
       time: time(r.started),
       title: areas[r.area] + " · " + kinds[r.kind],
       status: progressStates[r.status],
+      tone: progressTone(r.status),
+      tokens: r.tokens,
+      hasTurns: Boolean(r.turns?.length),
+      hasWarnings: r.toolErrors > 0 || r.truncated > 0,
+      stage,
+      usage,
+      events,
+      checks,
+      diagnostics,
+      // Keep the IDE's plain-text report in chronological order.
       lines: [
-        [stages[r.stage], outcome, duration].filter(Boolean).join(" · "),
-        r.requests +
-          " 次請求 · " +
-          r.tokens.toLocaleString("en-US") +
-          " tokens · 快取 " +
-          r.cache.toLocaleString("en-US") +
-          " · 模型 " +
-          (r.ms / 1000).toFixed(1) +
-          " 秒",
-        ...(r.turns?.length
-          ? r.turns.map(
-              (t, i) =>
-                "#" +
-                (i + 1) +
-                " " +
-                t.role +
-                " · " +
-                phases[t.phase] +
-                (t.tokens
-                  ? " · " + t.tokens + " tokens · " + (t.ms / 1000).toFixed(1) + " 秒"
-                  : "") +
-                (t.tools.length ? "　" + t.tools.join(" → ") : ""),
-            )
-          : [
-              r.roles.length ? "角色　" + r.roles.join(" → ") : "",
-              r.tools.length ? "工具　" + r.tools.join(" → ") : "",
-            ]),
-        "工具錯誤 " + r.toolErrors + " · 截斷 " + r.truncated,
-        r.kind === "discovery" ? "探索階段尚未驗證功能" : evidence,
-      ].filter(Boolean),
+        stage,
+        usage.join(" · "),
+        ...events.map(
+          (e) => e.title + (e.usage ? " · " + e.usage : "") + (e.tools ? "　" + e.tools : ""),
+        ),
+        diagnostics,
+        checks.map((check) => check.label).join(" · "),
+      ],
     };
   });
   return {
     state,
+    tone: progressTone(p.state),
     title: "Glimmer · " + state,
     checked: p.checked ? "最後回報 " + time(p.checked) : "尚無可用回報",
     summary: p.checked

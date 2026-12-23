@@ -8,6 +8,118 @@ import ScrapyardDiagnostics from "./ScrapyardDiagnostics.svelte";
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("[glimmer.entry] opens progress from chat or commands without polling, losing the draft or overlapping controls", async () => {
+	const size = [innerWidth, innerHeight] as const;
+	let feed: { onmessage?: (event: MessageEvent) => void };
+	const notify = (improvementAvailable: boolean) =>
+		feed.onmessage?.(
+			new MessageEvent("message", { data: JSON.stringify({ improvementAvailable }) }),
+		);
+	let requests = 0;
+	vi.stubGlobal(
+		"EventSource",
+		class {
+			onmessage?: (event: MessageEvent) => void;
+			constructor() {
+				feed = this;
+			}
+			close() {}
+		},
+	);
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+		switch (String(input).replace("/workspaces/api/", "")) {
+			case "models":
+				return Response.json({ data: [] });
+			case "sessions?approvals=counts":
+				return Response.json([{ id: "chat", title: "Draft", repoId: "", updatedAt: Date.now() }]);
+			case "sessions/chat/messages":
+				return Response.json({
+					messages: [
+						{ seq: 1, payload: { role: "user", content: "Plan" } },
+						{ seq: 2, payload: { role: "assistant", content: "Draft" } },
+					],
+					more: false,
+				});
+			case "workspace/tasks":
+				requests++;
+				return Response.json({
+					tasks: [],
+					groups: [],
+					improvement: {
+						checked: Date.now(),
+						state: "running",
+						total: 0,
+						proposals: 0,
+						controls: 0,
+						directions: [],
+						runs: [],
+					},
+				});
+			default:
+				throw new Error(`Unexpected request ${input}`);
+		}
+	});
+	try {
+		render(WorkspaceHost);
+		const button = (name: string) => page.getByRole("button", { name, exact: true });
+		const entry = button("開啟 Glimmer 進度");
+		const draft = page.getByPlaceholder("輸入訊息…");
+		await expect.element(button("轉為專案")).toBeEnabled();
+		await draft.fill("尚未送出");
+		await expect.element(entry).not.toBeInTheDocument();
+		notify(true);
+		await expect.element(entry).toBeVisible();
+		await expect.element(draft).toHaveFocus();
+		expect(requests).toBe(0);
+		const checkProgress = async () => {
+			await vi.waitFor(() =>
+				expect(document.querySelector("details.improvement[open]")).toBeTruthy(),
+			);
+			await button("關閉收件匣").click();
+			await expect.element(button("關閉收件匣")).not.toBeInTheDocument();
+			await expect.element(draft).toHaveValue("尚未送出");
+		};
+		for (const [width, height] of [
+			[1360, 900],
+			[390, 844],
+			[320, 568],
+		] as const) {
+			await page.viewport(width, height);
+			const bounds = entry.element().getBoundingClientRect();
+			expect(bounds.bottom).toBeLessThanOrEqual(innerHeight);
+			expect(bounds.left).toBeGreaterThanOrEqual(
+				button("更多對話工具").element().getBoundingClientRect().right,
+			);
+			const send = button(chatLabels.send).element().getBoundingClientRect();
+			expect(send.left - bounds.right).toBeGreaterThanOrEqual(2);
+			await entry.click();
+			await checkProgress();
+		}
+		await button(chatLabels.taskCenter).click();
+		await vi.waitFor(() =>
+			expect(document.querySelector("details.improvement:not([open])")).toBeTruthy(),
+		);
+		await button("關閉收件匣").click();
+		await button("快速操作").click();
+		const search = page.getByRole("combobox", { name: "搜尋快速操作" });
+		await search.fill("專案管理");
+		await expect.element(page.getByRole("option")).toHaveTextContent(chatLabels.projects);
+		await search.fill("組裝");
+		await expect.element(page.getByRole("option")).toHaveTextContent("Agent 組裝圖");
+		await search.fill("外掛");
+		await expect.element(page.getByRole("option")).toHaveTextContent("外掛");
+		await search.fill("glimmer");
+		await expect.element(page.getByRole("option")).toHaveTextContent("Glimmer 自主改進進度");
+		await page.getByRole("option").click();
+		await checkProgress();
+		expect(requests).toBe(5);
+		notify(false);
+		await expect.element(entry).not.toBeInTheDocument();
+	} finally {
+		await page.viewport(...size);
+	}
+});
+
 it("[chat.live] keeps the draft, focus and collapsed code when a tool decision appears and clears", async () => {
 	const session = { id: "test", title: "Project", repoId: "demo", updatedAt: Date.now() };
 	const code = "const n = 42;";

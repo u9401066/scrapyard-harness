@@ -22,9 +22,11 @@ import {
   encodeContext,
 } from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
+import { InferenceBoundaryError } from "./inference-catalog.js";
 import { OutputBudget, outputPolicy, wasTruncated } from "./output-budget.js";
 import { retryAfterMs, retryWindowMs } from "./retry-after.js";
 import { answerNow, thinkingFields, watchdogLimit } from "./thinking.js";
+import { beginsWithToolMarkup } from "./tool-markup.js";
 import type {
   AgentModel,
   AgentStepGeneration,
@@ -38,6 +40,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const MAX_REPAIR_ATTEMPTS = 2;
 class UnknownToolError extends Error {}
 class MissingEditError extends Error {}
+class TextToolError extends Error {}
 
 const toolCallSchema = z
   .object({
@@ -229,6 +232,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     let totalCompletionTokens = 0;
     let lastError = "invalid agent model output";
     let textTools = false;
+    let nativeRepair = false;
     const edited = turn.observations.some(
       (o) => o.ok && nameToDescriptor.get(o.name)?.readOnly === false,
     );
@@ -251,7 +255,10 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         model: this.modelId,
         temperature: definition.role === "verifier" ? 0 : 0.15,
         ...(this.context?.requestFields(definition.role, turn.agentRunId) ?? {}),
-        ...thinkingFields(forceAnswerNow ? answerNow : thinking, Boolean(this.context)),
+        ...thinkingFields(
+          forceAnswerNow || nativeRepair ? answerNow : thinking,
+          Boolean(this.context),
+        ),
         ...budget.fields(
           estimateTokens(messages) + estimateTokens(effectiveTools) + 64,
           preparingEdit && !forceAnswerNow
@@ -291,7 +298,12 @@ export class OpenAICompatibleAgentModel implements AgentModel {
 
       budget.observe(decoded.usage);
       if (decoded.truncated) {
-        budget.truncated(decoded.usage, attempt + 1, MAX_REPAIR_ATTEMPTS + 1, onRejected);
+        budget.truncated(
+          decoded.usage,
+          attempt + 1,
+          nativeRepair ? attempt + 1 : MAX_REPAIR_ATTEMPTS + 1,
+          onRejected,
+        );
         continue;
       }
 
@@ -324,6 +336,8 @@ export class OpenAICompatibleAgentModel implements AgentModel {
           encodedToDescriptor,
           nameToDescriptor,
         );
+        if (nativeRepair && step.type === "tool" && !sanitizedMessage?.tool_calls?.length)
+          throw new TextToolError("Expected a native function call");
         if (
           definition.role === "coder" &&
           turn.artifacts.requiresWorkspaceEdit === true &&
@@ -350,11 +364,15 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       } catch (error) {
         lastError = errorMessage(error);
         onRejected?.({
-          kind: error instanceof UnknownToolError ? "unknown-tool" : "invalid-response",
+          ...(error instanceof UnknownToolError
+            ? { kind: "unknown-tool" as const }
+            : error instanceof TextToolError
+              ? { kind: "invalid-response" as const, reason: "text-tool" as const }
+              : { kind: "invalid-response" as const }),
           attempt: attempt + 1,
-          limit: MAX_REPAIR_ATTEMPTS + 1,
+          limit: nativeRepair ? attempt + 1 : MAX_REPAIR_ATTEMPTS + 1,
         });
-        if (attempt === MAX_REPAIR_ATTEMPTS) {
+        if (nativeRepair || attempt === MAX_REPAIR_ATTEMPTS) {
           break;
         }
         if (definition.role === "verifier" && turn.artifacts.checkpointReview === true) {
@@ -362,6 +380,23 @@ export class OpenAICompatibleAgentModel implements AgentModel {
             role: "user",
             content:
               "No tools are available. Return only the verdict or inspection request as JSON.",
+          });
+          continue;
+        }
+        if (error instanceof TextToolError) {
+          // One bounded format repair. Keep the same allowlist and account for
+          // both responses without re-injecting pseudo-calls or their arguments.
+          if (forceAnswerNow || !openAiTools.length) break;
+          nativeRepair = true;
+          textTools = false;
+          // Keep the temporary effort out of the user’s adaptive budget history.
+          budget = new OutputBudget(this.output, meter, preparingEdit ? 2048 : 1024, answerNow, {
+            short: 0,
+          });
+          correct({
+            role: "user",
+            content:
+              "No tool ran. If a tool is needed use a declared native function call. Do not write tool markup. Otherwise give a final answer.",
           });
           continue;
         }
@@ -463,6 +498,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
           throw new ModelError(`agent model request was aborted: ${errorMessage(error)}`);
         }
         lastError = new ModelError(`agent model request failed: ${errorMessage(error)}`);
+        if (error instanceof InferenceBoundaryError) throw lastError;
         if (attempt < maxTransientAttempts - 1 && Date.now() + 200 * 2 ** attempt < retryDeadline) {
           await sleepWithAbort(200 * 2 ** attempt, signal);
           continue;
@@ -1043,9 +1079,15 @@ function parseAgentStep(
   if (!rawContent) {
     throw new Error("assistant returned neither tool_calls nor content");
   }
+  if (beginsWithToolMarkup(rawContent)) throw new TextToolError("Textual tool markup was rejected");
   const extracted = tryParseJsonObject(rawContent);
   if (extracted) {
     if (extracted.type === "tool" && isRecord(extracted.call)) {
+      // The forgiving final-answer parser may recover JSON surrounded by prose.
+      // An executable envelope must be the entire message (or a single JSON fence).
+      const envelope = stripFence(rawContent);
+      if (!envelope.startsWith("{") || !envelope.endsWith("}"))
+        throw new TextToolError("Wrapped tool data was rejected");
       const rawName = typeof extracted.call.name === "string" ? extracted.call.name : "";
       const descriptor = nameToDescriptor.get(rawName) ?? encodedToDescriptor.get(rawName);
       if (!descriptor) throw new UnknownToolError("unknown tool name");

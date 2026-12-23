@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.68.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.68.0) · Web v0.65.0 · [VSIX v0.43.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.68.0/scrapyard-vscode-client-0.43.0.vsix)
+[Harness Server / Client v0.69.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.69.0) · Web v0.66.0 · [VSIX v0.44.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.69.0/scrapyard-vscode-client-0.44.0.vsix)
 
 <!-- /scrapyard:release -->
+
+v0.69.0 加入進度捷徑與[跨尺寸實測](../../docs/tool-quality.md)，分開三份 Glimmer 草稿和維護者修正。原生模型清單需唯一命中，合成路由器診斷不得用於正式任務。兩個原生入口都完成八組工具測試。跨模型補測限維護者以合成題另行指定，7 次失敗均保留。共用 Client 採用一份已驗收的 Glimmer 空字串行數修正。尚待跨裝置實機觸控。
 
 v0.68.0 新增[跨 Agent 評測](../../docs/agent-arena.md)。同題、同模型、三種順序，區分成品、完成、驗收與完整計量。一般提交只跑離線案例。下一批要提高題目難度，核對 Inkling 的工具與用量契約，並驗證 Codex CLI 的同權限沙箱。
 

@@ -2,6 +2,11 @@
 import { lookup } from "node:dns";
 import { BlockList, isIP } from "node:net";
 import { Agent } from "undici";
+import {
+  assertModelCatalog,
+  InferenceBoundaryError,
+  validInferenceModel,
+} from "./model/inference-catalog.js";
 
 const networks = new BlockList();
 networks.addSubnet("10.0.0.0", 8);
@@ -46,6 +51,21 @@ export function validModelUrl(input: string) {
   }
 }
 
+// Server processes opt in once, before accepting requests. The standalone
+// synthetic router diagnostic runs in a separate process with its own gate.
+let requireNative = false;
+export function requireNativeInference() {
+  requireNative = true;
+}
+
+const delegated = [
+  "x-router-agent",
+  "x-router-tools",
+  "x-router-pool",
+  "x-router-loaded",
+  "x-router-select-ms",
+];
+
 // The socket gets only checked answers from this lookup. Never validate one
 // DNS response and let a second resolution or an ambient proxy pick the peer.
 const direct = new Agent({
@@ -82,5 +102,33 @@ export async function localFetch(
   const options: RequestInit = { ...init, redirect: "error" };
   // Node uses the dispatcher extension on its built-in Fetch implementation.
   Object.assign(options, { dispatcher: direct });
-  return send(input instanceof Request ? input : url.href, options);
+  const inference = !mcpOrigin && /\/(?:chat\/completions|responses)\/?$/.test(url.pathname);
+  if (inference && requireNative) {
+    let model: unknown;
+    try {
+      model = typeof init?.body === "string" ? JSON.parse(init.body)?.model : undefined;
+    } catch {
+      throw new InferenceBoundaryError("Blocked invalid inference request");
+    }
+    if (typeof model !== "string" || !validInferenceModel(model))
+      throw new InferenceBoundaryError("Blocked invalid inference model");
+    const list = new URL(url);
+    list.pathname = list.pathname.replace(/\/(?:chat\/completions|responses)\/?$/, "/models");
+    const authorization = new Headers(init?.headers).get("authorization");
+    const timeout = AbortSignal.timeout(5000);
+    const check: RequestInit = {
+      method: "GET",
+      headers: authorization ? { authorization } : {},
+      redirect: "error",
+      signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
+    };
+    Object.assign(check, { dispatcher: direct });
+    await assertModelCatalog(await send(list.href, check), model);
+  }
+  const response = await send(input instanceof Request ? input : url.href, options);
+  if (inference && delegated.some((key) => response.headers.has(key))) {
+    await response.body?.cancel();
+    throw new InferenceBoundaryError("Blocked delegated model response");
+  }
+  return response;
 }
