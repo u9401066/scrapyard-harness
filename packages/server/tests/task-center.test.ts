@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import "./synthetic-directory.js";
 import { randomUUID } from "node:crypto";
 import { ScrapyardClient } from "@scrapyard/client";
 import { planEnvelope } from "@scrapyard/client/presentation";

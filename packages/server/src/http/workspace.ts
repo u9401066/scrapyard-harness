@@ -2,6 +2,8 @@ import {
   attachRepositorySchema,
   type CheckpointDocuments,
   type CheckpointReview,
+  formatReviewNotes,
+  type ReviewBatch,
   type ReviewLine,
   reviewCommentSchema,
   reviewRangeEnds,
@@ -103,6 +105,34 @@ export async function review(
           .map((event) => reviewCommentSchema.parse(event.payload))
       : [],
   };
+}
+
+function reviewNotes(services: Services, sessionId: string, { sha, files }: CheckpointReview) {
+  const allowed = new Set(files);
+  return services.store
+    .reviewComments(sessionId, sha)
+    .map(({ seq, payload }) => ({ seq, ...reviewCommentSchema.parse(payload) }))
+    .filter((note) => note.sha === sha && allowed.has(note.file));
+}
+
+export async function steerReview(
+  services: Services,
+  sessionId: string,
+  content: string,
+  batch: ReviewBatch,
+) {
+  // A retry can arrive after consumption, session closure or worktree removal.
+  const prior = services.store.reviewBatchReceipt(sessionId, batch, content);
+  if (prior) return prior;
+  const snapshot = await review(services, sessionId, batch.sha);
+  const requested = new Set(batch.noteSeqs);
+  const notes = reviewNotes(services, sessionId, snapshot).filter((note) =>
+    requested.has(note.seq),
+  );
+  if (notes.length !== requested.size || formatReviewNotes(batch.sha, notes) !== content) {
+    throw new WorkflowConflictError("審查指引與所選 checkpoint 評論不符，請重新確認。");
+  }
+  return services.engine.steerReview(sessionId, content, batch);
 }
 
 // Check both sides against the same immutable, regular-file allowlist as the Web diff.
@@ -331,13 +361,7 @@ export function registerWorkspaceRoutes(
     async (req) => {
       const { sha, file } = req.query;
       const snapshot = await review(services, req.params.sessionId, sha, file);
-      if (!file) {
-        const allowed = new Set(snapshot.files);
-        snapshot.notes = services.store
-          .reviewComments(req.params.sessionId, sha)
-          .map(({ seq, payload }) => ({ seq, ...reviewCommentSchema.parse(payload) }))
-          .filter((note) => note.sha === sha && allowed.has(note.file));
-      }
+      if (!file) snapshot.notes = reviewNotes(services, req.params.sessionId, snapshot);
       return snapshot;
     },
   );

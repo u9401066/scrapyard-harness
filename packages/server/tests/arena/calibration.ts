@@ -2,10 +2,10 @@
 import { mkdir, mkdtemp, open, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import { localFetch } from "../../src/local-network.js";
-import { InferenceBoundaryError } from "../../src/model/inference-catalog.js";
+import { nativeInferenceFetch } from "../../src/local-network.js";
+import { InferenceBoundaryError, validInferenceModel } from "../../src/model/inference-catalog.js";
 import { endpoint } from "./bridge.js";
-import { checkCatalog, inspectProtocol } from "./probe.js";
+import { inspectProtocol } from "./probe.js";
 import { hash, seeds } from "./score.js";
 
 const effort = z.enum(["omitted", "none"]);
@@ -146,15 +146,24 @@ export function inspectCalibration(raw: string, stream: boolean): Observation {
   }
 }
 
-async function request(base: string, model: string, step: Condition): Promise<Observation> {
+async function request(
+  base: string,
+  model: string,
+  step: Condition,
+  send: typeof fetch,
+): Promise<Observation> {
   const signal = AbortSignal.timeout(timeoutMs);
   try {
-    const response = await localFetch(`${base}/chat/completions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(calibrationBody(step, model)),
-      signal,
-    });
+    const response = await nativeInferenceFetch(
+      `${base}/chat/completions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(calibrationBody(step, model)),
+        signal,
+      },
+      send,
+    );
     if (!response.ok || !response.body) {
       await response.body?.cancel();
       return { outcome: "http", usage: null };
@@ -168,7 +177,10 @@ async function request(base: string, model: string, step: Condition): Promise<Ob
     }
     return inspectCalibration(Buffer.concat(parts).toString("utf8"), step.stream);
   } catch (error) {
-    if (error instanceof InferenceBoundaryError) return { outcome: "boundary", usage: null };
+    if (error instanceof InferenceBoundaryError) {
+      if (error.phase === "before-send") throw error;
+      return { outcome: "boundary", usage: null };
+    }
     return { outcome: signal.aborted ? "timeout" : "transport", usage: null };
   }
 }
@@ -258,12 +270,15 @@ export function showCalibration(input: unknown[]) {
 }
 export async function* calibrationTrials(base: string, model: string) {
   endpoint(base);
+  if (!validInferenceModel(model)) throw Error("Expected exactly one approved model");
   const digest = hash(model);
   for (const step of calibrationSchedule()) {
-    // Recheck before every call. A gateway may change routes mid-matrix.
-    await checkCatalog(base, model);
-    const start = performance.now();
-    const result = await request(base, model, step);
+    // Keep historical latency comparable: time the model POST, not its directory lookup.
+    let start = performance.now();
+    const result = await request(base, model, step, (url, init) => {
+      if (init?.method === "POST") start = performance.now();
+      return fetch(url, init);
+    });
     yield calibrationReceipt.parse({
       experiment,
       suite: calibrationSuite,

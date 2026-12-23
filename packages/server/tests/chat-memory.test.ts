@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import "./synthetic-directory.js";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { estimateTokens } from "../src/context/budget.js";

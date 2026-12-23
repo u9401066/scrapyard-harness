@@ -225,7 +225,6 @@ it("[arena.rescue.boundary] checks native identity before each request and block
       false,
       "omitted",
       "fixed",
-      true,
     );
     try {
       const send = async () => {

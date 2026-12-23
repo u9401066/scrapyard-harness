@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.74.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.74.0) · Web v0.71.0 · [VSIX v0.49.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.74.0/scrapyard-vscode-client-0.49.0.vsix)
+[Harness Server / Client v0.75.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.75.0) · Web v0.72.0 · [VSIX v0.50.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.75.0/scrapyard-vscode-client-0.50.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.75.0**　候選部署增加唯讀預檢。五秒中斷的合成演練在兩次成功分鐘採樣間留下開始與恢復事件。同一審查批次重送只追加一次。工作者保留分模型額度、暫停、退避及人工採用。
 
 **v0.74.0**　驗證同一份工具授權在停用後即使立即重新啟用，舊執行仍不能再次使用。四組交叉評測記錄兩種題型、兩個種子與實際工具採用率。
 

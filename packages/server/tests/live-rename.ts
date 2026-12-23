@@ -18,8 +18,8 @@ import ts from "typescript";
 import { z } from "zod";
 import { ToolRouter } from "../src/agents/tool-router.js";
 import { createApp } from "../src/http/app.js";
-import { localFetch, requireNativeInference } from "../src/local-network.js";
-import { assertModelCatalog } from "../src/model/inference-catalog.js";
+import { localFetch } from "../src/local-network.js";
+import { assertModelCatalog, checkInferenceResponse } from "../src/model/inference-catalog.js";
 import { OpenAICompatibleAgentModel } from "../src/model/openai-agent.js";
 import { createPlan, FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
@@ -66,7 +66,6 @@ const endpoint = new URL(base).href;
 const fetchReal = globalThis.fetch;
 const model = quality ? process.env.EVAL_MODEL : "Inkling-2-Mini-UD-IQ4_XS.gguf";
 if (!model) throw Error("Set EVAL_MODEL for the tool trial");
-requireNativeInference();
 const response = await localFetch(endpoint + "/models", {
   redirect: "error",
   signal: AbortSignal.timeout(5000),
@@ -221,6 +220,7 @@ async function run(c: Sample, arm: MatrixArm | "candidate", seed: number) {
           chat_template_kwargs: { enable_thinking: false },
         }),
       });
+      await checkInferenceResponse(r, "after-send");
       if (r.ok) {
         const raw = completionReceipt.parse(await r.clone().json());
         // Preserve delivery evidence. Missing usage makes cost non-comparable.

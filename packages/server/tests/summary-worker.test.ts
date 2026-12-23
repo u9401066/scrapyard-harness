@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import "./synthetic-directory.js";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { decode, encode } from "@toon-format/toon";

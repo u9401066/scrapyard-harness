@@ -4,6 +4,7 @@ import type {
   HookRunResult,
   PlanSpec,
   PromoteChat,
+  ReviewBatch,
   Session,
   SteeringMessage,
   TaskRoute,
@@ -274,6 +275,12 @@ export class WorkflowEngine {
         throw new WorkflowConflictError("completed sessions cannot accept steering");
       this.store.appendSteering(sessionId, sourceClient, content, "已啟用技能 " + label, skill);
     });
+  }
+
+  async steerReview(sessionId: string, content: string, reviewBatch: ReviewBatch) {
+    return this.withSessionLock(sessionId, async () =>
+      this.store.appendSteering(sessionId, "WEB", content, content, { reviewBatch }),
+    );
   }
 
   async steer(

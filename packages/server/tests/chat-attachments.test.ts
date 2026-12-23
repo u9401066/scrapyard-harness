@@ -40,6 +40,10 @@ const models = async () => (await app.inject({ url: "/v1/models", headers })).js
 beforeEach(async () => {
   calls = [];
   server = createServer(async (req, res) => {
+    if (req.url === "/v1/models" && req.method === "GET") {
+      res.end(JSON.stringify({ data: [{ id: fixture.settings.modelName }] }));
+      return;
+    }
     if (req.url !== "/v1/chat/completions" || req.method !== "POST") {
       res.writeHead(404).end();
       return;

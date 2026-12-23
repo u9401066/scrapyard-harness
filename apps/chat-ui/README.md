@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.74.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.74.0) · Web v0.71.0 · [VSIX v0.49.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.74.0/scrapyard-vscode-client-0.49.0.vsix)
+[Harness Server / Client v0.75.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.75.0) · Web v0.72.0 · [VSIX v0.50.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.75.0/scrapyard-vscode-client-0.50.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.72.0**　批次送出程式碼審查意見時，若回應遺失，可在原分頁用相同選取重試。伺服器依同一對話和版本核對，只有確認已寫入後才清除選取。停用分頁儲存時只在目前頁面保留重送識別。
 
 **Web v0.71.0**　在設定的組裝圖切換回合，對照預覽、工具數量上限、工作階段、撤權及驗收。每頁顯示 12 筆。
 

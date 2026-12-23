@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
-import { localFetch } from "../../src/local-network.js";
+import { localFetch, nativeInferenceFetch, routerChatDiagnostic } from "../../src/local-network.js";
 import { assertModelCatalog, validInferenceModel } from "../../src/model/inference-catalog.js";
 import { beginsWithToolMarkup } from "../../src/model/tool-markup.js";
 import { blankUsage, endpoint, meter } from "./bridge.js";
@@ -96,7 +96,7 @@ export async function checkCatalog(base: string, model: string, route: Route = "
 export async function probe(base: string, model: string, mode: Route | "tools" = "native") {
   const route = mode === "tools" ? "native" : mode;
   const url = endpoint(base);
-  await checkCatalog(base, model, route);
+  if (!validInferenceModel(model)) throw Error("Expected exactly one approved model");
   const diagnostic = route === "router-chat";
   const results = [];
   const variants =
@@ -115,9 +115,7 @@ export async function probe(base: string, model: string, mode: Route | "tools" =
         messages: [
           {
             role: "user",
-            content:
-              (diagnostic ? "chat: " : "") +
-              "Use the read_file tool to read index.ts now. Do not answer in prose.",
+            content: "Use the read_file tool to read index.ts now. Do not answer in prose.",
           },
         ],
         max_tokens: maxTokens,
@@ -143,15 +141,16 @@ export async function probe(base: string, model: string, mode: Route | "tools" =
         tool_choice: choice,
         ...(none ? { reasoning_effort: "none" } : {}),
       };
-      const response = await localFetch(`${url}/chat/completions`, {
-        method: "POST",
-        body: JSON.stringify(body),
-        headers: {
-          "content-type": "application/json",
-          ...(diagnostic ? { "X-Router-Bypass": "1" } : {}),
-        },
-        signal: AbortSignal.timeout(35000),
-      });
+      const response = diagnostic
+        ? await routerChatDiagnostic(url, model, stream)
+        : await nativeInferenceFetch(`${url}/chat/completions`, {
+            method: "POST",
+            body: JSON.stringify(body),
+            headers: {
+              "content-type": "application/json",
+            },
+            signal: AbortSignal.timeout(35000),
+          });
       if (!response.ok || !response.body) throw Error("Check adapter protocol");
       const chunks: Buffer[] = [];
       let bytes = 0;

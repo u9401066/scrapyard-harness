@@ -6,8 +6,8 @@ import { createServer, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { localFetch, localUrl } from "../../src/local-network.js";
-import { assertModelCatalog, InferenceBoundaryError } from "../../src/model/inference-catalog.js";
+import { localUrl, nativeInferenceFetch } from "../../src/local-network.js";
+import { InferenceBoundaryError } from "../../src/model/inference-catalog.js";
 
 export const limits = { requests: 8, output: 1024, ms: 90000 };
 // Keep limits immutable for the original three-agent suite fingerprint.
@@ -199,7 +199,6 @@ export async function bridge(
   external: boolean,
   effort: Effort = "omitted",
   policy?: OutputMode,
-  nativeOnly = false,
 ) {
   endpoint(base);
   if (policy && (external || effort !== "omitted")) throw Error("Invalid output comparison");
@@ -210,6 +209,14 @@ export async function bridge(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), limits.ms);
   const server = createServer(async (req, res) => {
+    // The synthetic in-process Agent sees only its bench alias. The outbound
+    // bridge independently verifies the actual destination on every POST.
+    if (!external && req.method === "GET" && req.url === "/v1/models") {
+      res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ data: [{ id: "bench" }] }));
+      return;
+    }
     let payload: ReturnType<typeof modelRequest>;
     let requested: number | undefined;
     try {
@@ -234,7 +241,7 @@ export async function bridge(
       await previous;
     }
     try {
-      if (policy && (usage.transport || controller.signal.aborted)) {
+      if (usage.transport || controller.signal.aborted) {
         res.writeHead(502).end();
         return;
       }
@@ -262,14 +269,7 @@ export async function bridge(
         calls.push(call);
       }
       usage.requests++;
-      if (nativeOnly)
-        await assertModelCatalog(
-          await localFetch(`${base}/models`, {
-            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
-          }),
-          model,
-        );
-      const r = await localFetch(`${base}/chat/completions`, {
+      const r = await nativeInferenceFetch(`${base}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
@@ -296,7 +296,7 @@ export async function bridge(
       } else meter(bytes.toString("utf8"), payload.stream, usage);
       res.end();
     } catch (error) {
-      if (nativeOnly && error instanceof InferenceBoundaryError) usage.blocked = true;
+      if (error instanceof InferenceBoundaryError) usage.blocked = true;
       usage.transport = true;
       if (!res.headersSent) res.writeHead(502);
       res.end();

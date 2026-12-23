@@ -2,7 +2,7 @@
 
 import { encode } from "@toon-format/toon";
 import { z } from "zod";
-import { localFetch, validModelUrl } from "../local-network.js";
+import { nativeInferenceFetch, validModelUrl } from "../local-network.js";
 import { answerNow, thinkingFields } from "../model/thinking.js";
 
 export type SummarySource = { index: number; finding: string };
@@ -356,7 +356,7 @@ export class SummaryWorker {
     this.counts.calls++;
     this.counts.chargedTokens += reserved;
     if (this.#options.authorize) this.report(this.state);
-    const response = await localFetch(endpoint, {
+    const response = await nativeInferenceFetch(endpoint, {
       method: "POST",
       redirect: "error",
       signal: job.controller.signal,

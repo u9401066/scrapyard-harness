@@ -400,6 +400,7 @@ it("[gateway.service] installs a loopback-only managed service and restricts rep
   const program = new Command();
   registerGateway(program);
   expect(program.commands[0]?.commands.map((c) => c.name())).toEqual([
+    "preflight",
     "capacity",
     "install",
     "start",

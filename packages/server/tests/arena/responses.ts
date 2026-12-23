@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Protocol preflight only. Does not start a CLI, execute a model's tool or grant workspace access.
 import { z } from "zod";
-import { localFetch } from "../../src/local-network.js";
+import { nativeInferenceFetch } from "../../src/local-network.js";
 import { endpoint } from "./bridge.js";
-import { checkCatalog } from "./probe.js";
 
 const call = z.object({
   type: z.literal("function_call"),
@@ -44,7 +43,6 @@ export function syntheticRead(output: unknown[]) {
   return item;
 }
 export async function responsesProbe(base: string, model: string) {
-  await checkCatalog(base, model);
   const url = endpoint(base);
   const input: unknown[] = [
     {
@@ -67,7 +65,7 @@ export async function responsesProbe(base: string, model: string) {
     },
   ];
   async function step() {
-    const response = await localFetch(`${url}/responses`, {
+    const response = await nativeInferenceFetch(`${url}/responses`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({

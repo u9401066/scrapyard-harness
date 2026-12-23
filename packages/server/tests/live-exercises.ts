@@ -8,9 +8,11 @@ import { z } from "zod";
 import { createUnifiedPatch } from "../src/code-mutate/unified-diff.js";
 import { nodeImage, verifyNodeProject } from "../src/environment.js";
 import { createApp } from "../src/http/app.js";
-import { localFetch } from "../src/local-network.js";
+import { localFetch, nativeInferenceFetch } from "../src/local-network.js";
+import { checkInferenceResponse } from "../src/model/inference-catalog.js";
 import { OpenAICompatibleAgentModel } from "../src/model/openai-agent.js";
 import type { AgentModel } from "../src/model/types.js";
+import { providerUsage } from "../src/model/usage.js";
 import {
   digest,
   type Exercise,
@@ -95,12 +97,6 @@ export function classifyExerciseError(error: unknown) {
   if (/Truncated answer/.test(value)) return { phase: "request", reason: "truncated" };
   return { phase: "coder", reason: "other" };
 }
-// Capture before the exercise installs its own request meter.
-function captureLocalTransport() {
-  const send = globalThis.fetch;
-  return (url: Parameters<typeof fetch>[0], init: RequestInit) =>
-    localFetch(url, init, undefined, send);
-}
 export async function attempt(
   e: Exercise,
   arm: Arm,
@@ -116,7 +112,7 @@ export async function attempt(
     url: Parameters<typeof fetch>[0],
     init: RequestInit,
     context: { role: string; read: () => Promise<string> },
-  ) => Promise<Response> = captureLocalTransport(),
+  ) => Promise<Response> = globalThis.fetch,
 ) {
   const fetchReal = globalThis.fetch;
   const fixture = await fixtureWorkspace();
@@ -237,6 +233,8 @@ export async function attempt(
     const read = () => readFile(join(s.worktreePath, file), "utf8");
     timer = AbortSignal.timeout(120000);
     globalThis.fetch = async (url, init) => {
+      if (url === base + "/models" && init?.method === "GET")
+        return request(url, init, { role: currentRole, read });
       if (url !== base + "/chat/completions" || stats.requests >= 12)
         throw Error("Request budget exceeded");
       stats.requests++;
@@ -255,8 +253,15 @@ export async function attempt(
         },
         { role: currentRole, read },
       );
+      await checkInferenceResponse(response, "after-send");
       if (!response.ok) throw Error("Model unavailable");
-      const data = await response.clone().json();
+      const data = z
+        .object({
+          model: z.string().optional(),
+          usage: providerUsage.nullish(),
+          choices: z.array(z.object({ finish_reason: z.string().nullish() })),
+        })
+        .parse(await response.clone().json());
       if (
         typeof data.model === "string" &&
         data.model !== modelId &&
@@ -276,7 +281,7 @@ export async function attempt(
     const start = performance.now();
     try {
       if (arm === "direct") {
-        const response = await fetch(base + "/chat/completions", {
+        const response = await nativeInferenceFetch(base + "/chat/completions", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -289,7 +294,12 @@ export async function attempt(
             ],
           }),
         });
-        const raw = String((await response.json()).choices[0].message.content ?? "").trim();
+        const { choices } = z
+          .object({
+            choices: z.array(z.object({ message: z.object({ content: z.string() }) })),
+          })
+          .parse(await response.json());
+        const raw = choices[0]?.message.content.trim() ?? "";
         const code =
           raw.match(/\x60\x60\x60(?:typescript|ts)?\s*\n([\s\S]*?)\x60\x60\x60/i)?.[1] ?? raw;
         if (!code || code.length > 16000) throw Error("No source");

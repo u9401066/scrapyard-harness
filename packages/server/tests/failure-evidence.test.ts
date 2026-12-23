@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import "./synthetic-directory.js";
 import { randomUUID } from "node:crypto";
 import { setGoalsRequestSchema } from "@scrapyard/protocol";
 import { expect, it, onTestFinished, vi } from "vitest";

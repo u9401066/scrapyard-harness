@@ -66,6 +66,8 @@
 		type ChatAttachment,
 		type ChatAttachmentSummary,
 		outputReportSchema,
+		reviewBatchSchema,
+		steeringMessageSchema,
 	} from "@scrapyard/protocol";
 	import WorkspaceAttachments from "./WorkspaceAttachments.svelte";
 	import WorkspaceAttachmentList from "./WorkspaceAttachmentList.svelte";
@@ -976,14 +978,57 @@
 		receipt = "";
 		await refreshNotes();
 	}
-	async function sendReview(content: string, count: number, batch: boolean) {
+	// Persist only opaque IDs in this tab. A lost acknowledgement must survive
+	// navigating away and reselecting the same notes in any order.
+	const reviewRetries = new Map<string, string>();
+	function reviewRequestId(key: string) {
+		const retry = reviewRetries.get(key);
+		if (retry) return retry;
+		let requestId: string | undefined;
+		try {
+			const stored = reviewBatchSchema.shape.requestId.safeParse(sessionStorage.getItem(key));
+			if (stored.success) requestId = stored.data;
+		} catch {
+			console.warn("無法讀取審查重試識別碼，將暫存在此頁面。");
+		}
+		if (!requestId) {
+			requestId = crypto.randomUUID();
+			try {
+				sessionStorage.setItem(key, requestId);
+			} catch {
+				console.warn("無法儲存審查重試識別碼，重新整理前請確認傳送結果。");
+			}
+		}
+		reviewRetries.set(key, requestId);
+		return requestId;
+	}
+	async function sendReview(content: string, noteSeqs?: number[]) {
 		const id = sid,
 			revision = sha;
 		receipt = "";
-		await api(url("steer"), { content, sourceClient: "WEB" });
+		const key = noteSeqs && ["scrapyard.review.v1", id, revision, ...noteSeqs].join("/");
+		const reviewBatch =
+			key && noteSeqs ? { requestId: reviewRequestId(key), sha: revision, noteSeqs } : undefined;
+		const result = await api(url("steer"), { content, sourceClient: "WEB", reviewBatch });
+		if (key && reviewBatch) {
+			if (
+				!steeringMessageSchema.shape.id.safeParse(result?.id).success ||
+				result.sessionId !== id ||
+				result.content !== content ||
+				result.sourceClient !== "WEB"
+			) {
+				throw new Error("尚未收到相符的審查回執，請重試。");
+			}
+			reviewRetries.delete(key);
+			try {
+				if (sessionStorage.getItem(key) === reviewBatch.requestId) sessionStorage.removeItem(key);
+			} catch {
+				console.warn("無法清除已傳送的審查重試識別碼。");
+			}
+		}
 		if (sid !== id || sha !== revision) return;
-		if (batch) selectedNotes = [];
-		receipt = "已將 " + count + " 則評論傳給 agent";
+		if (noteSeqs) selectedNotes = selectedNotes.filter((seq) => !noteSeqs.includes(seq));
+		receipt = "已將 " + (noteSeqs?.length ?? 1) + " 則評論傳給 agent";
 	}
 	onMount(() => {
 		let disposed = false;
@@ -2033,8 +2078,7 @@
 											bind:draft={anchor}
 											bind:selected={selectedNotes}
 											onsave={() => action(comment)}
-											onsend={(content, count, batch) =>
-												action(() => sendReview(content, count, batch))}
+											onsend={(content, noteSeqs) => action(() => sendReview(content, noteSeqs))}
 										/>
 									{:else if !files.length}<p>這個 checkpoint 沒有可審查的檔案變更。</p>{/if}
 								{:else}<p>Agent 產生 checkpoint 後，這裡會顯示 diff。</p>{/if}

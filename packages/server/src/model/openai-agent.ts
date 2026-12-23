@@ -16,14 +16,14 @@ import { countLlamaPrompt } from "../context/tokenizer.js";
 import type { SessionControlService } from "../control/service.js";
 import { checkContextOverflow, ModelError } from "../errors.js";
 import type { DeltaBus } from "../http/delta-bus.js";
-import { localFetch } from "../local-network.js";
+import { nativeInferenceFetch } from "../local-network.js";
 import {
   type AgentMessageCodec,
   createToonCodec,
   encodeContext,
 } from "../plugins/agent-messages.js";
 import type { ReasoningAssistService } from "../reasoning/service.js";
-import { InferenceBoundaryError } from "./inference-catalog.js";
+import { InferenceBoundaryError, InferenceDeliveryError } from "./inference-catalog.js";
 import { completionWasCut, OutputBudget, outputPolicy } from "./output-budget.js";
 import { retryAfterMs, retryWindowMs } from "./retry-after.js";
 import { answerNow, thinkingFields, watchdogLimit } from "./thinking.js";
@@ -537,15 +537,18 @@ export class OpenAICompatibleAgentModel implements AgentModel {
         : AbortSignal.any([timeoutSignal, localAbort.signal]);
       let response: Response;
       try {
-        response = await localFetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-          method: "POST",
-          headers: {
-            ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}),
-            "content-type": "application/json",
+        response = await nativeInferenceFetch(
+          `${this.baseUrl.replace(/\/$/, "")}/chat/completions`,
+          {
+            method: "POST",
+            headers: {
+              ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}),
+              "content-type": "application/json",
+            },
+            signal: combinedSignal,
+            body: JSON.stringify(request),
           },
-          signal: combinedSignal,
-          body: JSON.stringify(request),
-        });
+        );
       } catch (error) {
         unregisterAbort?.();
         if (localAbort.signal.aborted && localAbort.signal.reason === "answer_now") {
@@ -558,7 +561,8 @@ export class OpenAICompatibleAgentModel implements AgentModel {
           throw new ModelError(`agent model request was aborted: ${errorMessage(error)}`);
         }
         lastError = new ModelError(`agent model request failed: ${errorMessage(error)}`);
-        if (error instanceof InferenceBoundaryError) throw lastError;
+        if (error instanceof InferenceBoundaryError || error instanceof InferenceDeliveryError)
+          throw lastError;
         if (attempt < maxTransientAttempts - 1 && Date.now() + 200 * 2 ** attempt < retryDeadline) {
           await sleepWithAbort(200 * 2 ** attempt, signal);
           continue;

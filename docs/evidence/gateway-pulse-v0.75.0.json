@@ -1,0 +1,11 @@
+{
+  "experiment": "loopback-5s",
+  "duration": 5001,
+  "minuteSamples": 2,
+  "minuteFailures": 0,
+  "observed": 1,
+  "detectedAfter": 302,
+  "recoveredAfter": 303,
+  "firstUncertain": 1000,
+  "lastUncertain": 1001
+}

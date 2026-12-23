@@ -1,8 +1,16 @@
+import "./synthetic-directory.js";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { type RpcSocket, ScrapyardRpcClient } from "@scrapyard/client";
-import { type CheckpointReview, reviewRangeEnds } from "@scrapyard/protocol";
+import {
+  type CheckpointReview,
+  formatReviewNotes,
+  maxSteeringLength,
+  reviewRangeEnds,
+  steeringRequestSchema,
+} from "@scrapyard/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { createApp } from "../src/http/app.js";
@@ -125,6 +133,106 @@ it("[checkpoint.ranges] returns only notes anchored to regular files in the requ
   expect(reviewRangeEnds(lines, "new", 1)).toEqual([1, 2]);
   expect(reviewRangeEnds(lines, "new", 2)).toEqual([2]);
   expect(reviewRangeEnds(lines, "new", 5)).toEqual([]);
+});
+
+it("[review.idempotent] commits one reviewed batch across writers, lost replies, consumption and restart", async () => {
+  const { engine, store } = app.services;
+  const { id } = await engine.createSession("demo");
+  await engine.submitPlan(id, createPlan());
+  await engine.resolveApproval(id, true, store.currentPlanSeq(id));
+  expect((await engine.applyPatch(id, helloPatch())).ok).toBe(true);
+  const sha = store.listCheckpoints(id).at(-1)?.sha;
+  if (!sha) throw new Error("Expected a checkpoint");
+  const url = `/v1/sessions/${id}`;
+  const note = { sha, file: "hello.txt", side: "new" as const, line: 2, content: "Check the name" };
+  const save = async (content: string) => {
+    const reply = await app.inject({
+      method: "POST",
+      url: `${url}/review/comments`,
+      payload: { ...note, content },
+    });
+    expect(reply.statusCode).toBe(201);
+    return reply.json<{ seq: number }>().seq;
+  };
+  const first = await save(note.content);
+  const second = await save("Check casing");
+  const duplicate = await save("Check casing");
+  const reviewBatch = { requestId: randomUUID(), sha, noteSeqs: [first, second] };
+  const content = formatReviewNotes(sha, [note, { ...note, content: "Check casing" }]);
+  const body = { sourceClient: "WEB", content, reviewBatch };
+  const send = (payload: Record<string, unknown>, writer = app, session = id) =>
+    writer.inject({ method: "POST", url: `/v1/sessions/${session}/steer`, payload });
+  const writer = createApp(fixture.settings, new FakePlanningModel());
+  try {
+    await writer.ready();
+    const [a, b] = await Promise.all([send(body), send(body, writer)]);
+    expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+    expect(a.json()).toEqual(b.json());
+    expect(store.listSteering(id)).toEqual([a.json()]);
+    const events = store.listEvents(id).filter((event) => event.eventType === "USER_STEERED");
+    expect(events.map((event) => event.payload)).toEqual([{ ...body, steeringId: a.json().id }]);
+    store.consumeSteering([a.json().id]);
+  } finally {
+    await writer.close();
+  }
+  const other = await engine.createSession("demo");
+  expect((await send(body, app, other.id)).statusCode).not.toBe(200);
+  expect(store.listSteering(other.id)).toHaveLength(0);
+  const batch = (change: Record<string, unknown>) => ({
+    ...body,
+    reviewBatch: { ...reviewBatch, ...change },
+  });
+  const hidden = { ...note, file: "not-in-this-diff.txt" };
+  const excluded = store.appendEvent(
+    id,
+    store.getOrchestratorRunId(id),
+    "REVIEW_COMMENTED",
+    hidden,
+    { checkpointSha: sha },
+  );
+  // Identical displayed text from different event IDs is still a conflict.
+  for (const conflict of [
+    batch({ noteSeqs: [first, duplicate] }),
+    batch({ sha: "f".repeat(40) }),
+    { ...body, content: `${content} extra instruction` },
+    batch({ requestId: randomUUID(), noteSeqs: [first, second + 1000] }),
+    { ...batch({ requestId: randomUUID() }), content: "unrelated" },
+    {
+      ...batch({ requestId: randomUUID(), noteSeqs: [excluded.seq] }),
+      content: formatReviewNotes(sha, [hidden]),
+    },
+  ])
+    expect((await send(conflict)).statusCode).toBe(409);
+  for (const invalid of [
+    batch({ noteSeqs: [second, first] }),
+    batch({ noteSeqs: [first, first] }),
+    batch({ noteSeqs: [] }),
+    batch({ requestId: "invalid" }),
+    { ...body, sourceClient: "VSCODE" },
+    { ...body, content: "x".repeat(maxSteeringLength + 1) },
+  ])
+    expect((await send(invalid)).statusCode).toBe(400);
+  expect(steeringRequestSchema.safeParse(body).success).toBe(false);
+  expect(store.listSteering(id, true)).toHaveLength(0);
+  const [original] = store.listSteering(id);
+  expect(original?.consumedAt).toEqual(expect.any(Number));
+  const resend = await send(batch({ requestId: randomUUID() }));
+  expect(resend.statusCode).toBe(200);
+  expect(resend.json().id).not.toBe(original?.id);
+  for (let i = 0; i < 2; i++)
+    expect((await send({ sourceClient: "WEB", content })).statusCode).toBe(200);
+  expect(store.listSteering(id, true)).toHaveLength(3);
+  expect(
+    store.listEvents(id).filter((e) => e.eventType === "USER_STEERED" && !e.payload.reviewBatch),
+  ).toHaveLength(2);
+  await engine.completeSession(id);
+  await app.close();
+  app = createApp(fixture.settings, new FakePlanningModel());
+  const retry = await send(body);
+  expect(retry.statusCode).toBe(200);
+  expect(retry.json()).toEqual(original);
+  expect((await send(batch({ requestId: randomUUID() }))).statusCode).toBe(409);
+  expect(app.services.store.listSteering(id)).toHaveLength(4);
 });
 
 it("keeps the live monitor accessible when the root opens the fork", async () => {

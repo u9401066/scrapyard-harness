@@ -9,6 +9,7 @@ import type { Command } from "commander";
 import { loadSettings } from "../config.js";
 import { localFetch } from "../local-network.js";
 import { resolveModelWindows } from "../model/capacity.js";
+import { gatewayPreflight } from "./gateway-preflight.js";
 import { runSoak } from "./gateway-soak.js";
 
 const exec = promisify(execFile);
@@ -157,6 +158,15 @@ export async function inspectGateway(port: number) {
 
 export function registerGateway(program: Command) {
   const gateway = program.command("gateway").description("Manage the local Linux user service");
+  gateway
+    .command("preflight")
+    .description("Check the candidate against the running gateway without switching services")
+    .requiredOption("--version <version>", "expected candidate version without the tag prefix")
+    .action(async (options: { version: string }) => {
+      const report = await gatewayPreflight(options.version);
+      console.log(JSON.stringify(report));
+      if (!report.ok) process.exitCode = 1;
+    });
   gateway
     .command("capacity")
     .description("Inspect configured inference windows without sending a prompt")

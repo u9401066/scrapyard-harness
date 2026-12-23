@@ -187,4 +187,6 @@ Keep arbitrary terminal commands and PTY operations outside Web grants.
 
 ## Gateway supervision
 
+For an installed gateway upgrade, run the candidate gateway preflight under the target service settings while the incumbent is still running. A failed preflight leaves the incumbent untouched. Keep heartbeat incidents and minute samples distinct.
+
 Run failure injection only against disposable databases, worktrees and service units. Preserve manual pauses and approval gates across shutdown. Verify an idle deployment and a SQLite backup before switching managed services. Check `gateway doctor` and dependent listeners after the switch. Report elapsed soak time, gaps and failures separately from offline checks.

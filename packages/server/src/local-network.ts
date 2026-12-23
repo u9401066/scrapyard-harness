@@ -3,8 +3,10 @@ import { lookup } from "node:dns";
 import { BlockList, isIP } from "node:net";
 import { Agent } from "undici";
 import {
-  assertModelCatalog,
+  checkInferenceResponse,
   InferenceBoundaryError,
+  InferenceDeliveryError,
+  requestCatalog,
   validInferenceModel,
 } from "./model/inference-catalog.js";
 
@@ -51,21 +53,6 @@ export function validModelUrl(input: string) {
   }
 }
 
-// Server processes opt in once, before accepting requests. The standalone
-// synthetic router diagnostic runs in a separate process with its own gate.
-let requireNative = false;
-export function requireNativeInference() {
-  requireNative = true;
-}
-
-const delegated = [
-  "x-router-agent",
-  "x-router-tools",
-  "x-router-pool",
-  "x-router-loaded",
-  "x-router-select-ms",
-];
-
 // The socket gets only checked answers from this lookup. Never validate one
 // DNS response and let a second resolution or an ambient proxy pick the peer.
 const direct = new Agent({
@@ -88,6 +75,65 @@ const direct = new Agent({
   },
 });
 
+const completion = /\/(?:chat\/completions|responses)\/?$/;
+
+function pinned(init?: RequestInit) {
+  // Node uses the dispatcher extension on its built-in Fetch implementation.
+  const options: RequestInit = { ...init, redirect: "error" };
+  Object.assign(options, { dispatcher: direct });
+  return options;
+}
+
+async function infer(
+  url: URL,
+  init: RequestInit,
+  send: typeof fetch,
+  route: "native" | "router-chat",
+) {
+  if (
+    !completion.test(url.pathname) ||
+    init.method?.toUpperCase() !== "POST" ||
+    typeof init.body !== "string"
+  )
+    throw new InferenceBoundaryError("Blocked invalid inference request");
+  // Snapshot the model, bytes and headers before the asynchronous catalog check.
+  const headers = new Headers(init.headers);
+  if (route === "native" && [...headers.keys()].some((name) => name.startsWith("x-router-")))
+    throw new InferenceBoundaryError("Blocked router header");
+  const options = pinned({ ...init, headers });
+  let model: unknown;
+  try {
+    model = JSON.parse(init.body)?.model;
+  } catch {
+    throw new InferenceBoundaryError("Blocked invalid inference request");
+  }
+  if (typeof model !== "string" || !validInferenceModel(model))
+    throw new InferenceBoundaryError("Blocked invalid inference model");
+  const list = new URL(url);
+  list.pathname = list.pathname.replace(completion, "/models");
+  await requestCatalog(list, model, options, (input, check) => send(input, pinned(check)), route);
+  options.signal?.throwIfAborted();
+  let response: Response;
+  try {
+    response = await send(url.href, options);
+  } catch (error) {
+    if (error instanceof InferenceBoundaryError) throw error;
+    throw new InferenceDeliveryError();
+  }
+  await checkInferenceResponse(response, "after-send");
+  return response;
+}
+
+// Every model caller, including embedded clients and standalone workers, checks
+// the native directory immediately before each POST. No process opt-in or cache.
+export async function nativeInferenceFetch(
+  input: string | URL,
+  init: RequestInit,
+  send: typeof fetch = globalThis.fetch,
+) {
+  return infer(localUrl(input), init, send, "native");
+}
+
 export async function localFetch(
   input: string | URL | Request,
   init?: RequestInit,
@@ -99,36 +145,56 @@ export async function localFetch(
     mcpOrigin ? "loopback" : "model",
   );
   if (mcpOrigin && url.origin !== mcpOrigin) throw denied();
-  const options: RequestInit = { ...init, redirect: "error" };
-  // Node uses the dispatcher extension on its built-in Fetch implementation.
-  Object.assign(options, { dispatcher: direct });
-  const inference = !mcpOrigin && /\/(?:chat\/completions|responses)\/?$/.test(url.pathname);
-  if (inference && requireNative) {
-    let model: unknown;
-    try {
-      model = typeof init?.body === "string" ? JSON.parse(init.body)?.model : undefined;
-    } catch {
-      throw new InferenceBoundaryError("Blocked invalid inference request");
-    }
-    if (typeof model !== "string" || !validInferenceModel(model))
-      throw new InferenceBoundaryError("Blocked invalid inference model");
-    const list = new URL(url);
-    list.pathname = list.pathname.replace(/\/(?:chat\/completions|responses)\/?$/, "/models");
-    const authorization = new Headers(init?.headers).get("authorization");
-    const timeout = AbortSignal.timeout(5000);
-    const check: RequestInit = {
-      method: "GET",
-      headers: authorization ? { authorization } : {},
-      redirect: "error",
-      signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
-    };
-    Object.assign(check, { dispatcher: direct });
-    await assertModelCatalog(await send(list.href, check), model);
-  }
-  const response = await send(input instanceof Request ? input : url.href, options);
-  if (inference && delegated.some((key) => response.headers.has(key))) {
-    await response.body?.cancel();
-    throw new InferenceBoundaryError("Blocked delegated model response");
-  }
-  return response;
+  if (!mcpOrigin && completion.test(url.pathname))
+    return nativeInferenceFetch(url, init ?? {}, send);
+  return send(input instanceof Request ? input : url.href, pinned(init));
+}
+
+// Only the standalone diagnostic can send this fixed synthetic probe. Do not
+// expose a switch that could let application content bypass native inference.
+export async function routerChatDiagnostic(base: string, model: string, stream: boolean) {
+  const url = localUrl(base);
+  if (base !== url.origin + "/v1" || typeof stream !== "boolean" || typeof model !== "string")
+    throw denied();
+  url.pathname += "/chat/completions";
+  return infer(
+    url,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "X-Router-Bypass": "1" },
+      signal: AbortSignal.timeout(35000),
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: "user",
+            content: "chat: Use the read_file tool to read index.ts now. Do not answer in prose.",
+          },
+        ],
+        max_tokens: 256,
+        stream,
+        ...(stream ? { stream_options: { include_usage: true } } : {}),
+        temperature: 0.15,
+        seed: 441,
+        chat_template_kwargs: { enable_thinking: false },
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "read_file",
+              description: "Read a single workspace file.",
+              parameters: {
+                type: "object",
+                properties: { path: { type: "string" } },
+                required: ["path"],
+              },
+            },
+          },
+        ],
+        tool_choice: "auto",
+      }),
+    },
+    globalThis.fetch,
+    "router-chat",
+  );
 }

@@ -549,6 +549,14 @@ export function selectChecks(paths: string[], smokeOnly = false) {
       tests.add("packages/server/tests/tool-matrix.test.ts");
     if (/assembly|integration-access/.test(path))
       tests.add("packages/server/tests/integrations.test.ts");
+    if (/gateway-(?:soak|pulse)|gateway-cli/.test(path))
+      tests.add("packages/server/tests/gateway-pulse.test.ts");
+    if (/^packages\/server\/src\/(?:persistence\/gateway-(?:preflight|cli)|config)\.ts$/.test(path))
+      tests.add("packages/server/tests/gateway-preflight.test.ts");
+    if (
+      /local-network|inference-catalog|native-transport|retry-after|synthetic-directory/.test(path)
+    )
+      tests.add("packages/server/tests/native-transport.test.ts");
     if (path.startsWith("docs/evidence/arena-")) tests.add("packages/server/tests/arena.test.ts");
     if (
       /^(scripts\/(.*\.mts|tsconfig\.json)|\.githooks\/|\.github\/workflows\/|package\.json$)/.test(

@@ -140,7 +140,6 @@ async function live(
         arm !== "scrapyard",
         effort,
         policy,
-        Boolean(rescue),
       );
       const start = performance.now();
       const usage = proxy.usage;

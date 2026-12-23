@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.74.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.74.0) · Web v0.71.0 · [VSIX v0.49.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.74.0/scrapyard-vscode-client-0.49.0.vsix)
+[Harness Server / Client v0.75.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.75.0) · Web v0.72.0 · [VSIX v0.50.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.75.0/scrapyard-vscode-client-0.50.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.75.0**　升級前用 [gateway preflight](docs/gateway-preflight.md) 檢查候選版。共用[原生推論檢查](docs/local-inference.md)，[閘道觀測](docs/gateway.md)另存分鐘採樣之間的中斷。Web 審查同批重送只寫一次。六組實驗、未完成項目及實測收據見[版本驗收表](docs/roadmap-075.md)。
 
 **v0.74.0**　[組裝紀錄](docs/agent-assembly.md)可回查每一輪實際提供、請求、啟動與驗收的工具。另有[兩種進階工具的四組對照](docs/tool-quality.md)。
 

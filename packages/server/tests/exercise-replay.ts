@@ -67,7 +67,8 @@ for (const row of runs
     "replay",
     output,
     (_, source) => grade(source),
-    async (_url, _init, { role, read }) => {
+    async (_url, init, { role, read }) => {
+      if (init.method === "GET") return Response.json({ data: [{ id: "replay" }] });
       if (role === "verifier") {
         const src = await read();
         checked = digest(src) === row.solutionHash ? (await grade(src)).stage : "hash-mismatch";

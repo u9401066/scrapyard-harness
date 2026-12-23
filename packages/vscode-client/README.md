@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.74.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.74.0) · Web v0.71.0 · [VSIX v0.49.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.74.0/scrapyard-vscode-client-0.49.0.vsix)
+[Harness Server / Client v0.75.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.75.0) · Web v0.72.0 · [VSIX v0.50.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.75.0/scrapyard-vscode-client-0.50.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.50.0**　組裝圖與背景進度沿用 Harness 授權。伺服器每次原生請求前核對模型清單。回應含委派標記時會拒收，傳輸中斷且無法確認送達時不自動重送。
 
 **VSIX v0.49.0**　使用 Scrapyard 的組裝紀錄命令檢查當前對話，查看上一輪哪些工具被排除、哪些已提出請求或開始執行。
 

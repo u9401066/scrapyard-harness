@@ -1,4 +1,4 @@
-import type { CheckpointNote } from "@scrapyard/protocol";
+import { type CheckpointNote, type ReviewBatch, reviewBatchSchema } from "@scrapyard/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -54,7 +54,7 @@ function mount(handle: (path: string, options?: RequestInit) => Response) {
 		if (path.endsWith("/checkpoints")) return Response.json([{ sha, label: "after-tool:demo" }]);
 		return handle(path, options);
 	});
-	render(WorkspaceHost);
+	return render(WorkspaceHost);
 }
 
 it("[chat.drafts] restores the correct draft and retry ID after switching chats", async () => {
@@ -189,8 +189,8 @@ it("[board.retry] follows a blocked task from Plan to Act and refreshes after on
 });
 
 function reviewFixture(notes: CheckpointNote[]) {
-	const sent: { content: string; sourceClient: string }[] = [];
-	mount((path, options) => {
+	const sent: { content: string; sourceClient: string; reviewBatch?: ReviewBatch }[] = [];
+	const host = mount((path, options) => {
 		if (path === catalog) return Response.json([project]);
 		if (path === "sessions/first/review/comments") {
 			notes.push({ seq: notes.length + 1, ...JSON.parse(String(options?.body)) });
@@ -212,21 +212,26 @@ function reviewFixture(notes: CheckpointNote[]) {
 			});
 		}
 		if (path === "sessions/first/steer") {
-			sent.push(JSON.parse(String(options?.body)));
-			return sent.length === 1
-				? Response.json({ error: "傳送失敗" }, { status: 409 })
-				: Response.json({});
+			const body = JSON.parse(String(options?.body));
+			sent.push(body);
+			if (body.reviewBatch && sent.length === 1) throw new TypeError("傳送失敗");
+			return Response.json({
+				id: crypto.randomUUID(),
+				sessionId: sent.length === 2 ? "other" : "first",
+				sourceClient: "WEB",
+				content: body.content,
+			});
 		}
 		throw new Error(path);
 	});
-	return sent;
+	return { sent, host };
 }
 function note(seq: number, content: string): CheckpointNote {
 	return { seq, sha, file: files[1], side: "old", line: 4, content };
 }
 it("[review.ranges] saves a multi-line note and restores inline text across file switches", async () => {
 	const notes: CheckpointNote[] = [];
-	reviewFixture(notes);
+	const { sent } = reviewFixture(notes);
 	if (innerWidth >= 768) await button("工作詳情").click();
 	await button("程式碼變更").click();
 	await page.getByTitle("評論 new 1").click();
@@ -244,15 +249,23 @@ it("[review.ranges] saves a multi-line note and restores inline text across file
 	expect(notes).toEqual([
 		{ seq: 1, sha, file: files[0], side: "new", line: 1, endLine: 2, content: "補上範例" },
 	]);
+	await button("傳給 agent").click();
+	await expect.element(page.getByText("已將 1 則評論傳給 agent")).toBeVisible();
+	expect(sent).toEqual([
+		{
+			content: `Checkpoint ${sha}\n\n"docs/help.md" (new 1–2)\n補上範例`,
+			sourceClient: "WEB",
+		},
+	]);
 });
 
-it("[review.batch] sends only checked comments once per click, keeps failed selections and excludes later arrivals", async () => {
+it("[review.batch] retries a lost receipt across remount, excludes later arrivals and renews the key only after delivery", async () => {
 	await page.viewport(390, 844);
 	const notes: CheckpointNote[] = [
 		{ ...note(1, "範例"), file: files[0], line: 1, endLine: 2, side: "new" },
 		note(2, "檢查登入"),
 	];
-	const sent = reviewFixture(notes);
+	const { sent, host } = reviewFixture(notes);
 	if (innerWidth >= 768) await button("工作詳情").click();
 	await button("程式碼變更").click();
 	await page.getByText(/審查評論 · 2/).click();
@@ -264,19 +277,40 @@ it("[review.batch] sends only checked comments once per click, keeps failed sele
 	await send.click();
 	await expect.element(page.getByRole("alert")).toHaveTextContent("傳送失敗");
 	await send.click();
+	await expect.element(page.getByRole("alert")).toHaveTextContent("尚未收到相符的審查回執");
+	await expect.element(send).toBeEnabled();
+	await (await host).unmount();
+	await render(WorkspaceHost);
+	await button("程式碼變更").click();
+	await page.getByText(/審查評論 · 3/).click();
+	const reselect = async () => {
+		await page.getByRole("checkbox", { name: /檢查登入/ }).click();
+		await page.getByRole("checkbox", { name: /範例/ }).click();
+		await send.click();
+	};
+	await reselect();
 	await expect.element(page.getByText("已將 2 則評論傳給 agent")).toBeVisible();
 	await expect.element(button("傳送 0 則給 agent")).toBeDisabled();
-	expect(sent).toHaveLength(2);
+	expect(sent).toHaveLength(3);
 	expect(sent[1]).toEqual(sent[0]);
+	expect(sent[2]).toEqual(sent[0]);
+	expect(reviewBatchSchema.parse(sent[0].reviewBatch)).toMatchObject({ sha, noteSeqs: [1, 2] });
 	expect(sent[1].sourceClient).toBe("WEB");
 	expect(sent[1].content).toContain(sha);
 	expect(sent[1].content).toContain('"docs/help.md" (new 1–2)\n範例');
 	expect(sent[1].content).toContain('"src/login.ts" (old 4)\n檢查登入');
 	expect(sent[1].content).not.toContain("稍後再審");
+	await reselect();
+	await expect.element(button("傳送 0 則給 agent")).toBeDisabled();
+	expect(sent).toHaveLength(4);
+	expect(sent[3].reviewBatch?.requestId).not.toBe(sent[0].reviewBatch?.requestId);
+	expect(sent[3].content).toBe(sent[0].content);
 });
 
 it("[review.limit] refuses oversized batches without truncating or splitting the request", async () => {
-	const sent = reviewFixture(Array.from({ length: 5 }, (_, i) => note(i + 1, "x".repeat(4000))));
+	const { sent } = reviewFixture(
+		Array.from({ length: 5 }, (_, i) => note(i + 1, "x".repeat(4000))),
+	);
 	if (innerWidth >= 768) await button("工作詳情").click();
 	await button("程式碼變更").click();
 	await page.getByText(/審查評論 · 5/).click();

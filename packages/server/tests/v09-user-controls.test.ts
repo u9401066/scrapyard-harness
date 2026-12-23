@@ -1,3 +1,4 @@
+import "./synthetic-directory.js";
 import type { AgentDefinition, QueuedPrompt, SessionControlState } from "@scrapyard/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/http/app.js";

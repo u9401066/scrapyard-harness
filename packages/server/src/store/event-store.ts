@@ -39,7 +39,9 @@ import {
   type QueuedPrompt,
   queuedPromptSchema,
   type RefinementReport,
+  type ReviewBatch,
   refinementReportSchema,
+  reviewBatchSchema,
   type Session,
   type SessionBranch,
   type SessionOrganization,
@@ -1567,16 +1569,61 @@ export class EventStore {
     }
   }
 
+  reviewBatchReceipt(
+    sessionId: string,
+    batch: ReviewBatch,
+    content: string,
+  ): SteeringMessage | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT * FROM events WHERE session_id=? AND event_type='USER_STEERED'
+       AND json_extract(payload_json, '$.reviewBatch.requestId')=? LIMIT 1`,
+      )
+      .get(sessionId, batch.requestId) as EventRow | undefined;
+    if (!row) return;
+    const prior = this.eventFromRow(row).payload;
+    const saved = reviewBatchSchema.parse(prior.reviewBatch);
+    if (
+      saved.sha !== batch.sha ||
+      JSON.stringify(saved.noteSeqs) !== JSON.stringify(batch.noteSeqs) ||
+      prior.content !== content
+    ) {
+      throw new WorkflowConflictError("此審查批次識別碼已用於不同的指引。");
+    }
+    const message = this.database
+      .prepare(
+        `SELECT id, session_id AS sessionId, source_client AS sourceClient, content,
+       consumed_at AS consumedAt, created_at AS createdAt FROM steering_messages
+       WHERE session_id=? AND id=?`,
+      )
+      .get(sessionId, z.string().uuid().parse(prior.steeringId));
+    if (!message) throw new StoreError("Missing review batch receipt");
+    return steeringMessageSchema.parse(message);
+  }
+
   appendSteering(
     sessionId: string,
     sourceClient: "OPEN_WEBUI" | "WEB" | "VSCODE" | "SYSTEM",
     content: string,
     displayContent = content,
-    skill?: { name: string; source: string },
+    origin?: { name: string; source: string } | { reviewBatch: ReviewBatch },
   ): SteeringMessage {
     const id = randomUUID();
     const createdAt = Date.now();
     return this.transaction(() => {
+      const reviewBatch = origin && "reviewBatch" in origin ? origin.reviewBatch : undefined;
+      const skill = origin && "name" in origin ? origin : undefined;
+      if (reviewBatch) {
+        if (sourceClient !== "WEB" || content !== displayContent) {
+          throw new WorkflowConflictError("Invalid review batch origin");
+        }
+        // Recheck after BEGIN IMMEDIATE. The HTTP lookup can race another server.
+        const prior = this.reviewBatchReceipt(sessionId, reviewBatch, content);
+        if (prior) return prior;
+        if (this.getSession(sessionId).status === "COMPLETED") {
+          throw new WorkflowConflictError("completed sessions cannot accept steering");
+        }
+      }
       if (skill) {
         // Multiple clients may submit through separate SQLite connections.
         // A changed body is a new input even with the same name and source.
@@ -1605,7 +1652,12 @@ export class EventStore {
         sessionId,
         this.getOrchestratorRunId(sessionId),
         "USER_STEERED",
-        { steeringId: id, sourceClient, content: displayContent },
+        {
+          steeringId: id,
+          sourceClient,
+          content: displayContent,
+          ...(reviewBatch ? { reviewBatch } : {}),
+        },
         { sourceClient },
       );
       return steeringMessageSchema.parse({

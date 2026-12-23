@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import "./synthetic-directory.js";
 import type { ToolObservation } from "@scrapyard/kernel";
 import { decode } from "@toon-format/toon";
 import { expect, it, vi } from "vitest";

@@ -1,27 +1,9 @@
 <!-- Scrapyard checkpoint annotations, Apache-2.0. -->
 <script module lang="ts">
-	import type { ReviewComment } from "@scrapyard/protocol";
+	import { formatReviewNotes, reviewSpan, type ReviewComment } from "@scrapyard/protocol";
 	export type DraftNote = Pick<ReviewComment, "line" | "side" | "content" | "endLine">;
-	function span(note: DraftNote) {
-		return note.endLine && note.endLine !== note.line
-			? note.line + "–" + note.endLine
-			: String(note.line);
-	}
 	function locationLabel(note: DraftNote) {
-		return (note.side === "new" ? "新" : "舊") + "行 " + span(note);
-	}
-	function formatNotes(sha: string, items: ReviewComment[]) {
-		return (
-			"Checkpoint " +
-			sha +
-			"\n\n" +
-			items
-				.map(
-					(item) =>
-						JSON.stringify(item.file) + " (" + item.side + " " + span(item) + ")\n" + item.content
-				)
-				.join("\n\n")
-		);
+		return (note.side === "new" ? "新" : "舊") + "行 " + reviewSpan(note);
 	}
 </script>
 
@@ -51,13 +33,13 @@
 		draft: DraftNote | null;
 		selected: number[];
 		onsave: () => void;
-		onsend: (content: string, count: number, batch: boolean) => void;
+		onsend: (content: string, noteSeqs?: number[]) => void;
 	} = $props();
 
 	let editor = $state<HTMLTextAreaElement>();
 	const selectedIds = $derived(new Set(selected));
 	const chosen = $derived(notes.filter((n) => selectedIds.has(n.seq)));
-	const batch = $derived(formatNotes(view.sha, chosen));
+	const batch = $derived(formatReviewNotes(view.sha, chosen));
 	const overflow = $derived(batch.length - maxSteeringLength);
 	const ends = $derived(draft ? reviewRangeEnds(view.lines, draft.side, draft.line) : []);
 	const comments = $derived.by(() => {
@@ -101,8 +83,11 @@
 			<button
 				class="send"
 				disabled={busy || !chosen.length || overflow > 0}
-				onclick={() => onsend(batch, chosen.length, true)}
-				><Send />傳送 {chosen.length} 則給 agent</button
+				onclick={() =>
+					onsend(
+						batch,
+						chosen.map((note) => note.seq)
+					)}><Send />傳送 {chosen.length} 則給 agent</button
 			>
 		</div>
 		{#if overflow > 0}<p role="alert">超過指示上限 {overflow} 個字元，請減少勾選的評論。</p>{/if}
@@ -147,7 +132,7 @@
 					<div class="comment">
 						<b>{locationLabel(c)}</b>
 						<span>{c.content}</span>
-						<button disabled={busy} onclick={() => onsend(formatNotes(view.sha, [c]), 1, false)}
+						<button disabled={busy} onclick={() => onsend(formatReviewNotes(view.sha, [c]))}
 							>傳給 agent</button
 						>
 					</div>

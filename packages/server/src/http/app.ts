@@ -66,7 +66,6 @@ import {
   setThinkingLevelRequestSchema,
   skillCatalogEntrySchema,
   steeringMessageSchema,
-  steeringRequestSchema,
   subGoalSchema,
   submitPlanRequestSchema,
   taskRouteSchema,
@@ -76,6 +75,7 @@ import {
   termSessionInputSchema,
   toolResultSchema,
   ultracodeRequestSchema,
+  webSteeringRequestSchema,
   workspaceSessionSchema,
   worktreeInspectionSchema,
   worktreeProbeSchema,
@@ -124,7 +124,7 @@ import { OpenAiCompatibilityGateway, openAiCompletion, openAiSse } from "./opena
 import { registerProjectRoutes } from "./projects.js";
 import { JsonRpcHost } from "./rpc.js";
 import { WebAccess } from "./web-access.js";
-import { registerWorkspaceRoutes } from "./workspace.js";
+import { registerWorkspaceRoutes, steerReview } from "./workspace.js";
 import { pendingApprovalCounts } from "./workspace-updates.js";
 
 const errorSchema = z.object({ error: z.string(), kind: z.string() }).strict();
@@ -699,16 +699,17 @@ export function createApp(
     {
       schema: {
         params: sessionParamsSchema,
-        body: steeringRequestSchema,
+        body: webSteeringRequestSchema,
         response: { 200: steeringMessageSchema },
       },
     },
-    async (request) =>
-      services.engine.steer(
-        request.params.sessionId,
-        request.body.content,
-        request.body.sourceClient,
-      ),
+    async (request) => {
+      const { sessionId } = request.params;
+      const body = request.body;
+      return "reviewBatch" in body
+        ? steerReview(services, sessionId, body.content, body.reviewBatch)
+        : services.engine.steer(sessionId, body.content, body.sourceClient);
+    },
   );
 
   app.get(

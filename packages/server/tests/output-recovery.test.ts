@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import "./synthetic-directory.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { AgentDefinitionRegistry } from "../src/agents/definitions.js";
 import { loadSettings } from "../src/config.js";
@@ -161,12 +162,15 @@ it("[model.recoveryguard] declines an unmetered restart, honors cancellation and
   const cancel = new AbortController();
   const stopped = setup([
     new Response(
-      new ReadableStream({
-        pull(controller) {
-          cancel.abort();
-          controller.close();
+      new ReadableStream(
+        {
+          pull(controller) {
+            cancel.abort();
+            controller.close();
+          },
         },
-      }),
+        { highWaterMark: 0 },
+      ),
     ),
     complete(),
   ]);

@@ -1,3 +1,4 @@
+import "./synthetic-directory.js";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LlamaContextEngine } from "../src/context/llama.js";

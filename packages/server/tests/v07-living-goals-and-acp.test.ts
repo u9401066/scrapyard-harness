@@ -1,3 +1,4 @@
+import "./synthetic-directory.js";
 import type {
   AgentDefinition,
   EventRecord,

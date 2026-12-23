@@ -27,7 +27,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.74.0" as const;
+export const HARNESS_VERSION = "0.75.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -451,6 +451,20 @@ export const reviewCommentSchema = reviewAnchorSchema.extend({
 });
 export type ReviewComment = z.infer<typeof reviewCommentSchema>;
 export type CheckpointNote = ReviewComment & { seq: number };
+export function reviewSpan(note: Pick<ReviewComment, "line" | "endLine">) {
+  return note.endLine && note.endLine !== note.line
+    ? note.line + "–" + note.endLine
+    : String(note.line);
+}
+
+/** The Web preview, limit check and server receipt use the exact same bytes. */
+export function formatReviewNotes(sha: string, notes: readonly ReviewComment[]) {
+  const entries = notes.map(
+    (note) => `${JSON.stringify(note.file)} (${note.side} ${reviewSpan(note)})\n${note.content}`,
+  );
+  return `Checkpoint ${sha}\n\n${entries.join("\n\n")}`;
+}
+
 export type ReviewLine = { text: string; old: number | null; new: number | null };
 export type CheckpointReview = {
   sha: string;
@@ -649,6 +663,25 @@ export const steeringRequestSchema = z
     sourceClient: z.enum(["OPEN_WEBUI", "WEB", "VSCODE", "SYSTEM"]).default("SYSTEM"),
   })
   .strict();
+
+export const reviewBatchSchema = z
+  .object({
+    requestId: z.string().uuid(),
+    sha: reviewAnchorSchema.shape.sha,
+    noteSeqs: z
+      .array(z.number().int().positive())
+      .min(1)
+      .max(maxSteeringLength)
+      .refine((ids) => ids.every((id, i) => id > (ids[i - 1] ?? 0))),
+  })
+  .strict();
+export type ReviewBatch = z.infer<typeof reviewBatchSchema>;
+
+// Only checkpoint review over HTTP accepts a batch receipt. Keep session.steer strict.
+export const webSteeringRequestSchema = z.union([
+  steeringRequestSchema,
+  steeringRequestSchema.extend({ sourceClient: z.literal("WEB"), reviewBatch: reviewBatchSchema }),
+]);
 
 export const toolRequestSchema = z
   .object({

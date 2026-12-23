@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 import { loadSettings } from "./config.js";
 import { createApp } from "./http/app.js";
-import { requireNativeInference } from "./local-network.js";
 import { resolveModelWindows } from "./model/capacity.js";
 import { systemdWatchdog } from "./persistence/gateway-health.js";
 
-requireNativeInference();
 const { settings, capacity } = await resolveModelWindows(loadSettings());
 const app = createApp(settings);
 if (capacity.some((c) => c.source === "unavailable"))

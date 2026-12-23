@@ -35,7 +35,7 @@ v0.63.0 起，Harness Server 執行 Agent。對話、計畫、操作、側問與
 
 ## 原生推論與路由器
 
-v0.69.0 的 Server 程序在每次 `/chat/completions` 或 `/responses` 請求前，先向同一服務和路徑前綴查詢 `/models`。只沿用該次授權，不捎帶對話、工具、其他自訂標頭或工作區資訊。清單須在 5 秒內取得且不超過 256 KiB，模型 ID 須精確命中一筆。清單含虛擬 `agent` 或標為 `llama-mcp-router` 的項目時停止。預設、角色與摘要複核的設定均拒絕 `agent`。Gateway 的就緒檢查使用相同清單規則。
+Server、嵌入式呼叫、背景工作者與一般評測在每次 `/chat/completions` 或 `/responses` 請求前，先向同一服務和路徑前綴查詢 `/models`。只沿用該次授權，不捎帶對話、工具、其他自訂標頭或工作區資訊。清單須在 5 秒內取得且不超過 256 KiB，所有模型 ID 必須唯一，目標須精確命中一筆。清單含虛擬 `agent` 或標為 `llama-mcp-router` 的項目時停止。預設、角色與摘要複核的設定均拒絕 `agent`。Gateway 的就緒檢查使用相同清單規則。
 
 | 用途           | 接線方式                        | 可送資料與限制                                                                                                |
 | -------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -43,4 +43,12 @@ v0.69.0 的 Server 程序在每次 `/chat/completions` 或 `/responses` 請求�
 | 路由器診斷     | 維護者明確選用 `--probe-router` | 只向宣告路由器的核准內網服務傳固定合成資料。沒有檔案、實際工具執行、工作區或排行。                            |
 | 本機 MCP       | 獨立 SDK 和迴路來源             | 沿用原本工具權限，無模型轉接。                                                                                |
 
-收到代理或工具注入標頭就取消回應。此時原始請求已抵達服務端。清單和標頭均屬服務端自報，不能排除隱藏轉送或清單查詢後的路由變更。直接嵌入套件的呼叫者須在接收請求前呼叫 `requireNativeInference()` 才有與 Server 程序相同的逐次預檢。部署端仍須限制出站網路。見[合成探測與限制](agent-arena.md)及 [router.preflight 等回歸](../packages/server/tests/inference-route.test.ts)。
+獨立工作者從 `packages/server/dist/local-network.js` 匯入 `nativeInferenceFetch(input, init, send?)`。傳入已核准的完整模型網址、明確的 POST，以及含原生模型 ID 的 JSON 字串。模組會先查詢目錄。若有攔截記帳需求，請將原始傳輸函式作為第三個參數傳入，保留直接連線、取消訊號與禁止轉址設定。目錄 GET 不計入推論次數。既有 `localFetch(input, init, mcpOrigin?, send?)` 在推論路徑同樣自動檢查。MCP 來源參數僅供原有迴路 SDK 使用。
+
+| 失敗階段      | 能確定的事                                                                  |
+| ------------- | --------------------------------------------------------------------------- |
+| `before-send` | `InferenceBoundaryError` 攔下無效的請求或異常模型目錄。對話未送出           |
+| `after-send`  | 已送出推論請求，收到代理標記或重新導向時拒收並取消回應                      |
+| `unconfirmed` | `InferenceDeliveryError` 表示送出時連線中斷或無法確認是否抵達，保留未知狀態 |
+
+這三類失敗都不自動重送或改投其他服務。清單和標頭均屬服務端自報，不能排除隱藏轉送或清單查詢後的路由變更。部署端仍須限制出站網路。另見[切換前預檢](gateway-preflight.md)、[合成探測與限制](agent-arena.md)、[三條原生路徑的測試](../packages/server/tests/native-transport.test.ts)及[路由器回歸](../packages/server/tests/inference-route.test.ts)。

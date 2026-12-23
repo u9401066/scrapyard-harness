@@ -118,12 +118,20 @@ it("[router.guard] discards delegated responses without reading, retrying or cha
     ]) {
       const cancel = vi.fn();
       const delegated = new Response(new ReadableStream({ cancel }), { headers: { [header]: "" } });
-      const send = vi.fn<typeof fetch>().mockResolvedValue(delegated);
-      await expect(localFetch(base + path, { method: "POST" }, undefined, send)).rejects.toThrow(
-        "Blocked delegated",
-      );
+      const send = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ data: [native] }))
+        .mockResolvedValue(delegated);
+      await expect(
+        localFetch(
+          base + path,
+          { method: "POST", body: JSON.stringify({ model }) },
+          undefined,
+          send,
+        ),
+      ).rejects.toThrow("Blocked delegated");
       expect(cancel).toHaveBeenCalledTimes(1);
-      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledTimes(2);
     }
   }
   const mcp = new Response("ok", { headers: { "x-router-tools": "local" } });
@@ -135,7 +143,6 @@ it("[router.guard] discards delegated responses without reading, retrying or cha
 it("[router.preflight] the running server checks each route before sending content and fails closed on changes", async () => {
   vi.resetModules();
   const transport = await import("../src/local-network.js");
-  transport.requireNativeInference();
   const body = JSON.stringify({ model, messages: [{ role: "user", content: "synthetic" }] });
   const options = {
     method: "POST",
@@ -197,7 +204,8 @@ const wrapped =
 
 it("[router.xml] rejects wrapped calls, repairs once using native tools and keeps the user's next turn unchanged", async () => {
   const received: unknown[] = [];
-  const dispatch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+  const dispatch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (url === base + "/models") return Response.json({ data: [native] });
     const body = JSON.parse(String(init?.body));
     received.push(body);
     if (received.length === 1) return mock({ content: wrapped });
@@ -234,25 +242,34 @@ it("[router.xml] rejects wrapped calls, repairs once using native tools and keep
   expect(received[1]).toMatchObject({ reasoning_effort: "none", tool_choice: "auto" });
   expect((await agentModel.step(coder, turn, [read])).step.type).toBe("final");
   expect(received[2]).toMatchObject({ reasoning_effort: "high" });
-  expect(dispatch).toHaveBeenCalledTimes(3);
+  expect(dispatch).toHaveBeenCalledTimes(6);
 });
 
 it("[router.retry] avoids replay of delegated responses and never widens tool permissions", async () => {
   const dispatch = vi
     .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ data: [native] }))
     .mockResolvedValueOnce(new Response("", { headers: { "X-Router-Agent": "fixture" } }));
   const agentModel = new OpenAICompatibleAgentModel(base, model, "", 1);
   await expect(agentModel.step(coder, turn, [read])).rejects.toThrow("Blocked delegated");
-  expect(dispatch).toHaveBeenCalledTimes(1);
-  dispatch.mockClear().mockImplementation(async () => mock({ content: wrapped }));
-  await expect(agentModel.step(coder, turn, [read])).rejects.toThrow("markup");
   expect(dispatch).toHaveBeenCalledTimes(2);
-  dispatch.mockClear();
-  await expect(agentModel.step(coder, turn, [])).rejects.toThrow("markup");
-  expect(dispatch).toHaveBeenCalledTimes(1);
   dispatch
     .mockClear()
-    .mockImplementation(async () => mock({ content: "I will read it " + wrapped }));
-  await expect(agentModel.step(coder, turn, [read])).rejects.toThrow("Wrapped tool");
+    .mockImplementation(async (url) =>
+      url === base + "/models" ? Response.json({ data: [native] }) : mock({ content: wrapped }),
+    );
+  await expect(agentModel.step(coder, turn, [read])).rejects.toThrow("markup");
+  expect(dispatch).toHaveBeenCalledTimes(4);
+  dispatch.mockClear();
+  await expect(agentModel.step(coder, turn, [])).rejects.toThrow("markup");
   expect(dispatch).toHaveBeenCalledTimes(2);
+  dispatch
+    .mockClear()
+    .mockImplementation(async (url) =>
+      url === base + "/models"
+        ? Response.json({ data: [native] })
+        : mock({ content: "I will read it " + wrapped }),
+    );
+  await expect(agentModel.step(coder, turn, [read])).rejects.toThrow("Wrapped tool");
+  expect(dispatch).toHaveBeenCalledTimes(4);
 });

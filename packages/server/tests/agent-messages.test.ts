@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import "./synthetic-directory.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { KernelTurn, ToolObservation } from "@scrapyard/kernel";

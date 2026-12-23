@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.74.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.74.0) · Web v0.71.0 · [VSIX v0.49.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.74.0/scrapyard-vscode-client-0.49.0.vsix)
+[Harness Server / Client v0.75.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.75.0) · Web v0.72.0 · [VSIX v0.50.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.75.0/scrapyard-vscode-client-0.50.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.75.0**　原生模型目錄失效時不送出工作內容。送出後才識別的委派無法撤回，保留已送或未知狀態。既有長時間觀察保留，五秒演練不等於 72 小時連續穩定。舊回合無法補算遺漏資料。
 
 **v0.74.0**　授權只會在新範圍重新取得，過去被去重的資料只顯示可驗證快照。單輪用量不完整時不建議調整預設。工作者選題遇截斷只調整下一題的預算。
 

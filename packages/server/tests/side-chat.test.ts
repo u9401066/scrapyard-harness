@@ -1,3 +1,4 @@
+import "./synthetic-directory.js";
 import { randomUUID } from "node:crypto";
 import { type RpcSocket, ScrapyardRpcClient } from "@scrapyard/client";
 import { sideChatSchema } from "@scrapyard/protocol";

@@ -248,6 +248,7 @@ it("[environment.wire] exercises the same fast ACT path with a fixed native read
   const tools: string[][] = [];
   const limits: number[] = [];
   const request: typeof fetch = async (_url, options) => {
+    if (options?.method === "GET") return Response.json({ data: [{ id: "fixture" }] });
     const body = JSON.parse(String(options?.body));
     limits.push(body.max_tokens);
     tools.push((body.tools ?? []).map((t: { function: { name: string } }) => t.function.name));

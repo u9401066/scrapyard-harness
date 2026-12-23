@@ -120,7 +120,11 @@ it("[privacy.key] never forwards fallback authentication to a different inferenc
   const model = new OpenAICompatibleAgentModel(settings.modelBaseUrl, "local", "", 1);
   const send = vi
     .spyOn(globalThis, "fetch")
-    .mockImplementation(async () => Response.json({ choices: [{ message: { content: "done" } }] }));
+    .mockImplementation(async (url) =>
+      String(url).endsWith("/models")
+        ? Response.json({ data: [{ id: "local" }] })
+        : Response.json({ choices: [{ message: { content: "done" } }] }),
+    );
   for (const [port, auth] of [
     [4321, "Bearer fixture"],
     [4322, null],

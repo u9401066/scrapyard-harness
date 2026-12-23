@@ -231,8 +231,17 @@ runtime_dependencies:
     capabilities:
       undici.local:
         upstream: 自訂連線、DNS 查詢和 Fetch dispatcher
-        retained: 直接連線，拒絕外站和重新導向，DSH 評議只用本機規則
-        tests: [privacy.local, privacy.redirect, privacy.key, privacy.critique]
+        retained: 直接連線，拒絕外站和重新導向，DSH 評議只用本機規則。每次送出前檢查原生目錄，委派回覆與送達不明不自動重送
+        tests:
+          [
+            privacy.local,
+            privacy.redirect,
+            privacy.key,
+            privacy.critique,
+            native.matrix,
+            native.reject,
+            native.delivery,
+          ]
     gaps:
       undici.relay:
         difference: 客戶端無法保證獲准的本機服務不會再轉送
@@ -1043,7 +1052,7 @@ references:
       review.selection:
         upstream: 行內差異註解與提交回饋
         retained: 多行錨點、跨檔勾選、長度限制與失敗後保留選取
-        tests: [review.ranges, review.batch, review.limit, checkpoint.ranges]
+        tests: [review.ranges, review.batch, review.limit, review.idempotent, checkpoint.ranges]
     gaps:
       review.threads:
         difference: 欠缺跨 checkpoint 討論串與解決狀態
@@ -1356,6 +1365,7 @@ references:
       - packages/server/src/persistence/gateway-cli.ts
       - packages/server/src/persistence/gateway-health.ts
       - packages/server/src/persistence/gateway-soak.ts
+      - packages/server/src/persistence/gateway-preflight.ts
       - packages/server/src/persistence/continuous-runner.ts
       - packages/server/src/goals/option-deadlines.ts
       - packages/server/src/goals/dependencies.ts
@@ -1380,7 +1390,19 @@ references:
       gateway.lifecycle:
         upstream: 常駐 Gateway 的啟停、狀態、診斷及服務監督
         retained: Linux 使用者服務、事件迴圈和排程進度監督、關機排空、獨立存活與就緒探針
-        tests: [gateway.service, gateway.health, gateway.drain, gateway.maintenance, gateway.soak]
+        tests:
+          [
+            gateway.service,
+            gateway.health,
+            gateway.drain,
+            gateway.maintenance,
+            gateway.soak,
+            gateway.pulse,
+            gateway.pulseloop,
+            gateway.preflight,
+            gateway.preflightdeny,
+            gateway.preflightcli,
+          ]
       gateway.resume:
         upstream: 啟動後辨識中斷工作，保留需要人工決定的狀態
         retained: 以工作樹、單一父提交、樹雜湊和收據核對已驗證的輸出。隔離不確定寫入，恢復核准的佇列和有效的目標期限，保留暫停、授權和修訂

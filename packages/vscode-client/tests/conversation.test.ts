@@ -294,12 +294,18 @@ it("[side.return] routes a selection to an adjacent panel, restores its child ro
       role: "assistant",
       content: "Explain this step",
     });
+    const modelCalls: string[] = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify({ choices: [{ message: { content: "Saved reply" } }] })),
-      ),
+      vi.fn(async (input: string | URL, init: RequestInit) => {
+        const path = new URL(input).pathname;
+        modelCalls.push(init.method + " " + path);
+        if (path === "/v1/models") {
+          expect(init.body).toBeUndefined();
+          return Response.json({ data: [{ id: fixture.settings.modelName }] });
+        }
+        return Response.json({ choices: [{ message: { content: "Saved reply" } }] });
+      }),
     );
     activate({
       extensionUri: "ext",
@@ -326,6 +332,7 @@ it("[side.return] routes a selection to an adjacent panel, restores its child ro
     expect(side.messages.at(-1)).toMatchObject({ type: "start", question: "Why?" });
     const messageId = randomUUID();
     await side.send({ type: "send", id: sideId, messageId, content: "Why?" });
+    expect(modelCalls).toEqual(["GET /v1/models", "POST /v1/chat/completions"]);
     expect(side.messages.at(-1)).toMatchObject({ type: "sent", messageId });
     await side.send({ type: "bringBack", id: sideId, messageId, text: "forged" });
     expect(main.messages.at(-1)).toEqual({ type: "appendAnswer", id, text: "Saved reply" });

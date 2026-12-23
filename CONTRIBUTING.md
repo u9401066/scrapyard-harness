@@ -71,6 +71,8 @@ gh release create "$tag" --verify-tag --title "Scrapyard Harness $tag" --notes-f
 
 ### 核對已部署的服務與編輯器
 
+既有服務升級時，在安裝候選版、尚未重啟舊版時，使用相同的服務設定和候選執行檔跑 [gateway preflight](docs/gateway-preflight.md)。失敗就保留原部署。通過後再核對閒置與備份，切換後分開記錄秒級中斷、分鐘探測、裝置授權和待核准數。
+
 1. 在新的發行目錄從相同 tag 和鎖檔建置 Server、Client 和 Web。將上述同一份 VSIX 放入該目錄的 `apps/chat-ui/static/downloads/` 後再建置 Web。保留前一版、配對資料和設定。確認無執行中工作，先用 SQLite 線上備份並完成完整性檢查，再切換 Server 及所有 Web 程序。
 2. 以 GitHub Release 的資產 SHA-256 核對本機檔案，在管理範圍內使用實際執行擴充套件的 CLI 安裝該檔。若需重新載入，讓使用者儲存工作後再載入。不要強制關閉使用中的視窗。
 3. 在原始 checkout 執行下列核對。`RUNTIME` 指向部署根目錄，`DIGEST` 是發行檔的 64 字元 SHA-256，`IDE` 是 `code` 或 `code-insiders`。工具使用 `unzip` 讀取 VSIX，指定的檢查失敗會回傳非零狀態。未指定的項目不算通過。

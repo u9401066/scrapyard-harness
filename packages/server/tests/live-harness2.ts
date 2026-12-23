@@ -7,6 +7,8 @@ import { harness2OptionsSchema } from "@scrapyard/protocol";
 import { z } from "zod";
 import { createApp } from "../src/http/app.js";
 import { localFetch } from "../src/local-network.js";
+import { checkInferenceResponse } from "../src/model/inference-catalog.js";
+import { providerUsage } from "../src/model/usage.js";
 import { createPlan, FakePlanningModel, fixtureWorkspace } from "./helpers.js";
 
 const endpoint = process.env.EVAL_BASE;
@@ -65,6 +67,7 @@ let calls = 0,
   tokens = 0;
 const timeout = AbortSignal.timeout(240000 * options.k);
 globalThis.fetch = async (url, init) => {
+  if (url === endpoint + "/models" && init?.method === "GET") return realFetch(url, init);
   if (url !== endpoint + "/chat/completions" || calls >= 64 * options.k)
     throw new Error("Unexpected request or request limit reached");
   calls++;
@@ -80,8 +83,11 @@ globalThis.fetch = async (url, init) => {
       chat_template_kwargs: { enable_thinking: false },
     }),
   });
+  await checkInferenceResponse(response, "after-send");
   if (response.ok) {
-    const data = await response.clone().json();
+    const data = z
+      .object({ model: z.string().optional(), usage: providerUsage.nullish() })
+      .parse(await response.clone().json());
     if (configured !== undefined && data.model !== model)
       throw new Error("Model identity changed during evaluation");
     tokens += (data.usage?.prompt_tokens ?? 0) + (data.usage?.completion_tokens ?? 0);

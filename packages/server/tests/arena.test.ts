@@ -133,6 +133,11 @@ it("[arena.bridge] shares the request ceiling across concurrent calls and never 
   let calls = 0,
     unexpected = false;
   const backend = createServer((req, res) => {
+    if (req.url === "/v1/models") {
+      expect(req.headers.authorization).toBeUndefined();
+      res.end(JSON.stringify({ data: [{ id: "test" }] }));
+      return;
+    }
     calls++;
     if (req.headers.authorization || req.url !== "/v1/chat/completions") unexpected = true;
     res.end(JSON.stringify({ usage: counted }));
@@ -193,6 +198,10 @@ it("[arena.output.bridge] meters each reply before granting concurrent demand an
   const requests: Record<string, unknown>[] = [];
   const charges = [96, 4096, 4000, 1025, null];
   const backend = createServer(async (req, res) => {
+    if (req.url === "/v1/models") {
+      res.end(JSON.stringify({ data: [{ id: "fixture" }] }));
+      return;
+    }
     let body = "";
     for await (const chunk of req) body += chunk;
     requests.push(JSON.parse(body));
@@ -271,6 +280,10 @@ it("[arena.output.agent] makes the real agent aware of its ceiling and keeps eff
   if (!c) throw Error("Missing case");
   const caps: number[] = [];
   const backend = createServer(async (req, res) => {
+    if (req.url === "/v1/models") {
+      res.end(JSON.stringify({ data: [{ id: "fixture" }] }));
+      return;
+    }
     let text = "";
     for await (const chunk of req) text += chunk;
     const payload = JSON.parse(text);
@@ -509,6 +522,10 @@ async function scriptedEdit(policy?: OutputMode) {
   const granted: number[] = [];
   let exposed = false;
   const backend = createServer(async (req, res) => {
+    if (req.url === "/v1/models") {
+      res.end(JSON.stringify({ data: [{ id: "fixture" }] }));
+      return;
+    }
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
     const text = Buffer.concat(chunks).toString("utf8");

@@ -1,3 +1,4 @@
+import "./synthetic-directory.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { AcpClient } from "@scrapyard/client/acp";
