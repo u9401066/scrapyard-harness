@@ -394,6 +394,7 @@
 							{#if section === "assembly"}
 								{#key data.sessionId}
 									<ScrapyardAssembly
+										{api}
 										compare={(agent, name) => show("lab", "", { agent, name })}
 										{data}
 										{ask}

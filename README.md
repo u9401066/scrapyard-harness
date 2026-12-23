@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.73.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.73.0) · Web v0.70.0 · [VSIX v0.48.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.73.0/scrapyard-vscode-client-0.48.0.vsix)
+[Harness Server / Client v0.74.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.74.0) · Web v0.71.0 · [VSIX v0.49.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.74.0/scrapyard-vscode-client-0.49.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.74.0**　[組裝紀錄](docs/agent-assembly.md)可回查每一輪實際提供、請求、啟動與驗收的工具。另有[兩種進階工具的四組對照](docs/tool-quality.md)。
 
 **v0.73.0**　Web 與 VS Code 共用程式碼圍欄辨識，逐字複製保留換行。參考[合成操作](docs/client-ports.md)與[第三稿重播](docs/local-subagent.md)。
 

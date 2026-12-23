@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {
+  type AssemblyQuery,
+  assemblyHistorySchema,
+  assemblyQuerySchema,
   integrationActionSchema,
   integrationQuerySchema,
   recipeBookSchema,
@@ -15,7 +18,7 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { activationSignals } from "../agents/activation.js";
 import { minimalTool } from "../agents/tool-router.js";
 import { WorkflowConflictError } from "../errors.js";
-import { inspectAssembly } from "../plugins/assembly.js";
+import { assemblyHistory, inspectAssembly } from "../plugins/assembly.js";
 import type { Services } from "../services.js";
 import {
   label,
@@ -28,6 +31,16 @@ import {
 } from "./integration-guard.js";
 import { recipes } from "./recipes.js";
 import { workflow } from "./workflow.js";
+
+export function roundHistory(services: Services, query: AssemblyQuery) {
+  const registered = new Set(
+    services
+      .inspectPlugins()
+      .tools.filter((tool) => tool.registered && publicId(tool.name))
+      .map((tool) => tool.name),
+  );
+  return assemblyHistory(services.store, registered, query);
+}
 
 const route = "/v1/workspace/integrations";
 export function registerIntegrationRoutes(
@@ -43,6 +56,14 @@ export function registerIntegrationRoutes(
     async (req, reply) => {
       reply.header("cache-control", "private, no-store");
       return workflow(services, req.body, "WEB");
+    },
+  );
+  app.post(
+    "/v1/workspace/assembly",
+    { schema: { body: assemblyQuerySchema, response: { 200: assemblyHistorySchema } } },
+    async (req, reply) => {
+      reply.header("cache-control", "private, no-store");
+      return roundHistory(services, req.body);
     },
   );
   app.post(

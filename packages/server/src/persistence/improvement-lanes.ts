@@ -49,3 +49,40 @@ export function discoveryWindow(history: readonly Trial[], lane: Lane, now: numb
 export function dispatchOrder(previous?: Lane): readonly Lane[] {
   return previous === "inkling" ? lanes : ["inkling", "glimmer"];
 }
+
+// A length stop can increase the NEXT bounded proposal, never a replay of the
+// unfinished payload. No setting is carried to a different lane or chat session.
+export function discoveryAllowance(
+  history: readonly (Trial & { truncated?: number; allowance?: number })[],
+  lane: Lane,
+  now: number,
+  ceiling: number,
+) {
+  if (!Number.isSafeInteger(ceiling) || ceiling < 1) throw Error("Invalid output ceiling");
+  const recent = history
+    .filter(
+      (r) =>
+        (r.lane ?? "glimmer") === lane &&
+        r.kind === "discovery" &&
+        r.started > now - day &&
+        r.started <= now &&
+        r.status !== "busy" &&
+        r.status !== "running",
+    )
+    .sort((a, b) => a.started - b.started);
+  let allowance = 1400;
+  for (const attempt of recent) {
+    const previous = attempt.allowance;
+    if (previous !== undefined && (!Number.isSafeInteger(previous) || previous < 1))
+      throw Error("Invalid prior allowance");
+    if (attempt.status === "invalid" && attempt.truncated === 1)
+      allowance = Math.min(ceiling, (previous ?? 1400) * 2);
+    else if (
+      attempt.status === "proposed" ||
+      attempt.status === "skip" ||
+      attempt.status === "duplicate"
+    )
+      allowance = Math.max(1400, Math.floor((previous ?? 1400) / 2));
+  }
+  return Math.min(ceiling, allowance);
+}

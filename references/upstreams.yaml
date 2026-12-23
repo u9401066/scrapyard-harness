@@ -44,9 +44,21 @@ web_client:
       tests: [recipes.web, recipes.stale, recipes.atomic, recipes.scope]
     hf.assembly:
       upstream: 工作區導覽與設定延伸，組裝圖是本地可互動元件
-      retained: 配對後直接開圖，選擇角色與任務，區別宣告、路由和實際回傳。切換需確認，試算不改授權
+      retained: 配對後直接開圖，選擇角色與任務，區別宣告、路由和實際回傳。切換需確認，試算不改授權。另依執行和回合核對撤權、模型工具上限、已啟動的工具與匿名對照實驗
       tests:
-        [assembly.graph, assembly.compare, assembly.trace, assembly.probe, integrations.plugins]
+        [
+          assembly.graph,
+          assembly.compare,
+          assembly.trace,
+          assembly.probe,
+          integrations.plugins,
+          assembly.history,
+          assembly.withdrawal,
+          assembly.history.web,
+          assembly.history.ide,
+          tools.matrix,
+          tools.measurements,
+        ]
     hf.lab:
       upstream: 沿用工作區設定，擴充對話級實驗與決策紀錄
       retained: 比較本機移除多個外掛造成的角色損失，配對資料由離線 DSH 重播核對，版本化對話策略與釘選
@@ -1563,6 +1575,7 @@ references:
             improvement.isolation,
             improvement.budget,
             improvement.rotation,
+            improvement.allowance,
           ]
       hub.planning:
         upstream: 將工作分派到不同工作樹並追蹤狀態
@@ -1663,6 +1676,7 @@ references:
             arena.rescue.full,
             arena.rescue.boundary,
             arena.rescue.archive,
+            arena.rescue.complete,
           ]
     gaps:
       arena.pi.sessions:

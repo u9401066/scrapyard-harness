@@ -2,7 +2,12 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { setGoalsRequestSchema, workspaceIntegrationsSchema } from "@scrapyard/protocol";
+import {
+  assemblyHistorySchema,
+  assemblyPageSize,
+  setGoalsRequestSchema,
+  workspaceIntegrationsSchema,
+} from "@scrapyard/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApp } from "../src/http/app.js";
 import { WebAccess } from "../src/http/web-access.js";
@@ -1069,4 +1074,164 @@ it("[recipes.reads] offers opt-in local history for debugging only inside the ap
     (await recipe({ ...apply, id: reset.items[0].id, revision: reset.revision })).statusCode,
   ).toBe(200);
   expect(running.has("git.log")).toBe(false);
+});
+
+const history = (payload: object) =>
+  app.inject({ method: "POST", url: "/v1/workspace/assembly", headers, payload });
+
+it("[assembly.withdrawal] retains repeated submissions and stops calls after a mid-request revocation, even on immediate re-enable", async () => {
+  const { engine, integrations, store } = app.services;
+  const { id: sessionId } = await engine.createSession("demo");
+  const plugin = "scrapyard-code-search";
+  const search = "code_search.search";
+  const fallback = model.step.bind(model);
+  const visible: string[][] = [];
+  const results: boolean[] = [];
+  vi.spyOn(model, "step").mockImplementation(async (definition, turn, tools) => {
+    if (definition.role !== "coder") return fallback(definition, turn, tools);
+    visible.push(tools.map((tool) => tool.name));
+    if (turn.observations.length === 1) {
+      integrations.set(sessionId, "plugin", plugin, false);
+      integrations.set(sessionId, "plugin", plugin, true);
+    }
+    if (turn.observations.length >= 2) {
+      results.push(...turn.observations.map((o) => o.ok));
+      return fallback(definition, turn, tools);
+    }
+    return {
+      step: {
+        type: "tool",
+        call: {
+          id: randomUUID(),
+          name: search,
+          group: "search",
+          arguments: { query: "private-search-query", mode: "text" },
+        },
+      },
+      promptTokens: 1,
+      cachedTokens: 0,
+      completionTokens: 1,
+    };
+  });
+  await engine.submitPlan(sessionId, createPlan("更新 private-task"));
+  await engine.resolveApproval(sessionId, true, store.currentPlanSeq(sessionId));
+  const run = await app.inject({
+    url: "/v1/sessions/" + sessionId + "/act",
+    method: "POST",
+    headers,
+    payload: { profile: "fast" },
+  });
+  expect(run.statusCode).toBe(200);
+  expect(visible).toHaveLength(3);
+  expect(visible[0]).toContain(search);
+  expect(visible[1]).toEqual(visible[0]);
+  expect(visible[2]).not.toContain(search);
+  expect(results).toEqual([true, false]);
+  const response = await history({ sessionId, role: "coder" });
+  expect(response.statusCode).toBe(200);
+  expect(response.headers["cache-control"]).toContain("no-store");
+  expect(response.body).not.toMatch(
+    /private-task|private-search-query|hello.txt|arguments|systemPrompt|worktreePath/,
+  );
+  const page = assemblyHistorySchema.parse(response.json());
+  const rounds = page.rounds.toReversed();
+  expect(rounds.map((r) => r.step)).toEqual([1, 2, 3]);
+  expect(new Set(rounds.map((r) => r.agentRunId)).size).toBe(1);
+  expect(rounds.map((r) => r.tools.find((t) => t.name === search))).toMatchObject([
+    { available: true, selected: true, submitted: true, requested: 1, started: 1, returned: 1 },
+    { submitted: true, requested: 1, revoked: true, started: 0, returned: 0 },
+    { selected: true, submitted: false, excluded: "revoked", requested: 0, started: 0 },
+  ]);
+  expect(rounds[1]?.unavailable).toBe(1);
+  expect(rounds[2]?.configurationRevision).toBeGreaterThan(rounds[1]!.seq);
+  expect(rounds.every((r) => r.verification === "approved")).toBe(true);
+  await app.close();
+  app = make();
+  headers = pair();
+  expect((await history({ sessionId, role: "coder" })).json()).toEqual(page);
+});
+
+it("[assembly.history] pages identical steps with phase, ceiling and recipe evidence and isolates attempts, roles and sessions", async () => {
+  const { store, engine, integrations, agentDefinitions, pluginBus } = app.services;
+  const { id: sessionId } = await engine.createSession("demo");
+  const other = await engine.createSession("demo");
+  const coder = agentDefinitions.get("coder");
+  const makeScope = () => {
+    const agentRunId = store.createAgentRun({ sessionId, role: "coder", modelId: "private-model" });
+    const scoped = integrations.scoped(
+      pluginBus,
+      {
+        sessionId,
+        agentRunId,
+        role: coder.role,
+        groups: coder.toolGroups,
+        toolNames: coder.toolNames,
+      },
+      [],
+      coder.toolNames,
+    );
+    return { agentRunId, scoped };
+  };
+  const { agentRunId, scoped } = makeScope();
+  const recipeEvent = store.appendEvent(
+    sessionId,
+    store.getOrchestratorRunId(sessionId),
+    "AGENT_RECIPE_APPLIED",
+    { id: randomUUID(), conditions: [] },
+  );
+  const phase = scoped.descriptors().filter((d) => d.name !== "apply_patch");
+  const submit = (limit: number, step: number) =>
+    scoped.recordSelection(phase.slice(0, limit), { phase, step, limit, routed: coder.toolNames });
+  submit(2, 1);
+  const parallel = makeScope();
+  parallel.scoped.recordSelection(phase.slice(0, 1));
+  store.appendEvent(sessionId, parallel.agentRunId, "PLUGIN_TOOL_SUCCEEDED", {
+    tool: phase[0]!.name,
+  });
+  store.appendEvent(sessionId, agentRunId, "KERNEL_FAILURE", {
+    kind: "tool-error",
+    tool: phase[0]!.name,
+  });
+  store.appendEvent(sessionId, agentRunId, "TOOL_RESULT", {
+    tool: phase[0]!.name,
+    private: "secret",
+  });
+  submit(1, 1);
+  for (let i = 2; i <= assemblyPageSize; i++) submit(1, i);
+  store.finishAgentRun(agentRunId, { status: "completed", wallTimeMs: 2 });
+  expect((await history({ sessionId, before: 0 })).statusCode).toBe(400);
+  expect((await history({ sessionId, tool: "unsafe" })).statusCode).toBe(400);
+  expect(
+    (await app.inject({ method: "POST", url: "/v1/workspace/assembly", payload: { sessionId } }))
+      .statusCode,
+  ).toBe(401);
+  expect((await history({ sessionId: other.id })).json().rounds).toEqual([]);
+  expect((await history({ sessionId, role: "verifier" })).json().rounds).toEqual([]);
+  const first = assemblyHistorySchema.parse((await history({ sessionId })).json());
+  expect(first.rounds).toHaveLength(assemblyPageSize);
+  const latest = first.rounds[0]!;
+  expect(latest).toMatchObject({
+    step: assemblyPageSize,
+    status: "completed",
+    verification: "unknown",
+    limit: 1,
+    recipeRevision: recipeEvent.seq,
+  });
+  expect(latest.tools.find((t) => t.name === phase[1]!.name)).toMatchObject({
+    selected: true,
+    submitted: false,
+    excluded: "limited",
+  });
+  expect(latest.tools.find((t) => t.name === "apply_patch")?.excluded).toBe("phase");
+  const next = assemblyHistorySchema.parse(
+    (await history({ sessionId, before: first.before })).json(),
+  );
+  expect(next.before).toBeNull();
+  expect(next.rounds.map((r) => r.agentRunId)).toEqual([parallel.agentRunId, agentRunId]);
+  expect(next.rounds[1]?.tools.find((t) => t.name === phase[0]!.name)).toMatchObject({
+    returned: 0,
+    failed: 1,
+  });
+  expect(next.rounds[1]?.tools.find((t) => t.name === phase[1]!.name)?.submitted).toBe(true);
+  expect(JSON.stringify(first)).not.toContain("private-model");
 });

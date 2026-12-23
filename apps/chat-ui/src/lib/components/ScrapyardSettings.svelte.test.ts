@@ -151,6 +151,46 @@ function setup(fail = false, withMessages = false, external = false) {
 			}
 			return Response.json(flow);
 		}
+		if (path === "workspace/assembly") {
+			const body = JSON.parse(String(init?.body));
+			actions.push(body);
+			const round = (step: number, seq: number) => ({
+				seq,
+				step,
+				agentRunId: a,
+				role: "coder",
+				recipeRevision: 4,
+				configurationRevision: 7,
+				limit: 2,
+				status: "completed",
+				verification: "unknown",
+				unavailable: step === 2 ? 1 : 0,
+				tools: [
+					{
+						name: "code_search.search",
+						available: true,
+						selected: true,
+						submitted: step < 3,
+						...(step === 3 ? { excluded: "revoked" } : {}),
+						...(step === 2 ? { revoked: true } : {}),
+						requested: step < 3 ? 1 : 0,
+						started: step === 1 ? 1 : 0,
+						returned: step === 1 ? 1 : 0,
+						failed: 0,
+						blocked: 0,
+					},
+				],
+			});
+			return Response.json(
+				body.role === "coder"
+					? {
+							sessionId: id,
+							before: body.before ? null : 24,
+							rounds: body.before ? [round(1, 12)] : [round(3, 36), round(2, 24)],
+						}
+					: { sessionId: b, before: null, rounds: [round(1, 12)] },
+			);
+		}
 		if (path === "workspace/recipes") {
 			const input = JSON.parse(String(init?.body));
 			if (input.action !== "list") {
@@ -903,4 +943,36 @@ it("[recipes.conditions] explains preview and previous model tools separately, r
 	await expect.element(button("套用至對話")).toBeDisabled();
 	await button("還原草稿").click();
 	await expect.element(page.getByLabelText("啟動角色")).toHaveValue("verifier");
+});
+
+it("[assembly.history.web] compares real submissions with the preview on mobile, pages earlier and rejects a mismatched conversation", async () => {
+	await page.viewport(1280, 850);
+	const { actions } = setup();
+	const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+	await draft.fill("保留逐回合草稿");
+	await button("工作區選單").click();
+	await button("Agent 組裝圖").click();
+	await page.getByRole("textbox", { name: "組裝任務" }).fill("find symbols");
+	await button("預覽路由").click();
+	await button("查看逐回合紀錄").click();
+	const panel = page.getByRole("region", { name: "逐回合組裝紀錄" });
+	await expect.element(panel.getByText("僅預覽選用 · 本次執行已撤權")).toBeVisible();
+	await expect.element(panel.getByText("已完成 · 無驗收結論")).toBeVisible();
+	await page.viewport(320, 568);
+	await page.getByRole("combobox", { name: "回查送模回合" }).selectOptions("24");
+	await expect.element(panel.getByText(/回應前已撤權.*請求 1.*執行 0/)).toBeVisible();
+	const viewport = document.querySelector(".settings .scroll")!;
+	expect(viewport.scrollWidth).toBeLessThanOrEqual(viewport.clientWidth);
+	await button("更早的回合").click();
+	await expect.element(panel.getByText(/已送模.*執行 1.*成功回傳 1/)).toBeVisible();
+	expect(actions.at(-1)).toEqual({ sessionId: id, role: "coder", before: 24 });
+	await button("更新至最新回合").click();
+	await expect.element(panel.getByText("僅預覽選用 · 本次執行已撤權")).toBeVisible();
+	await page.getByRole("checkbox", { name: "所有角色" }).click();
+	await expect.element(panel.getByRole("alert")).toBeVisible();
+	await expect.element(panel.getByText(/執行 1.*成功回傳 1/)).not.toBeInTheDocument();
+	await page.getByRole("combobox", { name: "組裝角色" }).selectOptions("explorer");
+	await expect.element(panel).not.toBeInTheDocument();
+	await button("關閉工作區設定").click();
+	await expect.element(draft).toHaveValue("保留逐回合草稿");
 });

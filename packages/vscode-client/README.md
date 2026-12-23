@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.73.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.73.0) · Web v0.70.0 · [VSIX v0.48.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.73.0/scrapyard-vscode-client-0.48.0.vsix)
+[Harness Server / Client v0.74.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.74.0) · Web v0.71.0 · [VSIX v0.49.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.74.0/scrapyard-vscode-client-0.49.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.49.0**　使用 Scrapyard 的組裝紀錄命令檢查當前對話，查看上一輪哪些工具被排除、哪些已提出請求或開始執行。
 
 **VSIX v0.48.0**　對話辨識 CR、LF、CRLF 及混合換行的程式碼。顯示以可讀換行呈現，複製時保留收到的原文。
 

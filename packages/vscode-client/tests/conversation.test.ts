@@ -762,3 +762,63 @@ it("[output.ide] follows the selected output receipt across attach, retry, faile
     await f.cleanup();
   }
 });
+
+it("[assembly.history.ide] opens a prior submission from the attached conversation over WebSocket without showing arguments or assuming acceptance", async () => {
+  const f = await fixtureWorkspace(),
+    app = createApp(f.settings, new FakePlanningModel());
+  const subscriptions: { dispose(): void }[] = [];
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { engine, store, pluginBus, agentDefinitions, integrations } = app.services;
+    const { id: sessionId } = await engine.createSession("demo");
+    const agentRunId = store.createAgentRun({ sessionId, role: "coder", modelId: "private-model" });
+    const coder = agentDefinitions.get("coder");
+    const active = integrations.scoped(pluginBus, {
+      sessionId,
+      agentRunId,
+      role: "coder",
+      groups: coder.toolGroups,
+      toolNames: coder.toolNames,
+    });
+    active.recordSelection(active.descriptors());
+    integrations.set(sessionId, "plugin", "scrapyard-code-search", false);
+    active.recordRequests({
+      type: "tool",
+      call: {
+        id: randomUUID(),
+        name: "code_search.search",
+        group: "search",
+        arguments: { query: "private-data" },
+      },
+    });
+    for (let i = 0; i < 12; i++) active.recordSelection(active.descriptors());
+    store.finishAgentRun(agentRunId, { status: "completed", wallTimeMs: 1 });
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update: vi.fn() },
+    } as unknown as ExtensionContext);
+    await host.commands.get("scrapyard.attachSession")?.(sessionId);
+    const inspect = host.commands.get("scrapyard.assemblyHistory")!;
+    host.quickPick.mockImplementationOnce(async (items) => items.at(0));
+    await inspect();
+    expect(host.report.mock.calls.at(-1)?.[0]).toContain("code_search.search · 本次執行已撤權");
+    host.quickPick
+      .mockImplementationOnce(async (items) =>
+        items.find((item: { label: string }) => item.label === "更早的回合"),
+      )
+      .mockImplementationOnce(async (items) => items.at(0));
+    await inspect();
+    const text = host.report.mock.calls.at(-1)?.[0];
+    expect(text).toContain("實作 · 第 1 步");
+    expect(text).toContain("已完成 · 無驗收結論");
+    expect(text).toContain("code_search.search · 已送模 · 回應前已撤權 · 請求 1 · 執行 0");
+    expect(text).not.toMatch(/private-model|private-data|arguments|驗收通過/);
+  } finally {
+    for (const s of subscriptions) s?.dispose();
+    deactivate();
+    await app.close();
+    await f.cleanup();
+  }
+});

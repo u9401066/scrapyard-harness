@@ -27,7 +27,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.73.0" as const;
+export const HARNESS_VERSION = "0.74.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -69,6 +69,8 @@ export const eventTypeSchema = z.enum([
   "AGENT_RECIPE_DELETED",
   "AGENT_RECIPE_APPLIED",
   "PLUGIN_ROUTE_EVALUATED",
+  "PLUGIN_TOOL_REQUESTED",
+  "PLUGIN_TOOL_STARTED",
   "WORK_AGENT_COMPOSED",
   "REVIEW_COMMENTED",
   "SESSION_CHAT",
@@ -864,6 +866,7 @@ export const rpcMethodSchema = z.enum([
   "workspace.tasks",
   "plugins.inspect",
   "plugins.recipes",
+  "plugins.assembly",
   "workflow.board",
   "session.sideChat.get",
   "session.sideChat.ask",
@@ -979,6 +982,66 @@ export const integrationActionSchema = z.discriminatedUnion("action", [
 ]);
 export type IntegrationAction = z.infer<typeof integrationActionSchema>;
 const tally = z.number().int().nonnegative();
+// One entry per submission to the model interface, including retries in the same
+// kernel step. Older route snapshots have no step or per-tool call accounting.
+export const assemblyQuerySchema = z.strictObject({
+  sessionId: z.string().uuid(),
+  role: agentRoleSchema.optional(),
+  before: z.int().positive().optional(),
+});
+export type AssemblyQuery = z.infer<typeof assemblyQuerySchema>;
+export const assemblyExclusionSchema = z.enum([
+  "idle",
+  "disabled",
+  "revoked",
+  "role",
+  "intent",
+  "negative",
+  "minimal",
+  "phase",
+  "limited",
+]);
+export type AssemblyExclusion = z.infer<typeof assemblyExclusionSchema>;
+export const assemblyPageSize = 12;
+export const assemblyHistorySchema = z.strictObject({
+  sessionId: z.string().uuid(),
+  before: z.int().positive().nullable(),
+  rounds: z
+    .array(
+      z.strictObject({
+        seq: z.int().positive(),
+        agentRunId: z.string().uuid(),
+        role: agentRoleSchema,
+        step: z.int().positive().nullable(),
+        recipeRevision: z.int().positive().nullable(),
+        configurationRevision: z.int().positive().nullable(),
+        limit: z.int().positive().nullable(),
+        status: agentRunSchema.shape.status,
+        verification: z.enum(["approved", "rejected", "unknown"]),
+        unavailable: tally,
+        tools: z
+          .array(
+            z.strictObject({
+              name: integrationName,
+              available: z.boolean(),
+              selected: z.boolean(),
+              submitted: z.boolean(),
+              excluded: assemblyExclusionSchema.optional(),
+              requested: tally,
+              started: tally,
+              returned: tally,
+              failed: tally,
+              blocked: tally,
+              revoked: z.literal(true).optional(),
+            }),
+          )
+          .max(128),
+      }),
+    )
+    .max(assemblyPageSize),
+});
+export type AssemblyHistory = z.infer<typeof assemblyHistorySchema>;
+export type AssemblyRound = AssemblyHistory["rounds"][number];
 export const assemblySchema = z.strictObject({
   previews: z
     .array(z.strictObject({ agent: integrationName, trace: activationTraceSchema }))

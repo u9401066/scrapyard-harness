@@ -9,6 +9,7 @@ import {
   compareRecipe,
   conversationHeading,
   describeRefinement,
+  presentAssemblyRound,
   presentImprovement,
   presentOutput,
   workflowState,
@@ -845,6 +846,60 @@ export function activate(context: vscode.ExtensionContext): void {
     sessions,
     panels,
     pluginReport,
+    vscode.commands.registerCommand("scrapyard.assemblyHistory", async () => {
+      const id = sessionId;
+      if (!id) {
+        void vscode.window.showInformationMessage("請先選擇對話。");
+        return;
+      }
+      const version = selection;
+      const client = await ensureConnected();
+      const attached = () => id === sessionId && version === selection && client === rpc;
+      let before: number | null = null;
+      while (attached()) {
+        const page = await client.assemblyHistory({ sessionId: id, ...(before ? { before } : {}) });
+        if (!attached()) return;
+        if (!page.rounds.length) {
+          void vscode.window.showInformationMessage("這個對話尚無組裝紀錄。");
+          return;
+        }
+        const options = page.rounds.map((round) => {
+          const view = presentAssemblyRound(round);
+          return {
+            label: view.title,
+            description: view.version,
+            detail: view.countsText + " · " + view.verdict,
+            seq: round.seq,
+          };
+        });
+        if (page.before) options.push({ label: "更早的回合", description: "", detail: "", seq: 0 });
+        const pick = await vscode.window.showQuickPick(options, {
+          title: "Agent 組裝紀錄 · " + id.slice(0, 8),
+          placeHolder: "選擇回合，檢視送模工具、撤權與執行結果",
+          matchOnDescription: true,
+        });
+        if (!pick || !attached()) return;
+        if (!pick.seq && page.before) {
+          before = page.before;
+          continue;
+        }
+        const round = page.rounds.find((r) => r.seq === pick.seq);
+        if (!round) return;
+        const view = presentAssemblyRound(round);
+        pluginReport.replace(
+          [
+            view.title,
+            view.version,
+            round.agentRunId,
+            view.verdict,
+            view.countsText,
+            ...view.rows.map((r) => r.name + " · " + r.details),
+          ].join("\n"),
+        );
+        pluginReport.show(true);
+        return;
+      }
+    }),
     vscode.commands.registerCommand("scrapyard.inspectPlugins", async () => {
       const objective = await vscode.window.showInputBox({
         title: "檢查外掛與工具權限",

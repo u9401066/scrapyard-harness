@@ -56,7 +56,7 @@ const webRules: [RegExp, string][] = [
   ],
   [
     /ScrapyardAssembly|pluginKinds|assembly-fixture/,
-    "recipes.web recipes.conditions assembly.graph assembly.compare settings.plugins",
+    "recipes.web recipes.conditions assembly.graph assembly.history.web assembly.compare settings.plugins",
   ],
   [/ScrapyardLab|context-fixture/, "assembly.compare lab.compare"],
   [
@@ -545,6 +545,10 @@ export function selectChecks(paths: string[], smokeOnly = false) {
       tests.add(ideBrowserTest);
       flows.add("chat.fences");
     }
+    if (/tool-matrix|live-rename/.test(path))
+      tests.add("packages/server/tests/tool-matrix.test.ts");
+    if (/assembly|integration-access/.test(path))
+      tests.add("packages/server/tests/integrations.test.ts");
     if (path.startsWith("docs/evidence/arena-")) tests.add("packages/server/tests/arena.test.ts");
     if (
       /^(scripts\/(.*\.mts|tsconfig\.json)|\.githooks\/|\.github\/workflows\/|package\.json$)/.test(

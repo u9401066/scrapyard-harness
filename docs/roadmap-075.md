@@ -44,6 +44,8 @@
 
 - D 見[第三稿](local-subagent.md)和[程式碼複製](client-ports.md)。歷史重播保留了不同的第三稿，前瞻採用率仍需獨立行為驗收。
 
+- E 見[組裝](agent-assembly.md)與[外掛對照](tool-quality.md)。實際操作次數與通過率分列。
+
 ## 進入下一階段的條件
 
 - 另以相同上限看 Glimmer 全題結果，避免只依七次舊失敗設定路由。

@@ -3,6 +3,7 @@
 import type {
   ActivationRule,
   ActivationTrace,
+  AssemblyRound,
   RecipeBook,
   RecipeSpec,
   RefinementReport,
@@ -160,6 +161,87 @@ export const activationLabels = {
   reason: Record<ActivationTrace["decisions"][number]["reason"], string>;
   source: Record<ActivationTrace["signals"][number]["source"], string>;
 };
+const roundReasons = {
+  ...activationLabels.reason,
+  limited: "模型工具上限",
+  phase: "目前階段排除",
+  revoked: "本次執行已撤權",
+};
+
+// The verdict belongs to the run. A returned tool result never verifies a task.
+export function presentAssemblyRound(
+  round: AssemblyRound,
+  preview?: readonly string[],
+  reason?: (name: string) => string,
+) {
+  const { tools, step, limit, role, seq, agentRunId, recipeRevision, configurationRevision } =
+    round;
+  const legacy = step === null;
+  const title = [
+    activationLabels.role[role],
+    legacy ? "舊路由快照" : "第 " + step + " 步",
+    "#" + seq,
+  ].join(" · ");
+  const version = [
+    "執行 " + agentRunId.slice(0, 8),
+    recipeRevision ? "配方套用 #" + recipeRevision : "預設配方",
+    configurationRevision ? "設定 #" + configurationRevision : "初始設定",
+    ...(limit ? ["工具上限 " + limit] : []),
+  ].join(" · ");
+  const verification = {
+    approved: "整次執行驗收通過",
+    rejected: "整次執行驗收未過",
+    unknown: "無驗收結論",
+  }[round.verification];
+  const verdict = workflowState(round.status).label + " · " + verification;
+  const counts = {
+    available: tools.filter((t) => t.available).length,
+    selected: tools.filter((t) => t.selected).length,
+    submitted: tools.filter((t) => t.submitted).length,
+    requested: tools.reduce((n, t) => n + t.requested, 0),
+    started: tools.reduce((n, t) => n + t.started, 0),
+    returned: tools.reduce((n, t) => n + t.returned, 0),
+  };
+  const countsText = legacy
+    ? "送模 " + counts.submitted + " 項，舊紀錄沒有逐步呼叫資料"
+    : [
+        "角色可用 " + counts.available,
+        "入選 " + counts.selected,
+        "送模 " + counts.submitted,
+        "請求 " + counts.requested,
+        "執行 " + counts.started,
+        "成功回傳 " + counts.returned,
+        ...(round.unavailable ? ["不可用 " + round.unavailable] : []),
+      ].join(" · ");
+  const rows = tools.map((t) => {
+    const changed = !legacy && preview !== undefined && preview.includes(t.name) !== t.submitted;
+    const details = [
+      ...(changed ? [t.submitted ? "本輪額外送模" : "僅預覽選用"] : []),
+      ...(changed && t.submitted && reason ? ["預覽" + reason(t.name)] : []),
+      ...(t.excluded ? [roundReasons[t.excluded]] : t.submitted && !changed ? ["已送模"] : []),
+      ...(t.revoked ? ["回應前已撤權"] : []),
+      ...(t.requested ? ["請求 " + t.requested] : []),
+      ...(t.requested || t.started ? ["執行 " + t.started] : []),
+      ...(t.returned ? ["成功回傳 " + t.returned] : []),
+      ...(t.failed ? ["失敗 " + t.failed] : []),
+      ...(t.blocked ? ["重複阻擋 " + t.blocked] : []),
+    ].join(" · ");
+    return {
+      name: t.name,
+      details,
+      highlight:
+        changed ||
+        !!(t.revoked || t.requested || t.started || t.failed || t.blocked || t.returned) ||
+        (!!t.excluded && t.selected),
+    };
+  });
+  if (!legacy)
+    for (const name of preview ?? [])
+      if (!tools.some((t) => t.name === name))
+        rows.push({ name, details: "僅預覽選用 · 當時可用清單未列出", highlight: true });
+  return { title, version, verdict, countsText, rows };
+}
+
 export function activationLabel(rule?: ActivationRule) {
   return rule
     ? activationLabels.role[rule.role] +

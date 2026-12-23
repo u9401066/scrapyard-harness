@@ -1,8 +1,17 @@
 <!-- Scrapyard Harness • Apache-2.0 -->
 <script lang="ts">
-	import { activationLabel, activationLabels } from "@scrapyard/client/presentation";
+	import {
+		activationLabel,
+		activationLabels,
+		presentAssemblyRound,
+	} from "@scrapyard/client/presentation";
 	import { tick } from "svelte";
-	import type { WorkspaceIntegrations, IntegrationAction } from "@scrapyard/protocol";
+	import {
+		type WorkspaceIntegrations,
+		type IntegrationAction,
+		type AssemblyHistory,
+		assemblyHistorySchema,
+	} from "@scrapyard/protocol";
 	import type { SettingsSection } from "./ScrapyardSettings.svelte";
 	import probe from "./assembly-fixture.json";
 	import { kinds } from "./pluginKinds";
@@ -16,6 +25,7 @@
 	import Flask from "~icons/lucide/flask-conical";
 	import Back from "~icons/lucide/arrow-up";
 	let {
+		api,
 		data,
 		ask,
 		show,
@@ -26,6 +36,7 @@
 		compare,
 	}: {
 		compare: (agent: string, name?: string) => void;
+		api: <T>(path: string, body?: object) => Promise<T>;
 		data: WorkspaceIntegrations;
 		ask: (action: Exclude<IntegrationAction, { action: "preview" }>) => void;
 		show: (section: SettingsSection, query?: string) => void;
@@ -77,6 +88,65 @@
 		data.assembly?.previews?.find((p) => p.agent === agent?.name)?.trace
 	);
 	const recent = $derived(data.assembly?.recent?.find((p) => p.role === agent?.role));
+	let open = $state(false),
+		loadingHistory = $state(false),
+		historyError = $state(false),
+		allRoles = $state(false);
+	let page = $state<AssemblyHistory>(),
+		sequence = $state(0),
+		generation = 0;
+	const selectedRound = $derived(page?.rounds.find((r) => r.seq === sequence));
+	const details = $derived(
+		selectedRound
+			? presentAssemblyRound(
+					selectedRound,
+					selectedRound.role === agent?.role ? agent.selected : undefined,
+					(name) => {
+						const reason = agent?.blocked.find((b) => b.name === name)?.reason;
+						if (reason) return denial[reason];
+						const owners = data.tools.find((t) => t.name === name)?.owners;
+						const decision = previewTrace?.decisions.find((d) => owners?.includes(d.plugin));
+						return decision && decision.reason !== "selected"
+							? activationLabels.reason[decision.reason]
+							: "路由未選用";
+					}
+				)
+			: undefined
+	);
+	function closeHistory() {
+		++generation;
+		open = false;
+		loadingHistory = false;
+		page = undefined;
+		historyError = false;
+	}
+	async function loadHistory(before?: number) {
+		if (!data.sessionId || !agent) return;
+		const ticket = ++generation;
+		open = true;
+		loadingHistory = true;
+		historyError = false;
+		const sessionId = data.sessionId;
+		const role = allRoles ? undefined : agent.role;
+		try {
+			const result = assemblyHistorySchema.parse(
+				await api("workspace/assembly", {
+					sessionId,
+					...(role ? { role } : {}),
+					...(before ? { before } : {}),
+				})
+			);
+			if (ticket !== generation) return;
+			if (result.sessionId !== sessionId || (role && result.rounds.some((r) => r.role !== role)))
+				throw Error();
+			page = result;
+			sequence = result.rounds[0]?.seq ?? 0;
+		} catch {
+			if (ticket === generation) historyError = true;
+		} finally {
+			if (ticket === generation) loadingHistory = false;
+		}
+	}
 	const route = $derived(data.modelRoutes.find((m) => m.agent === agent?.name));
 	const attempts = $derived(data.assembly?.attempts.filter((a) => a.role === agent?.role) ?? []);
 	const blocks = $derived.by(() => {
@@ -313,7 +383,10 @@
 				>角色<select
 					value={agent.name}
 					aria-label="組裝角色"
-					onchange={(e) => (chosen = e.currentTarget.value)}
+					onchange={(e) => {
+						closeHistory();
+						chosen = e.currentTarget.value;
+					}}
 					>{#each data.agents as a}<option value={a.name}>{a.name}</option>{/each}</select
 				></label
 			>
@@ -341,6 +414,84 @@
 						<p>{recent.trace.visible.join("、") || "未提供工具"}</p>
 					</details>{/if}
 			</div>{/if}
+		{#if data.sessionId}
+			<div class="history">
+				<div class="history-actions">
+					<button
+						class="link"
+						aria-expanded={open}
+						onclick={() => (open ? closeHistory() : loadHistory())}
+					>
+						<Route />{open ? "收起逐回合紀錄" : "查看逐回合紀錄"}
+					</button>
+					{#if open}
+						<label
+							><input
+								type="checkbox"
+								checked={allRoles}
+								onchange={(event) => {
+									allRoles = event.currentTarget.checked;
+									page = undefined;
+									void loadHistory();
+								}}
+							/>所有角色</label
+						>
+					{/if}
+				</div>
+				{#if open}
+					<section aria-label="逐回合組裝紀錄" aria-busy={loadingHistory}>
+						<div class="history-actions">
+							{#if page?.rounds.length}
+								<select aria-label="回查送模回合" bind:value={sequence} disabled={loadingHistory}>
+									{#each page.rounds as round (round.seq)}
+										<option value={round.seq}
+											>{presentAssemblyRound(round).title} · {round.agentRunId.slice(0, 8)}</option
+										>
+									{/each}
+								</select>
+								{#if page.before}
+									<button
+										disabled={loadingHistory}
+										onclick={() => loadHistory(page?.before ?? undefined)}>更早的回合</button
+									>
+								{/if}
+							{/if}
+							<button disabled={loadingHistory} onclick={() => loadHistory()}>更新至最新回合</button
+							>
+						</div>
+						{#if historyError}
+							<p role="alert">無法讀取這頁組裝紀錄，請再試一次。</p>
+						{:else if loadingHistory}
+							<p role="status">正在讀取組裝紀錄…</p>
+						{:else if !selectedRound}
+							<p>目前範圍還沒有送模紀錄。</p>
+						{/if}
+						{#if details && selectedRound}
+							{@const rest = details.rows.filter((row) => !row.highlight)}
+							<p title={selectedRound.agentRunId}>{details.version}</p>
+							<strong>{details.verdict}</strong>
+							<p class="counts">{details.countsText}</p>
+							{#snippet toolRow(row: { name: string; details: string })}
+								<div class="history-tool"><code>{row.name}</code><span>{row.details}</span></div>
+							{/snippet}
+							{#each details.rows.filter((row) => row.highlight) as row}
+								{@render toolRow(row)}
+							{/each}
+							{#if rest.length}
+								{#key selectedRound.seq}
+									<details>
+										<summary>其餘 {rest.length} 項工具</summary>
+										{#each rest as row}{@render toolRow(row)}{/each}
+									</details>
+								{/key}
+							{/if}
+							<small>送模指交給模型介面的工具。驗收結論涵蓋整次執行，同一步重試各自保留紀錄。</small
+							>
+						{/if}
+					</section>
+				{/if}
+			</div>
+		{/if}
 		<div class="stage">
 			<div class="board">
 				<div class="bar">
@@ -513,6 +664,59 @@
 </div>
 
 <style>
+	.history {
+		margin: 0 0 12px;
+		overflow-wrap: anywhere;
+	}
+	.history section {
+		padding: 10px 12px;
+		background: var(--soft);
+		border: 1px solid var(--line);
+		border-radius: 12px;
+		line-height: 1.6;
+	}
+	.history-actions {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		flex-wrap: wrap;
+		margin-bottom: 4px;
+	}
+	.history-actions input {
+		width: auto;
+		accent-color: var(--ink);
+	}
+	.history-actions select {
+		min-height: 36px;
+		padding: 4px 8px;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+	}
+	.history-tool {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+		gap: 4px 12px;
+		border-top: 1px solid var(--line);
+		padding: 6px 0;
+	}
+	.history-tool code {
+		font-size: 12px;
+	}
+	.history summary {
+		cursor: pointer;
+		color: var(--ink);
+		padding: 6px 0;
+	}
+	.history .counts {
+		color: var(--sy-text);
+		padding: 4px 0;
+		font-variant-numeric: tabular-nums;
+	}
+	@container (max-width: 460px) {
+		.history-tool {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
 	.signals {
 		margin: 0 0 14px;
 		font-size: 12px;

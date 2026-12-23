@@ -6,9 +6,13 @@ import type {
   ActivationRule,
   ActivationTrace,
   AgentRole,
+  AssemblyExclusion,
+  KernelStep,
   PluginInspection,
 } from "@scrapyard/protocol";
+import { activationRulesSchema } from "@scrapyard/protocol";
 import { z } from "zod";
+import { minimalTool } from "../agents/tool-router.js";
 import { WorkflowConflictError } from "../errors.js";
 import type { AgentToolDescriptor } from "../model/types.js";
 import type { EventStore } from "../store/event-store.js";
@@ -19,7 +23,16 @@ export type ScopeAgentTools = (
   signals?: Signals,
   eligible?: readonly string[],
 ) => ToolExecutor & {
-  recordSelection(tools: readonly AgentToolDescriptor[]): AgentToolDescriptor[];
+  recordSelection(
+    tools: readonly AgentToolDescriptor[],
+    round?: {
+      step: number;
+      phase: readonly AgentToolDescriptor[];
+      limit: number | undefined;
+      routed: readonly string[];
+    },
+  ): AgentToolDescriptor[];
+  recordRequests(step: KernelStep): void;
   descriptors(): AgentToolDescriptor[];
 };
 
@@ -197,9 +210,58 @@ export class IntegrationAccess {
     const evaluate = (offered: string[] = []) =>
       this.evaluate(sessionId, role, signals, initial ?? [], offered, minimal);
     const restricted = evaluate().denied;
+    const initiallyDenied = new Set(restricted);
     let visible: Set<string> | undefined;
+    // A disable followed by an enable during a model call must still withdraw
+    // the old grant. New permissions only become available in a fresh scope.
+    let cursor = Number(
+      this.store.database
+        .prepare("SELECT COALESCE(MAX(session_seq),0) n FROM events WHERE session_id=?")
+        .get(sessionId)?.n,
+    );
+    const revisions = this.store.database.prepare(
+      `SELECT session_seq,event_type,payload_json FROM events
+       WHERE session_id=? AND session_seq>? AND event_type IN
+       ('INTEGRATION_ACCESS_CHANGED','AGENT_RECIPE_APPLIED','CONTEXT_POLICY_CHANGED')
+       ORDER BY session_seq`,
+    );
+    const disabledServers = this.state(sessionId).mcp;
+    const trackWithdrawal = () => {
+      for (const event of revisions.all(sessionId, cursor)) {
+        const item = JSON.parse(String(event.payload_json));
+        if (event.event_type === "INTEGRATION_ACCESS_CHANGED") {
+          const access = change.parse(item);
+          if (access.kind === "mcp") {
+            if (access.enabled) disabledServers.delete(access.name);
+            else disabledServers.add(access.name);
+            if (this.servers.length && this.servers.every((id) => disabledServers.has(id))) {
+              restricted.add("mcp.call");
+              restricted.add("mcp.search_tools");
+            }
+          } else if (!access.enabled) {
+            for (const name of this.plugins.get(access.name) ?? []) restricted.add(name);
+          }
+        } else if (event.event_type === "AGENT_RECIPE_APPLIED") {
+          const rules = activationRulesSchema.parse(item.conditions ?? []);
+          for (const [plugin, names] of this.plugins) {
+            const rule = rules.find((r) => r.plugin === plugin);
+            for (const name of names)
+              if (
+                exclusion(plugin, role, signals, rule) ||
+                (initial?.includes(name) && base && !base.includes(name) && !rule?.includeReads)
+              )
+                restricted.add(name);
+          }
+        } else if (item.minimal === true) {
+          for (const name of initial ?? scoped.list().map((t) => t.name))
+            if (!minimalTool(name)) restricted.add(name);
+        }
+        cursor = Number(event.session_seq);
+      }
+    };
     // Never add to the original scope. Re-check revocation and withdrawn opt-ins.
     const denied = () => {
+      trackWithdrawal();
       for (const name of evaluate().denied) restricted.add(name);
       if (initial && permitted) {
         const current = new Set(candidates());
@@ -209,7 +271,7 @@ export class IntegrationAccess {
     };
     const allowed = (name: string) =>
       (!visible || visible.has(name)) && scoped.has(name) && !denied().has(name);
-    let previous = "";
+    let submissions = 0;
     const routed = scoped.list().map((tool) => ({
       name: tool.name,
       group: tool.group,
@@ -218,20 +280,56 @@ export class IntegrationAccess {
       ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
     }));
     return {
-      recordSelection: (offered) => {
+      recordSelection: (offered, round) => {
         const disabled = denied();
         const selected = offered.filter((t) => scoped.has(t.name) && !disabled.has(t.name));
         visible = new Set(selected.map((t) => t.name));
         const { trace } = evaluate([...visible]);
-        const key = JSON.stringify(trace);
-        if (previous !== key) {
-          this.store.appendEvent(scope.sessionId, scope.agentRunId, "PLUGIN_ROUTE_EVALUATED", {
-            role: scope.role,
-            trace,
-          });
-          previous = key;
-        }
+        const available = permitted ?? routed.map((t) => t.name);
+        const candidates = new Set([...(round?.routed ?? []), ...(initial ?? available)]);
+        const phase = new Set((round?.phase ?? offered).map((t) => t.name));
+        const excluded = (name: string): AssemblyExclusion => {
+          if (disabled.has(name) && !initiallyDenied.has(name)) return "revoked";
+          if (disabled.has(name)) {
+            const cause = trace.decisions.find((d) =>
+              this.plugins.get(d.plugin)?.includes(name),
+            )?.reason;
+            return cause === "role" || cause === "intent" || cause === "negative"
+              ? cause
+              : "disabled";
+          }
+          if (minimal && !minimalTool(name)) return "minimal";
+          if (!candidates.has(name)) return "idle";
+          return phase.has(name) ? "limited" : "phase";
+        };
+        submissions++;
+        this.store.appendEvent(scope.sessionId, scope.agentRunId, "PLUGIN_ROUTE_EVALUATED", {
+          role: scope.role,
+          trace,
+          step: round?.step ?? submissions,
+          limit: round?.limit ?? null,
+          tools: available.map((name) => ({
+            name,
+            selected: candidates.has(name),
+            ...(!visible?.has(name) ? { excluded: excluded(name) } : {}),
+          })),
+        });
         return selected;
+      },
+      recordRequests: (step) => {
+        if (step.type !== "tool" || !visible) return;
+        const disabled = denied();
+        // Unknown names are arbitrary model text. Count unavailable requests
+        // only for known role tools and never retain arguments or call IDs.
+        const known = new Set(permitted ?? routed.map((t) => t.name));
+        const calls = (step.calls?.length ? step.calls : [step.call])
+          .filter((call) => known.has(call.name))
+          .map((call) => ({
+            tool: call.name,
+            revoked: visible?.has(call.name) && disabled.has(call.name),
+          }));
+        if (calls.length)
+          this.store.appendEvent(sessionId, scope.agentRunId, "PLUGIN_TOOL_REQUESTED", { calls });
       },
       descriptors() {
         const disabled = denied();
@@ -241,6 +339,10 @@ export class IntegrationAccess {
       isReadOnly: (name) => allowed(name) && scoped.isReadOnly(name),
       execute: async (call, turn) => {
         if (!allowed(call.name)) throw new Error("Tool disabled in this session");
+        if (visible)
+          this.store.appendEvent(sessionId, scope.agentRunId, "PLUGIN_TOOL_STARTED", {
+            tool: call.name,
+          });
         return scoped.execute(call, turn);
       },
     };

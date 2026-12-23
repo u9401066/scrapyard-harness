@@ -5,6 +5,7 @@ import {
   affectsTaskRoute,
   applyGoalOptionsRequestSchema,
   approvalRequestSchema,
+  assemblyQuerySchema,
   attachRepositorySchema,
   type ConversationListItem,
   checkpointReviewRequestSchema,
@@ -34,6 +35,7 @@ import type { WebSocket } from "ws";
 import type { ExternalCapabilityProvider } from "../plugins/core-plugins.js";
 import type { Services } from "../services.js";
 import { chatReplyText, isTranscriptEvent } from "../store/event-store.js";
+import { roundHistory } from "./integrations.js";
 import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
 import { recipes } from "./recipes.js";
 import { SideChats } from "./side-chat.js";
@@ -306,6 +308,8 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     if (method === "workspace.tasks") return taskCenter(this.services);
     if (method === "workflow.board")
       return workflow(this.services, workflowRequestSchema.parse(params), "VSCODE");
+    if (method === "plugins.assembly")
+      return roundHistory(this.services, assemblyQuerySchema.parse(params));
     if (method === "plugins.recipes")
       return recipes(this.services, recipeRequestSchema.parse(params), "VSCODE");
     if (method === "plugins.inspect")

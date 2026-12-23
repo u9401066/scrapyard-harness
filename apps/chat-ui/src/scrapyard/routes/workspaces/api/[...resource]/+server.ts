@@ -1,6 +1,8 @@
 // Scrapyard integration, Apache-2.0.
 
 import {
+	assemblyHistorySchema,
+	assemblyQuerySchema,
 	contextReportSchema,
 	recipeBookSchema,
 	recipeRequestSchema,
@@ -42,6 +44,7 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 					path !== "workspace/tasks" &&
 					path !== "workspace/integrations" &&
 					path !== "workspace/recipes" &&
+					path !== "workspace/assembly" &&
 					path !== "workspace/workflow" &&
 					!/^workspace\/projects\/(groups|sync|open|verify|source|work|github)$/.test(path) &&
 					!write.test(path)
@@ -57,20 +60,23 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 		: undefined;
 	if (inspection && !probe) error(400, "未知的工作樹檢查");
 	const workflow = path === "workspace/workflow";
+	const history = path === "workspace/assembly";
 	const recipeFailure = (status: number) =>
 		Response.json(
-			{ error: workflow ? "無法確認流程狀態" : "無法確認配方狀態" },
+			{ error: history ? "無法確認組裝紀錄" : workflow ? "無法確認流程狀態" : "無法確認配方狀態" },
 			{ status, headers },
 		);
 	let expectedSession: string | undefined;
-	if (workflow || path === "workspace/recipes") {
+	if (history || workflow || path === "workspace/recipes") {
 		let value: unknown;
 		try {
 			value = JSON.parse(body ?? "");
 		} catch {
 			return recipeFailure(400);
 		}
-		const parsed = (workflow ? workflowRequestSchema : recipeRequestSchema).safeParse(value);
+		const parsed = (
+			history ? assemblyQuerySchema : workflow ? workflowRequestSchema : recipeRequestSchema
+		).safeParse(value);
 		if (!parsed.success) return recipeFailure(400);
 		expectedSession = parsed.data.sessionId;
 	}
@@ -99,9 +105,9 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 	}
 	if (expectedSession) {
 		if (!response.ok) return recipeFailure(response.status >= 400 ? response.status : 502);
-		const result = (workflow ? workflowBoardSchema : recipeBookSchema).safeParse(
-			await response.json().catch(() => null),
-		);
+		const result = (
+			history ? assemblyHistorySchema : workflow ? workflowBoardSchema : recipeBookSchema
+		).safeParse(await response.json().catch(() => null));
 		return result.success && result.data.sessionId === expectedSession
 			? Response.json(result.data, { headers })
 			: recipeFailure(502);

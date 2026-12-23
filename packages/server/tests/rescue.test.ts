@@ -266,3 +266,20 @@ it("[arena.rescue.archive] replays seven failed seeds with transport losses incl
     { variant: "glimmer", recovered: 6, transport: 0, extraTokens: 58491, extraMs: 89583 },
   ]);
 });
+it("[arena.rescue.complete] evaluates all 36 fresh attempts separately from the retry cohort", () => {
+  const input = readFileSync("docs/evidence/arena-rescue-full-glimmer-v0.74.0.jsonl", "utf8")
+    .trim()
+    .split("\n")
+    .map((s) => JSON.parse(s));
+  expect(rescueReport(input)).toMatchObject([
+    {
+      attempts: 36,
+      solved: 35,
+      falseCompletion: 1,
+      requests: 133,
+      receipts: 133,
+      completion: 19962,
+      prompt: 245610,
+    },
+  ]);
+});

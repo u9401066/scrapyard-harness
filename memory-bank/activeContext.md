@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.73.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.73.0) · Web v0.70.0 · [VSIX v0.48.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.73.0/scrapyard-vscode-client-0.48.0.vsix)
+[Harness Server / Client v0.74.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.74.0) · Web v0.71.0 · [VSIX v0.49.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.74.0/scrapyard-vscode-client-0.49.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.74.0**　授權只會在新範圍重新取得，過去被去重的資料只顯示可驗證快照。單輪用量不完整時不建議調整預設。工作者選題遇截斷只調整下一題的預算。
 
 **v0.73.0**　第三次嘗試保留獨立種子，前兩份通過靜態檢查且差異相同時才增加反例指引。重複 token 不能直接當作節省，仍需行為驗收。瀏覽器測量不含真人搜尋與 OS 貼上。
 

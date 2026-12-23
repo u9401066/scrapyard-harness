@@ -277,3 +277,7 @@ Web 和 Orca Web 的「任務看板 → 目標與驗證」從 Server 取得目�
 | IDE Webview 420 × 850 |    35/35 |    28.27 |    29.74 |
 
 失敗基準為 9a336e0。最小輸入是以 CR 分隔的完整程式碼圍欄。IDE 原先只辨識 5/7 個區塊，Web 會遺失結尾換行。中間修正版可複製但把兩行擠成一行，現在同時驗收 DOM 文字的位置及剪貼簿內容。
+
+### 逐回合核對組裝
+
+`assembly.history.web` 和 `assembly.history.ide` 從真實控制項或 IDE 命令讀取目前對話，驗證分頁、舊快照和錯誤歸屬。伺服器以 `assembly.history`、`assembly.withdrawal` 保護連續相同選取、工具上限、撤權後不可執行與跨對話隔離。

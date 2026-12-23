@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.73.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.73.0) · Web v0.70.0 · [VSIX v0.48.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.73.0/scrapyard-vscode-client-0.48.0.vsix)
+[Harness Server / Client v0.74.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.74.0) · Web v0.71.0 · [VSIX v0.49.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.74.0/scrapyard-vscode-client-0.49.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.74.0**　驗證同一份工具授權在停用後即使立即重新啟用，舊執行仍不能再次使用。四組交叉評測記錄兩種題型、兩個種子與實際工具採用率。
 
 **v0.73.0**　重播 20 組草稿，前兩稿相同的 14 組仍有 1 組第三稿不同。Chromium 在兩種 Web 尺寸與 IDE Webview 的 105 次合成複製皆符合預期。
 

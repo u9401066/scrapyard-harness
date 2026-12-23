@@ -30,23 +30,25 @@ export function verifierTools(tools: ReturnType<ScopeAgentTools>, check: () => v
       return tools.execute(call, turn);
     },
   };
-  function select(limit?: number) {
+  let step = 0;
+  function select(routed: readonly string[], limit?: number) {
     check();
-    const offered = tools
+    const phase = tools
       .descriptors()
-      .filter((t) => t.name !== "goals.verify_subgoal" && (t.readOnly || t.name === "code_hygiene"))
-      .slice(0, limit)
-      .map((t) =>
-        t.name === "code_hygiene"
-          ? {
-              ...t,
-              readOnly: true,
-              description: "Check modified files without applying fixes.",
-              inputSchema: checkSchema,
-            }
-          : t,
+      .filter(
+        (t) => t.name !== "goals.verify_subgoal" && (t.readOnly || t.name === "code_hygiene"),
       );
-    return tools.recordSelection(offered);
+    const offered = phase.slice(0, limit).map((t) =>
+      t.name === "code_hygiene"
+        ? {
+            ...t,
+            readOnly: true,
+            description: "Check modified files without applying fixes.",
+            inputSchema: checkSchema,
+          }
+        : t,
+    );
+    return tools.recordSelection(offered, { step: ++step, phase, routed, limit });
   }
   return { executor, select };
 }

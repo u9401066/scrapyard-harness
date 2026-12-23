@@ -3,9 +3,12 @@ import {
   type ActivatedSkill,
   type ActRequest,
   type ApplyPatchInput,
+  type AssemblyQuery,
   type AstRewriteInput,
   activatedPromptSchema,
   activatedSkillSchema,
+  assemblyHistorySchema,
+  assemblyQuerySchema,
   type EventRecord,
   type EvolutionMetrics,
   type EvolutionProposal,
@@ -471,6 +474,14 @@ export class ScrapyardRpcClient {
     if (board.sessionId !== input.sessionId) throw new Error("流程與對話不符");
     return board;
   }
+  async assemblyHistory(input: AssemblyQuery) {
+    const page = assemblyHistorySchema.parse(
+      await this.call("plugins.assembly", assemblyQuerySchema.parse(input)),
+    );
+    if (page.sessionId !== input.sessionId) throw new Error("組裝紀錄與對話不符。");
+    return page;
+  }
+
   async recipes(input: RecipeRequest) {
     const book = recipeBookSchema.parse(
       await this.call("plugins.recipes", recipeRequestSchema.parse(input)),

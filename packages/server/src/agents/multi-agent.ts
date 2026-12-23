@@ -1795,8 +1795,10 @@ export class MultiAgentScheduler {
     let acknowledged = false;
     const seenSteeringIds = new Set<string>();
 
+    let stepNumber = 0;
     const stepModel: StepModel = {
       next: async (turn, stepSignal) => {
+        stepNumber++;
         ledger.beforeRequest();
         const controlState = this.controls?.getState(session.id);
         const answerNow = this.controls?.consumeAnswerNow(session.id);
@@ -1898,7 +1900,12 @@ export class MultiAgentScheduler {
               !canReviewPatch((reviewRights ?? tools).descriptors()))
           )
             throw new WorkflowConflictError("Review access changed during preparation");
-          const submitted = tools.recordSelection(offered);
+          const submitted = tools.recordSelection(offered, {
+            step: stepNumber,
+            phase: decide ? [] : visible,
+            limit: routeProfile?.maxTools,
+            routed: routeDecision.toolNames,
+          });
           ledger.promptMeter = context.delivered(candidate);
           return ledger.measure(() =>
             this.model.step(
@@ -2008,6 +2015,7 @@ export class MultiAgentScheduler {
         {
           maxSteps: 16,
           signal,
+          onStep: tools.recordRequests,
           onToolSuccess: (tool) => {
             this.store.appendEvent(session.id, runId, "PLUGIN_TOOL_SUCCEEDED", { tool });
           },

@@ -819,6 +819,7 @@ export class LivingGoalService {
       const scoped = this.scopeAgentTools(
         scope,
         activationSignals({ objective: goal.title, taskTitle: goal.title }),
+        definition.toolNames,
       );
 
       const tools = verifierTools(scoped, lease.check);
@@ -828,7 +829,7 @@ export class LivingGoalService {
             this.model instanceof RoutedAgentModel
               ? this.model.profileForRoute(definition.modelRoute)?.maxTools
               : undefined;
-          const submitted = tools.select(limit);
+          const submitted = tools.select(definition.toolNames, limit);
           const generation = await ledger.measure(() =>
             this.model.step(
               definition,
@@ -845,6 +846,7 @@ export class LivingGoalService {
 
       const outcome = await new MicroKernel(stepModel, tools.executor, {
         maxSteps: 8,
+        onStep: scoped.recordRequests,
         onToolSuccess: (tool) => {
           this.store.appendEvent(sessionId, runId, "PLUGIN_TOOL_SUCCEEDED", { tool });
         },

@@ -34,6 +34,7 @@ export const clientFlows = [
 	"recipes.conditions",
 	"recipes.stale",
 	"assembly.graph",
+	"assembly.history.web",
 	"assembly.compare",
 	"lab.compare",
 	"settings.plugins",

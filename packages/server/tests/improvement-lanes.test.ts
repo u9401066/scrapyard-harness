@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from "node:assert/strict";
-import { it } from "vitest";
-import { discoveryWindow, dispatchOrder } from "../src/persistence/improvement-lanes.js";
+import { expect, it } from "vitest";
+import {
+  discoveryAllowance,
+  discoveryWindow,
+  dispatchOrder,
+} from "../src/persistence/improvement-lanes.js";
 
 it("[improvement.budget] rolling discovery windows carry the old model across upgrades", () => {
   const day = 86400000;
@@ -44,4 +48,30 @@ it("[improvement.rotation] rotate dispatch and keep failed discovery local", () 
     ).earliest,
     1800004,
   );
+});
+it("[improvement.allowance] adjusts only the next bounded proposal without growing on a timeout", () => {
+  const cut = {
+    kind: "discovery",
+    lane: "inkling" as const,
+    status: "invalid",
+    started: 101,
+    truncated: 1,
+  };
+  expect(discoveryAllowance([cut], "inkling", 105, 8192)).toBe(2800);
+  expect(discoveryAllowance([cut], "glimmer", 105, 8192)).toBe(1400);
+  const second = { ...cut, started: 102, allowance: 2800 };
+  const slow = { ...cut, started: 103, status: "timeout", truncated: 0 };
+  expect(discoveryAllowance([second, cut, slow], "inkling", 105, 8192)).toBe(5600);
+  expect(discoveryAllowance([cut, second], "inkling", 105, 4096)).toBe(4096);
+  expect(
+    discoveryAllowance(
+      [cut, second, { ...slow, status: "proposed", allowance: 5600 }],
+      "inkling",
+      105,
+      8192,
+    ),
+  ).toBe(2800);
+  expect(discoveryAllowance([cut], "inkling", 86400101, 8192)).toBe(1400);
+  expect(discoveryAllowance([cut], "inkling", 105, 1000)).toBe(1000);
+  expect(() => discoveryAllowance([cut], "inkling", 105, 0)).toThrow(/ceiling/);
 });

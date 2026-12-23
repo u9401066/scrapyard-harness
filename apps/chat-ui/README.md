@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.73.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.73.0) · Web v0.70.0 · [VSIX v0.48.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.73.0/scrapyard-vscode-client-0.48.0.vsix)
+[Harness Server / Client v0.74.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.74.0) · Web v0.71.0 · [VSIX v0.49.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.74.0/scrapyard-vscode-client-0.49.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.71.0**　在設定的組裝圖切換回合，對照預覽、工具數量上限、工作階段、撤權及驗收。每頁顯示 12 筆。
 
 **Web v0.70.0**　程式碼複製保留原始換行、空行與縮排。未閉合的回覆仍可複製目前已收到的內容。
 
