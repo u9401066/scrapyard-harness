@@ -103,7 +103,7 @@ export function workflowState(value: string): { label: string; tone: Tone } {
   return statuses[value.toUpperCase()] ?? { label: value, tone: "neutral" };
 }
 export function codeCaption(language: string, text: string): string {
-  const count = text.replace(/\r?\n$/, "").split(/\r?\n/).length;
+  const count = text === "" ? 0 : text.replace(/\r?\n$/, "").split(/\r?\n/).length;
   return (language || "程式碼") + " · " + count + " 行";
 }
 

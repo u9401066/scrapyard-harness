@@ -197,6 +197,22 @@ it("preserves code, indentation, embedded fences and HTML as literal text in the
   ]);
 });
 
+it("[client.caption] distinguishes empty code from blank lines in the shared Web and IDE caption", async () => {
+  const { codeCaption } = await import("@scrapyard/client/presentation");
+  for (const [body, lines] of [
+    ["", 0],
+    [" ", 1],
+    ["\n", 1],
+    ["\r\n", 1],
+    ["\n\n", 2],
+    ["\tcode", 1],
+    ["甲\n乙\n", 2],
+    ["\t甲\r\n乙\r\n", 2],
+  ] as const)
+    expect(codeCaption("", body)).toBe(`程式碼 · ${lines} 行`);
+  expect(codeCaption("ts", "")).toBe("ts · 0 行");
+});
+
 it("gives code captions and state indicators identical semantics across clients", async () => {
   const { codeCaption, workflowState } = await import("@scrapyard/client/presentation");
   expect(codeCaption("ts", "  x\r\ny\r\n")).toBe("ts · 2 行");
