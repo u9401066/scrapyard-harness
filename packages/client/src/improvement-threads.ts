@@ -129,7 +129,17 @@ export function describeWork(r: ImprovementRun, status: string) {
       : "已登記提案。";
   else if (r.status === "skip") reason = "這次探索沒有提出修改。";
   else if (r.status === "duplicate") reason = "已找到相同提案，沒有重複派工。";
-  else if (r.status === "unverified") reason = "沒有取得足夠的驗證證據，保留本次嘗試。";
+  else if (r.status === "incomplete") {
+    const observations = [
+      r.truncated ? r.truncated + " 次輸出截斷" : "",
+      r.toolErrors ? r.toolErrors + " 次工具錯誤" : "",
+    ].filter(Boolean);
+    reason =
+      (w?.changed ? "已檢出修改，" : "") +
+      "本輪未完成" +
+      (observations.length ? "，記錄到 " + observations.join("、") : "") +
+      "。";
+  } else if (r.status === "unverified") reason = "沒有取得足夠的驗證證據，保留本次嘗試。";
   else if (r.integration === "integrated") reason = "這份修改已整合。";
   else if (r.review === "rejected") reason = "審查未採用這份修改。";
   else if (w?.checked === false) reason = "送交的版本與檢視版本不同，需要重新核對。";
@@ -187,6 +197,31 @@ const trouble = new Set<ImprovementRun["status"]>([
   "budget",
   "endpoint",
 ]);
+function blocked(r: ImprovementRun) {
+  return (
+    trouble.has(r.status) ||
+    r.behaviorResult === "failed" ||
+    r.syntax === false ||
+    r.boundary === false ||
+    r.review === "rejected" ||
+    r.work?.checked === false
+  );
+}
+
+function problem(r: ImprovementRun, fallback: string) {
+  if (r.review === "rejected") return "審查退回";
+  if (r.behaviorResult === "failed") return "行為測試失敗";
+  if (r.work?.checked === false) return "版本不符";
+  if (r.syntax === false) return "語法錯誤";
+  if (r.boundary === false) return "範圍不符";
+  if (r.work?.rejection === "length" || (r.status === "invalid" && r.truncated)) return "輸出截斷";
+  return fallback;
+}
+
+function distinctChanges(runs: ImprovementRun[]) {
+  return new Set(runs.flatMap((r) => (r.work?.variant ? [r.work.variant] : []))).size;
+}
+
 export function groupWork<T extends Row>(runs: ImprovementRun[], details: T[]) {
   const groups = new Map<string, { raw: ImprovementRun; row: T }[]>();
   for (const [i, raw] of runs.entries()) {
@@ -211,37 +246,25 @@ export function groupWork<T extends Row>(runs: ImprovementRun[], details: T[]) {
           : "這輪沒有記錄具體目標，僅顯示可核對的操作。";
     const accepted = entries.some((r) => r.integration === "integrated");
     const active = latest.raw.status === "running";
-    const blocked = (r: ImprovementRun) =>
-      trouble.has(r.status) ||
-      r.behaviorResult === "failed" ||
-      r.syntax === false ||
-      r.boundary === false ||
-      r.review === "rejected" ||
-      r.work?.checked === false;
     const attention = !accepted && entries.some(blocked);
-    const signal = blocked(latest.raw)
-      ? latest.raw.work?.rejection === "length" ||
-        (latest.raw.status === "invalid" && latest.raw.truncated)
-        ? "輸出截斷"
-        : latest.raw.review === "rejected"
-          ? "審查退回"
-          : latest.raw.behaviorResult === "failed"
-            ? "行為測試失敗"
-            : latest.raw.work?.checked === false
-              ? "版本不符"
-              : latest.raw.syntax === false
-                ? "語法錯誤"
-                : latest.raw.boundary === false
-                  ? "範圍不符"
-                  : latest.row.status
-      : "";
+    const alert = attention && blocked(latest.raw) ? problem(latest.raw, latest.row.status) : "";
     const eligible = entries.filter((r) => !blocked(r) && r.kind !== "control");
     const pending = !accepted && eligible.some((r) => r.review === "pending");
     const proposed = entries.some((r) => r.kind === "discovery" && r.status === "proposed");
     const drafts = eligible.filter((r) => r.kind === "draft" && r.status === "draft");
     const passed = eligible.some((r) => r.behaviorResult === "passed");
     const verified = eligible.some((r) => r.behaviorResult === "passed" && r.review === "approved");
-    const versions = new Set(drafts.flatMap((r) => (r.work?.variant ? [r.work.variant] : []))).size;
+    const versions = distinctChanges(entries);
+    const signal = alert && group.length > 1 ? "最近一輪" + alert : alert;
+    const attempts = group.filter(({ raw }) => raw.kind === "draft").reverse();
+    const candidate =
+      drafts.length === 1 && attempts.length > 1
+        ? attempts.findIndex(({ raw }) => raw === drafts[0])
+        : -1;
+    const verify =
+      candidate >= 0
+        ? "用重現案例驗證第 " + (candidate + 1) + " 稿（" + attempts[candidate]!.row.model + "）"
+        : "以重現案例驗證候選修改";
     const stage = accepted ? 4 : passed ? 3 : drafts.length ? 2 : proposed ? 1 : 0;
     const next = active
       ? "等候本輪結果"
@@ -252,9 +275,9 @@ export function groupWork<T extends Row>(runs: ImprovementRun[], details: T[]) {
           : passed
             ? "交由維護者審查"
             : drafts.length
-              ? versions > 1
+              ? distinctChanges(drafts) > 1
                 ? "比對不同版本，補行為測試"
-                : "以重現案例驗證候選修改"
+                : verify
               : attention
                 ? "檢查未通過的步驟"
                 : proposed

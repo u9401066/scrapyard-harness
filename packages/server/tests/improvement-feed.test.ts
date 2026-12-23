@@ -355,6 +355,34 @@ it("[improvement.threads] binds only a prior proposal with matching revision, ba
   }
 });
 
+it("directs a reviewer to the remaining candidate after a different model returned an incomplete trial", async () => {
+  const { cleanup, trial, now, save, read } = await threadFixture();
+  try {
+    await save({
+      ...trial,
+      started: now - 80,
+      lane: "ds1214",
+      status: "incomplete",
+      truncated: 4,
+      toolErrors: 1,
+      patch: "0".repeat(64),
+    });
+    const view = presentImprovement(read());
+    expect(view.threads).toHaveLength(1);
+    const subject = view.threads[0]!;
+    expect(subject).toMatchObject({
+      status: "待驗證",
+      attention: true,
+      signal: "最近一輪未完成",
+      versions: 2,
+      next: "用重現案例驗證第 1 稿（Glimmer）",
+    });
+    expect(subject.runs[0]?.reason).toContain("4 次輸出截斷、1 次工具錯誤");
+  } finally {
+    await cleanup();
+  }
+});
+
 it("[improvement.privacy] strips private content, validates every topic identity and keeps old or damaged metadata independent", async () => {
   const { cleanup, trial, topic, idea, save, index, read } = await threadFixture();
   try {
