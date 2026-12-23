@@ -416,6 +416,35 @@
 			flex-basis: 100%;
 		}
 	}
+	/* Keep the latest tool visible on short screens. Open details use the full
+	   width for waiting reasons and timestamps. */
+	@media (max-width: 560px) and (max-height: 720px) {
+		.workers:not(:has(.worker[open])) {
+			grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr));
+		}
+		.workers:not(:has(.worker[open])) .worker + .worker {
+			border-inline-start: 1px solid var(--line);
+		}
+		.workers:not(:has(.worker[open])) .worker summary {
+			display: grid;
+			justify-items: start;
+			align-content: start;
+			gap: 0.1rem;
+			padding: 0.35rem 0.4rem;
+			height: 100%;
+		}
+		.workers:not(:has(.worker[open])) .quota {
+			margin-left: 0;
+		}
+		.workers:not(:has(.worker[open])) .worker summary > :global(svg) {
+			top: 0.45rem;
+			right: 0.35rem;
+			width: 0.85rem;
+		}
+		.improvement > summary {
+			padding-block: 0.4rem;
+		}
+	}
 	@media (max-width: 360px) {
 		.improvement {
 			--inset: 0.65rem;

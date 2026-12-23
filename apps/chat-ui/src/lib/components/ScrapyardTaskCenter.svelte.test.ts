@@ -586,6 +586,9 @@ it("[improvement.lanes] explains all three workers, opens the selected review an
 	await page.getByLabelText("Glimmer 自主改進進度").click();
 	const workers = page.getByRole("group", { name: "模型派工狀態" });
 	await expect.element(workers).toBeVisible();
+	const summaries = [...workers.element().querySelectorAll("summary")];
+	expect(summaries).toHaveLength(3);
+	expect(new Set(summaries.map((s) => s.getBoundingClientRect().top)).size).toBe(1);
 	await expect.element(page.getByText(/7 筆中有 1 筆損壞/)).toBeVisible();
 	const panel = document.querySelector<HTMLDetailsElement>("details.improvement[open]")!;
 	const trials = panel.querySelectorAll<HTMLDetailsElement>(".trial");
@@ -593,6 +596,7 @@ it("[improvement.lanes] explains all three workers, opens the selected review an
 	expect(trials[0]!.innerText).toContain("行為測試未執行");
 	expect(trials[0]!.innerText).not.toContain("行為測試通過");
 	await workers.getByText("Glimmer", { exact: true }).click();
+	expect(summaries[0]!.clientWidth).toBeGreaterThan(workers.element().clientWidth * 0.9);
 	await expect.element(workers.getByText(/等待單日名額釋出。最早再評估/)).toBeVisible();
 	expect(workers.element().textContent).toMatch(/模型目錄可用.*推論狀態未確認/);
 	expect(workers.element().textContent).toContain("剩餘 0 次");
