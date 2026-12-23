@@ -55,6 +55,29 @@ export function cleanObservation(obs: ToolObservation): ToolObservation {
 
 const strong =
   /\b(?:must(?:n't)?|never|required|constraint|invariant|decision|preserve|do not|regression|failed|failure|error|expected|actual|todo|blocked)\b|必須|不可|不得|保留|限制|決定|失敗|錯誤|待辦|禁止|驗收/i;
+// A colon can introduce a nested diagnostic. Only follow a deeper, nonblank
+// continuation and let clip() keep the usable part of an oversized value.
+function diagnosticEnd(text: string, lineStart: number, at: number, limit: number) {
+  const indentation = (from: number) => {
+    let i = from;
+    while (i - from < 150 && (text[i] === " " || text[i] === "\t")) i++;
+    return i - from;
+  };
+  let stop = text.indexOf("\n", at);
+  let depth = indentation(lineStart);
+  while (stop >= 0 && stop < limit && /[:：][ \t]*\r?$/.test(text.slice(at, stop))) {
+    const next = stop + 1;
+    const indent = indentation(next);
+    const first = next + indent;
+    if (indent <= depth || first >= limit || first >= text.length || /\s/.test(text[first] ?? ""))
+      break;
+    depth = indent;
+    at = first;
+    stop = text.indexOf("\n", first);
+  }
+  return stop < 0 ? text.length : stop;
+}
+
 function finding(text: string) {
   const fragments: string[] = [];
   let end = 0;
@@ -63,18 +86,9 @@ function finding(text: string) {
   for (const match of text.matchAll(new RegExp(strong, "gi"))) {
     const at = match.index;
     if (at < end) continue;
-    const start = Math.max(text.lastIndexOf("\n", at) + 1, at - 48, end);
-    const lineEnd = text.indexOf("\n", at);
-    let stop = lineEnd < 0 ? text.length : lineEnd;
-    if (
-      lineEnd >= 0 &&
-      lineEnd - start < 150 &&
-      /[:：]\s*$/.test(text.slice(at, lineEnd)) &&
-      /[ \t]/.test(text[lineEnd + 1] ?? "")
-    ) {
-      const next = text.indexOf("\n", lineEnd + 1);
-      stop = next < 0 ? text.length : next;
-    }
+    const lineStart = text.lastIndexOf("\n", at) + 1;
+    const start = Math.max(lineStart, at - 48, end);
+    const stop = diagnosticEnd(text, lineStart, at, start + 150);
     end = Math.min(stop, start + 150);
     fragments.push(clip(text.slice(start, stop), 150).trim());
     if (fragments.length === 3) break;

@@ -6,7 +6,7 @@ import { decode } from "@toon-format/toon";
 import { afterEach, expect, it, vi } from "vitest";
 import { replacementStep } from "../src/code-mutate/whole-file.js";
 import { contextBudget, estimateTokens, triggerTokens } from "../src/context/budget.js";
-import { cleanObservation } from "../src/context/memory.js";
+import { cleanObservation, ObservationMemory } from "../src/context/memory.js";
 import { contextReport } from "../src/context/report.js";
 import { ContextOverflowError, checkContextOverflow } from "../src/errors.js";
 import { createApp } from "../src/http/app.js";
@@ -791,8 +791,7 @@ it("[input.policy] refuses unregistered sources and invalid limits without loadi
   }
 });
 
-it("retains multiline failure values and percentage evidence within bounded excerpts", async () => {
-  const { ObservationMemory } = await import("../src/context/memory.js");
+it("retains multiline failure values and percentage evidence within bounded excerpts", () => {
   const memory = new ObservationMemory(() => ({
     uri: "evidence://example",
     digest: "fixture",
@@ -818,4 +817,49 @@ it("retains multiline failure values and percentage evidence within bounded exce
   for (const suffix of ["e\u0301", "e" + "\u0301".repeat(2000), "🦊", "👩‍💻"])
     expect(note(prefix + suffix + "end")).toBe(prefix);
   expect(note("Expected: " + "z".repeat(139) + "e\u0301")).not.toMatch(/e$/);
+});
+
+const diagnostics = [
+  [
+    "nested cause",
+    "Error:\n  parser:\n    missing field\nother",
+    "Error:\n  parser:\n    missing field",
+  ],
+  ["indented peers", "Error:\n  parser:\n  adjacent block", "Error:\n  parser:"],
+  ["blank separator", "Expected:\n  \n    unrelated", "Expected:"],
+  [
+    "full width and CRLF",
+    "失敗：\r\n\t編譯：\r\n\t\t找不到套件\r\n跳過",
+    "失敗：\r\n\t編譯：\r\n\t\t找不到套件",
+  ],
+  ["exact boundary", "Error:\n  " + "x".repeat(141), "Error:\n  " + "x".repeat(141)],
+  ["long value", "Error:\n  " + "x".repeat(500), "Error:\n  " + "x".repeat(141)],
+  ["clipped grapheme", "Error:\n  " + "x".repeat(140) + "👩‍💻", "Error:\n  " + "x".repeat(140)],
+  ["unrelated indentation", "Error occurred\n  not part of this message", "Error occurred"],
+  [
+    "two findings",
+    "Expected:\n  value:\n    valid\nActual:\n  value:\n    invalid",
+    "Expected:\n  value:\n    valid … Actual:\n  value:\n    invalid",
+  ],
+] as const;
+
+it("[context.nested] preserves bounded diagnostics without joining neighboring lines", () => {
+  for (const [name, output, expected] of diagnostics) {
+    const obs = {
+      name: "filesystem.read_file",
+      callId: "sample",
+      ok: true,
+      arguments: { path: "example.log" },
+      output,
+    };
+    const memory = new ObservationMemory(() => ({
+      uri: "evidence://example",
+      digest: "fixture",
+      chars: output.length,
+    }));
+    expect(memory.note(obs).finding, name).toBe(expected);
+    expect(memory.note(obs)).toBe(memory.note(obs));
+    expect(obs.output).toBe(output);
+    expect(new ObservationMemory(() => ({ unavailable: "blocked" })).note(obs).finding).toBe("");
+  }
 });
