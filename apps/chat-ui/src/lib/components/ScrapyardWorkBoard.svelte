@@ -24,6 +24,7 @@
 		catalogRevision = 0,
 		addedRepo,
 		selectedProject,
+		onprojectroute,
 		onprojects,
 		oncancel,
 		workId,
@@ -37,6 +38,7 @@
 		catalogRevision?: number;
 		addedRepo?: string;
 		selectedProject?: string;
+		onprojectroute?: (id?: string) => void;
 		onprojects: (target?: SourceTarget) => void;
 		oncancel: () => void;
 		workId: string;
@@ -124,6 +126,7 @@
 		if (blocked || !data?.projects.some((p) => p.id === id)) return;
 		reset();
 		projectId = id;
+		onprojectroute?.(id);
 		if (panel) panel.scrollTop = 0;
 	}
 	function edit(existing = false) {
@@ -171,8 +174,10 @@
 		try {
 			if (request.action === "read") catalog = await api<ProjectCatalog>("workspace/projects");
 			data = await api<WorkBoard>("workspace/projects/work", request);
-			if (request.action === "project" || request.action === "updateProject")
+			if (request.action === "project" || request.action === "updateProject") {
 				projectId = request.id;
+				onprojectroute?.(request.id);
+			}
 			if (!data.projects.some((p) => p.id === projectId)) projectId = data.projects[0]?.id ?? "";
 			if (
 				request.action === "project" ||
@@ -205,6 +210,7 @@
 			const current = data?.items.find((i) => i.id === workId);
 			if (current) {
 				projectId = current.projectId;
+				onprojectroute?.(projectId);
 				focus = current.id;
 			} else if (data && selectedProject && !data.projects.some((p) => p.id === selectedProject))
 				error = "找不到連結中的專案，請核對專案清單。";

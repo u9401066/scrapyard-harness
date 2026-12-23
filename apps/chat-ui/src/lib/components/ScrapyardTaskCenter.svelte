@@ -24,6 +24,7 @@
 	function showWork(id = "") {
 		workId = id;
 		portfolio = true;
+		onprojectroute?.("");
 	}
 	import TaskForm from "./ScrapyardTaskForm.svelte";
 	let {
@@ -32,6 +33,7 @@
 		catalogRevision = 0,
 		addedRepo,
 		selectedProject,
+		onprojectroute,
 		api,
 		revision,
 		sid,
@@ -45,6 +47,7 @@
 		catalogRevision?: number;
 		addedRepo?: string;
 		selectedProject?: string;
+		onprojectroute?: (id?: string) => void;
 		api: <T>(path: string, body?: object) => Promise<T>;
 		revision: number;
 		sid: string;
@@ -170,7 +173,10 @@
 				class="inbox"
 				aria-label="收件匣"
 				disabled={busy}
-				onclick={() => (portfolio = false)}><Inbox /><span>收件匣</span></button
+				onclick={() => {
+					portfolio = false;
+					onprojectroute?.();
+				}}><Inbox /><span>收件匣</span></button
 			>{:else if showingImprovement}
 			<span class="sync">{live}</span>
 			<button class="worktab" onclick={() => (showingImprovement = false)}>回到任務</button>
@@ -208,6 +214,7 @@
 			{catalogRevision}
 			{addedRepo}
 			{selectedProject}
+			{onprojectroute}
 			{onprojects}
 			oncancel={() => dialog.close()}
 			{workId}

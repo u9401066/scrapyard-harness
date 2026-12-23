@@ -178,6 +178,11 @@
 	}
 	function settingsUrl(next: SettingsSection | undefined) {
 		const q = new URLSearchParams();
+		if (!next && taskCenter && showProjects) {
+			q.set("view", "projects");
+			if (selectedProject) q.set("project", selectedProject);
+			return "?" + q;
+		}
 		if (sid) q.set("session", sid);
 		if (!next && route && tab !== "chat") q.set("view", tab);
 		if (next) {
@@ -209,6 +214,17 @@
 		closeMobileNav();
 		await tick();
 		taskCenter = true;
+		if (projects) setProjectRoute(project);
+	}
+	function setProjectRoute(id?: string) {
+		if (!taskCenter) return;
+		showProjects = id !== undefined;
+		selectedProject = id ?? "";
+		replaceState(workspacePath + settingsUrl(settings), page.state);
+	}
+	function closeCenter() {
+		if (showProjects) setProjectRoute();
+		taskCenter = false;
 	}
 	function openImprovement() {
 		return openCenter(false, true);
@@ -225,7 +241,7 @@
 			expanded = false;
 			await showChanges();
 		} else switchView(next);
-		taskCenter = false;
+		closeCenter();
 	}
 	function scanned(ids: string[]) {
 		repos = ids;
@@ -242,7 +258,7 @@
 		if (sid !== id) return;
 		if (instructions) draft = [draft, instructions].filter(Boolean).join("\n\n");
 		manageProjects = false;
-		taskCenter = false;
+		closeCenter();
 	}
 	let chatMessages = $derived<Message[]>(
 		messages.map((entry) => ({
@@ -729,7 +745,10 @@
 		message = "";
 		watch(id);
 		if (id) {
-			replaceState(workspacePath + "?session=" + id, page.state);
+			// Opening a project may restore the last conversation underneath it.
+			// Do not let that selection consume a project link before the dialog mounts.
+			if (ready || new URLSearchParams(location.search).get("view") !== "projects")
+				replaceState(workspacePath + "?session=" + id, page.state);
 			await refresh();
 		}
 	}
@@ -1723,7 +1742,8 @@
 		{sid}
 		live={syncLabel}
 		onvisit={visitTask}
-		onclose={() => (taskCenter = false)}
+		onclose={closeCenter}
+		onprojectroute={setProjectRoute}
 		onprojects={openRepositories}
 	/>
 {/if}

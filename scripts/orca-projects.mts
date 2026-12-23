@@ -75,7 +75,11 @@ export async function measureProjects(
       await writeFile(resolve(cwd, "checkout.txt"), "synthetic change\n");
     if (!remote) await git("switch", "-c", "dev");
   }
+  // Restoring a prior conversation used to replace the project URL on boot.
+  if (!store.listConversations().length) await engine.createSession();
   const page = await pair(desktop, "/orca?view=projects");
+  await field(page, "專案名稱").waitFor();
+  assert.equal(new URL(page.url()).search, "?view=projects");
   await page.emulateMedia({ colorScheme: "dark" });
   await page.reload();
   await page.locator("html.dark").waitFor();
@@ -114,7 +118,11 @@ export async function measureProjects(
     .get("商店平台");
   assert.ok(row && typeof row.members === "string" && typeof row.id === "string");
   assert.deepEqual(JSON.parse(row.members), choices);
+  assert.equal(new URL(page.url()).search, "?view=projects&project=" + row.id);
   const phone = await pair(mobile, "/orca?view=projects&project=" + row.id);
+  await title(phone, "商店平台").waitFor();
+  assert.equal(new URL(phone.url()).search, "?view=projects&project=" + row.id);
+  await phone.reload();
   await title(phone, "商店平台").waitFor();
   await button(phone, "編輯專案").click();
   assert.equal(await field(phone, "專案名稱").inputValue(), "商店平台");
@@ -124,6 +132,10 @@ export async function measureProjects(
   await title(phone, "結帳服務").waitFor();
   await button(page, "重新讀取專案工作").click();
   await title(page, "結帳服務").waitFor();
+  await button(phone, "關閉專案工作").click();
+  await phone.waitForURL(
+    (url) => !url.searchParams.has("project") && !url.searchParams.has("view"),
+  );
   await phone.close();
   const { id: sid } = await engine.createSession();
   const run = store.getOrchestratorRunId(sid);
