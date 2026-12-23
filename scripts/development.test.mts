@@ -331,3 +331,24 @@ test("isolated review hooks can use their own loopback without reaching the host
   );
   assert.equal(result.trim(), "private");
 });
+
+test("agent activity selects the shared dispatch, Web and IDE checks without reordering a release", () => {
+  for (const path of [
+    "packages/server/src/store/agent-activity.ts",
+    "packages/client/src/agent-activity.ts",
+    "apps/chat-ui/src/lib/components/AgentActivity.svelte",
+    "packages/vscode-client/src/chat-agents.ts",
+  ]) {
+    const plan = selectChecks([path]);
+    assert.ok(plan.flows.includes("chat.agent.activity"));
+    assert.ok(plan.tests.includes("packages/server/tests/agent-activity.test.ts"));
+    assert.ok(plan.tests.includes("packages/server/tests/multi-agent.test.ts"));
+    assert.ok(plan.tests.includes("packages/vscode-client/tests/side-webview.test.ts"));
+    assert.ok(plan.tests.includes("packages/vscode-client/tests/conversation.test.ts"));
+    assert.equal(plan.allFlows, false);
+  }
+  assert.deepEqual(
+    selectChecks(["releases/v0.78.0.md", "packages/server/src/store/agent-activity.ts"]).flows,
+    clientFlows,
+  );
+});

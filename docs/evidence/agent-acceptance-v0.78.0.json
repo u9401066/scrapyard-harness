@@ -1,0 +1,71 @@
+{
+  "baselineRevision": "417a457e2ab0a0702b1ab3f922fcc4206586c321",
+  "selectedRevision": "b9524590bc5fd8c8f48bfab86fb6e253826dc682",
+  "method": "Manual review and isolated offline replay of byte-checked public functions. Counts are assertions per draft. Model usage is from the original runs.",
+  "drafts": [
+    {
+      "function": "codeCaption",
+      "regression": "client.caption.replay",
+      "model": "glimmer",
+      "decision": "unchanged",
+      "total": 38,
+      "baseline": 38,
+      "passed": 38,
+      "regressions": 0,
+      "requests": 4,
+      "tokens": 10648,
+      "cache": 2344,
+      "ms": 12832,
+      "truncated": 0,
+      "toolErrors": 0
+    },
+    {
+      "function": "planInputWindow",
+      "regression": "context.nonfinite",
+      "model": "ds1214",
+      "decision": "alternative",
+      "total": 80,
+      "baseline": 70,
+      "passed": 80,
+      "regressions": 0,
+      "requests": 4,
+      "tokens": 9693,
+      "cache": 0,
+      "ms": 24108,
+      "truncated": 0,
+      "toolErrors": 0
+    },
+    {
+      "function": "planInputWindow",
+      "regression": "context.nonfinite",
+      "model": "glimmer",
+      "decision": "integrated",
+      "total": 80,
+      "baseline": 70,
+      "passed": 80,
+      "regressions": 0,
+      "requests": 4,
+      "tokens": 10440,
+      "cache": 2348,
+      "ms": 10771,
+      "truncated": 0,
+      "toolErrors": 0
+    },
+    {
+      "function": "planInputWindow",
+      "regression": "context.nonfinite",
+      "model": "ds1214",
+      "decision": "alternative",
+      "total": 80,
+      "baseline": 70,
+      "passed": 80,
+      "regressions": 0,
+      "requests": 4,
+      "tokens": 9419,
+      "cache": 5104,
+      "ms": 15508,
+      "truncated": 0,
+      "toolErrors": 0
+    }
+  ]
+}

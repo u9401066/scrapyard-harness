@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.77.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.77.0) · Web v0.74.0 · [VSIX v0.52.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.77.0/scrapyard-vscode-client-0.52.0.vsix)
+[Harness Server / Client v0.78.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.78.0) · Web v0.75.0 · [VSIX v0.53.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.78.0/scrapyard-vscode-client-0.53.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.78.0**　有派工的對話會在訊息下方列出[子代理活動](docs/agent-activity.md)。點一位代理，查看分工、交接、工具、耗時與回報，返回後可以接著寫原本的草稿。收件匣另附[四份真實候選的回放結果](docs/failure-evidence.md)。
 
 **v0.77.0**　開啟[自主改進收件匣](docs/improvement-inbox.md)，先看要解決的問題，再比較各模型的嘗試。從時間線展開工具、檢查、退回原因與下一步。Web、手機和 VS Code 共用同一組判定規則。
 

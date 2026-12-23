@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.77.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.77.0) · Web v0.74.0 · [VSIX v0.52.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.77.0/scrapyard-vscode-client-0.52.0.vsix)
+[Harness Server / Client v0.78.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.78.0) · Web v0.75.0 · [VSIX v0.53.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.78.0/scrapyard-vscode-client-0.53.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.75.0**　在專案對話展開[子代理活動](../../docs/agent-activity.md)，點一列看時間軸。桌機、手機瀏覽器和輕量模式使用相同活動。返回或按 Escape 保留原草稿。收件匣的維護者回放把原版與候選分開計分。
 
 **Web v0.74.0**　從「收件匣 → 自主改進」看主題與進度，點任一稿就能定位到工具步驟。手機點「選擇主題」切換清單，右上角保留逐輪紀錄和模型狀態。[操作與判讀](../../docs/improvement-inbox.md)
 

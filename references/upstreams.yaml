@@ -93,8 +93,16 @@ web_client:
       tests: [drafts.sync, drafts.access, drafts.web]
     hf.render:
       upstream: 對話視窗、Markdown 與程式碼工具
-      retained: 背景事件保留輸入焦點、草稿、摺疊狀態與程式原文。Web 與 IDE 共用行數標籤，空字串顯示 0 行
-      tests: [chat.live, chat.code, client.caption, chat.fences]
+      retained: 背景事件保留輸入焦點、草稿、摺疊狀態與程式原文。Web 與 IDE 共用行數標籤，空字串顯示 0 行。Scrapyard 另將實際派工、交接及單一代理的唯讀歷程放回主對話
+      tests:
+        [
+          chat.live,
+          chat.code,
+          client.caption,
+          client.caption.replay,
+          chat.fences,
+          chat.agent.activity,
+        ]
     hf.session:
       upstream: 登入後開啟聊天工作區
       retained: 配對前可核對 Web、Harness、Client 和 VSIX 版本組合、下載 VSIX、查看來源和啟動編輯器，Harness 記住可撤銷的裝置，診斷僅在展開時訂閱
@@ -802,6 +810,7 @@ references:
             model.finish,
             context.planning,
             context.constraints,
+            context.nonfinite,
           ]
       pi.recovery:
         upstream: 模型明確拒絕超長上下文時縮短並重試
@@ -1130,10 +1139,12 @@ references:
     capabilities:
       ide.navigation:
         upstream: 從工作階段清單開啟對話
-        retained: 從 Web 提示連線網址，分別確認憑證與授權，重開原伺服器 ID 並標示等待決策的對話，傳送輸出計畫與已篩選的中斷狀態
+        retained: 從 Web 提示連線網址，分別確認憑證與授權，重開原伺服器 ID 並標示等待決策的對話，傳送輸出計畫與已篩選的中斷狀態。可從主對話或工作樹狀清單開啟個別代理的唯讀時間軸
         tests:
           [
             sidebar.sessions,
+            ide.agent.activity,
+            ide.agent.thread,
             sidebar.approvals,
             connect.ide,
             connect.link,
@@ -1584,7 +1595,7 @@ references:
           ]
       hub.improvement:
         upstream: 從工作清單追蹤背景代理的執行與待審狀態
-        retained: Scrapyard 另收取管理者指定的工作者摘要，依本機設定輪替 Glimmer、Inkling 和 DS1214，分開記錄選題餘額和退避，透過既有工作區授權轉送最近 20 輪的角色、工具、缺口、行為測試與採納進度。依確定的提案關係顯示目標、試作版本、工具與判定依據。三端僅可觀察，沒有命令或合併權，不回傳原始推理、工具輸入與私有識別資訊
+        retained: Scrapyard 另收取管理者指定的工作者摘要，依本機設定輪替 Glimmer、Inkling 和 DS1214，分開記錄選題餘額和退避，透過既有工作區授權轉送最近 20 輪的角色、工具、缺口、行為測試與採納進度。依確定的提案關係顯示目標、試作版本、工具與判定依據。三端僅可觀察，沒有命令或合併權，不回傳原始推理、工具輸入與私有識別資訊。專案對話另依工作階段和派工 ID 分列最多 32 位代理及各 48 筆事件，不以相同角色推斷交接
         tests:
           [
             improvement.feed,
@@ -1594,6 +1605,10 @@ references:
             improvement.timeline,
             improvement.lanes,
             improvement.receipts,
+            improvement.replay,
+            activity.thread,
+            activity.scope,
+            activity.dispatch,
             improvement.threads,
             improvement.privacy,
             improvement.topics,

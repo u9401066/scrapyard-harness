@@ -22,6 +22,7 @@ import type { PlanningModel } from "../model/types.js";
 import { RunUsage } from "../model/usage.js";
 import { ToolPolicy } from "../policy.js";
 import { activatedSkillText } from "../skills/activation.js";
+import { agentActivity } from "../store/agent-activity.js";
 import type { EventStore } from "../store/event-store.js";
 import { remapPlan } from "./plan.js";
 
@@ -231,13 +232,21 @@ export class WorkflowEngine {
 
   taskRoute(sessionId: string): TaskRoute {
     const session = this.store.getSession(sessionId);
+    const tasks = this.store.listTasks(sessionId);
+    const agentRuns = this.store.listAgentRuns(sessionId);
+    const activity = agentActivity(
+      this.store,
+      sessionId,
+      agentRuns,
+      new Set(tasks.map((t) => t.id)),
+    );
     return {
       sessionId,
       ...(session.plan ? { planSeq: this.store.currentPlanSeq(sessionId) } : {}),
       workflowMode: session.workflowMode,
       status: session.status,
       objective: session.plan?.objective ?? null,
-      steps: this.store.listTasks(sessionId).map((task) => ({
+      steps: tasks.map((task) => ({
         id: task.id,
         title: task.title,
         status: task.status,
@@ -248,7 +257,8 @@ export class WorkflowEngine {
         attempt: task.attempt,
         error: task.error,
       })),
-      agentRuns: this.store.listAgentRuns(sessionId),
+      agentRuns,
+      ...(activity ? { agentActivity: activity } : {}),
       updatedAt: session.updatedAt,
     };
   }

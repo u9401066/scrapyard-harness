@@ -83,6 +83,7 @@ export function describeTools(tools: ImprovementRun["tools"]) {
 
 export function describeWork(r: ImprovementRun, status: string) {
   const w = r.work;
+  const replay = w?.replay;
   const action =
     r.kind === "discovery"
       ? "探索"
@@ -106,7 +107,13 @@ export function describeWork(r: ImprovementRun, status: string) {
     .filter(Boolean)
     .join(" · ");
   let reason = "";
-  if (issue) reason = issue;
+  if (replay)
+    reason = {
+      integrated: "回放修正了原版失敗的案例，這份修改已整合。",
+      alternative: "回放通過，維護者已選用另一份修改。",
+      unchanged: "原版已通過全部案例，保留原有實作。",
+    }[replay.decision];
+  else if (issue) reason = issue;
   else if (r.status === "running") {
     reason =
       r.stage === "verifier"
@@ -161,6 +168,7 @@ export function describeWork(r: ImprovementRun, status: string) {
     r.truncated > 0 ? "有 " + r.truncated + " 次輸出被截斷。" : "",
     r.toolErrors > 0 ? "有 " + r.toolErrors + " 次工具錯誤，請核對最後結果。" : "",
     w?.changed === true ? "已檢出實作差異。" : w?.changed === false ? "未檢出實作差異。" : "",
+    !replay &&
     r.syntax === true &&
     r.boundary === true &&
     (r.behaviorResult === "not-run" || r.behavior === false)
@@ -244,14 +252,19 @@ export function groupWork<T extends Row>(runs: ImprovementRun[], details: T[]) {
         : target
           ? aims[latest.raw.area]
           : "這輪沒有記錄具體目標，僅顯示可核對的操作。";
-    const accepted = entries.some((r) => r.integration === "integrated");
+    const accepted = entries.some(
+      (r) => r.integration === "integrated" || r.work?.replay?.decision === "integrated",
+    );
     const active = latest.raw.status === "running";
     const attention = !accepted && entries.some(blocked);
     const alert = attention && blocked(latest.raw) ? problem(latest.raw, latest.row.status) : "";
     const eligible = entries.filter((r) => !blocked(r) && r.kind !== "control");
-    const pending = !accepted && eligible.some((r) => r.review === "pending");
+    const pending = !accepted && eligible.some((r) => !r.work?.replay && r.review === "pending");
     const proposed = entries.some((r) => r.kind === "discovery" && r.status === "proposed");
-    const drafts = eligible.filter((r) => r.kind === "draft" && r.status === "draft");
+    const drafts = eligible.filter(
+      (r) => r.kind === "draft" && r.status === "draft" && !r.work?.replay,
+    );
+    const replay = entries.find((r) => r.work?.replay)?.work?.replay;
     const passed = eligible.some((r) => r.behaviorResult === "passed");
     const verified = eligible.some((r) => r.behaviorResult === "passed" && r.review === "approved");
     const versions = distinctChanges(entries);
@@ -265,7 +278,9 @@ export function groupWork<T extends Row>(runs: ImprovementRun[], details: T[]) {
       candidate >= 0
         ? "用重現案例驗證第 " + (candidate + 1) + " 稿（" + attempts[candidate]!.row.model + "）"
         : "以重現案例驗證候選修改";
-    const stage = accepted ? 4 : passed ? 3 : drafts.length ? 2 : proposed ? 1 : 0;
+    const closed =
+      !active && !accepted && !attention && !pending && !drafts.length && !passed && replay;
+    const stage = accepted ? 4 : passed || closed ? 3 : drafts.length ? 2 : proposed ? 1 : 0;
     const next = active
       ? "等候本輪結果"
       : accepted
@@ -317,9 +332,10 @@ export function groupWork<T extends Row>(runs: ImprovementRun[], details: T[]) {
       summary,
       signal,
       target: target ?? "",
-      next,
-      status,
-      tone,
+      closedWithoutAdoption: Boolean(closed),
+      next: closed ? "保留回放結果及回歸案例" : next,
+      status: closed ? (closed.decision === "unchanged" ? "保留原版" : "另稿獲選") : status,
+      tone: closed ? "muted" : tone,
       stage,
       proposed,
       pending,

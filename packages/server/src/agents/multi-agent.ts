@@ -1265,6 +1265,9 @@ export class MultiAgentScheduler {
         role: "coder",
         attempt: index + 1,
         taskId: task.id,
+        ...(explorerSummaries.length
+          ? { explorerRunIds: explorerSummaries.map((item) => item.agentRunId) }
+          : {}),
         worktreePath,
       });
       const generated = await this.runKernel(

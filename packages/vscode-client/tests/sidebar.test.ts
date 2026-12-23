@@ -329,3 +329,31 @@ it("[connect.tls] requires fingerprint confirmation before authorizing a self-si
     server.close();
   }
 });
+
+it("[client.caption.replay] counts the same 19 newline fixtures with and without a language", async () => {
+  const { codeCaption } = await import("@scrapyard/client/presentation");
+  for (const [body, lines] of [
+    ["", 0],
+    ["one", 1],
+    ["\r", 1],
+    ["\n", 1],
+    ["\r\n", 1],
+    ["\r\n\r\n", 2],
+    ["a\r\nb", 2],
+    ["a\r\nb\r\n", 2],
+    ["a\rb\rc", 3],
+    ["a\n\nb", 3],
+    ["\r\n \n", 2],
+    ["  ", 1],
+    ["\t", 1],
+    ["\r\r\n", 2],
+    ["測試\n🌿\r\n", 2],
+    ["a\n\rb", 3],
+    ["\r\n\n\r", 3],
+    ["x".repeat(16384) + "\r\n", 1],
+    ["\n".repeat(300), 300],
+  ] as const) {
+    for (const language of ["", "ts"])
+      expect(codeCaption(language, body)).toBe((language || "程式碼") + " · " + lines + " 行");
+  }
+});

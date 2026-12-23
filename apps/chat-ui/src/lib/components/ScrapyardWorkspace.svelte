@@ -2,6 +2,7 @@
 <script lang="ts">
 	import type { WorkbenchIntent, WorkbenchHost } from "#lib/utils/orcaWorkbench";
 	import ScrapyardThinking from "./ScrapyardThinking.svelte";
+	import AgentActivity from "./AgentActivity.svelte";
 	import WorktreeTerminal from "./WorktreeTerminal.svelte";
 	import WorkspaceCommands, { type WorkspaceCommand } from "./WorkspaceCommands.svelte";
 	import VerifyIcon from "~icons/lucide/clipboard-check";
@@ -25,6 +26,8 @@
 		planEnvelope,
 		projectPlanEnvelope,
 		chatLabels,
+		presentAgentActivity,
+		type AgentActivityGroup,
 		presentOutput,
 		workbenchLabels,
 		pendingDecisions,
@@ -472,6 +475,21 @@
 		sha = $state(""),
 		file = $state(""),
 		files = $state<string[]>([]);
+	// Match only immutable message IDs. An unloaded or missing anchor belongs
+	// before the visible transcript, never under an unrelated newer message.
+	const activity = $derived.by(() => {
+		const index = new Map<string | null, { group: AgentActivityGroup; offset: number }[]>();
+		let offset = 0;
+		for (const group of presentAgentActivity(route)) {
+			const anchor = sid + "/" + group.anchor;
+			const key = group.anchor !== null && byId.has(anchor) ? anchor : null;
+			const rows = index.get(key) ?? [];
+			rows.push({ group, offset });
+			index.set(key, rows);
+			offset += group.runs.length;
+		}
+		return index;
+	});
 	const reviewDrafts = new Map<string, DraftNote>();
 	let notes = $state<CheckpointNote[]>([]);
 	let selectedNotes = $state<number[]>([]);
@@ -1577,6 +1595,12 @@
 			</div>
 		</section>{/if}
 {/snippet}
+{#snippet agentActivity(anchor: string | null)}
+	{#each activity.get(anchor) ?? [] as { group, offset } (group.key)}
+		<AgentActivity {group} {offset} />
+	{/each}
+{/snippet}
+
 {#snippet planPreview()}
 	{#if route}
 		<section class="plan-preview" aria-label="計畫摘要">
@@ -1896,6 +1920,7 @@
 								? "輸入開發需求或接續指令…"
 								: "輸入訊息…",
 						loadEarlier: older ? () => action(loadOlder) : undefined,
+						activity: activity.size ? agentActivity : undefined,
 						turnActions,
 						tools: composerTools,
 						footer,

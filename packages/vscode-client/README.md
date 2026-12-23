@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.77.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.77.0) · Web v0.74.0 · [VSIX v0.52.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.77.0/scrapyard-vscode-client-0.52.0.vsix)
+[Harness Server / Client v0.78.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.78.0) · Web v0.75.0 · [VSIX v0.53.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.78.0/scrapyard-vscode-client-0.53.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.53.0**　展開主對話內的[子代理活動](https://github.com/u9401066/scrapyard-harness/blob/main/docs/agent-activity.md)，也可從任務樹點進單一代理。按 Escape 回到原稿。唯讀時間軸按執行 ID 區分平行工具與交接，收件匣另列後續驗收結果。
 
 **VSIX v0.52.0**　點狀態列的 Glimmer 或執行自主改進進度命令，在唯讀面板按主題展開各模型的工作。可篩選待審與需處理項目，並保留文字報告。[操作與判讀](https://github.com/u9401066/scrapyard-harness/blob/v0.77.0/docs/improvement-inbox.md)
 

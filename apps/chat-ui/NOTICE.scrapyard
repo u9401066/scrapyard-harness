@@ -94,3 +94,7 @@ Scrapyard Web 0.60.0 modifies the workspace composer and context display,
 restricts automatically loaded Markdown media and application resources,
 and removes hosted workflow, token and Hub search paths in this build.
 The new conversation effort controls use the Harness server only.
+
+Scrapyard Web 0.75.0 modifies the ChatWindow and ScrapyardWorkspace
+conversation adapter. The original AgentActivity component renders only
+Harness activity for the paired session. No new renderer code was imported.

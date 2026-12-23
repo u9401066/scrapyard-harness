@@ -1,6 +1,12 @@
 /// <reference lib="dom" />
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { presentImprovement, presentOutput } from "@scrapyard/client/presentation";
+import {
+  presentAgentActivity,
+  presentImprovement,
+  presentOutput,
+} from "@scrapyard/client/presentation";
+import { taskRouteSchema } from "@scrapyard/protocol";
 import { build } from "esbuild";
 import { chromium, type Page } from "playwright";
 import { expect, it, vi } from "vitest";
@@ -345,5 +351,226 @@ it("[ide.side] runs the bundled webview with a selection, /btw during a turn, si
     await receive({ type: "appendAnswer", id: "parent", text: "摘要" });
     expect(await input.inputValue()).toBe("另一段草稿\n\n摘要");
     expect(sent.filter((s) => s.type === "send" && s.id === "parent")).toHaveLength(1);
+  });
+});
+
+it("[ide.agent.activity] places expandable agent groups in the main chat and keeps an independent read-only activity trail", async () => {
+  await withChat(async ({ page, receive, sent }) => {
+    const sessionId = randomUUID(),
+      owner = randomUUID(),
+      explorer = randomUUID(),
+      coder = randomUUID(),
+      taskId = randomUUID();
+    const at = new Date(2026, 11, 23, 14, 32, 10).getTime();
+    const base = {
+      sessionId,
+      worktreePath: null,
+      modelId: "Glimmer",
+      parentRunId: owner,
+      promptTokens: 820,
+      cachedTokens: 145,
+      completionTokens: 204,
+      wallTimeMs: 6500,
+      status: "completed",
+      leaseExpiresAt: null,
+      lastHeartbeatAt: null,
+      createdAt: at,
+    };
+    const route = taskRouteSchema.parse({
+      sessionId,
+      workflowMode: "ACT",
+      status: "RUNNING",
+      objective: null,
+      updatedAt: at,
+      steps: [
+        {
+          id: taskId,
+          title: "修正跨平台行數計算",
+          status: "IN_PROGRESS",
+          verification: null,
+          dependencies: [],
+          assignedRunId: owner,
+          attempt: 1,
+          error: null,
+        },
+      ],
+      agentRuns: [
+        { ...base, id: owner, parentRunId: null, role: "orchestrator", status: "running" },
+        { ...base, id: explorer, role: "explorer" },
+        { ...base, id: coder, role: "coder", status: "running", modelId: "Inkling" },
+      ],
+      agentActivity: {
+        omitted: 0,
+        runs: [
+          {
+            id: explorer,
+            anchor: 6,
+            taskId,
+            focus: "tests",
+            omitted: 0,
+            events: [
+              { seq: 7, at, kind: "dispatched" },
+              { seq: 8, at: at + 1000, kind: "started", tool: "code_search.search" },
+              { seq: 9, at: at + 1400, kind: "succeeded", tool: "code_search.search" },
+              { seq: 10, at: at + 2000, kind: "started", tool: "filesystem.read_file" },
+              { seq: 11, at: at + 2600, kind: "succeeded", tool: "filesystem.read_file" },
+              { seq: 12, at: at + 6500, kind: "completed" },
+            ],
+          },
+          {
+            id: coder,
+            anchor: 6,
+            taskId,
+            omitted: 0,
+            events: [
+              { seq: 13, at: at + 7000, kind: "dispatched", sources: [explorer] },
+              { seq: 14, at: at + 8000, kind: "guidance", count: 1 },
+              { seq: 15, at: at + 9000, kind: "started", tool: "apply_patch" },
+            ],
+          },
+        ],
+      },
+    });
+    const group = presentAgentActivity(route)[0]!;
+    const first = group.runs[0]!,
+      second = group.runs[1]!;
+    const state = {
+      type: "state",
+      id: sessionId,
+      title: "修正程式碼行數",
+      project: "demo",
+      tone: "active",
+      progress: "執行中",
+      planPending: false,
+      approvals: [],
+      lines: [
+        {
+          seq: 5,
+          author: "你",
+          content: "請找出為什麼不同平台顯示的程式碼行數不一致，並補上測試。",
+        },
+        {
+          seq: 6,
+          author: "Scrapyard",
+          assistant: true,
+          content: "我會先檢查換行符號，再用相同的範例驗證修正。",
+        },
+        { seq: 20, author: "你", content: "也請保留檔案尾端的空白行。" },
+      ],
+      agentActivity: [group],
+    };
+    const panel = page.locator(".agent-group"),
+      log = page.locator("#messages");
+    const input = page.locator("textarea");
+    const row = panel.getByRole("button", { name: /^探索者 1/ });
+    const dialog = page.getByRole("dialog");
+    const history = dialog.locator(".agent-history");
+    const capture = async (name: string) => {
+      if (process.env.SCRAPYARD_QA_CAPTURE)
+        await page.screenshot({
+          path: join(process.env.SCRAPYARD_QA_CAPTURE, "ide-agent-" + name + ".png"),
+        });
+    };
+    await page.setViewportSize({ width: 414, height: 842 });
+    await receive(state);
+    expect(await log.evaluate((node) => Array.from(node.children, (el) => el.tagName))).toEqual([
+      "ARTICLE",
+      "ARTICLE",
+      "DETAILS",
+      "ARTICLE",
+    ]);
+    expect(await row.isVisible()).toBe(false);
+    await input.fill("再確認 macOS 的結果。");
+    await capture("collapsed");
+    const toggle = panel.locator("summary");
+    await toggle.press("Enter");
+    expect(await row.isVisible()).toBe(true);
+    expect(await panel.innerText()).toContain("執行中");
+    expect(await panel.innerText()).toContain("探索者 1 的摘要");
+    expect(await panel.innerText()).toContain("收到 1 則預排指引");
+    expect(await panel.innerText()).toContain("套用修改");
+    await capture("expanded");
+    await row.press("Enter");
+    expect(await dialog.isVisible()).toBe(true);
+    expect(await dialog.innerText()).toMatch(
+      /收到任務[\s\S]*搜尋程式碼[\s\S]*讀取檔案[\s\S]*已回報結果/,
+    );
+    expect(await dialog.innerText()).not.toContain("apply_patch");
+    expect(await dialog.locator("button").count()).toBe(1);
+    await capture("history");
+    const parentTop = await log.evaluate((node) => node.scrollTop);
+    state.lines.push({
+      seq: 21,
+      author: "Scrapyard",
+      assistant: true,
+      content: "新回報\n".repeat(14),
+    });
+    await receive(state);
+    expect(await log.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+    expect(await log.evaluate((node) => node.scrollTop)).toBe(parentTop);
+    await page.setViewportSize({ width: 320, height: 420 });
+    await history.focus();
+    await history.evaluate((node) => {
+      node.scrollTop = 70;
+    });
+    const before = await history.evaluate((node) => node.scrollTop);
+    expect(before).toBeGreaterThan(0);
+    first.events.push({
+      seq: 16,
+      at: "14:32:20",
+      label: "交付結果",
+      detail: "<img src=x onerror=alert(1)>",
+      tone: "success",
+    });
+    await receive(state);
+    expect(await history.innerText()).toContain("<img");
+    expect(await history.locator("img").count()).toBe(0);
+    expect(await history.evaluate((node) => node.scrollTop)).toBe(before);
+    expect(await history.evaluate((node) => document.activeElement === node)).toBe(true);
+    expect(await history.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(await dialog.isVisible()).toBe(false);
+    expect(await row.evaluate((node) => document.activeElement === node)).toBe(true);
+    expect(await input.inputValue()).toContain("macOS");
+    await page.setViewportSize({ width: 414, height: 842 });
+    await panel.getByRole("button", { name: /^實作者 1/ }).click();
+    expect(await dialog.innerText()).toContain("探索者 1 的探索摘要");
+    expect(await dialog.innerText()).toContain("收到預排指引");
+    await capture("handoff");
+    await dialog.getByRole("button", { name: /返回對話/ }).click();
+    await page.setViewportSize({ width: 320, height: 420 });
+    await input.focus();
+    await log.evaluate((node) => {
+      node.scrollTop = 50;
+    });
+    const position = await log.evaluate((node) => node.scrollTop);
+    expect(position).toBeGreaterThan(0);
+    second.status = "失敗";
+    second.tone = "error";
+    second.omitted = 2;
+    group.omitted = 1;
+    await receive(state);
+    expect(await panel.innerText()).toContain("失敗");
+    expect(await panel.innerText()).toContain("未顯示");
+    expect(await input.evaluate((node) => document.activeElement === node)).toBe(true);
+    expect(await log.evaluate((node) => node.scrollTop)).toBe(position);
+    expect(await log.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await toggle.click();
+    await receive({ ...state, showAgent: second.id });
+    expect(await dialog.innerText()).toContain(second.task);
+    expect(await dialog.innerText()).toContain("2 筆活動未顯示");
+    await dialog.getByRole("button", { name: /返回對話/ }).click();
+    expect(await dialog.isVisible()).toBe(false);
+    expect(await row.isVisible()).toBe(true);
+    await receive({ ...state, agentActivity: [{ ...group, anchor: 1 }] });
+    expect(await log.evaluate((node) => node.firstElementChild?.tagName)).toBe("DETAILS");
+    await row.click();
+    await receive({ ...state, id: "other", agentActivity: [], lines: [] });
+    expect(await dialog.isVisible()).toBe(false);
+    expect(await panel.count()).toBe(0);
+    expect(await page.locator("body").textContent()).not.toContain(first.name);
+    await receive({ ...state, side: { sourceSeq: 5, excerpt: "摘錄" } });
+    expect(await panel.count()).toBe(0);
+    await vi.waitFor(() => expect(sent).toEqual([{ type: "ready" }]));
   });
 });

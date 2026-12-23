@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.77.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.77.0) · Web v0.74.0 · [VSIX v0.52.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.77.0/scrapyard-vscode-client-0.52.0.vsix)
+[Harness Server / Client v0.78.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.78.0) · Web v0.75.0 · [VSIX v0.53.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.78.0/scrapyard-vscode-client-0.53.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.78.0**　每次投影保留最多 32 次派工、每次 48 筆事件。交接依明確回條顯示。沒有證據時不推測。後續回放不覆寫原始嘗試，不自動合併。歷史分頁與獨立 Orca 原生用戶端仍待接入。
 
 **v0.77.0**　只採用能對應當次提案的核定題名。其餘顯示公開目標或逐輪紀錄，缺少父提案就分開呈現。保留失敗嘗試，區分版本比對、行為測試、審查與採用。後續可擴充公開題名和跨視窗索引。
 

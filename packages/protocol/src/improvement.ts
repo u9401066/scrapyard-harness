@@ -99,7 +99,23 @@ export const improvementTargets = {
   client: ["conversationHeading", "codeCaption", "describeRefinement", "activationLabel"],
   other: [],
 } as const;
+// Only a completed, all-green comparison can close a draft through this
+// read-only channel. Failed attempts remain in the original receipt stream.
+export const improvementReplaySchema = z
+  .strictObject({
+    total: count.min(1).max(1_000_000),
+    baseline: count,
+    passed: count,
+    regressions: z.literal(0),
+    decision: z.enum(["integrated", "alternative", "unchanged"]),
+  })
+  .refine(
+    (r) =>
+      r.passed === r.total &&
+      (r.decision === "unchanged" ? r.baseline === r.total : r.baseline < r.total),
+  );
 export const improvementWorkSchema = z.strictObject({
+  replay: improvementReplaySchema.optional(),
   thread: z
     .string()
     .regex(/^[a-f0-9]{20}$/)

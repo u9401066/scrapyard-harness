@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.77.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.77.0) · Web v0.74.0 · [VSIX v0.52.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.77.0/scrapyard-vscode-client-0.52.0.vsix)
+[Harness Server / Client v0.78.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.78.0) · Web v0.75.0 · [VSIX v0.53.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.78.0/scrapyard-vscode-client-0.53.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.78.0**　Web、手機瀏覽器與 VS Code 共用專案對話的唯讀派工歷程。收件匣以獨立維護者紀錄核對後續行為驗收。經隔離審查採用 Glimmer 的壓縮門檻修正，80 個斷言從 70 個通過增至 80 個。換行題原版同為 38/38，保留原版。
 
 **v0.77.0**　Web、手機與 VS Code 在最近 20 輪中依提案串起跨模型試作。新增題名、修改統計、驗證依據與篩選。合成流程涵蓋多稿比較、瀏覽位置、草稿保留及私有資料隔離。這些測試衡量操作成本，尚缺使用者理解度實測。
 

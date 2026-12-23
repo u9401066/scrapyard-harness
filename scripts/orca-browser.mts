@@ -16,6 +16,7 @@ import {
   fixtureWorkspace,
 } from "../packages/server/tests/helpers.ts";
 import { pairedWeb } from "../packages/server/tests/orca-web-host.ts";
+import { measureAgentActivity } from "./orca-agent-activity.mts";
 import { measureGlimmer, measureInbox } from "./orca-usability.mts";
 
 const source = process.argv[2];
@@ -507,6 +508,23 @@ try {
         `${JSON.stringify({ desktop, mobile }, null, 2)}\n`,
       );
       console.log("Verified grouped proposals, filtering, run details and draft continuity");
+      const activity = await measureAgentActivity(
+        page,
+        phone,
+        server.services.store,
+        sid,
+        dark ? folder : undefined,
+      );
+      assert.equal(inferences(), requestsBefore);
+      assert.equal(server.services.store.getSession(sid).workflowMode, "ACT");
+      assert.equal(server.services.store.getSession(archived.id).workflowMode, "PLAN");
+      await writeFile(
+        resolve(folder, "agent-activity.json"),
+        `${JSON.stringify(activity, null, 2)}\n`,
+      );
+      console.log(
+        "Verified inline subagents, live tool and result updates and return to each draft",
+      );
     }
   });
 

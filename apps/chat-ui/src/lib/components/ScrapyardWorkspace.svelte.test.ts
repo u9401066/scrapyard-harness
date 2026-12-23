@@ -1,6 +1,7 @@
 import { chatLabels, codeCaption } from "@scrapyard/client/presentation";
-import { afterEach, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import type { TaskRoute } from "@scrapyard/protocol";
+import { afterEach, assert, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { fencedExamples, fencedReply } from "../../../../../packages/client/tests/fence-fixture";
 import WorkspaceHost from "./__tests__/WorkspaceHost.svelte";
@@ -8,6 +9,203 @@ import CodeBlock from "./CodeBlock.svelte";
 import ScrapyardDiagnostics from "./ScrapyardDiagnostics.svelte";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("[chat.agent.activity] anchors live runs to the transcript and opens only the selected agent without writing", async () => {
+	const size = [innerWidth, innerHeight] as const;
+	const sessionId = crypto.randomUUID();
+	const taskId = crypto.randomUUID();
+	const [older, explorer, coder] = Array.from({ length: 3 }, () => crypto.randomUUID());
+	const task = "修正程式碼區塊的換行計數";
+	const now = Date.now();
+	const route: TaskRoute = {
+		sessionId,
+		status: "RUNNING",
+		workflowMode: "ACT",
+		updatedAt: now,
+		objective: task,
+		steps: [
+			{
+				id: taskId,
+				title: task,
+				status: "IN_PROGRESS",
+				verification: null,
+				error: null,
+				assignedRunId: coder,
+				dependencies: [],
+				attempt: 1,
+			},
+		],
+		agentRuns: [older, explorer, coder].map((id, i) => ({
+			id,
+			sessionId,
+			parentRunId: null,
+			role: i === 2 ? "coder" : i === 1 ? "explorer" : "verifier",
+			modelId: "local",
+			status: i === 2 ? "running" : "completed",
+			worktreePath: "/private-synthetic-directory",
+			promptTokens: 120,
+			cachedTokens: 24,
+			completionTokens: 54,
+			wallTimeMs: 2100,
+			createdAt: now + i,
+			leaseExpiresAt: null,
+			lastHeartbeatAt: null,
+		})),
+		agentActivity: {
+			omitted: 1,
+			runs: [
+				{ id: older, anchor: null, omitted: 0, events: [{ seq: 2, at: now, kind: "completed" }] },
+				{
+					id: explorer,
+					anchor: 40,
+					omitted: 0,
+					focus: "tests",
+					events: [{ seq: 41, at: now + 1, kind: "succeeded", tool: "filesystem.read_file" }],
+				},
+				{
+					id: coder,
+					anchor: 40,
+					taskId,
+					attempt: 1,
+					omitted: 2,
+					events: [
+						{ seq: 43, at: now + 2, kind: "dispatched", sources: [explorer] },
+						{ seq: 44, at: now + 2, kind: "guidance", count: 1 },
+						{ seq: 46, at: now + 3, kind: "started", tool: "apply_patch" },
+					],
+				},
+			],
+		},
+	};
+	let feed: { onmessage?: (event: MessageEvent) => void };
+	vi.stubGlobal(
+		"EventSource",
+		class {
+			constructor() {
+				feed = this;
+			}
+			onmessage?: (event: MessageEvent) => void;
+			close() {}
+		},
+	);
+	const update = (change: object) =>
+		feed.onmessage?.(new MessageEvent("message", { data: JSON.stringify(change) }));
+	let loaded = false;
+	const writes: string[] = [];
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		if (init?.method && init.method !== "GET") writes.push(init.method);
+		switch (String(input).replace("/workspaces/api/", "")) {
+			case "models":
+				return Response.json({ data: [] });
+			case "sessions?approvals=counts":
+				return Response.json([
+					{ id: sessionId, repoId: "demo", title: "程式碼行數", updatedAt: now },
+				]);
+			case `sessions/${sessionId}/task-route`:
+				return Response.json(route);
+			case `sessions/${sessionId}/checkpoints`:
+				return Response.json([]);
+			case `sessions/${sessionId}/workbench`:
+				return Response.json({ controls: { paused: false }, approvals: [] });
+			case `sessions/${sessionId}/messages`:
+				return Response.json({
+					messages: loaded
+						? [
+								{ seq: 40, payload: { role: "user", content: "請檢查行數計算。" } },
+								{ seq: 60, payload: { role: "assistant", content: "已重現換行問題。" } },
+							]
+						: [],
+					more: false,
+				});
+			default:
+				throw new Error("Unexpected activity request");
+		}
+	});
+	try {
+		await page.viewport(1280, 850);
+		render(WorkspaceHost);
+		const find = (id: string) => {
+			const button = document.querySelector<HTMLButtonElement>(`[data-agent-open="${id}"]`);
+			assert.isOk(button);
+			return button;
+		};
+		await vi.waitFor(() => expect(find(coder)).toBeVisible());
+		const draft = page.getByPlaceholder("輸入開發需求或接續指令…");
+		await draft.fill("請保留這行草稿");
+		loaded = true;
+		update({ messages: true });
+		const before = page.getByText("請檢查行數計算。", { exact: true });
+		const after = page.getByText("已重現換行問題。", { exact: true });
+		await expect.element(after).toBeVisible();
+		await expect.element(draft).toHaveFocus();
+		const group = find(coder).closest<HTMLElement>("[data-agent-group]");
+		assert.isOk(group);
+		expect(group).toBe(find(explorer).closest("[data-agent-group]"));
+		const follows = (a: Element, b: Element) =>
+			expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		follows(find(older), before.element());
+		follows(before.element(), group);
+		follows(group, after.element());
+		const toggleButton = group.querySelector<HTMLButtonElement>("[data-agent-toggle]");
+		assert.isOk(toggleButton);
+		const toggle = page.elementLocator(toggleButton);
+		const open = page.elementLocator(find(coder));
+		await toggle.click();
+		expect(find(coder)).not.toBeVisible();
+		await toggle.click();
+		await expect.element(open).toHaveTextContent(task);
+		expect(group).toHaveTextContent(/探索者 1 的摘要/);
+		expect(group).toHaveTextContent(/收到 1 則預排指引/);
+		find(coder).focus();
+		await userEvent.keyboard("{Enter}");
+		const dialog = page.getByRole("dialog", { name: /實作者/ });
+		await expect.element(dialog).toHaveTextContent(task);
+		const details = dialog.element();
+		expect(details.getAttribute("data-agent-detail")).toBe(coder);
+		expect(details.textContent).not.toContain("private-synthetic-directory");
+		expect(details.querySelector("[data-agent-usage]")).toBeTruthy();
+		expect(details.querySelector("[data-agent-verdict]")).toBeTruthy();
+		expect(details).toHaveTextContent(/2 筆較早的事件/);
+		expect(details).toHaveTextContent(/apply_patch/);
+		const events = () =>
+			Array.from(details.querySelectorAll("[data-agent-event]"), (el) =>
+				el.getAttribute("data-agent-event"),
+			);
+		expect(events()).toEqual(["43", "44", "46"]);
+		assert.isOk(route.agentActivity);
+		route.agentActivity.runs[2].events.push({
+			seq: 49,
+			at: now + 4,
+			kind: "succeeded",
+			tool: "apply_patch",
+		});
+		update({ route: true });
+		await vi.waitFor(() => expect(events()).toEqual(["43", "44", "46", "49"]));
+		await userEvent.keyboard("{Escape}");
+		await expect.element(dialog).not.toBeInTheDocument();
+		await expect.element(open).toHaveFocus();
+		for (const [width, height, agent, seq] of [
+			[390, 844, coder, "43"],
+			[320, 568, explorer, "41"],
+		] as const) {
+			await page.viewport(width, height);
+			const source = find(agent);
+			await page.elementLocator(source).click();
+			const selected = page.getByRole("dialog");
+			await expect.element(selected).toHaveAttribute("data-agent-detail", agent);
+			const entry = selected.element().querySelector("[data-agent-event]");
+			expect(entry?.getAttribute("data-agent-event")).toBe(seq);
+			for (const el of [group, selected.element()])
+				expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth + 1);
+			await page.getByRole("button", { name: "返回主對話" }).click();
+			await vi.waitFor(() => expect(source).toHaveFocus());
+		}
+		await expect.element(draft).toHaveValue("請保留這行草稿");
+		expect(writes).toEqual([]);
+	} finally {
+		await page.viewport(...size);
+	}
+});
 
 it("[glimmer.entry] opens progress from chat or commands without polling, losing the draft or overlapping controls", async () => {
 	const size = [innerWidth, innerHeight] as const;

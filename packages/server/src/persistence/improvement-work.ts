@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   type ImprovementRun,
   type ImprovementWork,
+  improvementReplaySchema,
   improvementRunSchema,
   improvementTargets,
   improvementWorkSchema,
@@ -19,6 +20,53 @@ const coordinates = z.object({
 });
 const proposal = coordinates.extend({ ideaId: draftId, ideaHash: digest });
 const draft = coordinates.extend({ id: draftId });
+const artifact = z.string().regex(/^[a-f0-9]{40}$/);
+const reviewed = draft.extend({
+  started: improvementRunSchema.shape.started,
+  lane: improvementRunSchema.shape.lane.unwrap(),
+  area: improvementRunSchema.shape.area,
+  contentHash: digest,
+  patch: digest,
+  artifact,
+});
+export const replayIndex = z
+  .array(reviewed.extend({ result: improvementReplaySchema }).strict())
+  .max(20)
+  .optional()
+  .catch(undefined);
+
+// The status index is maintained outside the writer of candidate receipts.
+// A draft cannot supply its own acceptance. Ignore ambiguous or stale entries.
+function completedReplay(run: ImprovementRun, raw: unknown, index: z.infer<typeof replayIndex>) {
+  if (
+    !index?.length ||
+    run.kind !== "draft" ||
+    run.status !== "draft" ||
+    run.task !== "DONE" ||
+    !run.ended ||
+    run.toolErrors ||
+    run.truncated ||
+    !run.syntax ||
+    !run.boundary ||
+    run.behavior !== false ||
+    run.behaviorResult !== "not-run" ||
+    run.review !== "pending" ||
+    run.integration !== "not-integrated" ||
+    run.reason
+  )
+    return;
+  const matches = index.filter((r) => r.started === run.started);
+  if (matches.length !== 1) return;
+  const record = reviewed.extend({ commit: artifact }).safeParse(raw);
+  if (!record.success || record.data.commit !== record.data.artifact) return;
+  const { result, ...identity } = matches[0]!;
+  if (
+    Object.entries(identity).every(
+      ([key, value]) => record.data[key as keyof typeof identity] === value,
+    )
+  )
+    return result;
+}
 
 // Classification is operator-supplied. An untrusted receipt may never label its
 // own topic, even when its proposed text happens to match a public label.
@@ -80,7 +128,11 @@ function thread(area: string, key: z.infer<typeof coordinates>, id: string) {
     .slice(0, 20);
 }
 
-export function projectWork(entries: Entry[], topics: z.infer<typeof topicIndex>) {
+export function projectWork(
+  entries: Entry[],
+  topics: z.infer<typeof topicIndex>,
+  replays?: z.infer<typeof replayIndex>,
+) {
   const groups = new Map<string, Group | null>();
   for (const { run, raw } of entries) {
     if (run.kind !== "discovery") continue;
@@ -138,6 +190,10 @@ export function projectWork(entries: Entry[], topics: z.infer<typeof topicIndex>
       info.checked = change.inspection.hash === change.contentHash;
     if (change.independent && info.checked !== false)
       info.changed = change.independent.implementationChanged;
+    if (info.checked && info.changed) {
+      const result = completedReplay(run, raw, replays);
+      if (result) info.replay = result;
+    }
     if (linked && change.patch) {
       const { variants } = linked;
       if (!variants.has(change.patch)) variants.set(change.patch, variants.size + 1);

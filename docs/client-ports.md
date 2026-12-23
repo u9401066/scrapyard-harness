@@ -1,5 +1,18 @@
 # 用操作流程核對移植功能
 
+## 從對話進入子代理
+
+詳見[操作與資料範圍](agent-activity.md)。專案對話的派工與自主改進收件匣分開計算。
+
+| 要核對的行為                                                   | 回歸編號                                              |
+| -------------------------------------------------------------- | ----------------------------------------------------- |
+| 由同一次實際派工找出四份探索摘要、兩個實作和兩次驗證           | `activity.dispatch`                                   |
+| 原始順序、同時執行、跨對話隔離、重開後復原、上限與欄位過濾     | `activity.thread`、`activity.scope`                   |
+| Web 與手機展開、空對話與較早訊息定位、只看一位、即時更新後返回 | `chat.agent.activity`、`test:orca:web -- … --measure` |
+| IDE 從任務樹或主對話進入，更新或斷線後保留編輯內容             | `ide.agent.thread`、`ide.agent.activity`              |
+| 維護者回放必須符合實際候選，未採用不能呈現已合併               | `improvement.replay`、`improvement.topics`            |
+| 同時檢查語言與空白行標示                                       | `client.caption.replay`                               |
+
 ## 同一則回覆的程式碼
 
 Web 和 VS Code 共用[圍欄解析與行數規則](../packages/client/src/code-fences.ts)。每個 CRLF、LF 或 CR 都結束一行，最後一段無換行的內容也算一行。空區塊是 0 行，只有一次換行的區塊是 1 行。尚未收到關閉圍欄時顯示目前已收到的內容。

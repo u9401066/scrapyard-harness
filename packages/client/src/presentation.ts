@@ -418,6 +418,11 @@ export function describeRefinement(report: RefinementReport) {
   };
 }
 
+export {
+  type AgentActivityEvent,
+  type AgentActivityGroup,
+  type AgentActivityRow,
+  presentAgentActivity,
+} from "./agent-activity.js";
 export { presentImprovement } from "./improvement.js";
-
 export { presentOutput } from "./output.js";

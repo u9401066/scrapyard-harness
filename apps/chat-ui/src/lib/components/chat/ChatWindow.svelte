@@ -141,6 +141,7 @@
 			attachments?: { add: (files: File[]) => void };
 			attachmentsBar?: import("svelte").Snippet;
 			loadEarlier?: () => void;
+			activity?: import("svelte").Snippet<[anchor: string | null]>;
 			tools: import("svelte").Snippet;
 			footer: import("svelte").Snippet;
 			planPreview?: import("svelte").Snippet;
@@ -1232,7 +1233,7 @@
 					<SystemPromptModal preprompt={preprompt ?? ""} />
 				{/if}
 
-				{#if messages.length > 0}
+				{#if messages.length > 0 || workspace?.activity}
 					<!-- padding-bottom is the composer clearance (content never hides
 					     behind the composer overlay); the SSR-rendered value equals the
 					     historical clearance. The anchored turn's min-height is the
@@ -1255,6 +1256,10 @@
 								class="self-center rounded-full border px-3 py-1 text-sm text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
 								onclick={workspace.loadEarlier}>載入較早訊息</button
 							>
+						{/if}
+						{@render workspace?.activity?.(null)}
+						{#if !messages.length && workspace?.planPreview}
+							{@render workspace.planPreview()}
 						{/if}
 						{#each turns as turn, turnIdx (workspace ? turn.key : turnIdx)}
 							<div
@@ -1293,6 +1298,7 @@
 											<summary class="cursor-pointer">原始規劃訊息</summary>{@render renderTurn()}
 										</details>
 									{:else}{@render renderTurn()}{/if}
+									{@render workspace?.activity?.(String(message.id))}
 								{/each}
 								{#if turnIdx === turns.length - 1 && workspace?.approval}{@render workspace.approval()}{/if}
 								{#if turnIdx === turns.length - 1 && showPendingPlaceholder}

@@ -273,8 +273,8 @@ async function threadFixture() {
   };
   const save = <T extends { started: number }>(data: T) =>
     writeFile(join(dir, data.started + ".json"), JSON.stringify(data));
-  const index = (topics: unknown) =>
-    writeFile(join(root, "status.json"), JSON.stringify({ ...status, topics }));
+  const index = (topics: unknown, replays?: unknown) =>
+    writeFile(join(root, "status.json"), JSON.stringify({ ...status, topics, replays }));
   await index([topic]);
   await save(idea);
   await save(trial);
@@ -459,6 +459,96 @@ it("[improvement.privacy] strips private content, validates every topic identity
       { hunks: -1 },
     ])
       expect(improvementWorkSchema.safeParse(forged).success).toBe(false);
+  } finally {
+    await cleanup();
+  }
+});
+
+it("[improvement.replay] keeps later maintainer decisions separate, bound to the exact inspected draft and its original result", async () => {
+  const { cleanup, trial, save, index, topic, read } = await threadFixture();
+  try {
+    const artifact = "8".repeat(40);
+    const result = { decision: "integrated", total: 80, baseline: 70, passed: 80, regressions: 0 };
+    const receipt = {
+      ...trial,
+      review: "pending",
+      integration: "not-integrated",
+      artifact,
+      commit: artifact,
+      replay: result,
+      work: { replay: result },
+    };
+    const { started, id, area, slot, revision, base, contentHash, patch } = receipt;
+    const record = {
+      started,
+      id,
+      area,
+      slot,
+      revision,
+      base,
+      contentHash,
+      patch,
+      artifact,
+      lane: "glimmer",
+      result,
+    };
+    await save(receipt);
+    expect(read().runs[0]?.work?.replay).toBeUndefined();
+    await index([topic], [record]);
+    const snapshot = read();
+    expect(snapshot.runs[0]).toMatchObject({
+      behaviorResult: "not-run",
+      review: "pending",
+      integration: "not-integrated",
+      work: { replay: result },
+    });
+    for (const value of [artifact, contentHash, patch, revision, base, id, "private-material"])
+      expect(JSON.stringify(snapshot)).not.toContain(value);
+    const view = presentImprovement(snapshot);
+    expect(view.pending).toHaveLength(0);
+    expect(view.threads[0]).toMatchObject({ stage: 4, status: "已採用" });
+    expect(view.details[0]?.lines.join(" ")).toContain("原版 70/80 → 本稿 80/80");
+    // The earlier discovery must still show its own original, untested result.
+    expect(JSON.stringify(view.details[0])).not.toMatch(/候選待測|仍缺少重現|行為測試未執行/);
+    expect(view.details[1]?.lines.join(" ")).toContain("行為測試未執行");
+    for (const [decision, baseline, label] of [
+      ["unchanged", 80, "保留原版"],
+      ["alternative", 70, "另稿獲選"],
+    ] as const) {
+      await index([topic], [{ ...record, result: { ...result, decision, baseline } }]);
+      const updated = presentImprovement(read());
+      expect(updated.threads[0]).toMatchObject({ stage: 3, status: label });
+      expect(updated.details[0]?.status).toBe(label);
+    }
+    for (const invalid of [
+      [record, record],
+      [{ ...record, patch: "1".repeat(64) }],
+      [{ ...record, lane: "inkling" }],
+      [{ ...record, result: { ...result, regressions: 1 } }],
+      [{ ...record, result: { ...result, baseline: 80 } }],
+      [{ ...record, result: { ...result, passed: 79 } }],
+      [{ ...record, result: { ...result, extra: "untrusted" } }],
+      [{ ...record, revision: "2".repeat(40) }],
+      [{ ...record, slot: 2 }],
+      [{ ...record, started: started + 1 }],
+    ]) {
+      await index([topic], invalid);
+      expect(read().runs[0]?.work?.replay).toBeUndefined();
+      expect(presentImprovement(read()).pending).toHaveLength(1);
+    }
+    await index([topic], [record]);
+    for (const delta of [
+      { commit: "3".repeat(40) },
+      { inspection: { hash: "9".repeat(64) } },
+      { truncated: 1 },
+      { review: "rejected" },
+      { status: "incomplete" },
+      { grade: { ...trial.grade, syntax: false } },
+      { independent: { implementationChanged: false } },
+    ]) {
+      await save({ ...receipt, ...delta });
+      expect(read().runs[0]?.work?.replay).toBeUndefined();
+    }
   } finally {
     await cleanup();
   }

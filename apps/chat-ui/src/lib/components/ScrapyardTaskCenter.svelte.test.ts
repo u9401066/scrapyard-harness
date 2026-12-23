@@ -696,6 +696,24 @@ it("[improvement.topics] follows one proposal across models without equating ins
 	expect(panel.querySelector(".story")!.textContent).not.toContain("行為測試通過");
 	const trials = panel.querySelectorAll<HTMLDetailsElement>("details.trial");
 	expect(trials).toHaveLength(3);
+	const replay = {
+		total: 38,
+		baseline: 38,
+		passed: 38,
+		regressions: 0,
+		decision: "unchanged",
+	} as const;
+	current!.work!.replay = replay;
+	prior!.work!.replay = replay;
+	update();
+	await expect.poll(() => trials[0]!.innerText).toContain("原版 38/38 → 本稿 38/38");
+	expect(trials[0]!.innerText).not.toContain("行為測試未執行");
+	expect(panel.querySelector(".story")!.textContent).toContain("保留原版");
+	expect(panel.querySelectorAll(".steps li")).toHaveLength(3);
+	delete current!.work!.replay;
+	delete prior!.work!.replay;
+	update();
+	await expect.poll(() => panel.querySelectorAll(".steps li").length).toBe(4);
 	expect(trials[0]!.open).toBe(true);
 	expect(trials[1]!.open).toBe(false);
 	await button("展開全部").click();

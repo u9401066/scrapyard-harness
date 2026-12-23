@@ -166,7 +166,7 @@
 				{/if}
 				{#if topic.runs[0]?.kind !== "control" && (topic.proposed || topic.target)}
 					<ol class="steps" aria-label="採用進度">
-						{#each phases as phase, i}
+						{#each topic.closedWithoutAdoption ? phases.slice(0, 3) : phases as phase, i}
 							{@const done = i < topic.stage && (i !== 0 || topic.proposed)}
 							<li
 								class:done

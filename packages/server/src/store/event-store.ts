@@ -1528,7 +1528,7 @@ export class EventStore {
 
   listAgentRuns(sessionId: string): AgentRunRecord[] {
     const rows = this.database
-      .prepare("SELECT * FROM agent_runs WHERE session_id = ? ORDER BY created_at")
+      .prepare("SELECT * FROM agent_runs WHERE session_id = ? ORDER BY created_at,rowid")
       .all(sessionId) as AgentRunRow[];
     return rows.map((row) =>
       agentRunSchema.parse({

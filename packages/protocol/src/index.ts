@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentActivitySchema } from "./agent-activity.js";
 import { chatAttachmentsSchema } from "./attachments.js";
 import type { OutputReport, outputRejectionSchema } from "./context.js";
 import { activationTraceSchema, executionProfileSchema } from "./recipes.js";
@@ -6,6 +7,7 @@ import type { RefinementReport } from "./refinement.js";
 import type { QueuedPrompt, SessionControlState } from "./tools/controls.js";
 import type { SubGoal } from "./tools/goals.js";
 
+export * from "./agent-activity.js";
 export * from "./attachments.js";
 export * from "./context.js";
 export * from "./draft.js";
@@ -27,7 +29,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.77.0" as const;
+export const HARNESS_VERSION = "0.78.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -146,7 +148,7 @@ export const eventTypeSchema = z.enum([
 export type EventType = z.infer<typeof eventTypeSchema>;
 
 export function affectsTaskRoute(type: EventType): boolean {
-  return /^(?:PLAN_|WORKFLOW_|TASK_|SUBAGENT_|CHECKPOINT_|MODE_CHANGED$|COMPLETED$|FAILED$|ESCALATED$|BUDGET_EXCEEDED$|SESSION_(?:REPOSITORY_ATTACHED|CANCELLED|RESUMED|PAUSED)$|AGENT_RECOVERED$)/.test(
+  return /^(?:PLAN_|WORKFLOW_|TASK_|SUBAGENT_|PLUGIN_TOOL_|KERNEL_FAILURE$|MODEL_RESPONSE_REJECTED$|REPAIR_ATTEMPTED$|CHECKPOINT_|MODE_CHANGED$|COMPLETED$|FAILED$|ESCALATED$|BUDGET_EXCEEDED$|SESSION_(?:REPOSITORY_ATTACHED|CANCELLED|RESUMED|PAUSED)$|AGENT_RECOVERED$)/.test(
     type,
   );
 }
@@ -390,6 +392,7 @@ export const taskRouteSchema = z
         .strict(),
     ),
     agentRuns: z.array(agentRunSchema),
+    agentActivity: agentActivitySchema.optional(),
     updatedAt: z.number().int().nonnegative(),
   })
   .strict();

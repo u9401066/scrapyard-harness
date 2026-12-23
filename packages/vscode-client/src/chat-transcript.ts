@@ -1,4 +1,5 @@
 import { chatLabels, codeCaption, displayLines } from "@scrapyard/client/presentation";
+import { ChatAgents } from "./chat-agents.js";
 import { splitMessage } from "./chat-content.js";
 import type { ChatLine, ChatState } from "./chat-view.js";
 
@@ -71,6 +72,7 @@ const drawer = element<HTMLDetailsElement>("#activity"),
   decisions = element("#decisions");
 let decisionKey = "";
 const rendered = new Map<number, HTMLElement>();
+const agents = new ChatAgents(log);
 const drafts = new Map<string, string>();
 drawer.ontoggle = () => api.postMessage({ type: "diagnostics", id, open: drawer.open });
 element("#selection").onclick = () => api.postMessage({ type: "selection", id });
@@ -184,6 +186,7 @@ window.addEventListener("message", ({ data }) => {
       turn = undefined;
       input.value = drafts.get(s.id ?? "") ?? "";
       error.textContent = "";
+      agents.clear();
       rendered.clear();
       log.replaceChildren();
       drawer.open = false;
@@ -229,7 +232,13 @@ window.addEventListener("message", ({ data }) => {
       }
       next = row;
     }
-    if ((changed && atEnd) || switched) log.scrollTop = log.scrollHeight;
+    const delegated = agents.update(
+      side || !id ? [] : (s.agentActivity ?? []),
+      rendered,
+      data.showAgent,
+    );
+    if (!agents.reading && (((changed || delegated) && atEnd) || switched))
+      log.scrollTop = log.scrollHeight;
   } else if (data.type === "askSelection" && !side && selection && id) {
     api.postMessage({ type: "side", id, ...selection, question: "" });
     selection = undefined;

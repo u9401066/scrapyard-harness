@@ -2,13 +2,16 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { access, realpath } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { type RpcSocket, ScrapyardRpcClient } from "@scrapyard/client";
 import {
+  type AgentActivityRow,
   audiences,
   chatLabels,
   compareRecipe,
   conversationHeading,
   describeRefinement,
+  presentAgentActivity,
   presentAssemblyRound,
   presentImprovement,
   presentOutput,
@@ -157,7 +160,23 @@ export function activate(context: vscode.ExtensionContext): void {
   let paused = false;
   let pauseVersion = 0;
   let activeRoute: TaskRoute | null = null;
+  function routeDisplay() {
+    return {
+      progress,
+      tone,
+      planPending,
+      ...(planPending && activeRoute?.planSeq ? { planSeq: activeRoute.planSeq } : {}),
+      agentActivity: taskRoute.activity,
+    };
+  }
+  function clearRoute() {
+    activeRoute = null;
+    planPending = false;
+    taskRoute.update(null);
+  }
   function updateRoute(route: TaskRoute) {
+    if (route.sessionId !== sessionId) return false;
+    const previous = routeDisplay();
     activeRoute = route;
     const indicator = workflowState(paused ? "PAUSED" : route.status);
     const step = route.steps.find((item) => item.status === "IN_PROGRESS");
@@ -167,6 +186,9 @@ export function activate(context: vscode.ExtensionContext): void {
     tone = indicator.tone;
     planPending = route.status === "WAITING_APPROVAL";
     taskRoute.update(route);
+    // Diagnostic events also carry the route. Do not resend the transcript
+    // unless the visible status, pending decision or agent evidence changed.
+    return !isDeepStrictEqual(previous, routeDisplay());
   }
   const approvals = new Map<string, { id: string; tool: string; summary: string }>();
   const diagnosticRows = new Map<number, DiagnosticEvent>();
@@ -228,11 +250,8 @@ export function activate(context: vscode.ExtensionContext): void {
       id: sessionId,
       project,
       title: conversationTitle ? conversationHeading(conversationTitle) : "",
-      progress,
+      ...routeDisplay(),
       output: outputNotice,
-      planPending,
-      ...(planPending && activeRoute?.planSeq ? { planSeq: activeRoute.planSeq } : {}),
-      tone,
       approvals: [...approvals.values()],
       lines: [...transcript.values()].sort((a, b) => a.seq - b.seq),
     }),
@@ -392,8 +411,7 @@ export function activate(context: vscode.ExtensionContext): void {
       outputNotice = undefined;
       approvals.clear();
       diagnosticRows.clear();
-      planPending = false;
-      taskRoute.update(null);
+      clearRoute();
       chat.update();
       await context.workspaceState.update("scrapyard.conversation", undefined);
       await vscode.commands.executeCommand("setContext", "scrapyard.hasConversation", false);
@@ -433,6 +451,7 @@ export function activate(context: vscode.ExtensionContext): void {
         if (disposed || rpc !== client) return;
         rpc = null;
         clearProgress();
+        clearRoute();
         catalog = undefined;
         nodeFolder = "";
         progress = needsAuthorization
@@ -471,7 +490,7 @@ export function activate(context: vscode.ExtensionContext): void {
         ++pauseVersion;
         paused = incoming.eventType === "SESSION_PAUSED";
       }
-      if (route.success) updateRoute(route.data);
+      const routeChanged = route.success && updateRoute(route.data);
       const data = isRecord(incoming.payload) ? incoming.payload : {};
       if (incoming.eventType === "SESSION_REPOSITORY_ATTACHED") project = String(data.repoId);
       if (incoming.eventType === "APPROVAL_REQUESTED" && typeof data.approvalId === "string")
@@ -484,7 +503,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (incoming.eventType === "SESSION_CHAT") recordMessage(incoming);
       if (data.output !== undefined) outputNotice = readOutput(data.output);
       if (
-        route.success ||
+        routeChanged ||
         data.output !== undefined ||
         [
           "SESSION_CHAT",
@@ -547,13 +566,11 @@ export function activate(context: vscode.ExtensionContext): void {
       outputNotice = undefined;
       diagnosticRows.clear();
       approvals.clear();
-      planPending = false;
       paused = false;
-      activeRoute = null;
       project = "";
       conversationTitle = "";
       progress = "";
-      taskRoute.update(null);
+      clearRoute();
       chat.update();
     }
     const overview = await client.call("session.list", {});
@@ -596,7 +613,7 @@ export function activate(context: vscode.ExtensionContext): void {
             approvals.set(a.id, { id: a.id, summary: String(a.summary), tool: String(a.tool) });
     }
     const parsed = taskRouteSchema.safeParse(isRecord(attached) ? attached.taskRoute : undefined);
-    if (parsed.success) {
+    if (parsed.success && parsed.data.sessionId === targetSessionId) {
       updateRoute(parsed.data);
       const version = pauseVersion;
       const controls = await client.call("session.controls", { sessionId: targetSessionId });
@@ -605,7 +622,7 @@ export function activate(context: vscode.ExtensionContext): void {
         paused = controls.paused === true;
         updateRoute(activeRoute);
       }
-    }
+    } else clearRoute();
     chat.update();
     await context.workspaceState.update("scrapyard.conversation", targetSessionId);
     refreshSessions();
@@ -1177,9 +1194,16 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       await attachToSession(chosenId);
     }),
-    vscode.commands.registerCommand("scrapyard.openChat", () =>
-      vscode.commands.executeCommand("scrapyard.chat.focus"),
-    ),
+    vscode.commands.registerCommand("scrapyard.openChat", async (target?: unknown) => {
+      await vscode.commands.executeCommand("scrapyard.chat.focus");
+      if (
+        isRecord(target) &&
+        sessionId &&
+        target.sessionId === sessionId &&
+        typeof target.runId === "string"
+      )
+        chat.revealAgent(sessionId, target.runId);
+    }),
     vscode.commands.registerCommand("scrapyard.newChat", async () => {
       const client = await ensureConnected();
       const created = await client.call("session.create", {});
@@ -1889,11 +1913,13 @@ async function showNativeDiff(cwd: string): Promise<void> {
 
 class TaskRouteProvider implements vscode.TreeDataProvider<TaskRouteItem> {
   private route: TaskRoute | null = null;
+  activity: ReturnType<typeof presentAgentActivity> = [];
   private readonly changed = new vscode.EventEmitter<TaskRouteItem | undefined | null>();
   readonly onDidChangeTreeData = this.changed.event;
 
   update(route: TaskRoute | null): void {
     this.route = route;
+    this.activity = presentAgentActivity(route);
     this.changed.fire(undefined);
   }
 
@@ -1923,9 +1949,22 @@ class TaskRouteProvider implements vscode.TreeDataProvider<TaskRouteItem> {
     if (!assigned) {
       return [];
     }
+    const rows = new Map(
+      this.activity.flatMap((group) => group.runs.map((row) => [row.id, row] as const)),
+    );
     return this.route.agentRuns
       .filter((run) => run.id === assigned || run.parentRunId === assigned)
-      .map((run) => TaskRouteItem.run(run.role, run.status, run.wallTimeMs));
+      .map((run) => {
+        const row = rows.get(run.id);
+        const item = TaskRouteItem.run(run, row);
+        if (row)
+          item.command = {
+            command: "scrapyard.openChat",
+            title: "在對話查看代理活動",
+            arguments: [{ sessionId: run.sessionId, runId: run.id }],
+          };
+        return item;
+      });
   }
 }
 
@@ -1963,11 +2002,22 @@ class TaskRouteItem extends vscode.TreeItem {
     return item;
   }
 
-  static run(role: string, status: string, wallTimeMs: number): TaskRouteItem {
-    const item = new TaskRouteItem(`${role} · ${workflowState(status).label}`, "run");
-    item.description = `${wallTimeMs} ms`;
+  static run(run: TaskRoute["agentRuns"][number], row?: AgentActivityRow): TaskRouteItem {
+    const fallback = workflowState(run.status);
+    const item = new TaskRouteItem(
+      `${row?.name ?? run.role} · ${row?.status ?? fallback.label}`,
+      "run",
+    );
+    item.description = `${run.wallTimeMs} ms`;
+    const tone = row?.tone ?? fallback.tone;
     item.iconPath = new vscode.ThemeIcon(
-      status === "completed" ? "check" : status === "failed" ? "error" : "sync~spin",
+      tone === "success"
+        ? "check"
+        : tone === "error"
+          ? "error"
+          : tone === "active"
+            ? "sync~spin"
+            : "info",
     );
     return item;
   }

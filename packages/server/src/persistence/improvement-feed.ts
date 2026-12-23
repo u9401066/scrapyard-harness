@@ -19,7 +19,7 @@ import {
   improvementState,
 } from "@scrapyard/protocol";
 import { z } from "zod";
-import { projectWork, topicIndex } from "./improvement-work.js";
+import { projectWork, replayIndex, topicIndex } from "./improvement-work.js";
 
 const state = improvementState.catch("unknown");
 const run = improvementRunSchema.shape;
@@ -66,6 +66,7 @@ const schedule = z.object({
 const worker = schedule.extend({ lane: improvementLaneSchema.shape.lane });
 const summary = schedule.extend({
   topics: topicIndex,
+  replays: replayIndex,
   lane: run.lane,
   lanes: z.array(worker).max(improvementLaneIds.length).optional(),
   total: run.requests,
@@ -165,7 +166,7 @@ export function readProgress(root: string, now = Date.now()): ImprovementProgres
   const entries = recent
     .map((name) => readRun(directory, name, now))
     .filter((run) => run !== undefined);
-  const runs = projectWork(entries, status.topics);
+  const runs = projectWork(entries, status.topics, status.replays);
   const missing = recent.length - runs.length;
   const last = Math.max(status.checked, ...runs.map((r) => r.ended ?? r.started));
   return improvementSchema.parse({

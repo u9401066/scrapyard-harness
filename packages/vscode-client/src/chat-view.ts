@@ -1,5 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { chatLabels, type presentOutput } from "@scrapyard/client/presentation";
+import {
+  type AgentActivityGroup,
+  chatLabels,
+  type presentOutput,
+} from "@scrapyard/client/presentation";
 import type { DiagnosticEvent } from "@scrapyard/protocol";
 import * as vscode from "vscode";
 
@@ -19,6 +23,7 @@ export type ChatState = {
   output?: ReturnType<typeof presentOutput>;
   tone: string;
   lines: ChatLine[];
+  agentActivity?: AgentActivityGroup[];
   side?: { sourceSeq: number; excerpt: string };
   planPending: boolean;
   planSeq?: number;
@@ -27,6 +32,8 @@ export type ChatState = {
 
 export class ChatView implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
+  private ready = false;
+  private requestedRun: { id: string; runId: string } | undefined;
   private diagnosticsOpen = false;
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -66,22 +73,48 @@ export class ChatView implements vscode.WebviewViewProvider {
   }
   private currentId: string | null = null;
 
+  // The Task Route can be visible before VS Code creates the chat Webview.
+  // Deliver this one-shot navigation with its matching, verified snapshot.
+  revealAgent(id: string, runId: string) {
+    if (id !== this.state().id) return;
+    this.requestedRun = { id, runId };
+    if (this.ready) this.update();
+  }
+
   update() {
     if (!this.view) return;
     const state = this.state();
     if (state.id !== this.currentId) this.diagnosticsOpen = false;
     this.currentId = state.id;
-    void this.view.webview.postMessage({ type: "state", ...state });
+    const target = this.requestedRun;
+    const showAgent =
+      this.ready &&
+      target &&
+      target.id === state.id &&
+      state.agentActivity?.some((group) => group.runs.some((row) => row.id === target.runId))
+        ? target.runId
+        : undefined;
+    if (this.ready || target?.id !== state.id) this.requestedRun = undefined;
+    void this.view.webview.postMessage({
+      type: "state",
+      ...state,
+      ...(showAgent ? { showAgent } : {}),
+    });
   }
 
   resolveWebviewView(view: vscode.WebviewView) {
     this.view = view;
+    this.ready = false;
     const web = view.webview,
       dist = vscode.Uri.joinPath(this.extensionUri, "dist");
     web.options = { enableScripts: true, localResourceRoots: [dist] };
     web.onDidReceiveMessage(async (msg) => {
       try {
-        if (msg?.type === "ready") return this.update();
+        if (this.view !== view) return;
+        if (msg?.type === "ready") {
+          this.ready = true;
+          return this.update();
+        }
         if (msg?.type === "copy" && typeof msg.text === "string") {
           await vscode.env.clipboard.writeText(msg.text);
         } else if (msg?.type === "diagnostics" && msg.id === this.currentId) {
@@ -139,6 +172,7 @@ export class ChatView implements vscode.WebviewViewProvider {
     view.onDidDispose(() => {
       if (this.view === view) {
         this.view = undefined;
+        this.ready = false;
         this.diagnosticsOpen = false;
       }
     });

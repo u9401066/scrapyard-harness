@@ -50,7 +50,7 @@ describe("MultiAgentScheduler", () => {
     }
   });
 
-  it("runs explorers and Best-of-N candidates without polluting the source repo", async () => {
+  it("[activity.dispatch] runs explorers and Best-of-N candidates without polluting the source repo", async () => {
     const services = createServices(
       { ...fixture.settings, executionProfile: "thorough" },
       new FakePlanningModel(),
@@ -103,6 +103,17 @@ describe("MultiAgentScheduler", () => {
     const events = services.store.listEvents(session.id);
     expect(events.filter((event) => event.eventType === "SUBAGENT_DISPATCHED")).toHaveLength(8);
     expect(events.filter((event) => event.eventType === "SUBAGENT_RESULT")).toHaveLength(8);
+    const actual = services.engine.taskRoute(session.id);
+    const activity = actual.agentActivity!.runs;
+    expect(activity).toHaveLength(8);
+    const children = (role: string) =>
+      activity.filter((x) => actual.agentRuns.find((r) => r.id === x.id)!.role === role);
+    const explorers = children("explorer").map((x) => x.id);
+    expect(explorers).toHaveLength(4);
+    for (const candidate of children("coder")) {
+      expect(candidate.events[0]?.sources).toEqual(explorers);
+      expect(candidate.events.at(-1)?.kind).toBe("reviewed");
+    }
     const coderResults = events.filter(
       (event) => event.eventType === "SUBAGENT_RESULT" && event.payload.role === "coder",
     );

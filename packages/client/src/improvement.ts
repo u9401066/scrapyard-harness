@@ -118,6 +118,25 @@ function resultChecks(r: ImprovementRun) {
     label: label + (value === null ? "待確認" : value ? "通過" : "未通過"),
     tone: value === null ? "muted" : value ? "success" : "error",
   });
+  const replay = r.work?.replay;
+  if (replay)
+    return [
+      gate("語法", r.syntax),
+      gate("範圍", r.boundary),
+      {
+        label:
+          "維護者回放 · 原版 " +
+          replay.baseline +
+          "/" +
+          replay.total +
+          " → 本稿 " +
+          replay.passed +
+          "/" +
+          replay.total,
+        tone: "success",
+      },
+      replay.decision === "integrated" ? integrations.integrated : integrations["not-integrated"],
+    ];
   // Legacy behaviorTested says only that a check ran. It carries no verdict.
   const test = r.behaviorResult
     ? testResults[r.behaviorResult]
@@ -219,6 +238,10 @@ export function presentImprovement(p: ImprovementProgress) {
             ? "進行中"
             : "";
     const checks = resultChecks(r);
+    const decision = r.work?.replay?.decision;
+    const status = decision
+      ? { integrated: "已採用", alternative: "另稿獲選", unchanged: "保留原版" }[decision]
+      : progressStates[r.status];
     const stage = [stages[r.stage], outcome, duration].filter(Boolean).join(" · ");
     const usage = [
       r.requests + " 次請求",
@@ -245,15 +268,15 @@ export function presentImprovement(p: ImprovementProgress) {
     const diagnostics = "工具錯誤 " + r.toolErrors + " · 截斷 " + r.truncated;
     return {
       id: r.started,
-      ...describeWork(r, progressStates[r.status]),
+      ...describeWork(r, status),
       kind: r.kind,
       variant: r.work?.variant,
       model: r.lane ? models[r.lane] : "模型未標示",
-      pendingReview: r.review === "pending",
+      pendingReview: !decision && r.review === "pending",
       time: time(r.started),
       title: areas[r.area] + " · " + kinds[r.kind],
-      status: progressStates[r.status],
-      tone: progressTone(r.status),
+      status,
+      tone: decision ? (decision === "integrated" ? "success" : "muted") : progressTone(r.status),
       tokens: r.tokens,
       hasTurns: Boolean(r.turns?.length),
       hasWarnings: r.toolErrors > 0 || r.truncated > 0,

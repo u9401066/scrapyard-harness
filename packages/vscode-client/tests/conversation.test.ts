@@ -886,3 +886,118 @@ it("[assembly.history.ide] opens a prior submission from the attached conversati
     await f.cleanup();
   }
 });
+
+it("[ide.agent.thread] follows a real delegated task over WebSocket and clears read-only agent navigation on session switch", async () => {
+  const fixture = await fixtureWorkspace(),
+    app = createApp(fixture.settings, new FakePlanningModel());
+  const subscriptions: { dispose(): void }[] = [];
+  const states: (ChatState & { showAgent?: string })[] = [];
+  host.registerTree.mockClear();
+  host.registerView.mockClear();
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { store, engine } = app.services;
+    const { id } = await engine.createSession("demo");
+    const other = await engine.createSession();
+    const root = store.getOrchestratorRunId(id);
+    const anchor = store.appendEvent(id, root, "SESSION_CHAT", {
+      role: "user",
+      content: "更新歡迎文字",
+    });
+    await engine.submitPlan(id, createPlan());
+    await engine.resolveApproval(id, true, store.currentPlanSeq(id));
+    const owner = store.createAgentRun({
+      sessionId: id,
+      role: "orchestrator",
+      parentRunId: root,
+      modelId: "private-model",
+      leaseDurationMs: 60000,
+    });
+    const task = store.claimReadyTask(id, owner, 60000)!;
+    const run = store.createAgentRun({
+      sessionId: id,
+      role: "coder",
+      parentRunId: owner,
+      modelId: "private-model",
+      worktreePath: "private-tree",
+    });
+    const dispatch = store.appendEvent(id, run, "SUBAGENT_DISPATCHED", {
+      role: "coder",
+      taskId: task.id,
+      attempt: 1,
+      worktreePath: "private-tree",
+    });
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update: async () => {} },
+    } as unknown as ExtensionContext);
+    const attach = host.commands.get("scrapyard.attachSession")!;
+    await attach(id);
+    const tree = host.registerTree.mock.calls.find(([name]) => name === "scrapyard.taskRoute")![1];
+    const step = tree.getChildren().find((item: { stepId?: string }) => item.stepId === task.id);
+    const link = tree
+      .getChildren(step)
+      .find(
+        (item: { command?: { arguments: { runId: string }[] } }) =>
+          item.command?.arguments[0]?.runId === run,
+      ).command;
+    expect(link.command).toBe("scrapyard.openChat");
+    const open = host.commands.get(link.command)!;
+    await open(...link.arguments);
+    let receive!: (msg: unknown) => Promise<void>;
+    const view = host.registerView.mock.calls.at(-1)?.[1] as ChatView;
+    view.resolveWebviewView({
+      webview: {
+        onDidReceiveMessage: (fn: typeof receive) => {
+          receive = fn;
+        },
+        asWebviewUri: (s: string) => s,
+        postMessage: async (msg: ChatState & { type: string }) => {
+          if (msg.type === "state") states.push(msg);
+          return true;
+        },
+      },
+      onDidDispose: vi.fn(),
+    } as unknown as WebviewView);
+    await receive({ type: "ready" });
+    const latest = () =>
+      states
+        .at(-1)
+        ?.agentActivity?.flatMap((g) => g.runs)
+        .find((row) => row.id === run);
+    expect(states.at(-1)?.showAgent).toBe(run);
+    expect(
+      states.at(-1)?.agentActivity?.find((g) => g.runs.some((r) => r.id === run))?.anchor,
+    ).toBe(anchor.seq);
+    expect(latest()?.tone).toBe("active");
+    expect(latest()?.events[0]?.seq).toBe(dispatch.seq);
+    const started = store.appendEvent(id, run, "PLUGIN_TOOL_STARTED", {
+      tool: "apply_patch",
+      arguments: "private-input",
+    });
+    await vi.waitFor(() => expect(latest()?.events.at(-1)?.seq).toBe(started.seq));
+    expect(states.at(-1)?.showAgent).toBeUndefined();
+    store.finishAgentRun(run, { status: "completed", wallTimeMs: 800 });
+    const finished = store.appendEvent(id, run, "SUBAGENT_RESULT", {
+      role: "coder",
+      taskId: task.id,
+      ok: true,
+      verification: "private-check",
+    });
+    await vi.waitFor(() => expect(latest()?.events.at(-1)?.seq).toBe(finished.seq));
+    expect(latest()?.tone).toBe("success");
+    expect(JSON.stringify(states)).not.toMatch(/private-(?:input|model|tree|check)/);
+    await attach(other.id);
+    await open(...link.arguments);
+    expect(states.at(-1)).toMatchObject({ id: other.id, agentActivity: [] });
+    expect(states.at(-1)?.showAgent).toBeUndefined();
+    expect(states.filter((s) => s.showAgent)).toHaveLength(1);
+  } finally {
+    for (const sub of subscriptions) sub?.dispose();
+    deactivate();
+    await app.close();
+    await fixture.cleanup();
+  }
+});

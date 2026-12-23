@@ -528,6 +528,20 @@ export function selectChecks(paths: string[], smokeOnly = false) {
       ),
     );
   if (allFlows) for (const id of clientFlows) flows.add(id);
+  if (
+    allPorts ||
+    paths.some((p) =>
+      /agent-activity|AgentActivity|agents\/multi-agent|workflow\/engine|store\/event-store|client\/src\/presentation|protocol\/src\/index|http\/(rpc|workspace-updates)|chat-agents|ScrapyardWorkspace|ChatWindow/.test(
+        p,
+      ),
+    )
+  ) {
+    tests.add("packages/server/tests/agent-activity.test.ts");
+    tests.add("packages/server/tests/multi-agent.test.ts");
+    tests.add(conversationTest);
+    tests.add(ideBrowserTest);
+    flows.add("chat.agent.activity");
+  }
   for (const path of paths) {
     if (
       path.includes("arena-rescue-") ||
