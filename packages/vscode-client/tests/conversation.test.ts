@@ -595,6 +595,14 @@ it("[improvement.ide] opens a read-only worker report through Harness with no ac
   const subscriptions: { dispose(): void }[] = [];
   try {
     host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    let disconnect: () => void = () => {
+      throw Error("no connected IDE socket");
+    };
+    app.server.once("upgrade", (_request, socket) => {
+      disconnect = () => {
+        socket.destroy();
+      };
+    });
     host.report.mockClear();
     activate({
       extensionUri: "ext",
@@ -612,6 +620,15 @@ it("[improvement.ide] opens a read-only worker report through Harness with no ac
       () => expect(host.report).toHaveBeenCalledWith(expect.stringContaining("累計 8 輪")),
       { timeout: 8000 },
     );
+    disconnect();
+    await writeFile(
+      join(root, "status.json"),
+      JSON.stringify({ ...record, total: 9, state: "proposed" }),
+    );
+    await vi.waitFor(
+      () => expect(host.report).toHaveBeenCalledWith(expect.stringContaining("累計 9 輪")),
+      { timeout: 5000 },
+    );
     expect(JSON.stringify(host.report.mock.calls)).not.toContain("not-for-client");
     expect(app.services.store.listConversations()).toHaveLength(0);
   } finally {
@@ -620,4 +637,4 @@ it("[improvement.ide] opens a read-only worker report through Harness with no ac
     await app.close();
     await f.cleanup();
   }
-}, 16000);
+}, 21000);

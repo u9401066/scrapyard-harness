@@ -160,6 +160,16 @@ if (!webOnly) {
       "--experimental-strip-types",
       "scripts/version.mts",
     ]);
+  // Script checks import Server and the compiled Protocol. Refresh changed declarations first.
+  if (selected.tests.length || selected.plugins.length) {
+    const projects = new Set(["packages/plugins", "packages/client"]);
+    for (const path of paths) {
+      const affected =
+        /^packages\/(server|vscode-client)\/(src\/|tsconfig\.json|package\.json)/.exec(path);
+      if (affected) projects.add("packages/" + affected[1]);
+    }
+    check("incremental TypeScript build", tool("tsc"), ["-b", ...projects]);
+  }
   if (selected.tooling) {
     check("TypeScript development scripts", tool("tsc"), ["-p", "scripts/tsconfig.json"]);
     check("staged selection and release policy", process.execPath, [
@@ -169,15 +179,6 @@ if (!webOnly) {
       "scripts/ports.test.mts",
       "scripts/evidence.test.mts",
     ]);
-  }
-  if (selected.tests.length || selected.plugins.length) {
-    const projects = new Set(["packages/plugins", "packages/client"]);
-    for (const path of paths) {
-      const affected =
-        /^packages\/(server|vscode-client)\/(src\/|tsconfig\.json|package\.json)/.exec(path);
-      if (affected) projects.add("packages/" + affected[1]);
-    }
-    check("incremental TypeScript build", tool("tsc"), ["-b", ...projects]);
   }
   if (svelte.length || paths.some((p) => /^releases\/v\d+\.\d+\.\d+\.md$/.test(p)))
     check("Web Svelte types", "npm", ["run", "check", "--workspace", "@scrapyard/chat-ui"]);

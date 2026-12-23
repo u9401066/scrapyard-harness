@@ -308,6 +308,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const progressItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 19);
   const progressReport = vscode.window.createOutputChannel("Scrapyard · Glimmer");
   let hasProgress = false;
+  let followProgress = false;
   function clearProgress() {
     if (!hasProgress) return;
     hasProgress = false;
@@ -321,6 +322,7 @@ export function activate(context: vscode.ExtensionContext): void {
       return;
     }
     hasProgress = true;
+    followProgress = true;
     const view = presentImprovement(checked.data);
     progressItem.text = "$(pulse) " + view.title;
     progressItem.tooltip = [view.summary, view.checked, "開啟自主改進進度"].join("\n");
@@ -360,6 +362,7 @@ export function activate(context: vscode.ExtensionContext): void {
     catalog = undefined;
     old?.close();
     if (previous !== connection.endpoint()) {
+      followProgress = false;
       panels.dispose();
       sideChats = [];
       sessionId = null;
@@ -474,6 +477,9 @@ export function activate(context: vscode.ExtensionContext): void {
     });
     try {
       await client.connect();
+      // An open progress report may be the only visible surface. The task
+      // request renews the live subscription even with the tree collapsed.
+      if (followProgress && rpc === client) await client.taskCenter();
       retryDelay = 1500;
     } catch (error) {
       client.close();
@@ -489,7 +495,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (
       disposed ||
       needsAuthorization ||
-      (!sessionId && !catalogRequested && !restoring) ||
+      (!sessionId && !catalogRequested && !restoring && !followProgress) ||
       retryTimer
     )
       return;
