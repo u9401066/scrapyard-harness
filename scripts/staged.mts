@@ -47,7 +47,7 @@ const webRules: [RegExp, string][] = [
   [/ScrapyardVerification/, "desk.verify desk.phone"],
   [/WorkspaceCommands/, "desk.commands desk.jump desk.mobile desk.nav"],
   [
-    /ScrapyardWorkflow|planned-guidance|src\/http\/workflow|protocol\/src\/workflow/,
+    /ScrapyardWorkflow|planned-guidance|src\/http\/workflow|(?:client|protocol)\/src\/workflow/,
     "desk.split desk.phone desk.verify desk.approval desk.mobile desk.commands desk.jump desk.reuse workflow.chart workflow.lock workflow.review workflow.checkpoint",
   ],
   [
