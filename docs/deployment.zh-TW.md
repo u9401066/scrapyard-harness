@@ -164,9 +164,9 @@ systemctl --user enable --now scrapyard-chat-ui.service
 ### 選配工作台
 
 ```bash
-renderer="$BASE/orca/scrapyard-web-v1.1.0"
+renderer="$BASE/orca/scrapyard-web-v1.1.1"
 mkdir -p "$renderer"
-gh release download scrapyard-web-v1.1.0 -R u9401066/orca -D "$renderer"
+gh release download scrapyard-web-v1.1.1 -R u9401066/orca -D "$renderer"
 npm run orca:web -- "$renderer"
 ```
 

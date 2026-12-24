@@ -335,8 +335,8 @@ references:
         acceptance: 在受控模型主機限制出站網路並獨立稽核流量和工具執行
   - name: Orca desktop task observer
     repository: https://github.com/stablyai/orca
-    revision: 2c4d6387ff75d332e5c5189f6b1e575cd877dfef
-    documentation: https://github.com/stablyai/orca/blob/v1.4.316/docs/reference/plugin-host-api.md
+    revision: c1a350d99a4b432f682ab13b661423512e06d585
+    documentation: https://github.com/stablyai/orca/blob/v1.4.321/docs/reference/plugin-host-api.md
     license: MIT
     source_policy: reference-only
     extraction_scope: [桌面側欄、外掛 worker 與使用者點擊後開啟外部瀏覽器的介面契約]
@@ -363,11 +363,12 @@ references:
         acceptance: 真實跨裝置續聊沿用同一 ID，未核准不得執行，重連不得重複建立工作樹
   - name: Scrapyard Orca Web renderer
     repository: https://github.com/u9401066/orca
-    revision: 10316e95a46c279e786de6be109f05323d823124
-    documentation: https://github.com/u9401066/orca/releases/tag/scrapyard-web-v1.1.0
+    revision: a4377043a36e8d08deac0377615695fc62938031
+    documentation: https://github.com/u9401066/orca/releases/tag/scrapyard-web-v1.1.1
     license: MIT
     source_policy: external-renderer-no-source-copy
-    extraction_scope: [獨立 Web 建置、Orca 設計元件、依專案分組的對話及進度列，保留 Lovecast 授權]
+    extraction_scope:
+      [獨立 Web 1.1.1 建置、Orca v1.4.321 設計元件、依專案分組的對話及進度列，保留 Lovecast 授權]
     current_adaptation:
       - apps/chat-ui/src/lib/server/orca.ts
       - apps/chat-ui/src/lib/utils/orcaRenderer.ts

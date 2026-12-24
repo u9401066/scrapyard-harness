@@ -82,8 +82,8 @@ evidence to ScrapyardRecipes.svelte and ScrapyardAssembly.svelte. The
 ScrapyardSettings browser tests cover these local Apache-2.0 adaptations.
 
 Optional independent renderer from https://github.com/u9401066/orca
-Revision 10316e95a46c279e786de6be109f05323d823124, tag scrapyard-web-v1.1.0.
-Based on stablyai/orca 2c4d6387ff75d332e5c5189f6b1e575cd877dfef.
+Revision a4377043a36e8d08deac0377615695fc62938031, tag scrapyard-web-v1.1.1.
+Based on stablyai/orca c1a350d99a4b432f682ab13b661423512e06d585.
 Copyright (c) 2026 Lovecast Inc. MIT. The external module, LICENSE and
 dependencies.md are verified together and remain outside this source tree.
 The host serves the full licenses at /orca/licenses.txt when installed.

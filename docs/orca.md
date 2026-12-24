@@ -4,13 +4,27 @@
 
 | 維護位置                                                                     | 職責                                     | 本次驗證基準                                                                                              |
 | ---------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| [Orca fork](https://github.com/u9401066/orca/tree/scrapyard)                 | 原生 Scrapyard 提供者與選用的外掛目錄    | 上游 [v1.4.316](https://github.com/stablyai/orca/tree/2c4d6387ff75d332e5c5189f6b1e575cd877dfef)，保留 MIT |
-| [Scrapyard Orca Adapter](https://github.com/u9401066/scrapyard-orca-adapter) | 原生對話 CLI、獨立的唯讀面板與 worker    | v0.2.0，Apache-2.0                                                                                        |
-| [Harness](../)                                                               | 配對、任務摘要、原對話、核准、執行和復原 | Server、Client、Protocol v0.61.0                                                                          |
+| [Orca fork](https://github.com/u9401066/orca/tree/scrapyard)                 | 原生 Scrapyard 提供者與選用的外掛目錄    | 上游 [v1.4.321](https://github.com/stablyai/orca/tree/c1a350d99a4b432f682ab13b661423512e06d585)，保留 MIT |
+| [Scrapyard Orca Adapter](https://github.com/u9401066/scrapyard-orca-adapter) | 原生對話 CLI、獨立的唯讀面板與 worker    | ACP CLI v0.2.0，面板 plugin-v0.3.0，Apache-2.0                                                            |
+| [Harness](../)                                                               | 配對、任務摘要、原對話、核准、執行和復原 | Server、Client、Protocol v0.85.1                                                                          |
+
+## 這次跟進的上游變更
+
+| 使用者會遇到的狀況                   | 處理方式                                                                                                                                                                                                                               | 如何重現或核對                                                                                              |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 桌面重啟後找不到配對伺服器上的工作區 | [整合分支](https://github.com/u9401066/orca/tree/a4377043a36e8d08deac0377615695fc62938031) 從上游 [回移配對修正](https://github.com/stablyai/orca/commit/4beca46703a791400070b827b53c94d2c7f6ee75)。載入時保留工作區、靜音與側欄篩選。 | 在 fork 執行下方測試。帶主機識別和缺少識別兩例在原版均失敗，修正後整檔 13 例通過。                          |
+| 從側欄進入專案或開啟新對話           | [v1.4.321](https://github.com/stablyai/orca/releases/tag/v1.4.321) 的區段顯示與終端分割屬原生工作台。嵌入版沿用 Harness 專案成員、獨立對話及待核准篩選。                                                                               | 檢查兩個瀏覽器的草稿、重連、核准及輕量回退。新版 JS 需重新驗證，兩份授權文件摘要維持不變。                  |
+| 用桌面版送出計畫                     | 上游調整了 ACP 文字區塊分隔。保留 Scrapyard 的提交 ID、前置內容來源和指令限制。唯讀面板與對話 CLI 各自安裝。                                                                                                                           | 在 Linux Electron 和隔離的原生 Web 送出合成計畫。重新載入仍使用同一 ID 和工作樹，未核准的 `#run` 會被拒絕。 |
+
+```sh
+pnpm test src/main/persistence/loading-store/project-catalog/repo-lifecycle-wsl-moved-chats.test.ts src/main/scrapyard/platform.test.ts src/main/scrapyard/scrapyard-acp-prompt.test.ts src/shared/agent-launch/permissions/agent-chat-permission-support.test.ts --maxWorkers=2
+```
+
+原生 Desktop 在隔離測試中仍嘗試查詢其他 CLI 版本，也會開啟本機 shell。正式 Web 只部署獨立 renderer，瀏覽器沒有這些權限。原生 Runtime 限隔離環境，跨裝置接管、重啟後的工作階段歸屬及二進位通道仍需分別驗證。工作區設定的保存測試無法證明這些授權流程。
 
 ## 專案與獨立對話
 
-Harness v0.80.0 與獨立 Orca Web 1.1.0 使用已配對的 Web 工作台。`/orca` 及 `/workspaces` 保持相同對話 ID。
+Harness v0.85.1 與獨立 Orca Web 1.1.1 使用已配對的 Web 工作台。`/orca` 及 `/workspaces` 保持相同對話 ID。
 
 | 使用情境             | 操作                                      | 結果                                                             |
 | -------------------- | ----------------------------------------- | ---------------------------------------------------------------- |
@@ -29,7 +43,7 @@ Harness v0.80.0 與獨立 Orca Web 1.1.0 使用已配對的 Web 工作台。`/or
 
 ## v0.66.0 的輸入路徑
 
-以下核對 [Scrapyard 原生提供者](https://github.com/u9401066/orca/commit/82302b8af369fb49c6b6ac17135d4ad7f0e500dd)、ACP CLI v0.2.0、Orca Web v1.0.1 與 Harness。上表保留首次整合時的基準。
+以下核對 [Scrapyard 原生提供者](https://github.com/u9401066/orca/commit/82302b8af369fb49c6b6ac17135d4ad7f0e500dd)、ACP CLI v0.2.0、Orca Web v1.0.1 與 Harness。本節保留當時的驗證基準。
 
 | 入口                | Client 交給 Server 的內容                            | 防重與權限                                                          |
 | ------------------- | ---------------------------------------------------- | ------------------------------------------------------------------- |
@@ -48,7 +62,7 @@ Harness v0.80.0 與獨立 Orca Web 1.1.0 使用已配對的 Web 工作台。`/or
 
 ## 瀏覽器工作台
 
-安裝 [Orca Web 1.1.0](https://github.com/u9401066/orca/releases/tag/scrapyard-web-v1.1.0) 後，從 Web 首頁開啟工作台。新瀏覽器照原方式核對配對碼。已配對的瀏覽器沿用裝置授權。桌面 ACP 和唯讀面板各自使用獨立的授權。
+安裝 [Orca Web 1.1.1](https://github.com/u9401066/orca/releases/tag/scrapyard-web-v1.1.1) 後，從 Web 首頁開啟工作台。新瀏覽器照原方式核對配對碼。已配對的瀏覽器沿用裝置授權。桌面 ACP 和唯讀面板各自使用獨立的授權。
 
 | 入口                            | 何時使用                                                                                          |
 | ------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -72,13 +86,13 @@ Harness v0.80.0 與獨立 Orca Web 1.1.0 使用已配對的 Web 工作台。`/or
 
 ### 安裝、驗證與回退
 
-在 Harness checkout 建置後，下載三個檔案到新建的外部目錄。也可以從 [fork 的固定版本](https://github.com/u9401066/orca/blob/10316e95a46c279e786de6be109f05323d823124/SCRAPYARD.md) 建置，版本或位元組不符時先檢查來源與鎖檔。
+在 Harness checkout 建置後，下載三個檔案到新建的外部目錄。也可以從 [fork 的固定版本](https://github.com/u9401066/orca/blob/a4377043a36e8d08deac0377615695fc62938031/SCRAPYARD.md) 建置，版本或位元組不符時先檢查來源與鎖檔。
 
 ```sh
 npm ci
 npm run build
 renderer="$(mktemp -d)"
-gh release download scrapyard-web-v1.1.0 --repo u9401066/orca --dir "$renderer"
+gh release download scrapyard-web-v1.1.1 --repo u9401066/orca --dir "$renderer"
 npm run orca:web -- "$renderer"
 npm run test:orca:web -- "$renderer" --screenshots
 SCRAPYARD_ORCA_WEB_DIR="$renderer" npm run start:web
@@ -134,7 +148,7 @@ CLI 在 `~/.scrapyard-orca/chat.json` 保存 30 天且不滑動續期的獨立�
 5. 選「解除配對」會立即撤銷這份授權。離線時需重連後再試。授權自簽發起 24 小時到期，不滑動續期。系統無安全鑰匙圈時只存在 worker 記憶體，worker 重啟後須重配。
 
 ```sh
-orca plugin install u9401066/scrapyard-orca-adapter@v0.2.0
+orca plugin install u9401066/scrapyard-orca-adapter@plugin-v0.3.0
 ```
 
 ## 面板的資料與權限

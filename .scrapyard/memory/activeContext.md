@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.85.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.0) · Web v0.82.0 · [VSIX v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.0/scrapyard-vscode-client-0.60.0.vsix)
+[Harness Server / Client v0.85.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.1) · Web v0.82.1 · [VSIX v0.60.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.1/scrapyard-vscode-client-0.60.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.85.1**　Orca Web 1.1.1 重新固定程式摘要。桌面 v1.4.321 加上游配對工作區修正。兩個失敗案例及重跑命令見 [整合紀錄](../../docs/orca.md)。原生 Runtime 仍限隔離測試。
 
 **v0.85.0**　里程碑在核准前展開。背景每會話每次最多領取一步，互動 ACT 保留連續執行。下一步比對最近工作樹證據，差異或讀取失敗需人工處理。獨立實驗排程仍隔離每次試作。
 

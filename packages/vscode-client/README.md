@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.85.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.0) · Web v0.82.0 · [VSIX v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.0/scrapyard-vscode-client-0.60.0.vsix)
+[Harness Server / Client v0.85.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.1) · Web v0.82.1 · [VSIX v0.60.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.1/scrapyard-vscode-client-0.60.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**與 Orca 搭配**　VS Code 直接連線至 Harness。桌面面板使用獨立的 VIEW 配對，原生對話 CLI 使用 CHAT。更新 [Orca 工作台](https://github.com/u9401066/scrapyard-harness/blob/v0.85.1/docs/orca.md) 後，已配對的 IDE 可以沿用原授權。
 
 **v0.85.0 · [長任務檢查點](https://github.com/u9401066/scrapyard-harness/blob/main/docs/long-running.md)**　執行 `scrapyard.workflow`，從步驟選單查看已驗證提交、未提交變更、復原或待核對狀態。指引只影響下一次派工，選取已完成步驟會開啟網頁流程圖。
 

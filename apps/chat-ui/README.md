@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.85.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.0) · Web v0.82.0 · [VSIX v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.0/scrapyard-vscode-client-0.60.0.vsix)
+[Harness Server / Client v0.85.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.1) · Web v0.82.1 · [VSIX v0.60.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.1/scrapyard-vscode-client-0.60.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.82.1**　[Orca Web 1.1.1](../../docs/orca.md) 以 v1.4.321 重新建置。部署時一起核對模組和兩份授權文件。舊模組無法通過這版校驗，請使用新的獨立目錄。
 
 **v0.85.0 · [查看續跑狀態](../../docs/long-running.md#分段執行與中斷復原)**　手機點「工作流程」，桌面開「工作詳情」。選節點查看提交是否已復原。若顯示工作樹或寫入待核對，先查差異，再從看板決定下一步。
 

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.85.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.0) · Web v0.82.0 · [VSIX v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.0/scrapyard-vscode-client-0.60.0.vsix)
+[Harness Server / Client v0.85.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.1) · Web v0.82.1 · [VSIX v0.60.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.1/scrapyard-vscode-client-0.60.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.85.1**　[Orca 更新](../docs/orca.md) 保留獨立 Web、唯讀面板和原生聊天。後續驗證原生 Runtime 跨重啟的裝置歸屬及二進位通道，正式服務維持 Harness 主控。
 
 **v0.85.0**　同一計畫的工作從已核對的提交或 Harness² 變更接續。Web 和 IDE 只投影五種檢查點狀態。待量測更長的真實計畫、重啟後等待分布及記憶探索截斷，尚無數日穩定性結論。
 

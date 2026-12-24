@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.85.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.0) · Web v0.82.0 · [VSIX v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.0/scrapyard-vscode-client-0.60.0.vsix)
+[Harness Server / Client v0.85.1](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.1) · Web v0.82.1 · [VSIX v0.60.1](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.1/scrapyard-vscode-client-0.60.1.vsix)
 
 <!-- /scrapyard:release -->
+
+**[Orca 整合與安裝](docs/orca.md)**　Web 使用經核對的獨立 renderer 1.1.1。桌面 fork 跟進 v1.4.321 並補上重啟後保留配對工作區的修正。任務、核准與執行仍由 Harness 管理。
 
 **v0.85.0 · [長任務分段與復原](docs/long-running.md#分段執行與中斷復原)**　核准前逐步查看改動和驗收條件。背景工作按步驟輪替，重啟後先核對工作樹，再接續剩下的任務。
 
