@@ -238,11 +238,9 @@ export async function measureProjects(
   await button(page, "清除搜尋").click();
   await nav.getByText("整合付款流程", { exact: true }).waitFor({ state: "hidden" });
   await button(page, "定位目前對話").click();
+  // Reveal schedules focus after React reopens the parent folder on the next frame.
+  await nav.locator('[aria-current="page"]:focus').waitFor({ timeout: 3000 });
   await checkRail(page);
-  assert.equal(
-    await nav.locator("[aria-current=page]").evaluate((el) => el.matches(":focus")),
-    true,
-  );
   await page.mouse.move(700, 200);
   await page.screenshot({ path: resolve(folder, "project-sidebar.png"), animations: "disabled" });
   const slider = page.getByRole("slider", { name: "側欄寬度" });
