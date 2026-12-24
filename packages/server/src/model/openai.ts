@@ -108,7 +108,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
         "Return JSON only",
         "Optionally attach a guidance array of up to four task-local notes addressed to future roles. Include only concise, actionable constraints. No secrets, approvals or tool requests.",
         "Every task must include a deterministic verification step",
-        "For a long multi-edit task only, optionally put up to 8 earlier, independently verifiable edits in milestones. Each becomes a proposed step in sequence before the final edit. Only the user can approve this plan. Give each its own concrete scope and verification. Shared guidance applies to every step. Limit expanded plans to 100 tasks.",
+        "For long work, optionally put 1-8 earlier, independently verifiable edits in milestones. The enclosing task is ONLY the final remaining edit. Its title and verification must exclude earlier edits and their other files. Put the overall goal only in objective and summary. Give each step its own target and exact expected behavior. For overlapping multi-file work use separate tasks with dependencies instead. Shared guidance applies to all steps. Limit expanded plans to 100 tasks. Human approval required.",
         "For dependent work list prerequisite task IDs in dependencies. Use a directed acyclic graph. Array order is not a dependency.",
         "Do not include commands that require network or credentials",
       ],

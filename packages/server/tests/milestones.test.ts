@@ -12,6 +12,21 @@ import { createPlan, FakeAgentModel, FakePlanningModel, fixtureWorkspace } from 
 const part = { title: "First edit", verification: "Check first line" };
 const final = { title: "Second edit", verification: "Check both lines" };
 it("[gateway.decompose] expands before approval with a closed graph, local guidance and a bounded total", () => {
+  const overlap = {
+    ...final,
+    title: "Edit first.ts and second.ts in order",
+    milestones: [{ ...part, title: "Edit first.ts" }],
+  };
+  expect(() => remapGeneration({ ...createPlan(), tasks: [overlap] })).toThrow(/overlap/i);
+  expect(() =>
+    remapGeneration({
+      ...createPlan(),
+      tasks: [{ ...overlap, title: "Update other behavior in first.ts" }],
+    }),
+  ).not.toThrow();
+  expect(() =>
+    remapGeneration({ ...createPlan(), tasks: [{ ...final, title: overlap.title }] }),
+  ).not.toThrow();
   const group = {
     id: "group",
     ...final,

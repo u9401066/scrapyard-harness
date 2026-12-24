@@ -9,6 +9,7 @@ import {
   planTaskSchema,
 } from "@scrapyard/protocol";
 import { z } from "zod";
+import { namedEditFiles } from "./edit-targets.js";
 // Provider keys are local references. Allocate every ID before linking forward edges.
 export function remapPlan(input: unknown): PlanSpec {
   return remapGeneration(input).plan;
@@ -67,7 +68,18 @@ export function remapGeneration(input: unknown) {
       ...(task.milestones ?? []).map((step) => ({ ...step, id: randomUUID() })),
       { title: task.title, verification: task.verification, id },
     ];
+    const earlier = new Set<string>();
     for (const step of steps) {
+      // A provider may use the parent as a group summary and ask the last
+      // worker to redo earlier edits. Request a fresh plan, never rewrite it.
+      if (task.milestones) {
+        const targets = namedEditFiles(step.title);
+        if (targets.some((file) => earlier.has(file)) && targets.some((file) => !earlier.has(file)))
+          throw Error(
+            "Milestone titles overlap. Describe just the remaining edit or use separate tasks with dependencies for a multi-file change.",
+          );
+        for (const file of targets) earlier.add(file);
+      }
       tasks.push({ ...step, ...(dependencies ? { dependencies } : {}) });
       for (const note of task.guidance ?? []) guidance.push({ ...note, taskId: step.id });
       dependencies = [step.id];

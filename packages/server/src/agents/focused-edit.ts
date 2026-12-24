@@ -7,6 +7,7 @@ import { isSensitiveFile } from "../code-search/workspace.js";
 import { unsafe } from "../context/evidence.js";
 import type { AgentToolDescriptor } from "../model/types.js";
 import type { ToolPolicy } from "../policy.js";
+import { namedEditFiles } from "../workflow/edit-targets.js";
 
 // The planner's title often omits the requested value or a negative constraint.
 // Only pass a complete, non-duplicated objective to the one task it describes.
@@ -27,9 +28,6 @@ export function approvedObjective(plan: Session["plan"], title: string) {
 
 const read = "filesystem.read_file";
 const patch = "apply_patch";
-const named =
-  /(?:^|[\s(\x60"'，。])((?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.[a-zA-Z]\w{0,10})(?=$|[\s):，。、,;!?\x60"']|\.(?:\s|$))/gu;
-
 export function focusedPath(
   objective: string,
   title: string,
@@ -62,12 +60,11 @@ export function focusedPath(
     )
   )
     return;
-  const names = (s: string) => [...s.matchAll(named)].map((m) => m[1]);
-  const target = names(title)[0];
+  const target = namedEditFiles(title)[0];
   if (
     !target ||
-    !names(objective).includes(target) ||
-    new Set(names(text)).size !== 1 ||
+    !namedEditFiles(objective).includes(target) ||
+    new Set(namedEditFiles(text)).size !== 1 ||
     !portableProjectPath(target) ||
     isSensitiveFile(target) ||
     unsafe(target)
