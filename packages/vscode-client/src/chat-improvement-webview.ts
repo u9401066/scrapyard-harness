@@ -39,7 +39,7 @@ function paint(view: PanelProgress | null) {
   current = view;
   plain.disabled = !view;
   filters.hidden = !view;
-  schedule.hidden = !view?.workers.length && !view?.directions.length;
+  schedule.hidden = !view?.quality && !view?.workers.length && !view?.directions.length;
   if (!view) {
     main.replaceChildren();
     schedule.querySelector("section")!.replaceChildren();
@@ -136,6 +136,9 @@ function paint(view: PanelProgress | null) {
     .querySelector("section")!
     .replaceChildren(
       element("p", view.summary),
+      ...(view.quality
+        ? [element("p", [view.quality.label, view.quality.summary, view.quality.issues].join("\n"))]
+        : []),
       ...view.workers.map((worker) => element("p", [worker.title, ...worker.lines].join("\n"))),
       ...view.directions.map((line) => element("p", line)),
     );

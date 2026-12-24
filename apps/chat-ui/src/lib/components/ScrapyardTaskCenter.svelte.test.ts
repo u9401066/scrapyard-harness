@@ -959,3 +959,49 @@ it("[improvement.topics] follows one proposal across models without equating ins
 	await button("關閉收件匣").click();
 	await expect.element(draft).toHaveValue("待續");
 });
+
+it("[improvement.quality] separates recent outcomes and blocked reads from cumulative progress", async () => {
+	await page.viewport(320, 650);
+	const { progress } = improvementFixture(Date.now());
+	progress.total = 390;
+	progress.state = "safety-stop";
+	Object.assign(progress.runs[0]!, {
+		status: "scope",
+		scopeCategory: "read-target",
+		task: "other",
+		stage: "inspect",
+		syntax: null,
+		boundary: null,
+	});
+	Object.assign(progress.runs[1]!, {
+		status: "invalid",
+		kind: "discovery",
+		work: { rejection: "length" },
+		truncated: 2,
+		behaviorResult: undefined,
+	});
+	setup(false, false, progress);
+	await button("收件匣").click();
+	await page.getByLabelText("Glimmer 自主改進進度").click();
+	await button("模型狀態").click();
+	const panel = page.getByRole("region", { name: "近期產出" });
+	await expect.element(panel).toBeVisible();
+	expect(panel.element().textContent).toContain("最近 6 輪已結束的工作");
+	const metrics = Array.from(panel.element().querySelectorAll("dl > div"), (row) => [
+		row.querySelector("dt")?.textContent,
+		row.querySelector("dd")?.textContent,
+	]);
+	expect(metrics).toEqual([
+		["登記提案", "0/1"],
+		["產出草稿", "4/5"],
+		["行為測試通過", "3/3"],
+	]);
+	expect(panel.element().textContent).toContain("拒收 1 · 截斷 2 次 · 逾時 0 · 越界 1");
+	for (const width of [320, 390, 1280]) {
+		await page.viewport(width, 820);
+		expect(panel.element().scrollWidth).toBeLessThanOrEqual(panel.element().clientWidth + 1);
+	}
+	await button("← 返回主題").click();
+	await button("逐輪紀錄").click();
+	await expect.element(page.getByText("讀檔目標與核准檔案不符，已攔下讀取。")).toBeVisible();
+});

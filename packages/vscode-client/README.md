@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.83.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.83.0) · Web v0.80.0 · [VSIX v0.58.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.83.0/scrapyard-vscode-client-0.58.0.vsix)
+[Harness Server / Client v0.84.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.84.0) · Web v0.81.0 · [VSIX v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.84.0/scrapyard-vscode-client-0.59.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.84.0 · [近期產出與停止原因](https://github.com/u9401066/scrapyard-harness/blob/v0.84.0/docs/local-quality.md)**　自主改進的排程區和文字報表列出有效提案、試作與行為測試。僅顯示分類，不傳入實際檔名與參數。
 
 **v0.83.0 · [跨對話節點與工作樹保護](https://github.com/u9401066/scrapyard-harness/blob/v0.83.0/docs/dispatch.md)**　未儲存的編輯或核准期間變動會中止同步。共享磁碟會比對快照和修補內容。手動附加取代先前的重連計時器。
 

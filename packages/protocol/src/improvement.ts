@@ -209,6 +209,18 @@ export const improvementRunSchema = z
     behaviorResult: z.enum(["not-run", "passed", "failed", "unknown"]).optional(),
     review: z.enum(["pending", "approved", "rejected", "unknown"]).optional(),
     integration: z.enum(["integrated", "not-integrated", "unknown"]).optional(),
+    scopeCategory: z
+      .enum([
+        "tool-unavailable",
+        "invalid-arguments",
+        "read-target",
+        "symbol-target",
+        "edit-target",
+        "edit-action",
+        "patch-format-or-headers",
+        "role-or-arguments",
+      ])
+      .optional(),
     reason: z
       .enum(["syntax", "boundary", "behavior", "scope", "duplicate", "manual", "other"])
       .optional(),

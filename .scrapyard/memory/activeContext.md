@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.83.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.83.0) · Web v0.80.0 · [VSIX v0.58.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.83.0/scrapyard-vscode-client-0.58.0.vsix)
+[Harness Server / Client v0.84.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.84.0) · Web v0.81.0 · [VSIX v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.84.0/scrapyard-vscode-client-0.59.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.84.0**　近期摘要只統計已結束紀錄，拒收不算完成。核對指定檔案後才可派工，範圍有誤照常攔截。兩組選題各 16 次，未測長任務與自動採用。
 
 **v0.83.0**　節點中心只傳會話與連線投影，VS Code 直連。單一服務程序內 IDE 寫入互斥，LSP 先核對實際代理工作樹。小檔預讀維持工具授權與獨立驗證。實機重連、跨程序協調仍有缺口。
 

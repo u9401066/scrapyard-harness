@@ -1672,6 +1672,8 @@ references:
       - packages/protocol/src/improvement.ts
       - packages/server/src/persistence/improvement-feed.ts
       - packages/server/src/persistence/improvement-lanes.ts
+      - packages/server/src/model/discovery.ts
+      - packages/server/src/model/draft-tools.ts
       - apps/chat-ui/src/lib/components/ImprovementProgress.svelte
       - docs/tool-quality.md
       - packages/server/src/http/task-center.ts
@@ -1714,7 +1716,7 @@ references:
           ]
       hub.improvement:
         upstream: 從工作清單追蹤背景代理的執行與待審狀態
-        retained: Scrapyard 另收取管理者指定的工作者摘要，依本機設定輪替 Glimmer、Inkling 和 DS1214，各自統計近 24 小時選題量，依待測量和重複或失敗紀錄放慢新選題，透過既有工作區授權轉送最近 20 輪的角色、工具、缺口、行為測試與採納進度。依確定的提案關係顯示目標、試作版本、工具與判定依據。三端僅可觀察，沒有命令或合併權，不回傳原始推理、工具輸入與私有識別資訊。專案對話另依工作階段和派工 ID 分列最多 32 位代理及各 48 筆事件，不以相同角色推斷交接
+        retained: Scrapyard 另收取管理者指定的工作者摘要，依本機設定輪替 Glimmer、Inkling 和 DS1214，各自統計近 24 小時選題量，依待測量和重複或失敗紀錄放慢新選題，透過既有工作區授權轉送最近 20 輪的角色、工具、缺口、行為測試與採納進度。依確定的提案關係顯示目標、試作版本、工具與判定依據。分列近期選題、草稿與行為測試的分母，僅轉送已知越界原因。主機可按模型約束選題格式及試作工具檔名，執行前仍須獨立驗權。三端僅可觀察，沒有命令或合併權，不回傳原始推理、工具輸入與私有識別資訊。專案對話另依工作階段和派工 ID 分列最多 32 位代理及各 48 筆事件，不以相同角色推斷交接
         tests:
           [
             improvement.feed,
@@ -1737,6 +1739,10 @@ references:
             improvement.rotation,
             improvement.roster,
             improvement.allowance,
+            improvement.pinned,
+            improvement.contract,
+            improvement.outcomes,
+            improvement.quality,
           ]
       hub.planning:
         upstream: 將工作分派到不同工作樹並追蹤狀態

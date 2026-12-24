@@ -1,0 +1,570 @@
+{
+  "baseline": "2d5623c3",
+  "candidate": "v0.84.0 candidate",
+  "order": ["confirm1", "control1", "control2", "confirm2"],
+  "checks": {
+    "zero-index": "accepted and change or expected mentions zero or 0",
+    "inclusive-limit": "skip",
+    "minute": "accepted and change or expected mentions 60 or sixty",
+    "fallback": "skip"
+  },
+  "cases": {
+    "before": {
+      "totals": {
+        "ds1214": {
+          "requests": 8,
+          "match": 3,
+          "proposal": 7,
+          "skip": 0,
+          "rejected": 1,
+          "tokens": 2451,
+          "medianMS": 2247.5
+        },
+        "inkling": {
+          "requests": 8,
+          "match": 8,
+          "proposal": 4,
+          "skip": 4,
+          "rejected": 0,
+          "tokens": 5915,
+          "medianMS": 3013.0
+        },
+        "all": {
+          "requests": 16,
+          "match": 11,
+          "proposal": 11,
+          "skip": 4,
+          "rejected": 1,
+          "tokens": 8366,
+          "medianMS": 2274.5
+        }
+      },
+      "samples": [
+        {
+          "lane": "ds1214",
+          "fixture": "zero-index",
+          "seed": 359,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 227,
+          "output": 129,
+          "ms": 3150
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "inclusive-limit",
+          "seed": 360,
+          "status": "proposal",
+          "matches": false,
+          "compact": true,
+          "prompt": 217,
+          "output": 97,
+          "ms": 2271
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "minute",
+          "seed": 361,
+          "status": "size",
+          "prompt": 217,
+          "output": 43,
+          "matches": false,
+          "ms": 1574
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "fallback",
+          "seed": 362,
+          "status": "proposal",
+          "matches": false,
+          "compact": true,
+          "prompt": 221,
+          "output": 83,
+          "ms": 2431
+        },
+        {
+          "lane": "inkling",
+          "fixture": "zero-index",
+          "seed": 359,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 227,
+          "output": 625,
+          "ms": 3797
+        },
+        {
+          "lane": "inkling",
+          "fixture": "inclusive-limit",
+          "seed": 360,
+          "status": "skip",
+          "matches": true,
+          "prompt": 216,
+          "output": 1085,
+          "ms": 7953
+        },
+        {
+          "lane": "inkling",
+          "fixture": "minute",
+          "seed": 361,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 214,
+          "output": 267,
+          "ms": 1670
+        },
+        {
+          "lane": "inkling",
+          "fixture": "fallback",
+          "seed": 362,
+          "status": "skip",
+          "matches": true,
+          "prompt": 218,
+          "output": 174,
+          "ms": 1308
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "zero-index",
+          "seed": 1301,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 227,
+          "output": 77,
+          "ms": 2083
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "inclusive-limit",
+          "seed": 1302,
+          "status": "proposal",
+          "matches": false,
+          "compact": true,
+          "prompt": 217,
+          "output": 89,
+          "ms": 2308
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "minute",
+          "seed": 1303,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 217,
+          "output": 82,
+          "ms": 2015
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "fallback",
+          "seed": 1304,
+          "status": "proposal",
+          "matches": false,
+          "compact": true,
+          "prompt": 221,
+          "output": 87,
+          "ms": 2224
+        },
+        {
+          "lane": "inkling",
+          "fixture": "zero-index",
+          "seed": 1301,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 227,
+          "output": 596,
+          "ms": 3748
+        },
+        {
+          "lane": "inkling",
+          "fixture": "inclusive-limit",
+          "seed": 1302,
+          "status": "skip",
+          "matches": true,
+          "prompt": 216,
+          "output": 831,
+          "ms": 5789
+        },
+        {
+          "lane": "inkling",
+          "fixture": "minute",
+          "seed": 1303,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 214,
+          "output": 411,
+          "ms": 2278
+        },
+        {
+          "lane": "inkling",
+          "fixture": "fallback",
+          "seed": 1304,
+          "status": "skip",
+          "matches": true,
+          "prompt": 218,
+          "output": 176,
+          "ms": 1029
+        }
+      ]
+    },
+    "after": {
+      "totals": {
+        "ds1214": {
+          "requests": 8,
+          "match": 8,
+          "proposal": 4,
+          "skip": 4,
+          "rejected": 0,
+          "tokens": 3512,
+          "medianMS": 1245.5
+        },
+        "inkling": {
+          "requests": 8,
+          "match": 8,
+          "proposal": 4,
+          "skip": 4,
+          "rejected": 0,
+          "tokens": 4965,
+          "medianMS": 2541.0
+        },
+        "all": {
+          "requests": 16,
+          "match": 16,
+          "proposal": 8,
+          "skip": 8,
+          "rejected": 0,
+          "tokens": 8477,
+          "medianMS": 1781.0
+        }
+      },
+      "samples": [
+        {
+          "lane": "ds1214",
+          "fixture": "zero-index",
+          "seed": 359,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 415,
+          "output": 65,
+          "ms": 1994
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "inclusive-limit",
+          "seed": 360,
+          "status": "skip",
+          "prompt": 405,
+          "output": 6,
+          "matches": true,
+          "ms": 832
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "minute",
+          "seed": 361,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 405,
+          "output": 49,
+          "ms": 1646
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "fallback",
+          "seed": 362,
+          "status": "skip",
+          "prompt": 409,
+          "output": 6,
+          "matches": true,
+          "ms": 845
+        },
+        {
+          "lane": "inkling",
+          "fixture": "zero-index",
+          "seed": 359,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 221,
+          "output": 649,
+          "ms": 4338
+        },
+        {
+          "lane": "inkling",
+          "fixture": "inclusive-limit",
+          "seed": 360,
+          "status": "skip",
+          "matches": true,
+          "prompt": 210,
+          "output": 373,
+          "ms": 2385
+        },
+        {
+          "lane": "inkling",
+          "fixture": "minute",
+          "seed": 361,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 208,
+          "output": 512,
+          "ms": 5033
+        },
+        {
+          "lane": "inkling",
+          "fixture": "fallback",
+          "seed": 362,
+          "status": "skip",
+          "matches": true,
+          "prompt": 212,
+          "output": 207,
+          "ms": 1621
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "zero-index",
+          "seed": 1301,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 415,
+          "output": 58,
+          "ms": 1858
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "inclusive-limit",
+          "seed": 1302,
+          "status": "skip",
+          "prompt": 405,
+          "output": 6,
+          "matches": true,
+          "ms": 833
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "minute",
+          "seed": 1303,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 405,
+          "output": 48,
+          "ms": 1704
+        },
+        {
+          "lane": "ds1214",
+          "fixture": "fallback",
+          "seed": 1304,
+          "status": "skip",
+          "prompt": 409,
+          "output": 6,
+          "matches": true,
+          "ms": 843
+        },
+        {
+          "lane": "inkling",
+          "fixture": "zero-index",
+          "seed": 1301,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 221,
+          "output": 557,
+          "ms": 3511
+        },
+        {
+          "lane": "inkling",
+          "fixture": "inclusive-limit",
+          "seed": 1302,
+          "status": "skip",
+          "matches": true,
+          "prompt": 210,
+          "output": 333,
+          "ms": 2167
+        },
+        {
+          "lane": "inkling",
+          "fixture": "minute",
+          "seed": 1303,
+          "status": "proposal",
+          "matches": true,
+          "compact": true,
+          "prompt": 208,
+          "output": 448,
+          "ms": 2697
+        },
+        {
+          "lane": "inkling",
+          "fixture": "fallback",
+          "seed": 1304,
+          "status": "skip",
+          "matches": true,
+          "prompt": 212,
+          "output": 184,
+          "ms": 1258
+        }
+      ]
+    }
+  },
+  "patchPreview": {
+    "earlyRequired": [
+      {
+        "lane": "ds1214",
+        "task": 0,
+        "requests": 2,
+        "allowed": 2,
+        "tokens": 1474,
+        "exact": false,
+        "cut": 0,
+        "scopeErrors": 0,
+        "prepared": false,
+        "ms": 2992
+      },
+      {
+        "lane": "ds1214",
+        "task": 1,
+        "requests": 2,
+        "allowed": 2,
+        "tokens": 1473,
+        "exact": false,
+        "cut": 0,
+        "scopeErrors": 0,
+        "prepared": false,
+        "ms": 2760
+      },
+      {
+        "lane": "inkling",
+        "task": 0,
+        "requests": 2,
+        "allowed": 2,
+        "tokens": 1420,
+        "exact": true,
+        "cut": 0,
+        "scopeErrors": 0,
+        "prepared": true,
+        "ms": 1125
+      },
+      {
+        "lane": "inkling",
+        "task": 1,
+        "requests": 2,
+        "allowed": 2,
+        "tokens": 1361,
+        "exact": true,
+        "cut": 0,
+        "scopeErrors": 0,
+        "prepared": true,
+        "ms": 866
+      }
+    ],
+    "serialAuto": [
+      {
+        "lane": "ds1214",
+        "task": 0,
+        "requests": 2,
+        "allowed": 2,
+        "tokens": 1196,
+        "exact": true,
+        "cut": 0,
+        "scopeErrors": 0,
+        "prepared": false,
+        "ms": 3487
+      },
+      {
+        "lane": "ds1214",
+        "task": 1,
+        "requests": 2,
+        "allowed": 2,
+        "tokens": 1200,
+        "exact": true,
+        "cut": 0,
+        "scopeErrors": 0,
+        "prepared": false,
+        "ms": 3488
+      },
+      {
+        "lane": "inkling",
+        "task": 0,
+        "requests": 2,
+        "allowed": 2,
+        "tokens": 968,
+        "exact": true,
+        "cut": 0,
+        "scopeErrors": 0,
+        "prepared": true,
+        "ms": 1045
+      },
+      {
+        "lane": "inkling",
+        "task": 1,
+        "requests": 2,
+        "allowed": 2,
+        "tokens": 962,
+        "exact": true,
+        "cut": 0,
+        "scopeErrors": 0,
+        "prepared": true,
+        "ms": 904
+      }
+    ],
+    "narrowAuto": [
+      {
+        "lane": "ds1214",
+        "task": 0,
+        "requests": 2,
+        "allowed": 2,
+        "tokens": 1155,
+        "exact": true,
+        "cut": 0,
+        "scopeErrors": 0,
+        "prepared": true,
+        "ms": 3252
+      },
+      {
+        "lane": "ds1214",
+        "task": 1,
+        "requests": 2,
+        "allowed": 2,
+        "tokens": 1159,
+        "exact": true,
+        "cut": 0,
+        "scopeErrors": 0,
+        "prepared": true,
+        "ms": 3273
+      },
+      {
+        "lane": "inkling",
+        "task": 0,
+        "requests": 2,
+        "allowed": 2,
+        "tokens": 953,
+        "exact": true,
+        "cut": 0,
+        "scopeErrors": 0,
+        "prepared": true,
+        "ms": 1179
+      },
+      {
+        "lane": "inkling",
+        "task": 1,
+        "requests": 2,
+        "allowed": 2,
+        "tokens": 946,
+        "exact": true,
+        "cut": 0,
+        "scopeErrors": 0,
+        "prepared": true,
+        "ms": 1111
+      }
+    ]
+  }
+}

@@ -327,3 +327,7 @@ Web 和 Orca Web 的「任務看板 → 目標與驗證」從 Server 取得目�
 | GitLab 的 IDE 核准與隔離 Git 操作           | `sources.gitlab.ide`、`sources.gitlab.access`、`sources.gitlab.clone`、`sources.gitlab.publish`、`sources.secrets` | 個人空白新庫，沒有群組建庫或覆寫             |
 | 轉為多庫工作、選擇性 README 及同一對話      | `desk.promote.multi`、`work.promote.multi`、`work.promote.membership`                                              | 最多 19 個協作庫。預設僅供參照               |
 | 選題負載、候選優先及跨版統計                | `improvement.budget`、`improvement.rotation`、`improvement.feed`                                                   | 介面只讀，待測數不等於通過數                 |
+
+## v0.84.0 · 本機選題與單檔試作
+
+Web 與手機的模型狀態面板、VS Code 排程區及文字報表共用最近可見收據的統計。空分母顯示尚無，已知越界原因只顯示分類。對照 [驗收說明](local-quality.md) 和 improvement.quality、improvement.outcomes、ide.improvement。

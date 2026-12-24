@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ImprovementLane, ImprovementProgress, ImprovementRun } from "@scrapyard/protocol";
 
-import { describeTools, describeWork, groupWork } from "./improvement-threads.js";
+import { describeTools, describeWork, groupWork, scopeReason } from "./improvement-threads.js";
 
 const progressStates: Record<ImprovementProgress["state"], string> = {
   "daily-cap": "已達單日上限",
@@ -154,6 +154,8 @@ function resultChecks(r: ImprovementRun) {
   if (r.review || r.integration || r.behaviorResult) {
     checks.push(reviews[r.review ?? "unknown"], integrations[r.integration ?? "unknown"]);
   }
+  const blocked = scopeReason(r);
+  if (blocked) checks.push({ label: blocked, tone: "error" });
   if (r.reason) checks.push({ label: "原因 · " + reasons[r.reason], tone: "muted" });
   return checks;
 }
@@ -218,6 +220,49 @@ function scheduling(s: ImprovementLane | ImprovementProgress, runs: ImprovementR
     title,
     tone: progressTone(s.state),
     lines: [description, note + earliest, last, checked],
+  };
+}
+
+// A receipt is a run, not a unique proposal. Do not add pending attempts,
+// old ungraded checks or control experiments to the success denominators.
+function recentQuality(runs: ImprovementRun[]) {
+  const completed = runs.filter(
+    (r) => r.ended !== null && !["running", "busy", "queued", "unknown"].includes(r.status),
+  );
+  if (!completed.length) return;
+  const proposals = completed.filter((r) => r.kind === "discovery");
+  const drafts = completed.filter((r) => r.kind === "draft");
+  const tested = completed.filter(
+    (r) =>
+      (r.kind === "draft" || r.kind === "candidate") &&
+      (r.behaviorResult === "passed" || r.behaviorResult === "failed"),
+  );
+  const rate = (n: number, total: number) => (total ? n + "/" + total : "尚無");
+  const metrics = [
+    {
+      label: "登記提案",
+      value: rate(proposals.filter((r) => r.status === "proposed").length, proposals.length),
+    },
+    {
+      label: "產出草稿",
+      value: rate(drafts.filter((r) => r.status === "draft").length, drafts.length),
+    },
+    {
+      label: "行為測試通過",
+      value: rate(tested.filter((r) => r.behaviorResult === "passed").length, tested.length),
+    },
+  ];
+  const issues = [
+    "拒收 " + proposals.filter((r) => r.status === "invalid").length,
+    "截斷 " + completed.reduce((n, r) => n + r.truncated, 0) + " 次",
+    "逾時 " + completed.filter((r) => r.status === "timeout").length,
+    "越界 " + completed.filter((r) => r.status === "scope").length,
+  ];
+  return {
+    label: "最近 " + completed.length + " 輪已結束的工作",
+    metrics,
+    issues: issues.join(" · "),
+    summary: metrics.map((m) => m.label + " " + m.value).join(" · "),
   };
 }
 
@@ -334,6 +379,7 @@ export function presentImprovement(p: ImprovementProgress) {
     state,
     label,
     workers,
+    quality: recentQuality(p.runs),
     note: workers.length ? "" : (waits[p.state] ?? ""),
     missing,
     pending: details.filter((row) => row.pendingReview),

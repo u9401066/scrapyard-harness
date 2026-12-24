@@ -43,6 +43,7 @@ const receipt = z.object({
   tools: z.array(run.tools.element.catch("other")).max(64),
   review: run.review,
   integration: run.integration,
+  scopeCategory: run.scopeCategory.catch(undefined),
   reason: run.reason.unwrap().catch("other").optional(),
   grade: z
     .object({
@@ -116,7 +117,7 @@ function readRun(directory: string, name: string, now: number) {
   }
   const parsed = receipt.safeParse(data);
   if (!parsed.success) return;
-  const { grade, taskStatus, ended, ...safe } = parsed.data;
+  const { grade, taskStatus, ended, scopeCategory, ...safe } = parsed.data;
   if (safe.started !== Number(name.slice(0, 13))) throw Error("Receipt identity mismatch");
   if ((ended ?? safe.started) > now + 60_000 || (ended != null && ended < safe.started)) return;
   const result = grade?.behaviorResult;
@@ -127,6 +128,7 @@ function readRun(directory: string, name: string, now: number) {
     ...safe,
     ended: ended ?? null,
     task: taskStatus,
+    ...(safe.status === "scope" && scopeCategory ? { scopeCategory } : {}),
     syntax: grade?.syntax ?? null,
     boundary:
       grade?.pinnedBoundary === undefined || grade.onlyNamedBody === undefined

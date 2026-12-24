@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.83.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.83.0) · Web v0.80.0 · [VSIX v0.58.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.83.0/scrapyard-vscode-client-0.58.0.vsix)
+[Harness Server / Client v0.84.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.84.0) · Web v0.81.0 · [VSIX v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.84.0/scrapyard-vscode-client-0.59.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.84.0**　模型使用各自的跳過格式，草稿工具限制到釘選檔案。另行部署的主機工作器需接上兩個輔助函式。保留全域安全停止。下一步用多輪任務量測有效產出及截斷。
 
 **v0.83.0**　同一服務管理跨對話 IDE 狀態，送出前依能力與工作樹選擇語言服務。模型角色仍由管理者指定。四千零九十六位元組以下的特定單檔任務可先經 Kernel 讀取。未驗證大型修改的成本改善。
 

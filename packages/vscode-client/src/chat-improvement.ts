@@ -13,6 +13,7 @@ export function improvementText(view: ImprovementView) {
     view.checked,
     view.note,
     view.missing,
+    ...(view.quality ? [view.quality.label, view.quality.summary, view.quality.issues] : []),
     ...view.pending.map((row) => ["待人工審查", row.model, row.title, row.time].join(" · ")),
     ...view.threads.flatMap((thread) => [
       "",

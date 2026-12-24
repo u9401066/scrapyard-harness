@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.83.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.83.0) · Web v0.80.0 · [VSIX v0.58.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.83.0/scrapyard-vscode-client-0.58.0.vsix)
+[Harness Server / Client v0.84.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.84.0) · Web v0.81.0 · [VSIX v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.84.0/scrapyard-vscode-client-0.59.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.84.0 · [近期產出](../../docs/local-quality.md)**　在自主改進的「模型狀態」查看各階段的分母。逐輪紀錄會說明被攔下的讀取、修改或工具要求。
 
 **v0.83.0 · [IDE 節點中心](../../docs/dispatch.md)**　在手機或桌面查看已配對工作區的 IDE，篩選狀態或搜尋語言，再回到指定對話執行診斷。背景分頁會停止更新。
 

@@ -89,7 +89,7 @@ const webRules: [RegExp, string][] = [
   ],
   [
     /ScrapyardTask(Center|Form)|Improvement(Progress|Topics)|improvement|task-center/,
-    "hub.web hub.group environment.plan improvement.web improvement.timeline improvement.lanes improvement.topics glimmer.entry",
+    "hub.web hub.group environment.plan improvement.web improvement.timeline improvement.lanes improvement.quality improvement.topics glimmer.entry",
   ],
   [
     /ScrapyardWorkspace|WorkbenchLinks|workspace-updates|orca-(browser|usability)/,
@@ -594,12 +594,16 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     allPorts ||
     paths.some((p) =>
-      /improvement-lanes|improvement-feed|(?:client|protocol)\/src\/improvement\.ts/.test(p),
+      /improvement-(?:lanes|feed|quality|threads)|model\/(?:discovery|draft-tools)|(?:client|protocol)\/src\/improvement\.ts/.test(
+        p,
+      ),
     )
   ) {
     tests.add("packages/server/tests/improvement-lanes.test.ts");
     tests.add("packages/server/tests/improvement-feed.test.ts");
+    tests.add("packages/server/tests/improvement-quality.test.ts");
     flows.add("improvement.lanes");
+    flows.add("improvement.quality");
   }
   if (
     allPorts ||

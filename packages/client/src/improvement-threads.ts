@@ -55,6 +55,19 @@ const aims = {
   search: "檢查搜尋結果與原始程式位置是否相符。",
   other: "這輪沒有留下可公開的工作目標。",
 };
+const scopeReasons: Record<NonNullable<ImprovementRun["scopeCategory"]>, string> = {
+  "tool-unavailable": "要求的工具未授權，已攔下操作。",
+  "invalid-arguments": "工具參數格式不符，已攔下操作。",
+  "read-target": "讀檔目標與核准檔案不符，已攔下讀取。",
+  "symbol-target": "符號查詢指向其他檔案，已攔下查詢。",
+  "edit-target": "修改目標與核准檔案不符，已攔下寫入。",
+  "edit-action": "僅允許更新既有檔案，已攔下操作。",
+  "patch-format-or-headers": "修補格式或檔頭不符，已攔下寫入。",
+  "role-or-arguments": "角色或參數不符，已攔下操作。",
+};
+export function scopeReason(r: ImprovementRun) {
+  return r.status === "scope" && r.scopeCategory ? scopeReasons[r.scopeCategory] : "";
+}
 const failure = {
   length: "輸出到達上限，未採用不完整的提案。",
   envelope: "回應結構不完整，無法登記提案。",
@@ -124,7 +137,8 @@ export function describeWork(r: ImprovementRun, status: string) {
             ? "正在尋找可重現的案例。"
             : "工作仍在執行。";
   } else if (r.status === "timeout") reason = "模型未在時限內回應。";
-  else if (r.status === "scope") reason = "工作樹或修改範圍檢查未通過，已停止交付。";
+  else if (r.status === "scope")
+    reason = scopeReason(r) || "工作樹或修改範圍檢查未通過，已停止交付。";
   else if (r.status === "invalid" && r.truncated) reason = failure.length;
   else if (r.status === "proposed")
     reason = w?.target

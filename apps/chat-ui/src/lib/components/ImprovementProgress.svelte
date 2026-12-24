@@ -79,6 +79,21 @@
 		{#if view.missing}
 			<p class="gap" role="status">{view.missing}</p>
 		{/if}
+		{#if metrics && view.quality}
+			<section class="quality" aria-label="近期產出">
+				<strong>{view.quality.label}</strong>
+				<dl>
+					{#each view.quality.metrics as metric (metric.label)}
+						<div>
+							<dt>{metric.label}</dt>
+							<dd>{metric.value}</dd>
+						</div>
+					{/each}
+				</dl>
+				<span>{view.quality.issues}</span>
+				<small>依序按探索、試作與有明確測試結果的輪次計算，不含進行中工作。測試不計控制題。</small>
+			</section>
+		{/if}
 		{#if view.workers.length}
 			<div class="workers" role="group" aria-label="模型派工狀態">
 				{#each view.workers as worker (worker.model)}
@@ -185,6 +200,36 @@
 </details>
 
 <style>
+	.quality {
+		margin: 0 var(--inset) 1rem;
+		padding: 0.85rem 0;
+		border-block: 1px solid var(--line);
+		font-size: 0.8rem;
+		overflow-wrap: anywhere;
+	}
+	.quality dl {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		margin: 0.65rem 0;
+		gap: 0.4rem;
+	}
+	.quality dl div {
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+	}
+	.quality dd {
+		margin: 0;
+		color: var(--sy-accent);
+		font-size: 1.1rem;
+		font-weight: 650;
+	}
+	.quality small {
+		display: block;
+		font-size: 0.75rem;
+		margin-top: 0.45rem;
+	}
+
 	.improvement {
 		position: relative;
 		--bar: 3.1rem;

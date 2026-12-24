@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.83.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.83.0) · Web v0.80.0 · [VSIX v0.58.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.83.0/scrapyard-vscode-client-0.58.0.vsix)
+[Harness Server / Client v0.84.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.84.0) · Web v0.81.0 · [VSIX v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.84.0/scrapyard-vscode-client-0.59.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.84.0 · [本機模型選題與試作品質](docs/local-quality.md)**　收件匣分列有效提案、草稿與行為測試，越界時顯示攔截原因。四題配對檢查從 11/16 到 16/16，合計 tokens 增加 1.3%。
 
 **v0.83.0 · [跨對話 IDE 節點中心](docs/dispatch.md)**　搜尋工作樹、語言或工具，切回原對話診斷。實作代理可先讀明確指定的小檔案，保留原計畫限制。配對實測與架構缺口見圖解。
 

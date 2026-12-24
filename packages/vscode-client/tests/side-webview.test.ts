@@ -119,6 +119,7 @@ it("[ide.improvement] expands evidence and follows the selected thread without g
     const selected = panel.locator(":scope > details").first();
     const latest = selected.locator(".runs details").first();
     await receive({ type: "progress", view });
+    expect(await page.locator("#scheduling").textContent()).toContain("產出草稿 6/6");
     expect(await selected.innerText()).toContain(current.title);
     expect(await selected.innerText()).toContain(current.next);
     expect(await selected.innerText()).toContain("codeCaption");
@@ -200,8 +201,11 @@ it("[ide.fences] renders the shared reply and posts each original code body from
         const rows = await code.evaluate((node) => {
           const range = document.createRange();
           range.selectNodeContents(node);
-          return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => r.top))
-            .size;
+          return new Set(
+            Array.from(range.getClientRects())
+              .filter((r) => r.width > 0)
+              .map((r) => r.top),
+          ).size;
         });
         expect(rows).toBe(2);
       }
