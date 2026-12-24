@@ -80,6 +80,8 @@ export const clientFlows = [
 	"glimmer.entry",
 	"hub.group",
 	"connect.web",
+	"handoff.web",
+	"handoff.presence",
 	"environment.verify",
 	"environment.save",
 	"environment.plan",

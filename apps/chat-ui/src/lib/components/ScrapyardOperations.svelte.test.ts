@@ -48,7 +48,7 @@ it("[harness2.web] separates trial results, worktree promotion and transfer on a
 			.fn()
 			.mockRejectedValueOnce(new Error("review branch already exists"))
 			.mockResolvedValue({ branchName: "review/v2", commitSha: "aa551234567890", filesChanged: 1 });
-		render(ScrapyardOperations, {
+		const panel = await render(ScrapyardOperations, {
 			sid,
 			state,
 			mode: "ACT",
@@ -66,6 +66,15 @@ it("[harness2.web] separates trial results, worktree promotion and transfer on a
 		await expect.element(page.getByText(/沒有足夠證據/)).toBeVisible();
 		expect(operate).not.toHaveBeenCalled();
 		await page.getByText(/工作區與同步/).click();
+		const sync = page.getByRole("button", { name: "同步變更至 VS Code" });
+		await expect.element(sync).toBeDisabled();
+		await panel.rerender({ ide: { viewers: 1, remoteViewers: 1, node: null } });
+		await expect.element(sync).toBeDisabled();
+		await panel.rerender({ ide: { viewers: 1, remoteViewers: 1, node: "remote" } });
+		await expect.element(sync).toBeEnabled();
+		await panel.rerender({ ide: undefined, state: { ...state, nodes: 1 } });
+		await expect.element(sync).toBeDisabled();
+		expect(operate).not.toHaveBeenCalled();
 		const land = page.getByRole("button", { name: "建立審查分支" });
 		await land.click();
 		expect(operate).not.toHaveBeenCalled();

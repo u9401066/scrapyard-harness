@@ -3,6 +3,7 @@ import {
   affectsTaskRoute,
   affectsWorkspaceControls,
   type EventRecord,
+  type IdePresence,
   type WorkspaceDiagnostics,
   type WorkspaceUpdates,
 } from "@scrapyard/protocol";
@@ -11,6 +12,7 @@ import { outputReport } from "../context/report.js";
 import type { Services } from "../services.js";
 import { type EventStore, isTranscriptEvent } from "../store/event-store.js";
 import type { DeltaBus } from "./delta-bus.js";
+import type { JsonRpcHost } from "./rpc.js";
 
 export function affectsOutput(event: EventRecord) {
   return (
@@ -111,8 +113,10 @@ export function workspaceUpdates(
   store: EventStore,
   sessionId?: string,
   improvement?: Services["improvement"],
+  rpc?: Pick<JsonRpcHost, "subscribeIde">,
 ) {
   const initial = !!sessionId;
+  let ide: IdePresence | undefined;
   let tasks = false,
     projectCatalog = false;
   let catalog = true,
@@ -130,6 +134,12 @@ export function workspaceUpdates(
         notify();
       };
       listeners.add(changed);
+      const stopIde = sessionId
+        ? rpc?.subscribeIde(sessionId, (current) => {
+            ide = current;
+            notify();
+          })
+        : undefined;
       const stop = improvement?.subscribe(() => {
         tasks = true;
         notify();
@@ -155,6 +165,7 @@ export function workspaceUpdates(
       });
       return () => {
         listeners.delete(changed);
+        stopIde?.();
         stop?.();
         detach();
       };
@@ -162,6 +173,7 @@ export function workspaceUpdates(
     (): WorkspaceUpdates => {
       const changes = {
         catalog,
+        ...(ide ? { ide } : {}),
         ...(improvement ? { improvementAvailable: true } : {}),
         ...(tasks ? { tasks: true } : {}),
         ...(projectCatalog ? { projectCatalog: true } : {}),
@@ -173,6 +185,7 @@ export function workspaceUpdates(
         review,
       };
       projectCatalog = output = tasks = catalog = messages = route = operations = review = false;
+      ide = undefined;
       return changes;
     },
     15,

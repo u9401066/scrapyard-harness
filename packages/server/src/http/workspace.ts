@@ -259,7 +259,7 @@ export function registerWorkspaceRoutes(
       return stream(
         req,
         reply,
-        workspaceUpdates(services.store, req.query.sessionId, services.improvement),
+        workspaceUpdates(services.store, req.query.sessionId, services.improvement, rpc),
       );
     },
   );

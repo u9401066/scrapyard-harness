@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.80.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.80.0) · Web v0.77.0 · [VSIX v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.80.0/scrapyard-vscode-client-0.55.0.vsix)
+[Harness Server / Client v0.81.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.81.0) · Web v0.78.0 · [VSIX v0.56.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.81.0/scrapyard-vscode-client-0.56.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.81.0 · [從 Web 接續 VS Code](docs/connect.md#對話與遠端工作樹)**　用手機確認同一對話有幾個編輯器在線、遠端工作樹是否已連接。電腦上的瀏覽器可以直接交接給 VS Code 或 Insiders。Web 與 IDE 共用 Harness 的對話和審批，各自驗證裝置。
 
 **v0.80.0 · [專案與獨立對話](docs/orca.md#專案與獨立對話)**　同一個儲存庫可對應多個專案，單獨開的聊天也能繼續獨立。從側欄展開專案、點箭頭直達專案工作，或依最近更新跨專案找對話。在 Orca Web 以定位按鈕找回目前對話，無需切換工作樹。
 

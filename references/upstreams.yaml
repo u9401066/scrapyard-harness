@@ -1201,6 +1201,28 @@ references:
             output.ide,
             output.transport,
           ]
+      ide.handoff:
+        upstream: 從工作階段導覽切回編輯器及其工作區
+        retained: 已配對的 Web 可指定同一服務上的對話。VS Code 獨立驗證服務、授權與選擇，顯示後經 SSE 同步本機或遠端連線和工作樹狀態
+        tests:
+          [
+            handoff.web,
+            handoff.presence,
+            handoff.ide,
+            ide.presence,
+            ide.heartbeat,
+            connect.endpoint,
+            connect.insecure,
+            connect.repair,
+            connect.scope,
+            connect.conversation,
+            connect.deny,
+          ]
+      ide.workspace:
+        upstream: 編輯器提供工作區診斷、程式碼動作與差異檢視
+        retained: 限已連接且受信任的工作樹。跨樹資料不回傳，寫入另經確認，撤銷後不可沿用
+        tests:
+          [ide.node, ide.diagnostics, ide.boundary, ide.edits, ide.recheck, ide.paths, ide.revoked]
       ide.sidechat:
         upstream: 從選取內容或 /btw 開啟並排追問
         retained: 固定來源回合、獨立重試、重開歷史及草稿帶回
@@ -1217,6 +1239,9 @@ references:
             side.lease,
           ]
     gaps:
+      ide.remote:
+        difference: 僅在已配對的 Harness 網頁顯示選定對話的連線摘要。Remote 類別由擴充套件回報，非整台主機或終端畫面
+        acceptance: 在真實 SSH 視窗上完成對話交接、網路中斷、重連及重新開啟同一工作樹
       ide.host:
         difference: 使用穩定版 Webview API，原生選單及並排位置只有模擬主機驗證
         acceptance: 在桌面 VS Code 實測選取、開窗位置、重開及不覆寫草稿

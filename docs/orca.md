@@ -158,3 +158,21 @@ npx --no-install vitest run --config packages/server/vitest.config.ts packages/s
 ## v0.63 起只使用本機模型評估
 
 使用已核准的本機推論網址與模型名設定 `EVAL_BASE` 和 `EVAL_MODEL`。前者路徑須為 `/v1`。執行 `npm run eval:orca -- --local`，或用 `npm run eval:orca -- --local --web "$renderer"` 測已建置的呈現器。已移除委派託管 Agent 的 CLI。平常用 `npm run test:orca:web -- "$renderer"` 跑合成回覆的瀏覽器流程。詳見[連線限制](local-inference.md)。
+
+## Orca 與 VS Code 的連線邊界
+
+正式部署使用同一個 HTTPS 主機，按路徑分流。Web 進入掛載 Orca 工作台的 Harness Web，VS Code 在擴充套件主機內載入 Scrapyard Client，直接連接 Harness 的 WebSocket。即使 Web 程序離線，正常的 WSS 路由仍可獨立服務 IDE。兩者共用入口代理及 Harness，這兩個服務的中斷仍會影響雙方。
+
+```mermaid
+flowchart LR
+  Phone[手機 / 桌面瀏覽器] <-->|HTTPS + SSE| Web[Harness Web 與 Orca 導覽]
+  Web <--> H[Harness Server]
+  IDE[VS Code 內的 Scrapyard Client] <-->|WSS /v1/ws| H
+  Desk[Orca 桌面原生聊天] <-->|ACP| Adapter[獨立 Scrapyard Client]
+  Adapter <--> H
+  H --> Policy[組裝、核准、工具與模型路由]
+```
+
+Orca Desktop 的 Open In 可以打開編輯器，聊天交接則使用 [已配對 Web 與 IDE 的對話連結](connect.md#對話與遠端工作樹)。獨立桌面外掛採 VIEW 授權，原生聊天另用 CHAT。原生 Orca 的分頁 ID、ACP 的原生會話 ID 和 Harness 的對話 ID 有不同用途。只有 provider 傳回的 Harness 對話 ID 可用來接續。使用相同 Repo 無法取得其他裝置的 CHAT 授權。
+
+IDE 檢視角色只描述是否註冊本機工具。IDE 使用者仍依自己的授權發訊息或決策。已配對 Web 只取得連線數、其中遠端數及目前節點類別。連線摘要不包含機器身分、路徑、文件、主機名稱、命令或憑證。訊息、計畫與工具事件依既有契約獨立同步。

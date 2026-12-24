@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { page as state } from "./__tests__/appMocks";
+import Ide from "./ScrapyardIde.svelte";
 import Links from "./ScrapyardLinks.svelte";
 
 const desktop = [innerWidth, innerHeight] as const;
@@ -61,4 +62,46 @@ it("[connect.web] exposes a versioned VSIX and the repository before pairing, an
 	expect(copy).toHaveBeenCalledWith(url);
 	await expect.element(page.getByText("已複製網址")).toBeVisible();
 	expect(document.body.scrollWidth).toBeLessThanOrEqual(360);
+});
+
+it("[handoff.web] opens only the active paired conversation in VS Code or Insiders", async () => {
+	await page.viewport(320, 568);
+	const endpoint = "wss://edge.example:3080/v1/ws";
+	const first = crypto.randomUUID();
+	const next = crypto.randomUUID();
+	state.data = { publicIdeUrl: endpoint };
+	state.url = new URL("https://example.org/workspaces/pair?session=" + next);
+	const destination = page.getByRole("link", { name: "在 VS Code 接續" });
+	const alternate = page.getByRole("link", { name: "在 Insiders 接續" });
+	const pairing = await render(Links);
+	await expect.element(destination).not.toBeInTheDocument();
+	await expect.element(alternate).not.toBeInTheDocument();
+	await pairing.unmount();
+
+	const host = await render(Ide, { session: first });
+	for (const session of [first, next]) {
+		await host.rerender({ session });
+		const target =
+			"://scrapyard.scrapyard-vscode-client/conversation?server=" +
+			encodeURIComponent(endpoint) +
+			"&session=" +
+			session;
+		await expect.element(destination).toBeVisible();
+		await expect.element(destination).toHaveAttribute("href", "vscode" + target);
+		await expect.element(alternate).toHaveAttribute("href", "vscode-insiders" + target);
+		expect(document.body.scrollWidth).toBeLessThanOrEqual(320);
+	}
+	for (const session of ["", first + "&server=other"]) {
+		await host.rerender({ session });
+		await expect.element(destination).not.toBeInTheDocument();
+		await expect.element(alternate).not.toBeInTheDocument();
+	}
+	await host.unmount();
+	for (const publicIdeUrl of [null, "ws://edge.example/v1/ws", endpoint + "?token=bad"]) {
+		state.data = { publicIdeUrl };
+		const invalid = await render(Ide, { session: first });
+		await expect.element(destination).not.toBeInTheDocument();
+		await expect.element(alternate).not.toBeInTheDocument();
+		await invalid.unmount();
+	}
 });

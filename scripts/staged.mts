@@ -534,6 +534,21 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (allFlows) for (const id of clientFlows) flows.add(id);
   if (
     allPorts ||
+    paths.some((path) =>
+      /Scrapyard(?:Links|Ide|Workspace|Operations)|packages\/(?:vscode-client\/(?:src|tests)\/(?:node-|connection|extension|conversation)|protocol\/src\/index|server\/(?:src\/http\/(?:rpc|workspace|monitor)|tests\/ide-presence))/.test(
+        path,
+      ),
+    )
+  ) {
+    tests.add("packages/server/tests/ide-presence.test.ts");
+    tests.add("packages/vscode-client/tests/node-capabilities.test.ts");
+    tests.add("packages/vscode-client/tests/connection.test.ts");
+    tests.add(conversationTest);
+    flows.add("handoff.web");
+    flows.add("handoff.presence");
+  }
+  if (
+    allPorts ||
     paths.some((p) =>
       /ProjectEditor|ProjectSources|Scrapyard(Projects|Promote|Workspace|TaskCenter|WorkBoard)|github\/(projects|gitlab)|gitlab-projects|work-board|(?:http|protocol\/src)\/projects|http\/rpc|workflow\/engine|store\/event-store|vscode-client\/src\/extension|client\/src\/presentation|orca-projects/.test(
         p,

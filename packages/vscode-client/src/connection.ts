@@ -1,5 +1,6 @@
 import { X509Certificate } from "node:crypto";
 import { type RpcSocket, ScrapyardRpcClient } from "@scrapyard/client";
+import { sessionParamsSchema } from "@scrapyard/protocol";
 import * as vscode from "vscode";
 import { WebSocket } from "ws";
 
@@ -45,37 +46,45 @@ export function workspaceOrigin(endpoint: string, advertised: string, configured
   return advertised || defaultWebUrl(endpoint);
 }
 
-function websocketUrl(value: string) {
-  const url = new URL(value.trim());
+const endpointHint =
+  "請輸入 Harness 根網址或 /v1/ws，遠端使用 https 或 wss。請勿貼上 Orca 頁面、配對碼或權杖。";
+
+function websocketUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return;
+  const raw = value.trim();
+  // Reject credentials, even empty query/fragment delimiters, and paths that
+  // URL normalization could silently turn into a valid endpoint.
+  if (!/^(?:https?|wss?):\/\/[^\s@%?#/\\]+(?:\/|\/v1\/ws)?$/i.test(raw) || !URL.canParse(raw))
+    return;
+  const url = new URL(raw);
   if (url.protocol === "http:") url.protocol = "ws:";
   if (url.protocol === "https:") url.protocol = "wss:";
-  if (
-    !["ws:", "wss:"].includes(url.protocol) ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
-  ) {
-    throw new Error("請輸入 Harness 服務網址。權杖使用獨立欄位。");
-  }
+  if (url.protocol === "ws:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return;
   if (url.pathname === "/") url.pathname = "/v1/ws";
+  if (url.pathname !== "/v1/ws") return;
   return url.toString();
+}
+
+function canonicalEndpoint(value: string | null): value is string {
+  return typeof value === "string" && websocketUrl(value) === value;
 }
 
 // Links may suggest only an endpoint. Approval and credentials stay in the editor.
 export function connectionSuggestion(query: string): string {
   const params = new URLSearchParams(query);
   const raw = params.get("server");
-  if (params.size === 1 && raw && URL.canParse(raw)) {
-    const url = new URL(raw);
-    if (
-      raw === url.origin + "/v1/ws" &&
-      (url.protocol === "wss:" ||
-        (url.protocol === "ws:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
-    )
-      return raw;
-  }
+  if (params.size === 1 && canonicalEndpoint(raw)) return raw;
   throw new Error("連線連結無效。請手動執行 Scrapyard: Connect to Harness。");
+}
+
+/** A conversation link navigates the current connection and cannot change its server. */
+export function parseConversationLink(query: string, endpoint: string): string {
+  const params = new URLSearchParams(query);
+  const server = params.get("server");
+  const session = sessionParamsSchema.shape.sessionId.safeParse(params.get("session"));
+  if (params.size === 2 && server === endpoint && canonicalEndpoint(server) && session.success)
+    return session.data;
+  throw new Error("對話連結無效或與目前的 Harness 伺服器不符。");
 }
 
 class UntrustedCertificate extends Error {}
@@ -154,56 +163,61 @@ async function authorized(endpoint: string, token: string, ca?: string): Promise
 export class HarnessConnection {
   constructor(private readonly secrets: vscode.SecretStorage) {}
 
-  endpoint() {
+  configuredEndpoint() {
     return websocketUrl(
       vscode.workspace.getConfiguration("scrapyard").get<string>("serverUrl", defaultUrl),
     );
   }
 
+  endpoint() {
+    const endpoint = this.configuredEndpoint();
+    if (!endpoint) throw new Error(endpointHint);
+    return endpoint;
+  }
+
   async token(endpoint: string) {
+    if (!canonicalEndpoint(endpoint)) return "";
     const saved = await this.secrets.get("scrapyard.serverToken:" + endpoint);
     if (saved !== undefined) return saved;
+    if (endpoint !== this.configuredEndpoint()) return "";
     // Existing settings remain usable at the endpoint configured at the same scope.
     // A repository's serverUrl cannot redirect a user's legacy token to another server.
     const config = vscode.workspace.getConfiguration("scrapyard");
     const keys = config.inspect<string>("apiToken");
     const urls = config.inspect<string>("serverUrl");
-    if (endpoint === this.endpoint()) {
-      const local = keys?.workspaceFolderValue ?? keys?.workspaceValue;
-      if (local !== undefined) return local.trim();
-    }
+    if (
+      keys?.workspaceFolderValue !== undefined &&
+      endpoint === websocketUrl(urls?.workspaceFolderValue)
+    )
+      return keys.workspaceFolderValue.trim();
+    if (keys?.workspaceValue !== undefined && endpoint === websocketUrl(urls?.workspaceValue))
+      return keys.workspaceValue.trim();
     if (endpoint === websocketUrl(urls?.globalValue ?? defaultUrl))
       return keys?.globalValue?.trim() ?? "";
     return "";
   }
 
   async certificate(endpoint: string) {
-    return endpoint.startsWith("wss:")
+    return canonicalEndpoint(endpoint) && endpoint.startsWith("wss:")
       ? this.secrets.get("scrapyard.publicCertificate:" + endpoint)
       : undefined;
   }
 
   async configure(suggested?: string): Promise<boolean> {
     const config = vscode.workspace.getConfiguration("scrapyard");
-    const current = this.endpoint();
+    const current = this.configuredEndpoint();
     const value = await vscode.window.showInputBox({
       title: "連線至 Harness",
       prompt: suggested
         ? "請先向管理員確認網頁提供的網址，確認後按 Enter 連線。"
         : "貼上 Web「安裝與連線」中的 wss:// 連線網址。同機執行可使用預設值。",
-      value: suggested ?? current,
+      value: suggested ?? current ?? "",
       ignoreFocusOut: true,
-      validateInput: (input) => {
-        try {
-          websocketUrl(input);
-          return undefined;
-        } catch {
-          return "請輸入有效的 Harness 網址";
-        }
-      },
+      validateInput: (input) => (websocketUrl(input) ? undefined : endpointHint),
     });
     if (!value) return false;
     const endpoint = websocketUrl(value);
+    if (!endpoint) throw new Error(endpointHint);
     let token = await this.token(endpoint);
     let ca = await this.certificate(endpoint);
     let ok: boolean;

@@ -4,11 +4,94 @@ import { afterEach, assert, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { fencedExamples, fencedReply } from "../../../../../packages/client/tests/fence-fixture";
+import { page as state } from "./__tests__/appMocks";
 import WorkspaceHost from "./__tests__/WorkspaceHost.svelte";
 import CodeBlock from "./CodeBlock.svelte";
 import ScrapyardDiagnostics from "./ScrapyardDiagnostics.svelte";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("[handoff.presence] tracks only the active IDE presence and clears stale viewers on reconnect", async () => {
+	const size = [innerWidth, innerHeight] as const;
+	const first = crypto.randomUUID();
+	const next = crypto.randomUUID();
+	const feeds: Feed[] = [];
+	class Feed {
+		onmessage?: (event: MessageEvent) => void;
+		onerror?: () => void;
+		constructor() {
+			feeds.push(this);
+		}
+		send(ide?: unknown) {
+			this.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ ide }) }));
+		}
+		close() {}
+	}
+	const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+		const path = String(input).replace("/workspaces/api/", "");
+		if (path === "models") return Response.json({ data: [] });
+		if (path === "workspace/projects/navigation") return Response.json([]);
+		if (path === "sessions?approvals=counts")
+			return Response.json([
+				{ id: first, title: "目前對話", repoId: "", updatedAt: Date.now() },
+				{ id: next, title: "下一個對話", repoId: "", updatedAt: Date.now() - 10 },
+			]);
+		if (path.endsWith("/messages"))
+			return Response.json({
+				messages: [{ seq: 1, payload: { role: "user", content: "請整理開發計畫" } }],
+				more: false,
+			});
+		throw Error("Unexpected request");
+	});
+	vi.stubGlobal("EventSource", Feed);
+	vi.stubGlobal("fetch", fetcher);
+	state.data = { publicIdeUrl: "wss://edge.example/v1/ws" };
+	try {
+		await page.viewport(1360, 900);
+		render(WorkspaceHost);
+		const draft = page.getByPlaceholder("輸入訊息…");
+		const open = page.getByRole("link", { name: "在 VS Code 接續" });
+		await expect.element(page.getByText("IDE 待同步")).toBeVisible();
+		await draft.fill("尚未送出");
+		expect(open.element().getAttribute("href")).toContain("&session=" + first);
+		const requests = fetcher.mock.calls.length;
+		const previous = feeds[0];
+		previous.send({ viewers: 0, remoteViewers: 0, node: null });
+		await expect.element(page.getByText("IDE 未連接")).toBeVisible();
+		previous.send({ viewers: 1, remoteViewers: 0, node: null });
+		await expect.element(page.getByText("本機 IDE 檢視對話中")).toBeVisible();
+		previous.send({ viewers: 1, remoteViewers: 0, node: "local" });
+		await expect.element(page.getByText("本機 IDE 已連接工作樹")).toBeVisible();
+		previous.send({ viewers: 2, remoteViewers: 1, node: "remote" });
+		await expect.element(page.getByText(/遠端 IDE 已連接工作樹/)).toBeVisible();
+		previous.send();
+		await expect.element(page.getByText(/遠端 IDE 已連接工作樹/)).toBeVisible();
+		await expect.element(draft).toHaveFocus();
+		await expect.element(draft).toHaveValue("尚未送出");
+		expect(fetcher.mock.calls.length).toBe(requests);
+		await page.viewport(320, 568);
+		await expect.element(open).toBeVisible();
+		await expect.element(page.getByRole("link", { name: "在 Insiders 接續" })).toBeVisible();
+		expect(document.body.scrollWidth).toBeLessThanOrEqual(320);
+		await page.viewport(1360, 900);
+		previous.onerror?.();
+		await expect.element(page.getByText("IDE 狀態未知，連線中斷")).toBeVisible();
+		previous.send();
+		await expect.element(page.getByText("IDE 待同步")).toBeVisible();
+		previous.send({ viewers: 1, remoteViewers: 1, node: null });
+		await expect.element(page.getByText("遠端 IDE 檢視對話中")).toBeVisible();
+		await page.getByRole("link", { name: "下一個對話" }).click();
+		await expect.element(page.getByText("IDE 待同步")).toBeVisible();
+		expect(open.element().getAttribute("href")).toContain("&session=" + next);
+		previous.send({ viewers: 1, remoteViewers: 1, node: "remote" });
+		previous.onerror?.();
+		await expect.element(page.getByText("IDE 待同步")).toBeVisible();
+		feeds[1].send({ viewers: 0, remoteViewers: 0, node: null });
+		await expect.element(page.getByText("IDE 未連接")).toBeVisible();
+	} finally {
+		await page.viewport(...size);
+	}
+});
 
 it("[chat.agent.activity] anchors live runs to the transcript and opens only the selected agent without writing", async () => {
 	const size = [innerWidth, innerHeight] as const;

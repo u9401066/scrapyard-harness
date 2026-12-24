@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.80.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.80.0) · Web v0.77.0 · [VSIX v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.80.0/scrapyard-vscode-client-0.55.0.vsix)
+[Harness Server / Client v0.81.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.81.0) · Web v0.78.0 · [VSIX v0.56.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.81.0/scrapyard-vscode-client-0.56.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.78.0**　Orca 工作台與輕量版共用 IDE 狀態列。顯示已選對話的連線數和工作樹狀態，SSE 中斷後停止顯示舊狀態。使用[已配對的工作區交接到編輯器](../../docs/connect.md#對話與遠端工作樹)。
 
 **Web v0.77.0**　主工作台搭配 [Orca Web 1.1.0](../../docs/orca.md#專案與獨立對話)。專案只列明確連結的對話，搜尋涵蓋整個專案的儲存庫。「定位目前對話」清除遮住它的篩選並展開所屬專案。輕量版同樣支援分組、最近更新、待核准、封存與專案直達。
 

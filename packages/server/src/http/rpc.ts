@@ -13,6 +13,8 @@ import {
   conversationCatalogChanged,
   createSessionRequestSchema,
   type EventRecord,
+  type IdePresence,
+  ideLocationSchema,
   improvementChanged,
   type JsonRpcRequest,
   type JsonRpcResponse,
@@ -54,6 +56,7 @@ import {
 } from "./workspace-updates.js";
 
 type PendingRequest = {
+  owner: ClientState;
   resolve: (value: unknown) => void;
   reject: (reason: unknown) => void;
   timeout: NodeJS.Timeout;
@@ -67,12 +70,22 @@ type ClientState = {
   unsubscribers: Map<string, () => void>;
   poll: NodeJS.Timeout;
   nodeId: string | null;
+  registeredSession: string | null;
+  selected: {
+    sessionId: string;
+    ide: IdePresence["node"];
+    role: "node" | "viewer" | undefined;
+    watchNodes: boolean;
+  } | null;
+  heartbeat: NodeJS.Timeout | null;
+  awaitingPong: boolean;
 };
 
 export class JsonRpcHost implements ExternalCapabilityProvider {
   private readonly clients = new Map<WebSocket, ClientState>();
   private readonly sessionNodes = new Map<string, ClientState>();
   private readonly nodes = new Map<string, ClientState>();
+  private readonly ideListeners = new Map<string, Set<() => void>>();
   private readonly pending = new Map<string | number, PendingRequest>();
 
   readonly sideChats: SideChats;
@@ -107,11 +120,18 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       unsubscribers: new Map(),
       poll: setInterval(() => this.streamEvents(state), 2_000),
       nodeId: null,
+      registeredSession: null,
+      selected: null,
+      heartbeat: null,
+      awaitingPong: false,
     };
     state.poll.unref();
     this.clients.set(socket, state);
     socket.on("message", (data) => {
       void this.receive(state, data.toString());
+    });
+    socket.on("pong", () => {
+      state.awaitingPong = false;
     });
     socket.on("close", () => this.detach(state));
     socket.on("error", () => this.detach(state));
@@ -119,11 +139,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
 
   close(): void {
     for (const state of this.clients.values()) {
-      clearInterval(state.poll);
-      for (const unsubscribe of state.unsubscribers.values()) {
-        unsubscribe();
-      }
-      state.unsubscribers.clear();
+      this.detach(state);
       state.socket.close(1001, "server shutting down");
     }
     for (const request of this.pending.values()) {
@@ -134,6 +150,106 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     this.clients.clear();
     this.nodes.clear();
     this.sessionNodes.clear();
+    this.ideListeners.clear();
+  }
+
+  // Presence is per connection and installation, not an event in the conversation.
+  subscribeIde(sessionId: string, notify: (presence: IdePresence) => void) {
+    const listeners = this.ideListeners.get(sessionId) ?? new Set();
+    this.ideListeners.set(sessionId, listeners);
+    let last: IdePresence | undefined;
+    const publish = () => {
+      const next: IdePresence = { viewers: 0, remoteViewers: 0, node: null };
+      for (const state of this.clients.values()) {
+        const selection = state.selected;
+        if (!selection?.ide || selection.sessionId !== sessionId) continue;
+        next.viewers++;
+        if (selection.ide === "remote") next.remoteViewers++;
+        if (selection.role === "node" && this.sessionNodes.get(sessionId) === state)
+          next.node = selection.ide;
+      }
+      if (
+        last?.viewers === next.viewers &&
+        last.remoteViewers === next.remoteViewers &&
+        last.node === next.node
+      )
+        return;
+      last = next;
+      notify(next);
+    };
+    listeners.add(publish);
+    publish();
+    return () => {
+      listeners.delete(publish);
+      if (!listeners.size) this.ideListeners.delete(sessionId);
+    };
+  }
+
+  private notifyIde(sessionId: string) {
+    for (const publish of this.ideListeners.get(sessionId) ?? []) publish();
+  }
+
+  private routeNode(sessionId: string, owner?: ClientState) {
+    const current = this.sessionNodes.get(sessionId);
+    if (current === owner) return;
+    if (current) {
+      for (const [id, request] of this.pending) {
+        if (request.owner !== current) continue;
+        clearTimeout(request.timeout);
+        this.pending.delete(id);
+        request.reject(new Error("VS Code node detached"));
+      }
+    }
+    if (owner) this.sessionNodes.set(sessionId, owner);
+    else this.sessionNodes.delete(sessionId);
+    this.notifyIde(sessionId);
+    // The legacy monitor refreshes its authenticated node list without a stored connection event.
+    for (const { selected, socket } of this.clients.values()) {
+      if (selected?.sessionId === sessionId && selected.watchNodes && socket.readyState === 1)
+        socket.send(JSON.stringify({ event: "node.changed", payload: {} }));
+    }
+  }
+
+  private select(state: ClientState, next: ClientState["selected"]) {
+    const previous = state.selected;
+    state.selected = next;
+    if (previous) {
+      const id = previous.sessionId;
+      if (this.sessionNodes.get(id) === state && (id !== next?.sessionId || next.role !== "node"))
+        this.routeNode(id);
+      if (id !== next?.sessionId) {
+        // Other RPC observers may follow several conversations. An IDE has one active chat.
+        if (previous.ide) {
+          state.unsubscribers.get(id)?.();
+          state.unsubscribers.delete(id);
+          state.sessionIds.delete(id);
+          state.lastSequences.delete(id);
+          state.conversationViews.delete(id);
+        }
+        this.notifyIde(id);
+      }
+    }
+    if (next) {
+      if (next.role === "node") this.routeNode(next.sessionId, state);
+      this.notifyIde(next.sessionId);
+    }
+    if (!next?.ide && state.heartbeat) {
+      clearInterval(state.heartbeat);
+      state.heartbeat = null;
+      state.awaitingPong = false;
+    }
+    if (next?.ide && !state.heartbeat) {
+      state.heartbeat = setInterval(() => {
+        if (state.awaitingPong || state.socket.readyState !== 1) {
+          this.detach(state);
+          state.socket.terminate();
+          return;
+        }
+        state.awaitingPong = true;
+        state.socket.ping();
+      }, 20_000);
+      state.heartbeat.unref();
+    }
   }
 
   async call(
@@ -152,7 +268,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     parameters: Record<string, unknown>,
   ): Promise<unknown> {
     const state = this.sessionNodes.get(sessionId);
-    if (!state) {
+    if (state?.socket.readyState !== 1) {
       throw new Error(`no VS Code node is attached to session ${sessionId}`);
     }
     return this.callClient(state, method, parameters);
@@ -229,7 +345,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     const response = jsonRpcResponseSchema.safeParse(decoded);
     if (response.success) {
       const pending = this.pending.get(response.data.id);
-      if (pending) {
+      if (pending?.owner === state) {
         clearTimeout(pending.timeout);
         this.pending.delete(response.data.id);
         if (response.data.error) {
@@ -367,19 +483,28 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     }
     if (method === "node.register") {
       const nodeId = requiredString(params, "nodeId");
+      const sessionId =
+        params.sessionId === undefined
+          ? null
+          : sessionParamsSchema.parse({ sessionId: params.sessionId }).sessionId;
+      if (sessionId) this.services.store.getConversation(sessionId);
+      const owner = this.nodes.get(nodeId);
+      if (owner && owner !== state) throw new Error("Node already registered");
+      if (state.nodeId && state.nodeId !== nodeId) this.nodes.delete(state.nodeId);
       state.nodeId = nodeId;
+      state.registeredSession = sessionId;
       this.nodes.set(nodeId, state);
-      const sessionId = typeof params.sessionId === "string" ? params.sessionId : null;
-      if (sessionId) {
-        sessionParamsSchema.parse({ sessionId });
-        this.sessionNodes.set(sessionId, state);
-        this.services.store.appendEvent(
-          sessionId,
-          this.services.store.getOrchestratorRunId(sessionId),
-          "NODE_ACTIVITY",
-          { kind: "node_connected", nodeId },
-          { sourceClient: "VSCODE" },
-        );
+      const previous = state.selected;
+      if (
+        previous &&
+        previous.sessionId !== sessionId &&
+        this.sessionNodes.get(previous.sessionId) === state
+      ) {
+        this.routeNode(previous.sessionId);
+      }
+      // Older RPC clients explicitly register after a role-less attach. Never upgrade a viewer.
+      if (sessionId && previous?.sessionId === sessionId && !previous.ide && !previous.role) {
+        this.routeNode(sessionId, state);
       }
       return { nodeId, registered: true };
     }
@@ -453,12 +578,17 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       );
     }
     if (method === "session.attach") {
-      this.services.store.getConversation(sessionId);
-      state.sessionIds.add(sessionId);
+      const ide = params.ide === undefined ? null : ideLocationSchema.parse(params.ide);
+      const role = params.role;
+      if (role !== undefined && role !== "viewer" && role !== "node")
+        throw new Error("Invalid session role");
+      if (role === "node" && (!state.nodeId || state.registeredSession !== sessionId))
+        throw new Error("Register this conversation's node before attaching");
       const compact = params.view === "conversation";
+      const snapshot = this.snapshot(sessionId, compact);
+      state.sessionIds.add(sessionId);
       if (compact) state.conversationViews.add(sessionId);
       else state.conversationViews.delete(sessionId);
-      const snapshot = this.snapshot(sessionId, compact);
       state.lastSequences.set(
         sessionId,
         compact
@@ -490,9 +620,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
           unsubDelta();
         });
       }
-      if (state.nodeId || params.role === "node") {
-        this.sessionNodes.set(sessionId, state);
-      }
+      this.select(state, { sessionId, ide, role, watchNodes: params.watchNodes === true });
       return snapshot;
     }
     if (method === "session.controls") {
@@ -762,27 +890,16 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
   }
 
   private detach(state: ClientState): void {
+    if (!this.clients.delete(state.socket)) return;
     clearInterval(state.poll);
     for (const unsubscribe of state.unsubscribers.values()) {
       unsubscribe();
     }
     state.unsubscribers.clear();
-    this.clients.delete(state.socket);
     if (state.nodeId && this.nodes.get(state.nodeId) === state) {
       this.nodes.delete(state.nodeId);
     }
-    for (const [sessionId, candidate] of this.sessionNodes) {
-      if (candidate === state) {
-        this.sessionNodes.delete(sessionId);
-        this.services.store.appendEvent(
-          sessionId,
-          this.services.store.getOrchestratorRunId(sessionId),
-          "NODE_ACTIVITY",
-          { kind: "node_disconnected" },
-          { sourceClient: "VSCODE" },
-        );
-      }
-    }
+    this.select(state, null);
   }
 
   private callClient(
@@ -797,7 +914,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
         reject(new Error(`client RPC ${method} timed out`));
       }, 30_000);
       timeout.unref();
-      this.pending.set(id, { resolve, reject, timeout });
+      this.pending.set(id, { owner: state, resolve, reject, timeout });
       state.socket.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
     });
   }

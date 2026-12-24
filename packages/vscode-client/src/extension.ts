@@ -1,6 +1,5 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { access, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { type RpcSocket, ScrapyardRpcClient } from "@scrapyard/client";
@@ -28,10 +27,8 @@ import {
   eventTypeSchema,
   githubReviewSchema,
   ideCatalogSchema,
-  ideQuerySchema,
   improvementChanged,
   improvementSchema,
-  lspRefactorInputSchema,
   maxSessionTitleLength,
   multiAgentResultSchema,
   type OrganizeSessionRequest,
@@ -55,22 +52,27 @@ import { type ChatLine, ChatView } from "./chat-view.js";
 import {
   connectionSuggestion,
   HarnessConnection,
+  parseConversationLink,
   workspaceLink,
   workspaceOrigin,
 } from "./connection.js";
 import { localSnapshot } from "./local-bridge.js";
+import { registerNodeCapabilities } from "./node-capabilities.js";
+import { baseDocuments } from "./node-tools.js";
 import { SessionList } from "./session-list.js";
 import { SideChatPanels } from "./side-chat.js";
 
 let rpc: ScrapyardRpcClient | null = null;
 let sessionId: string | null = null;
-const baseDocuments = new Map<string, string>();
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Scrapyard Harness");
   const pluginReport = vscode.window.createOutputChannel("Scrapyard Agent Plugins");
   const connection = new HarnessConnection(context.secrets);
   let connecting: Promise<ScrapyardRpcClient> | undefined;
+  let generation = 0;
+  let viewerOnly = false;
+  let endpoint = connection.configuredEndpoint();
   let catalogRequested = false;
   let restoring = false;
   let needsAuthorization = false;
@@ -384,60 +386,78 @@ export function activate(context: vscode.ExtensionContext): void {
   status.show();
   renderStatus(status, "disconnected");
 
-  async function configureServer(suggested?: string) {
-    const previous = connection.endpoint();
-    if (!(await connection.configure(suggested))) return;
+  function resetConnection(next: string | undefined) {
+    const changed = endpoint !== next;
+    endpoint = next;
     ++selection;
+    ++generation;
+    connecting = undefined;
+    restoring = false;
+    needsAuthorization = false;
     clearTimeout(retryTimer);
     clearTimeout(diagnosticTimer);
     diagnosticTimer = undefined;
     retryTimer = undefined;
     const old = rpc;
     rpc = null;
+    nodeFolder = "";
     clearProgress();
     catalog = undefined;
     old?.close();
-    if (previous !== connection.endpoint()) {
+    if (changed) {
       followProgress = false;
       improvementPanel.dispose();
       panels.dispose();
       sideChats = [];
+      viewerOnly = false;
       sessionId = null;
-      nodeFolder = "";
       project = "";
       conversationTitle = "";
       progress = "";
+      paused = false;
       advertisedWebUrl = "";
       transcript.clear();
+      baseDocuments.clear();
       outputNotice = undefined;
       approvals.clear();
       diagnosticRows.clear();
       clearRoute();
       chat.update();
-      await context.workspaceState.update("scrapyard.conversation", undefined);
-      await vscode.commands.executeCommand("setContext", "scrapyard.hasConversation", false);
+      renderStatus(status, "disconnected");
+      void vscode.commands.executeCommand("setContext", "scrapyard.hasConversation", false);
+      sessions.refresh();
     }
-    if (sessionId) await attachToSession(sessionId, false);
+  }
+
+  async function configureServer(suggested?: string) {
+    if (!(await connection.configure(suggested))) return;
+    resetConnection(connection.endpoint());
+    if (sessionId) await attachToSession(sessionId, false, viewerOnly);
     else await ensureConnected();
     refreshSessions();
     await vscode.commands.executeCommand("scrapyard.sessions.focus");
   }
 
   async function ensureConnected(): Promise<ScrapyardRpcClient> {
+    const current = connection.configuredEndpoint();
+    if (current !== endpoint) resetConnection(current);
     if (connecting) return connecting;
     if (rpc) return rpc;
-    connecting = connect();
+    const pending = connect(generation);
+    connecting = pending;
     try {
-      return await connecting;
+      return await pending;
     } finally {
-      connecting = undefined;
+      if (pending === connecting) connecting = undefined;
     }
   }
 
-  async function connect(): Promise<ScrapyardRpcClient> {
+  async function connect(version: number): Promise<ScrapyardRpcClient> {
     const rawUrl = connection.endpoint();
     const apiToken = await connection.token(rawUrl);
     const ca = await connection.certificate(rawUrl);
+    if (disposed || version !== generation || connection.configuredEndpoint() !== rawUrl)
+      throw new Error("Harness 已切換，請重新連線。");
     needsAuthorization = false;
     const client = new ScrapyardRpcClient(rawUrl, (url) => {
       const socket = new WebSocket(url, {
@@ -465,7 +485,22 @@ export function activate(context: vscode.ExtensionContext): void {
       return socket as unknown as RpcSocket;
     });
     rpc = client;
-    registerNodeCapabilities(rpc);
+    registerNodeCapabilities(client, () => {
+      const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      if (
+        disposed ||
+        rpc !== client ||
+        version !== generation ||
+        !sessionId ||
+        viewerOnly ||
+        !nodeFolder ||
+        nodeFolder !== folder ||
+        !vscode.workspace.isTrusted ||
+        connection.configuredEndpoint() !== rawUrl
+      )
+        throw new Error("目前未連接這個對話的受信任工作樹。");
+      return nodeFolder;
+    });
     rpc.onEvent((event) => {
       if (rpc !== client) return;
       if (isRecord(event) && event.event === improvementChanged) {
@@ -517,6 +552,7 @@ export function activate(context: vscode.ExtensionContext): void {
     });
     try {
       await client.connect();
+      if (disposed || client !== rpc || version !== generation) throw new Error("連線已切換。");
       // An open progress report may be the only visible surface. The task
       // request renews the live subscription even with the tree collapsed.
       if (followProgress && rpc === client) await client.taskCenter();
@@ -525,7 +561,7 @@ export function activate(context: vscode.ExtensionContext): void {
       client.close();
       if (rpc === client) rpc = null;
       if (needsAuthorization) throw new Error("請執行 Scrapyard: Connect to Harness 完成授權。");
-      scheduleReconnect();
+      if (version === generation) scheduleReconnect();
       throw error;
     }
     return client;
@@ -545,7 +581,7 @@ export function activate(context: vscode.ExtensionContext): void {
       retryTimer = undefined;
       if (disposed) return;
       const resume = sessionId
-        ? attachToSession(sessionId, false)
+        ? attachToSession(sessionId, false, viewerOnly)
         : restoring
           ? restoreConversation()
           : ensureConnected();
@@ -553,14 +589,20 @@ export function activate(context: vscode.ExtensionContext): void {
     }, delay);
   }
 
-  async function attachToSession(targetSessionId: string, focus = true): Promise<void> {
+  async function attachToSession(
+    targetSessionId: string,
+    focus = true,
+    viewOnly = false,
+  ): Promise<void> {
     const request = ++selection;
-    if (sessionId && targetSessionId !== sessionId) {
+    nodeFolder = "";
+    if (sessionId && (targetSessionId !== sessionId || viewerOnly !== viewOnly)) {
       rpc?.close();
       rpc = null;
     }
     const client = await ensureConnected();
     if (request !== selection || client !== rpc) return;
+    viewerOnly = viewOnly;
     if (sessionId !== targetSessionId) {
       sessionId = targetSessionId;
       transcript.clear();
@@ -582,23 +624,37 @@ export function activate(context: vscode.ExtensionContext): void {
       isRecord(overview) && Array.isArray(overview.sessions)
         ? overview.sessions.find((s) => s.id === targetSessionId)
         : undefined;
-    conversationTitle = String(selected?.title || selected?.plan?.objective || "");
+    if (!selected) throw new Error("此伺服器沒有指定的對話。");
+    conversationTitle = String(selected.title || selected.plan?.objective || "");
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    const isNode = !!folder && vscode.workspace.isTrusted && selected?.worktreePath === folder;
-    nodeFolder = isNode ? folder : "";
+    const isNode =
+      !viewOnly &&
+      !!folder &&
+      vscode.workspace.isTrusted &&
+      selected.worktreePath === folder &&
+      (await realpath(folder)) === path.resolve(folder);
+    if (request !== selection || client !== rpc) return;
     if (isNode)
       await client.call("node.register", {
-        nodeId: vscode.env.machineId + ":" + vscode.env.sessionId,
-        sessionId,
+        nodeId: randomUUID(),
+        sessionId: targetSessionId,
       });
+    if (request !== selection || client !== rpc) return;
     const attached = await client.call("session.attach", {
-      sessionId,
+      sessionId: targetSessionId,
+      ide: vscode.env.remoteName ? "remote" : "local",
       role: isNode ? "node" : "viewer",
       view: "conversation",
     });
     if (request !== selection || client !== rpc) return;
-    if (isRecord(attached) && isRecord(attached.session))
-      project = String(attached.session.repoId || "");
+    if (
+      !isRecord(attached) ||
+      !isRecord(attached.session) ||
+      attached.session.id !== targetSessionId
+    )
+      throw new Error("收到其他對話的資料，已停止接續。");
+    if (isNode && attached.session.worktreePath === folder) nodeFolder = folder;
+    project = String(attached.session.repoId || "");
     outputNotice = isRecord(attached) ? readOutput(attached.output) : undefined;
     if (isRecord(attached) && Array.isArray(attached.messages)) {
       for (const message of attached.messages) recordMessage(message);
@@ -625,7 +681,12 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     } else clearRoute();
     chat.update();
-    await context.workspaceState.update("scrapyard.conversation", targetSessionId);
+    await context.workspaceState.update("scrapyard.conversation", {
+      endpoint: client.websocketUrl,
+      id: targetSessionId,
+      viewerOnly: viewOnly,
+    });
+    if (request !== selection || client !== rpc) return;
     refreshSessions();
     await vscode.commands.executeCommand("setContext", "scrapyard.hasConversation", true);
     if (focus) await vscode.commands.executeCommand("scrapyard.chat.focus");
@@ -992,8 +1053,51 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     ),
     vscode.window.registerTreeDataProvider("scrapyard.sessions", sessions),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (
+        event.affectsConfiguration("scrapyard.serverUrl") &&
+        connection.configuredEndpoint() !== endpoint
+      )
+        resetConnection(connection.configuredEndpoint());
+    }),
     vscode.window.registerUriHandler({
       async handleUri(uri) {
+        if (uri.path === "/conversation") {
+          if (uri.fragment || !vscode.workspace.isTrusted)
+            throw new Error("請在受信任的編輯器視窗接續對話。");
+          const current = connection.endpoint();
+          const id = parseConversationLink(uri.query, current);
+          const client = await ensureConnected();
+          const request = selection;
+          const row = (await listSessions()).find((entry) => entry.id === id);
+          if (!row) throw new Error("在目前的 Harness 找不到這段對話。");
+          const stillHere = () =>
+            client === rpc &&
+            selection === request &&
+            !disposed &&
+            vscode.workspace.isTrusted &&
+            client.websocketUrl === current &&
+            connection.configuredEndpoint() === current;
+          if (!stillHere()) return;
+          const confirmed = await vscode.window.showInformationMessage(
+            "在 VS Code 接續這段對話？",
+            {
+              modal: true,
+              detail:
+                current +
+                "\n" +
+                id +
+                "\n" +
+                (row.title || "新對話") +
+                "\n只開啟對話，不會新增本機工具權限或核准計畫。",
+            },
+            "接續對話",
+          );
+          if (confirmed !== "接續對話" || !stillHere()) return;
+          if (id === sessionId) await vscode.commands.executeCommand("scrapyard.chat.focus");
+          else await attachToSession(id, true, true);
+          return;
+        }
         if (uri.path === "/connect") {
           if (uri.fragment) throw new Error("連線連結無效");
           await configureServer(connectionSuggestion(uri.query));
@@ -1540,17 +1644,23 @@ export function activate(context: vscode.ExtensionContext): void {
   async function restoreConversation() {
     if (!vscode.workspace.isTrusted) return;
     const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    const saved = context.workspaceState.get<string>("scrapyard.conversation");
+    const saved = context.workspaceState.get<{ endpoint: string; id: string; viewerOnly: boolean }>(
+      "scrapyard.conversation",
+    );
+    // Older records have no server identity. Let the user choose a conversation once.
+    if (saved && (!saved.id || saved.endpoint !== connection.configuredEndpoint())) return;
+    const request = selection;
     if (!saved && (!root || !/^[a-f0-9-]{36}$/i.test(path.basename(root)))) return;
     restoring = true;
     const client = await ensureConnected(),
       catalog = await client.call("session.list", {});
-    if (!isRecord(catalog) || !Array.isArray(catalog.sessions)) return;
-    const target =
-      catalog.sessions.find((s) => s.id === saved) ??
-      catalog.sessions.find((s) => root && s.worktreePath === root);
-    if (target && !sessionId) await attachToSession(target.id, !saved);
+    if (request !== selection || client !== rpc) return;
     restoring = false;
+    if (!isRecord(catalog) || !Array.isArray(catalog.sessions)) return;
+    const target = catalog.sessions.find((s) =>
+      saved ? s.id === saved.id : root && s.worktreePath === root,
+    );
+    if (target && !sessionId) await attachToSession(target.id, !saved, saved?.viewerOnly ?? false);
   }
   void restoreConversation().catch((error) => output.appendLine(String(error)));
 }
@@ -1589,184 +1699,9 @@ async function pickRepository(client: ScrapyardRpcClient): Promise<string | unde
 export function deactivate(): void {
   const connection = rpc;
   rpc = null;
+  sessionId = null;
+  baseDocuments.clear();
   connection?.close();
-}
-
-function registerNodeCapabilities(client: ScrapyardRpcClient): void {
-  client.registerMethod("node.ide_query", async (params) => {
-    const query = ideQuerySchema.parse(params);
-    if (query.operation === "getDiagnostics") {
-      const byUri = query.uri
-        ? [
-            {
-              uri: vscode.Uri.parse(query.uri),
-              diagnostics: vscode.languages.getDiagnostics(vscode.Uri.parse(query.uri)),
-            },
-          ]
-        : vscode.languages.getDiagnostics().map(([uri, diagnostics]) => ({ uri, diagnostics }));
-      return {
-        operation: query.operation,
-        diagnostics: byUri.map(({ uri, diagnostics }) => ({
-          uri: uri.toString(),
-          diagnostics: diagnostics.map((entry) => ({
-            message: entry.message,
-            severity: entry.severity,
-            range: serializeRange(entry.range),
-            code: typeof entry.code === "object" ? entry.code.value : entry.code,
-            source: entry.source,
-          })),
-        })),
-      };
-    }
-    const uri = vscode.Uri.parse(query.uri);
-    const position = new vscode.Position(query.line, query.character);
-    if (query.operation === "getDefinition") {
-      const definitions = await vscode.commands.executeCommand<vscode.Location[]>(
-        "vscode.executeDefinitionProvider",
-        uri,
-        position,
-      );
-      return {
-        operation: query.operation,
-        definitions: (definitions ?? []).map(serializeLocation),
-      };
-    }
-    if (query.operation === "findReferences") {
-      const locations = await vscode.commands.executeCommand<vscode.Location[]>(
-        "vscode.executeReferenceProvider",
-        uri,
-        position,
-      );
-      return {
-        operation: query.operation,
-        locations: (locations ?? []).map(serializeLocation),
-      };
-    }
-    const hovers = await vscode.commands.executeCommand<vscode.Hover[]>(
-      "vscode.executeHoverProvider",
-      uri,
-      position,
-    );
-    return {
-      operation: query.operation,
-      hovers: (hovers ?? []).map((hover) => ({
-        range: hover.range ? serializeRange(hover.range) : null,
-        contents: hover.contents.map(hoverContent),
-      })),
-    };
-  });
-
-  client.registerMethod("node.lsp_refactor", async (params) => {
-    const input = lspRefactorInputSchema.parse(params);
-    const uri = input.filePath.startsWith("file:")
-      ? vscode.Uri.parse(input.filePath)
-      : vscode.Uri.joinPath(
-          vscode.workspace.workspaceFolders?.[0]?.uri ?? workspaceUri(),
-          input.filePath,
-        );
-    if (input.action === "rename_symbol") {
-      const edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
-        "vscode.executeDocumentRenameProvider",
-        uri,
-        new vscode.Position(input.line ?? 0, input.character ?? 0),
-        input.newName,
-      );
-      if (!edit) {
-        throw new Error("VS Code did not provide a rename edit");
-      }
-      const applied = await vscode.workspace.applyEdit(edit);
-      if (!applied) {
-        throw new Error("VS Code rejected the rename edit");
-      }
-      return {
-        action: input.action,
-        files: edit.entries().map(([entryUri]) => entryUri.toString()),
-      };
-    }
-    const line = input.line ?? 0;
-    const character = input.character ?? 0;
-    const range = new vscode.Range(line, character, line, character);
-    const kind =
-      input.action === "organize_imports"
-        ? vscode.CodeActionKind.SourceOrganizeImports
-        : vscode.CodeActionKind.QuickFix;
-    const actions =
-      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-        "vscode.executeCodeActionProvider",
-        uri,
-        range,
-        kind.value,
-      )) ?? [];
-    const action =
-      input.action === "apply_quick_fix"
-        ? actions.find(
-            (candidate) =>
-              !input.fixTitleMatch ||
-              candidate.title.toLowerCase().includes(input.fixTitleMatch.toLowerCase()),
-          )
-        : actions[0];
-    if (!action) {
-      throw new Error("VS Code did not provide a matching code action");
-    }
-    if (action.edit) {
-      const applied = await vscode.workspace.applyEdit(action.edit);
-      if (!applied) {
-        throw new Error("VS Code rejected the code action edit");
-      }
-    }
-    if (action.command) {
-      await vscode.commands.executeCommand(
-        action.command.command,
-        ...(action.command.arguments ?? []),
-      );
-    }
-    return {
-      action: input.action,
-      title: action.title,
-      files: action.edit?.entries().map(([entryUri]) => entryUri.toString()) ?? [],
-    };
-  });
-
-  client.registerMethod("node.apply_patch", async (params) => {
-    const patch = requiredString(params, "patch");
-    assertNoSuppression(patch);
-    const approved = await vscode.window.showWarningMessage(
-      "Scrapyard requested an apply_patch operation in this workspace.",
-      { modal: true },
-      "Apply",
-    );
-    if (approved !== "Apply") {
-      throw new Error("apply_patch was rejected by the VS Code user");
-    }
-    const cwd = workspaceRoot();
-    const check = await runProcess("git", ["apply", "--check", "--binary", "-"], cwd, patch);
-    if (check.exitCode !== 0) {
-      throw new Error(check.stderr);
-    }
-    const applied = await runProcess("git", ["apply", "--binary", "-"], cwd, patch);
-    if (applied.exitCode !== 0) {
-      throw new Error(applied.stderr);
-    }
-    const hygiene = await runLocalHygiene(cwd);
-    await showNativeDiff(cwd);
-    return { ok: true, hygiene };
-  });
-
-  client.registerMethod("node.exec_sandbox", async (params) => {
-    const argv = params.argv;
-    if (!Array.isArray(argv) || !argv.every((value) => typeof value === "string")) {
-      throw new Error("argv must be an array of strings");
-    }
-    const approved = await vscode.window.showWarningMessage(
-      `Scrapyard requested: ${argv.join(" ")}`,
-      { modal: true },
-      "Run",
-    );
-    if (approved !== "Run") {
-      throw new Error("command was rejected by the VS Code user");
-    }
-    return runProcess(argv[0] ?? "", argv.slice(1), workspaceRoot());
-  });
 }
 
 function requireSession(): ScrapyardRpcClient {
@@ -1776,155 +1711,8 @@ function requireSession(): ScrapyardRpcClient {
   return rpc;
 }
 
-function workspaceRoot(): string {
-  const folder = vscode.workspace.workspaceFolders?.[0];
-  if (!folder) {
-    throw new Error("VS Code has no workspace folder");
-  }
-
-  return folder.uri.fsPath;
-}
-
-function workspaceUri(): vscode.Uri {
-  const folder = vscode.workspace.workspaceFolders?.[0];
-  if (!folder) {
-    throw new Error("VS Code has no workspace folder");
-  }
-  return folder.uri;
-}
-
-async function runProcess(
-  command: string,
-  args: string[],
-  cwd: string,
-  stdin?: string,
-): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  if (!command) {
-    throw new Error("command cannot be empty");
-  }
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, shell: false });
-    const stdout: Buffer[] = [];
-    const stderr: Buffer[] = [];
-    child.stdout.on("data", (data: Buffer) => stdout.push(data));
-    child.stderr.on("data", (data: Buffer) => stderr.push(data));
-    child.once("error", reject);
-    child.once("close", (exitCode) => {
-      resolve({
-        exitCode: exitCode ?? 1,
-        stdout: Buffer.concat(stdout).toString(),
-        stderr: Buffer.concat(stderr).toString(),
-      });
-    });
-    child.stdin.end(stdin);
-  });
-}
-
 function renderStatus(status: vscode.StatusBarItem, state: string): void {
   status.text = state === "disconnected" ? "$(rocket) Scrapyard" : `$(rocket) ${state.slice(0, 8)}`;
-}
-
-function serializeRange(range: vscode.Range): unknown {
-  return {
-    start: { line: range.start.line, character: range.start.character },
-    end: { line: range.end.line, character: range.end.character },
-  };
-}
-
-function serializeLocation(location: vscode.Location): unknown {
-  return {
-    uri: location.uri.toString(),
-    range: serializeRange(location.range),
-  };
-}
-
-function hoverContent(content: vscode.MarkdownString | vscode.MarkedString): unknown {
-  if (typeof content === "string") {
-    return content;
-  }
-  if (content instanceof vscode.MarkdownString) {
-    return content.value;
-  }
-  return String(content.value);
-}
-
-function requiredString(params: Record<string, unknown>, key: string): string {
-  const value = params[key];
-  if (typeof value !== "string" || !value) {
-    throw new Error(`parameter ${JSON.stringify(key)} must be a string`);
-  }
-  return value;
-}
-
-async function runLocalHygiene(
-  cwd: string,
-): Promise<{ adapter: "biome" | "none"; fixedFiles: string[] }> {
-  const changed = await runProcess(
-    "git",
-    ["ls-files", "-m", "-o", "--exclude-standard", "-z"],
-    cwd,
-  );
-  if (changed.exitCode !== 0) {
-    throw new Error(changed.stderr);
-  }
-  const files = changed.stdout.split("\0").filter(Boolean);
-  if (files.length === 0) {
-    return { adapter: "none", fixedFiles: [] };
-  }
-  const executable = path.join(
-    cwd,
-    "node_modules",
-    ".bin",
-    process.platform === "win32" ? "biome.cmd" : "biome",
-  );
-  try {
-    await access(executable);
-  } catch {
-    return { adapter: "none", fixedFiles: [] };
-  }
-  const checked = await runProcess(
-    executable,
-    ["check", "--write", "--no-errors-on-unmatched", ...files],
-    cwd,
-  );
-  if (checked.exitCode !== 0) {
-    throw new Error(checked.stderr.trim() || checked.stdout.trim() || "Biome hygiene failed");
-  }
-  return { adapter: "biome", fixedFiles: files };
-}
-
-async function showNativeDiff(cwd: string): Promise<void> {
-  const changed = await runProcess(
-    "git",
-    ["ls-files", "-m", "-o", "--exclude-standard", "-z"],
-    cwd,
-  );
-  if (changed.exitCode !== 0) {
-    throw new Error(changed.stderr);
-  }
-  const files = changed.stdout.split("\0").filter(Boolean).slice(0, 4);
-  for (const relativePath of files) {
-    if (
-      path.posix.isAbsolute(relativePath) ||
-      path.posix.normalize(relativePath).startsWith("../")
-    ) {
-      continue;
-    }
-    const previous = await runProcess("git", ["show", `HEAD:${relativePath}`], cwd);
-    const baseUri = vscode.Uri.from({
-      scheme: "scrapyard-base",
-      path: `/${relativePath}`,
-      query: randomUUID(),
-    });
-    baseDocuments.set(baseUri.path, previous.exitCode === 0 ? previous.stdout : "");
-    const currentUri = vscode.Uri.file(path.join(cwd, relativePath));
-    await vscode.commands.executeCommand(
-      "vscode.diff",
-      baseUri,
-      currentUri,
-      `Scrapyard: ${relativePath}`,
-    );
-  }
 }
 
 class TaskRouteProvider implements vscode.TreeDataProvider<TaskRouteItem> {
@@ -2054,23 +1842,4 @@ function statusIcon(status: TaskStatus): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function assertNoSuppression(patch: string): void {
-  const forbidden = [
-    "@ts-ignore",
-    "@ts-nocheck",
-    "@ts-expect-error",
-    "eslint-disable",
-    "biome-ignore",
-    "# noqa",
-    "# type: ignore",
-  ];
-  const addedLines = patch
-    .split("\n")
-    .filter((line) => line.startsWith("+") && !line.startsWith("+++"));
-  const violation = forbidden.find((marker) => addedLines.some((line) => line.includes(marker)));
-  if (violation) {
-    throw new Error(`new suppression marker ${JSON.stringify(violation)} is blocked`);
-  }
 }

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.80.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.80.0) · Web v0.77.0 · [VSIX v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.80.0/scrapyard-vscode-client-0.55.0.vsix)
+[Harness Server / Client v0.81.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.81.0) · Web v0.78.0 · [VSIX v0.56.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.81.0/scrapyard-vscode-client-0.56.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.81.0**　由 Harness 維護每個對話的 IDE 連線摘要。Web 和 IDE 使用同一入口的不同路徑。接續連結只開啟對話。授權、工作樹角色和動作核准分開。待驗收實體 Remote SSH 視窗與 IDE 舊訊息分頁。
 
 **v0.80.0**　兩種 Web 側欄用明確專案成員關聯。多個儲存庫可對應多段對話，連結同一個庫仍可維持獨立。初載或無法取得專案時保留未分組清單。以獨立 Orca Web 1.1.0 核對三個隔離設定檔，手機用 Chromium 尺寸模擬，待實機驗證。
 

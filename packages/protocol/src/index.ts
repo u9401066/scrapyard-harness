@@ -29,7 +29,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.80.0" as const;
+export const HARNESS_VERSION = "0.81.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -170,7 +170,24 @@ export type WorkspaceWorkbench = {
   proposals: Pick<EvolutionProposal, "id" | "title" | "status">[];
 };
 
+// Ephemeral counts for the selected conversation. The IDE never sends its remote host name.
+export const ideLocationSchema = z.enum(["local", "remote"]);
+export const idePresenceSchema = z
+  .strictObject({
+    viewers: z.number().int().nonnegative(),
+    remoteViewers: z.number().int().nonnegative(),
+    node: ideLocationSchema.nullable(),
+  })
+  .refine(
+    ({ viewers, remoteViewers, node }) =>
+      remoteViewers <= viewers &&
+      (node !== "remote" || remoteViewers > 0) &&
+      (node !== "local" || viewers > remoteViewers),
+  );
+export type IdePresence = z.infer<typeof idePresenceSchema>;
+
 export type WorkspaceUpdates = {
+  ide?: IdePresence;
   output?: OutputReport | null;
   tasks?: boolean;
   projectCatalog?: boolean;

@@ -19,6 +19,8 @@ const host = vi.hoisted(() => ({
   commands: new Map<string, (...args: unknown[]) => Promise<void>>(),
   registerView: vi.fn(),
   registerUri: vi.fn(),
+  configChanged: vi.fn(),
+  folders: [] as { uri: { fsPath: string } }[],
   createPanel: vi.fn(),
   registerTree: vi.fn(),
   quickPick: vi.fn(),
@@ -34,7 +36,8 @@ vi.mock("vscode", () => {
   return {
     env: { machineId: "fixture", sessionId: "fixture" },
     workspace: {
-      workspaceFolders: [],
+      workspaceFolders: host.folders,
+      onDidChangeConfiguration: host.configChanged.mockImplementation(disposable),
       isTrusted: true,
       getConfiguration: () => ({
         get: (key: string, fallback: unknown) => (key === "serverUrl" ? host.address : fallback),
@@ -434,7 +437,11 @@ it("[hub.ide] opens the same pending conversation from the task center without a
     expect(host.quickPick.mock.calls.at(-1)?.[0]).toMatchObject([
       { label: "Shared task", sessionId: id, description: expect.stringContaining("等待核准") },
     ]);
-    expect(update).toHaveBeenCalledWith("scrapyard.conversation", id);
+    expect(update).toHaveBeenCalledWith("scrapyard.conversation", {
+      id,
+      endpoint: host.address.replace("http:", "ws:") + "/v1/ws",
+      viewerOnly: false,
+    });
     expect(engine.getSession(id).status).toBe("WAITING_APPROVAL");
   } finally {
     for (const item of subscriptions) item?.dispose();
@@ -1066,6 +1073,72 @@ it("[sources.gitlab.ide] binds review links and decisions to the displayed platf
     expect(host.warning.mock.calls.at(-1)?.[1].detail).toContain("other");
   } finally {
     for (const sub of subscriptions) sub?.dispose();
+    deactivate();
+    await app.close();
+    await fixture.cleanup();
+  }
+});
+
+it("[handoff.ide] confirms the same Harness conversation without binding a worktree or transferring approval", async () => {
+  const fixture = await fixtureWorkspace();
+  const app = createApp(fixture.settings, new FakePlanningModel());
+  const subscriptions: { dispose(): void }[] = [];
+  const update = vi.fn();
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { engine } = app.services;
+    const { id, worktreePath } = await engine.createSession("demo");
+    await engine.submitPlan(id, createPlan("handoff"));
+    host.folders.push({ uri: { fsPath: worktreePath } });
+    const endpoint = host.address.replace("http:", "ws:") + "/v1/ws";
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: {
+        get: () => ({ endpoint: "wss://other.example/v1/ws", id, viewerOnly: false }),
+        update,
+      },
+    } as unknown as ExtensionContext);
+    const handler = host.registerUri.mock.calls.at(-1)?.[0];
+    const open = (target = id, url = endpoint, fragment = "") =>
+      handler.handleUri({
+        path: "/conversation",
+        query: new URLSearchParams({ server: url, session: target }).toString(),
+        fragment,
+      });
+    host.info.mockClear();
+    await expect(open(id, "wss://other.example/v1/ws")).rejects.toThrow();
+    await expect(open(id, endpoint, "run")).rejects.toThrow();
+    await expect(open(randomUUID())).rejects.toThrow();
+    expect(host.info).not.toHaveBeenCalled();
+    host.info.mockResolvedValueOnce(undefined);
+    await open();
+    expect(update).not.toHaveBeenCalled();
+    host.info.mockResolvedValueOnce("接續對話");
+    await open();
+    expect(host.info.mock.calls.at(-1)?.[1]).toMatchObject({
+      modal: true,
+      detail: expect.stringContaining(endpoint),
+    });
+    expect(update).toHaveBeenCalledWith("scrapyard.conversation", {
+      id,
+      endpoint,
+      viewerOnly: true,
+    });
+    expect(engine.getSession(id).status).toBe("WAITING_APPROVAL");
+    const count = async () =>
+      (await app.inject({ method: "GET", url: "/v1/sessions/" + id + "/nodes" })).json().length;
+    expect(await count()).toBe(0);
+    await host.commands.get("scrapyard.attachSession")!(id);
+    expect(await count()).toBe(1);
+    host.address = "https://other.example";
+    host.configChanged.mock.calls.at(-1)?.[0]({ affectsConfiguration: () => true });
+    await vi.waitFor(async () => expect(await count()).toBe(0));
+    expect(engine.getSession(id).status).toBe("WAITING_APPROVAL");
+  } finally {
+    host.folders.length = 0;
+    for (const item of subscriptions) item?.dispose();
     deactivate();
     await app.close();
     await fixture.cleanup();

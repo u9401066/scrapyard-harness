@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: Apache-2.0
+import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { ScrapyardRpcClient } from "@scrapyard/client";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { registerNodeCapabilities } from "../src/node-capabilities.js";
+
+const host = vi.hoisted(() => ({
+  diagnostics: vi.fn(),
+  execute: vi.fn(),
+  approve: vi.fn(),
+  apply: vi.fn(),
+}));
+
+vi.mock("vscode", () => ({
+  Uri: {
+    parse: (url: string) => uri(url),
+    file: (file: string) => uri(pathToFileURL(file).href),
+    from: (value: unknown) => value,
+  },
+  Position: class {},
+  Range: class {},
+  CodeActionKind: {
+    QuickFix: { value: "quickfix" },
+    SourceOrganizeImports: { value: "source.organizeImports" },
+  },
+  WorkspaceEdit: class {
+    changes: unknown[][] = [];
+    replace(...change: unknown[]) {
+      this.changes.push(change);
+    }
+  },
+  workspace: { applyEdit: host.apply },
+  languages: { getDiagnostics: host.diagnostics },
+  commands: { executeCommand: host.execute },
+  window: { showWarningMessage: host.approve },
+}));
+
+function uri(text: string) {
+  const url = new URL(text);
+  return {
+    scheme: url.protocol.slice(0, -1),
+    authority: url.host,
+    query: url.search,
+    fragment: url.hash,
+    path: url.pathname,
+    fsPath: decodeURIComponent(url.pathname),
+    toString: () => url.href,
+  };
+}
+
+const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+const fix = { action: "apply_quick_fix", filePath: "src/main.ts", line: 0, character: 0 };
+const patch = "--- a/src/main.ts\n+++ b/src/main.ts\n@@ -1 +1 @@\n-before\n+after\n";
+const edit = (target: ReturnType<typeof uri>) => ({
+  size: 1,
+  entries: () => [[target, [{ range, newText: "fixed" }]]],
+});
+
+async function fixture() {
+  vi.resetAllMocks();
+  const parent = await mkdtemp(path.join(tmpdir(), "scrapyard-node-"));
+  onTestFinished(() => rm(parent, { recursive: true, force: true }));
+  const root = path.join(parent, "work");
+  await mkdir(path.join(root, "src"), { recursive: true });
+  const file = path.join(root, "src/main.ts");
+  const external = path.join(parent, "sibling.ts");
+  await writeFile(file, "before\n");
+  await writeFile(external, "external");
+  await symlink(parent, path.join(root, "alias"));
+  await link(external, path.join(root, "hard.ts"));
+  const at = (name: string) => uri(pathToFileURL(path.resolve(root, name)).href);
+  const local = at("src/main.ts");
+  const other = at("../sibling.ts");
+  const client = new ScrapyardRpcClient("ws://unused.invalid");
+  const methods = vi.spyOn(client, "registerMethod");
+  let attached = true;
+  registerNodeCapabilities(client, () => {
+    if (!attached) throw new Error("viewer");
+    return root;
+  });
+  const calls = new Map(methods.mock.calls);
+  const call = async (method: string, params: Record<string, unknown>) => {
+    const fn = calls.get("node." + method);
+    if (!fn) throw new Error("unknown method");
+    return fn(params);
+  };
+  return {
+    at,
+    local,
+    other,
+    file,
+    call,
+    detach: () => {
+      attached = false;
+    },
+  };
+}
+
+it("[ide.node] refuses every method before parsing payloads for viewer and detached clients", async () => {
+  const { call, detach } = await fixture();
+  detach();
+  for (const method of ["ide_query", "lsp_refactor", "apply_patch", "exec_sandbox"])
+    await expect(call(method, {})).rejects.toThrow("viewer");
+  for (const spy of Object.values(host)) expect(spy).not.toHaveBeenCalled();
+});
+
+it("[ide.diagnostics] limits diagnostics, definitions and references to regular project files", async () => {
+  const { call, at, local, other } = await fixture();
+  const hidden = [
+    other,
+    at(".git/config"),
+    at(".env.local"),
+    at("alias/sibling.ts"),
+    at("hard.ts"),
+    uri(local + "?ref=old"),
+    uri(local + "#selection"),
+    uri("untitled:/draft"),
+  ];
+  for (const file of hidden)
+    await expect(
+      call("ide_query", { operation: "getDiagnostics", uri: file.toString() }),
+    ).rejects.toThrow();
+  expect(host.diagnostics).not.toHaveBeenCalled();
+  host.diagnostics.mockReturnValue(
+    [local, ...hidden].map((file) => [file, [{ message: "fixture", severity: 1, range }]]),
+  );
+  await expect(call("ide_query", { operation: "getDiagnostics" })).resolves.toMatchObject({
+    diagnostics: [{ uri: local.toString(), diagnostics: [{ message: "fixture" }] }],
+  });
+  host.execute.mockResolvedValue([
+    { uri: other, range },
+    { targetUri: local, targetRange: range },
+  ]);
+  for (const operation of ["getDefinition", "findReferences"]) {
+    const result = await call("ide_query", {
+      operation,
+      uri: local.toString(),
+      line: 0,
+      character: 0,
+    });
+    expect(result).toEqual({
+      operation,
+      [operation === "getDefinition" ? "definitions" : "locations"]: [
+        { uri: local.toString(), range },
+      ],
+    });
+  }
+});
+
+it("[ide.boundary] refuses provider commands and out-of-scope edits before approval", async () => {
+  const { call, local, other } = await fixture();
+  for (const action of [
+    { edit: edit(other) },
+    { edit: edit(local), command: { command: "other.action" } },
+    { command: "other.action" },
+    { edit: { ...edit(local), size: 2 } },
+  ]) {
+    host.execute.mockResolvedValueOnce([action]);
+    await expect(call("lsp_refactor", fix)).rejects.toThrow();
+  }
+  expect(host.execute.mock.calls.map(([name]) => name)).toEqual(
+    Array(4).fill("vscode.executeCodeActionProvider"),
+  );
+  expect(host.approve).not.toHaveBeenCalled();
+  expect(host.apply).not.toHaveBeenCalled();
+});
+
+it("[ide.edits] rebuilds approved edits and rechecks authorization after every confirmation", async () => {
+  const { call, local, detach } = await fixture();
+  host.execute.mockResolvedValue([{ title: "fix", edit: edit(local) }]);
+  await expect(call("lsp_refactor", fix)).rejects.toThrow();
+  expect(host.apply).not.toHaveBeenCalled();
+  host.approve.mockResolvedValueOnce("套用");
+  host.apply.mockResolvedValueOnce(true);
+  await expect(call("lsp_refactor", fix)).resolves.toEqual({
+    action: fix.action,
+    title: "fix",
+    files: [local.toString()],
+  });
+  expect(host.apply).toHaveBeenCalledWith({ changes: [[local, range, "fixed"]] });
+  host.approve.mockImplementationOnce(() => {
+    detach();
+    return "套用";
+  });
+  await expect(call("lsp_refactor", fix)).rejects.toThrow("viewer");
+  expect(host.apply).toHaveBeenCalledTimes(1);
+});
+
+it("[ide.recheck] rechecks a refactor target after a symlink replaces it during approval", async () => {
+  const { call, local, file } = await fixture();
+  host.execute.mockResolvedValueOnce(edit(local));
+  host.approve.mockImplementationOnce(async () => {
+    await rm(file);
+    await symlink("../../sibling.ts", file);
+    return "套用";
+  });
+  await expect(
+    call("lsp_refactor", { ...fix, action: "rename_symbol", newName: "updated" }),
+  ).rejects.toThrow();
+  expect(host.apply).not.toHaveBeenCalled();
+});
+
+it("[ide.paths] checks old and new patch paths, existing symlinks and file modes before writing", async () => {
+  const { call, file } = await fixture();
+  for (const value of [
+    patch.replaceAll("src/main.ts", "alias/sibling.ts"),
+    patch.replaceAll("src/main.ts", "hard.ts"),
+    "diff --git a/.env b/demo.ts\nsimilarity index 100%\nrename from .env\nrename to demo.ts\n",
+    "diff --git a/sample b/sample\nnew file mode 120000\n--- /dev/null\n+++ b/sample\n@@ -0,0 +1 @@\n+src/main.ts\n",
+  ])
+    await expect(call("apply_patch", { patch: value })).rejects.toThrow();
+  expect(host.approve).not.toHaveBeenCalled();
+  host.approve.mockResolvedValueOnce("Apply");
+  await expect(call("apply_patch", { patch })).resolves.toMatchObject({ ok: true });
+  expect(await readFile(file, "utf8")).toBe("after\n");
+  expect(host.execute).toHaveBeenCalledWith(
+    "vscode.diff",
+    expect.anything(),
+    expect.anything(),
+    expect.any(String),
+  );
+});
+
+it("[ide.revoked] never starts a process or applies a patch after the approved node disconnects", async () => {
+  for (const [method, params, answer] of [
+    ["exec_sandbox", { argv: [process.execPath, "--version"] }, "Run"],
+    ["apply_patch", { patch }, "Apply"],
+  ] as const) {
+    const { call, detach, file } = await fixture();
+    host.approve.mockImplementationOnce(() => {
+      detach();
+      return answer;
+    });
+    await expect(call(method, params)).rejects.toThrow("viewer");
+    expect(await readFile(file, "utf8")).toBe("before\n");
+  }
+});

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.80.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.80.0) · Web v0.77.0 · [VSIX v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.80.0/scrapyard-vscode-client-0.55.0.vsix)
+[Harness Server / Client v0.81.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.81.0) · Web v0.78.0 · [VSIX v0.56.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.81.0/scrapyard-vscode-client-0.56.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.56.0**　從已配對的瀏覽器開啟這段對話，核對相同的 Harness 位址與對話後接續。遠端請用 HTTPS 根網址或 WSS 的 /v1/ws。要連接本機工具，請在受信任且符合工作樹的視窗執行 **Scrapyard: Attach Session**。詳見[連線、權限與手機檢視](https://github.com/u9401066/scrapyard-harness/blob/v0.81.0/docs/connect.md#對話與遠端工作樹)。
 
 **VSIX v0.55.0**　與 Harness v0.80.0 共用 Client、Protocol 和對話 ID。專案分組與側欄寬度調整在 Web 工作台。IDE 可從現有清單續聊、審查與核准，保持原有裝置權限。
 

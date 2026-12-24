@@ -2,7 +2,7 @@
   "name": "@scrapyard/vscode-client",
   "displayName": "Scrapyard Harness",
   "description": "Native VS Code node for scrapyard-harness sessions",
-  "version": "0.55.0",
+  "version": "0.56.0",
   "private": true,
   "license": "Apache-2.0",
   "publisher": "scrapyard",
@@ -275,7 +275,7 @@
         "scrapyard.serverUrl": {
           "type": "string",
           "default": "ws://127.0.0.1:8080/v1/ws",
-          "description": "scrapyard-server WebSocket endpoint"
+          "description": "Harness WebSocket endpoint. Use wss://host/v1/ws or the HTTPS root. Plain WS is limited to loopback."
         },
         "scrapyard.apiToken": {
           "type": "string",
@@ -429,8 +429,8 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@scrapyard/client": "0.80.0",
-    "@scrapyard/protocol": "0.80.0",
+    "@scrapyard/client": "0.81.0",
+    "@scrapyard/protocol": "0.81.0",
     "ws": "^8.18.3"
   },
   "devDependencies": {

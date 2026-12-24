@@ -63,6 +63,7 @@
 	import SettingsIcon from "~icons/lucide/settings-2";
 	import ScrapyardOperations from "./ScrapyardOperations.svelte";
 	import ScrapyardDiagnostics from "./ScrapyardDiagnostics.svelte";
+	import ScrapyardIde from "./ScrapyardIde.svelte";
 	import ScrapyardReview, { type DraftNote } from "./ScrapyardReview.svelte";
 	import ChatLayout from "./ChatLayout.svelte";
 	import ChatWindow from "./chat/ChatWindow.svelte";
@@ -70,6 +71,7 @@
 		type ChatAttachment,
 		type ChatAttachmentSummary,
 		type ProjectSummary,
+		idePresenceSchema,
 		outputReportSchema,
 		projectNavigationSchema,
 		reviewBatchSchema,
@@ -626,10 +628,16 @@
 	let generation = 0;
 	let followCheckpoint = true;
 	let feed: EventSource | undefined;
+	let ide = $state.raw<WorkspaceUpdates["ide"]>();
 	let live = $state<"connecting" | "online" | "offline">("connecting");
+	function disconnectIde() {
+		ide = undefined;
+		live = "offline";
+	}
 	function watch(id: string) {
 		const recovering = live === "offline";
 		feed?.close();
+		ide = undefined;
 		live = "connecting";
 		const source = new EventSource(
 			base +
@@ -670,7 +678,7 @@
 				if (feed === source) {
 					console.warn("Workspace update unavailable", e instanceof Error ? e.name : "Error");
 					source.close();
-					live = "offline";
+					disconnectIde();
 					retryFeed = setTimeout(() => {
 						if (feed === source) watch(id);
 					}, 2000);
@@ -682,6 +690,11 @@
 		source.onmessage = (event) => {
 			if (feed !== source) return;
 			const change: WorkspaceUpdates = JSON.parse(event.data);
+			if (id && sid === id && change.ide !== undefined) {
+				const presence = idePresenceSchema.safeParse(change.ide);
+				ide = presence.data;
+				if (!presence.success) console.warn("Invalid workspace IDE presence");
+			}
 			if (change.projectCatalog || live === "offline" || (projectsUnavailable && change.catalog))
 				void refreshProjectList();
 			improvementAvailable = change.improvementAvailable === true;
@@ -697,7 +710,7 @@
 			void sync();
 		};
 		source.onerror = () => {
-			if (feed === source) live = "offline";
+			if (feed === source) disconnectIde();
 		};
 	}
 	let retryFeed: ReturnType<typeof setTimeout> | undefined;
@@ -1154,6 +1167,7 @@
 			clearTimeout(retryFeed);
 			feed?.close();
 			feed = undefined;
+			disconnectIde();
 		};
 		const restore = (event: PageTransitionEvent) => {
 			if (!event.persisted) return;
@@ -1907,6 +1921,9 @@
 					>{/if}
 			</header>
 		{/if}
+		{#if current}
+			<ScrapyardIde session={current.id} {ide} offline={live === "offline"} />
+		{/if}
 		<ScrapyardBranchTree
 			{sid}
 			{sessions}
@@ -2144,6 +2161,7 @@
 								{#key sid}
 									{#if workbench}<ScrapyardOperations
 											{sid}
+											{ide}
 											state={workbench}
 											mode={route.workflowMode}
 											status={route.status}

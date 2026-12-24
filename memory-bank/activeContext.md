@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.80.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.80.0) · Web v0.77.0 · [VSIX v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.80.0/scrapyard-vscode-client-0.55.0.vsix)
+[Harness Server / Client v0.81.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.81.0) · Web v0.78.0 · [VSIX v0.56.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.81.0/scrapyard-vscode-client-0.56.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.81.0**　正式 Orca Web 仍由 Harness 掛載。原生 Orca Server 的實驗與桌面外掛獨立。IDE 使用自己的 WebSocket，配對瀏覽器由 SSE 收到連線摘要。原生 Orca 工作階段與 Harness 對話 ID 要經 provider 對應。
 
 **v0.80.0**　專案摘要唯讀，SSE 通知只傳失效訊號。側欄按專案 ID 開啟管理，專案指令仍由主程式核對，不從 repo 推論隸屬。寬度、搜尋與折疊屬本機檢視狀態。後續再評估跨裝置儲存偏好。
 

@@ -399,7 +399,7 @@ export function renderMonitorHtml(): string {
       ws.onopen = () => {
         $("wsState").textContent = "WS: live";
         $("wsState").className = "badge ok";
-        ws.send(JSON.stringify({ jsonrpc: "2.0", id: state.rpcId++, method: "session.attach", params: { sessionId: id } }));
+        ws.send(JSON.stringify({ jsonrpc: "2.0", id: state.rpcId++, method: "session.attach", params: { sessionId: id, watchNodes: true } }));
       };
       ws.onclose = () => {
         if (state.ws !== ws) return;
@@ -419,6 +419,8 @@ export function renderMonitorHtml(): string {
           state.deltas = data.result.recentDeltas || [];
           renderEvents();
           renderDeltas();
+          refreshNodes();
+        } else if (data.event === "node.changed") {
           refreshNodes();
         } else if (data.event === "stream.delta" && data.payload) {
           state.deltas.push(data.payload);
