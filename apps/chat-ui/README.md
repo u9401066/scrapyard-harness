@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.84.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.84.0) · Web v0.81.0 · [VSIX v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.84.0/scrapyard-vscode-client-0.59.0.vsix)
+[Harness Server / Client v0.85.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.0) · Web v0.82.0 · [VSIX v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.0/scrapyard-vscode-client-0.60.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.85.0 · [查看續跑狀態](../../docs/long-running.md#分段執行與中斷復原)**　手機點「工作流程」，桌面開「工作詳情」。選節點查看提交是否已復原。若顯示工作樹或寫入待核對，先查差異，再從看板決定下一步。
 
 **v0.84.0 · [近期產出](../../docs/local-quality.md)**　在自主改進的「模型狀態」查看各階段的分母。逐輪紀錄會說明被攔下的讀取、修改或工具要求。
 

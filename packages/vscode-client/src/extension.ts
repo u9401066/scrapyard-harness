@@ -14,6 +14,7 @@ import {
   presentAssemblyRound,
   presentImprovement,
   presentOutput,
+  workflowCheckpoints,
   workflowState,
 } from "@scrapyard/client/presentation";
 import {
@@ -852,15 +853,17 @@ export function activate(context: vscode.ExtensionContext): void {
     const board = await client.workflow({ action: "read", sessionId: id });
     if (!attached()) return;
     const choices = board.nodes.map((node, index) => {
+      const proof = node.checkpoint ? workflowCheckpoints[node.checkpoint] : undefined;
       const active = board.notes.filter((n) => n.taskId === node.id && !n.withdrawn);
       return {
         label: String(index + 1).padStart(2, "0") + " · " + node.title,
         description:
-          (node.gate.held ? "已暫緩" : workflowState(node.status).label) +
+          (proof?.label ?? (node.gate.held ? "已暫緩" : workflowState(node.status).label)) +
           " · " +
           active.length +
           " 筆",
         detail:
+          (proof ? proof.detail + " · " : "") +
           node.verification +
           " · " +
           (node.status === "PENDING" || node.status === "BLOCKED"

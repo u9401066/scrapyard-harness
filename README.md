@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.84.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.84.0) · Web v0.81.0 · [VSIX v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.84.0/scrapyard-vscode-client-0.59.0.vsix)
+[Harness Server / Client v0.85.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.0) · Web v0.82.0 · [VSIX v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.0/scrapyard-vscode-client-0.60.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.85.0 · [長任務分段與復原](docs/long-running.md#分段執行與中斷復原)**　核准前逐步查看改動和驗收條件。背景工作按步驟輪替，重啟後先核對工作樹，再接續剩下的任務。
 
 **v0.84.0 · [本機模型選題與試作品質](docs/local-quality.md)**　收件匣分列有效提案、草稿與行為測試，越界時顯示攔截原因。四題配對檢查從 11/16 到 16/16，合計 tokens 增加 1.3%。
 

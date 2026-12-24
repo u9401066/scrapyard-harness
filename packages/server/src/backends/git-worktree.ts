@@ -159,11 +159,38 @@ export class GitWorktreeBackend {
     await this.git(worktreePath, ["apply", "--binary", "--whitespace=nowarn", "-"], patch);
   }
 
-  async createCheckpoint(
-    worktreePath: string,
+  // Harness² promotes a verified tree without committing it. Compare via a
+  // temporary index just as Shadow Git does, without advancing any ref.
+  async matchesPromotion(
+    repo: string,
+    worktree: string,
     sessionId: string,
-    label: string,
-  ): Promise<CheckpointRecord> {
+    head: string,
+    tree: string,
+  ) {
+    if (
+      path.resolve(this.worktreeRoot, sessionId) !== worktree ||
+      (await fs.realpath(worktree)) !== worktree
+    )
+      return false;
+    const ref = `refs/heads/scrapyard/session/${sessionId}`;
+    const branch = async () => (await this.git(worktree, ["symbolic-ref", "HEAD"])).stdout.trim();
+    if ((await branch()) !== ref || (await this.headSha(worktree)) !== head) return false;
+    return this.withSnapshot(worktree, async (treeSha, parentSha) => {
+      return (
+        parentSha === head &&
+        treeSha === tree &&
+        (await this.git(repo, ["rev-parse", "--verify", ref])).stdout.trim() === head &&
+        (await this.headSha(worktree)) === head &&
+        (await branch()) === ref
+      );
+    });
+  }
+
+  private async withSnapshot<T>(
+    worktreePath: string,
+    read: (treeSha: string, parentSha: string, environment: Record<string, string>) => Promise<T>,
+  ): Promise<T> {
     const temporaryDirectory = await fs.mkdtemp(path.join(tmpdir(), "scrapyard-index-"));
     const indexPath = path.join(temporaryDirectory, "index");
     const environment = {
@@ -180,46 +207,70 @@ export class GitWorktreeBackend {
         await this.git(worktreePath, ["write-tree"], undefined, environment)
       ).stdout.trim();
       const parentSha = (await this.git(worktreePath, ["rev-parse", "HEAD"])).stdout.trim();
-      // Git timestamps have second precision. Retry snapshots may have the
-      // same tree, parent and label, but must keep distinct immutable IDs.
-      const id = randomUUID();
-      const sha = (
-        await this.git(
-          worktreePath,
-          [
-            "commit-tree",
-            treeSha,
-            "-p",
-            parentSha,
-            "-m",
-            `scrapyard checkpoint: ${label}\n\nCheckpoint-ID: ${id}`,
-          ],
-          undefined,
-          environment,
-        )
-      ).stdout.trim();
-      await this.git(worktreePath, [
-        "update-ref",
-        `refs/scrapyard/checkpoints/${sessionId}/${id}`,
-        sha,
-      ]);
-      return {
-        id,
-        sessionId,
-        sha,
-        parentSha,
-        treeSha,
-        label,
-        eventSeq: null,
-        createdAt: Date.now(),
-      };
+      return await read(treeSha, parentSha, environment);
+    } finally {
+      await fs.rm(temporaryDirectory, { recursive: true, force: true });
+    }
+  }
+
+  async createCheckpoint(
+    worktreePath: string,
+    sessionId: string,
+    label: string,
+  ): Promise<CheckpointRecord> {
+    try {
+      return await this.withSnapshot(worktreePath, async (treeSha, parentSha, environment) => {
+        // Git timestamps have second precision. Retry snapshots may have the
+        // same tree, parent and label, but must keep distinct immutable IDs.
+        const id = randomUUID();
+        const sha = (
+          await this.git(
+            worktreePath,
+            [
+              "commit-tree",
+              treeSha,
+              "-p",
+              parentSha,
+              "-m",
+              `scrapyard checkpoint: ${label}\n\nCheckpoint-ID: ${id}`,
+            ],
+            undefined,
+            environment,
+          )
+        ).stdout.trim();
+        await this.git(worktreePath, [
+          "update-ref",
+          `refs/scrapyard/checkpoints/${sessionId}/${id}`,
+          sha,
+        ]);
+        return {
+          id,
+          sessionId,
+          sha,
+          parentSha,
+          treeSha,
+          label,
+          eventSeq: null,
+          createdAt: Date.now(),
+        };
+      });
     } catch (error) {
       throw new CheckpointError(
         `could not create checkpoint ${JSON.stringify(label)}: ${errorMessage(error)}`,
       );
-    } finally {
-      await fs.rm(temporaryDirectory, { recursive: true, force: true });
     }
+  }
+
+  // Rollback restores the pre-task content, never promote the Shadow Git
+  // snapshot itself to the session tip. Preserve ignored dependencies.
+  async rollbackTask(worktreePath: string, checkpoint: CheckpointRecord) {
+    if ((await this.headSha(worktreePath)) !== checkpoint.parentSha)
+      throw new CheckpointError("Session HEAD changed during task rollback");
+    await this.git(worktreePath, ["read-tree", "--reset", "-u", checkpoint.sha]);
+    await this.git(worktreePath, ["clean", "-fd"]);
+    await this.git(worktreePath, ["read-tree", "--reset", checkpoint.parentSha]);
+    if ((await this.headSha(worktreePath)) !== checkpoint.parentSha)
+      throw new CheckpointError("Session HEAD changed during task rollback");
   }
 
   async restoreCheckpoint(worktreePath: string, checkpointSha: string): Promise<void> {

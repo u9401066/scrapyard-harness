@@ -69,6 +69,27 @@ export async function workflow(
   else if (input.action !== "read") store.changeGuidance(input, source);
   const { planSeq, notes, gates } = store.workflowInbox(sessionId);
   const tasks = store.listTasks(sessionId);
+  // Expose the outcome of the current owner only. Commit identifiers, tool
+  // errors, file names and model output never enter the checkpoint label.
+  const checkpoints = new Map<string, WorkflowBoard["nodes"][number]["checkpoint"]>();
+  for (const row of store.database
+    .prepare(`SELECT t.id, t.status,
+    json_extract(e.payload_json,'$.checkpointMismatch') AS drift,
+    json_extract(e.payload_json,'$.recovered') AS recovered,
+    json_type(e.payload_json,'$.verifiedHead') AS head,
+    json_type(e.payload_json,'$.promotedTree') AS tree
+    FROM events e JOIN tasks t ON e.session_id=t.session_id AND t.assigned_run_id=e.agent_run_id
+    WHERE e.session_id=? AND e.event_type='TASK_UPDATED'
+      AND t.id=json_extract(e.payload_json,'$.taskId')
+      AND t.status=json_extract(e.payload_json,'$.status') AND t.status IN ('DONE','BLOCKED')`)
+    .all(sessionId)) {
+    const id = String(row.id);
+    if (row.status === "DONE") {
+      if (row.recovered) checkpoints.set(id, "recovered");
+      else if (row.head) checkpoints.set(id, row.tree ? "promoted" : "committed");
+    } else if (row.drift) checkpoints.set(id, "drift");
+    else if (row.recovered) checkpoints.set(id, "uncertain");
+  }
   const byId = new Map(tasks.map((t) => [t.id, t]));
   // Resolve layers without recursing into an untrusted graph. Unknown predecessors stay blocked.
   const depths = new Map<string, number>();
@@ -92,6 +113,7 @@ export async function workflow(
       dependencies,
       status,
       attempt,
+      checkpoint: checkpoints.get(id),
       gate: gates.get(id) ?? { held: false, version: 0 },
       waiting: dependencies.filter((d) => byId.get(d)?.status !== "DONE"),
       depth: depths.get(id) ?? null,

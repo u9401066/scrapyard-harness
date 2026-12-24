@@ -1,5 +1,16 @@
 # 用操作流程核對移植功能
 
+## [分段任務](long-running.md#分段執行與中斷復原)
+
+| 使用情境                                               | 回歸編號                                                                             |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| 逐步看見驗收條件，舊核准與未核准版本不能派工           | `gateway.decompose`、`gateway.approve`                                               |
+| 重啟保留輪替順序、暫緩與復原結果                       | `gateway.slices`、`gateway.recovery`、`gateway.pause`                                |
+| 計畫或相依目標開始前核對工作樹，重試保留上一步         | `gateway.boundary`、`gateway.goal.boundary`、`gateway.rollback`、`gateway.promotion` |
+| 手機區分已復原和待核對，IDE 選單標示 Harness² 尚未提交 | `workflow.checkpoint`、`harness2.ide`                                                |
+
+Web 與 VS Code 透過同一份工作流程資料讀取狀態。獨立 Orca 桌面外掛未新增重試控制。
+
 ## 從 Web 接續編輯器
 
 | 使用情境                                                          | 回歸編號                                                                                               |

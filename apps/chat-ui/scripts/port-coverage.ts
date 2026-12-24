@@ -32,6 +32,7 @@ export const clientFlows = [
 	"workflow.chart",
 	"workflow.lock",
 	"workflow.review",
+	"workflow.checkpoint",
 	"recipes.web",
 	"recipes.conditions",
 	"recipes.stale",

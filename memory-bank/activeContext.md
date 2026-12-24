@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.84.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.84.0) · Web v0.81.0 · [VSIX v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.84.0/scrapyard-vscode-client-0.59.0.vsix)
+[Harness Server / Client v0.85.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.0) · Web v0.82.0 · [VSIX v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.0/scrapyard-vscode-client-0.60.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.85.0**　同一計畫的工作從已核對的提交或 Harness² 變更接續。Web 和 IDE 只投影五種檢查點狀態。待量測更長的真實計畫、重啟後等待分布及記憶探索截斷，尚無數日穩定性結論。
 
 **v0.84.0**　模型使用各自的跳過格式，草稿工具限制到釘選檔案。另行部署的主機工作器需接上兩個輔助函式。保留全域安全停止。下一步用多輪任務量測有效產出及截斷。
 

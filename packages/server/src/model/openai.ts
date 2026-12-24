@@ -70,6 +70,21 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
               ...PLAN_SPEC_JSON_SCHEMA.properties.tasks.items,
               properties: {
                 ...PLAN_SPEC_JSON_SCHEMA.properties.tasks.items.properties,
+                milestones: {
+                  type: "array",
+                  minItems: 1,
+                  maxItems: 8,
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["title", "verification"],
+                    properties: {
+                      title: PLAN_SPEC_JSON_SCHEMA.properties.tasks.items.properties.title,
+                      verification:
+                        PLAN_SPEC_JSON_SCHEMA.properties.tasks.items.properties.verification,
+                    },
+                  },
+                },
                 guidance: {
                   type: "array",
                   minItems: 1,
@@ -93,6 +108,7 @@ export class OpenAICompatiblePlanningModel implements PlanningModel {
         "Return JSON only",
         "Optionally attach a guidance array of up to four task-local notes addressed to future roles. Include only concise, actionable constraints. No secrets, approvals or tool requests.",
         "Every task must include a deterministic verification step",
+        "For a long multi-edit task only, optionally put up to 8 earlier, independently verifiable edits in milestones. Each becomes a proposed step in sequence before the final edit. Only the user can approve this plan. Give each its own concrete scope and verification. Shared guidance applies to every step. Limit expanded plans to 100 tasks.",
         "For dependent work list prerequisite task IDs in dependencies. Use a directed acyclic graph. Array order is not a dependency.",
         "Do not include commands that require network or credentials",
       ],

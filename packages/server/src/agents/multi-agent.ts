@@ -72,6 +72,7 @@ export type ExplorerSummary = {
 export type CandidateResult = {
   handoffs?: unknown;
   verifiedTree?: string;
+  verifiedHead?: string;
   agentRunId: string;
   worktreePath: string;
   patch: string;
@@ -292,7 +293,7 @@ export class MultiAgentScheduler {
     await Promise.allSettled([...this.activeRuns.values()]);
   }
 
-  async inspectExpiredCommit(runId: string, sessionId: string) {
+  async inspectTaskCommit(runId: string, sessionId: string) {
     const effect = this.store.pendingTaskEffect(runId);
     if (effect?.eventType !== "TASK_COMMIT_INTENT") return;
     const session = this.store.getSession(sessionId);
@@ -306,15 +307,41 @@ export class MultiAgentScheduler {
     if (sha) return { seq: effect.seq, sha };
   }
 
+  private async matchesPreviousTask(session: Session, task: TaskRecord) {
+    // A fresh follow-up can intentionally target later user changes. Only
+    // continue a multi-step approved plan from its latest completed owner.
+    if (!task.dependencies.length && !session.plan?.tasks.some((step) => step.id === task.id))
+      return true;
+    const previous = this.store.lastCompletedTask(session.id);
+    if (!previous) return true;
+    const { verifiedHead, promotedTree } = previous.payload;
+    if (typeof verifiedHead === "string" && typeof promotedTree === "string") {
+      return this.backend.matchesPromotion(
+        session.repoPath,
+        session.worktreePath,
+        session.id,
+        verifiedHead,
+        promotedTree,
+      );
+    }
+    const receipt = await this.inspectTaskCommit(previous.agentRunId, session.id);
+    // A missing receipt cannot authorize a new mutation.
+    return !!receipt && (verifiedHead === undefined || receipt.sha === verifiedHead);
+  }
+
   isExecuting(sessionId: string) {
     return this.activeRuns.has(sessionId);
   }
 
-  executeReadyTasks(sessionId: string, requestOptions: ActRequest = {}): Promise<MultiAgentResult> {
+  executeReadyTasks(
+    sessionId: string,
+    requestOptions: ActRequest = {},
+    mode: "interactive" | "background" = "interactive",
+  ): Promise<MultiAgentResult> {
     if (this.draining) return Promise.reject(new WorkflowConflictError("Gateway draining"));
     const active = this.activeRuns.get(sessionId);
     if (active) return active;
-    const run = this.runReadyTasks(sessionId, requestOptions).finally(() => {
+    const run = this.runReadyTasks(sessionId, requestOptions, mode).finally(() => {
       this.activeRuns.delete(sessionId);
     });
     this.activeRuns.set(sessionId, run);
@@ -324,6 +351,7 @@ export class MultiAgentScheduler {
   private async runReadyTasks(
     sessionId: string,
     requestOptions: ActRequest,
+    mode: "interactive" | "background",
   ): Promise<MultiAgentResult> {
     const session = this.store.getSession(sessionId);
     if (session.workflowMode !== "ACT") {
@@ -350,6 +378,13 @@ export class MultiAgentScheduler {
 
     try {
       while (!controller.signal.aborted && !this.draining) {
+        // One background lease per scan. A manual ACT still drains its plan.
+        if (
+          mode === "background" &&
+          (completedTaskIds.length + blockedTaskIds.length > 0 ||
+            this.controls?.isPaused(sessionId))
+        )
+          break;
         try {
           await this.controls?.waitIfPaused(sessionId, controller.signal);
         } catch (error) {
@@ -369,7 +404,7 @@ export class MultiAgentScheduler {
           sessionId,
           orchestratorRunId,
           LEASE_DURATION_MS,
-          !!this.controls,
+          mode === "background" && this.controls ? "automatic" : !!this.controls,
         );
         if (!task) {
           this.store.finishAgentRun(orchestratorRunId, {
@@ -388,7 +423,20 @@ export class MultiAgentScheduler {
           }
         }, LEASE_DURATION_MS / 3);
         heartbeat.unref();
+        let checkpointMismatch = false;
         try {
+          // A failed Git read needs the same hold as an explicit mismatch.
+          checkpointMismatch = true;
+          const matches = await this.matchesPreviousTask(session, task).catch(() => {
+            throw new WorkflowConflictError(
+              "Checkpoint verification failed. Review the worktree before retrying.",
+            );
+          });
+          if (!matches)
+            throw new WorkflowConflictError(
+              "Checkpoint mismatch. Review the last completed step and worktree before retrying or approving a new plan.",
+            );
+          checkpointMismatch = false;
           const result = await this.executeTask(
             session,
             task,
@@ -405,6 +453,8 @@ export class MultiAgentScheduler {
           const { handoffs, ...winner } = result.winner;
           this.store.updateTask(task.id, sessionId, "DONE", orchestratorRunId, {
             artifact: { ...result, winner },
+            ...(winner.verifiedHead ? { verifiedHead: winner.verifiedHead } : {}),
+            ...(winner.verifiedTree ? { promotedTree: winner.verifiedTree } : {}),
             ...(handoffs !== undefined
               ? { handoffs: { runId: winner.agentRunId, items: handoffs } }
               : {}),
@@ -424,6 +474,7 @@ export class MultiAgentScheduler {
               ).length;
           blockedTaskIds.push(task.id);
           this.store.updateTask(task.id, sessionId, "BLOCKED", orchestratorRunId, {
+            checkpointMismatch,
             error: message,
           });
           this.store.finishAgentRun(orchestratorRunId, {
@@ -632,7 +683,7 @@ export class MultiAgentScheduler {
 
     for (let round = 0; round < totalBudget; round += 1) {
       if (signal.aborted) {
-        await this.backend.restoreCheckpoint(session.worktreePath, preTaskCheckpoint.sha);
+        await this.backend.rollbackTask(session.worktreePath, preTaskCheckpoint);
         return { ok: false, reason: "session execution was cancelled", attempts, repairRounds };
       }
       attempts += 1;
@@ -742,7 +793,7 @@ export class MultiAgentScheduler {
             await this.backend.applyPatch(session.worktreePath, patch);
           } catch {
             // If a prior repair round left edits in the worktree, cleanly apply against pre-task base
-            await this.backend.restoreCheckpoint(session.worktreePath, preTaskCheckpoint.sha);
+            await this.backend.rollbackTask(session.worktreePath, preTaskCheckpoint);
             await this.backend.applyPatch(session.worktreePath, patch);
           }
           const postHooks = await this.hookRunner.run(
@@ -815,9 +866,10 @@ export class MultiAgentScheduler {
         );
         // Verifier approval precedes Git hooks. A failed commit must yield
         // one failed receipt, never a transient successful coder result.
+        let verifiedHead: string | undefined;
         if (verification.approved) {
           signal.throwIfAborted();
-          await this.commitVerified(
+          verifiedHead = await this.commitVerified(
             session,
             task,
             checkpoint,
@@ -851,6 +903,7 @@ export class MultiAgentScheduler {
             attempts,
             repairRounds,
             winner: {
+              ...(verifiedHead ? { verifiedHead } : {}),
               handoffs: generated.result.artifact?.handoffs,
               agentRunId: runId,
               worktreePath: session.worktreePath,
@@ -894,15 +947,15 @@ export class MultiAgentScheduler {
           error instanceof OutputLimitError ||
           /token budget exceeded/i.test(message)
         ) {
-          await this.backend.restoreCheckpoint(session.worktreePath, preTaskCheckpoint.sha);
+          await this.backend.rollbackTask(session.worktreePath, preTaskCheckpoint);
           throw error;
         }
         // Restore clean state before repair if patch/hook threw mid-mutation
-        await this.backend.restoreCheckpoint(session.worktreePath, preTaskCheckpoint.sha);
+        await this.backend.rollbackTask(session.worktreePath, preTaskCheckpoint);
       }
     }
 
-    await this.backend.restoreCheckpoint(session.worktreePath, preTaskCheckpoint.sha);
+    await this.backend.rollbackTask(session.worktreePath, preTaskCheckpoint);
     return {
       ok: false,
       reason: `single-worktree execution failed after ${attempts} attempt(s): ${lastFailure}`,
@@ -979,7 +1032,13 @@ export class MultiAgentScheduler {
       parentRunId,
     );
     signal.throwIfAborted();
-    await this.commitVerified(session, task, checkpoint, winner.agentRunId, winner.handoffs);
+    winner.verifiedHead = await this.commitVerified(
+      session,
+      task,
+      checkpoint,
+      winner.agentRunId,
+      winner.handoffs,
+    );
     const allPending = this.store.listSteering(session.id, true);
     this.store.consumeSteering(allPending.map((message) => message.id));
     return { winner, candidatesTried: attempts.length };
@@ -1007,6 +1066,7 @@ export class MultiAgentScheduler {
       )) !== sha
     )
       throw new WorkflowConflictError("Committed tree differs from the verified checkpoint");
+    return sha;
   }
 
   private escalatedCoderDefinition(definition: AgentDefinition): AgentDefinition {
@@ -1224,6 +1284,7 @@ export class MultiAgentScheduler {
           signal,
         });
         if (!result.ok) throw new Error(result.error ?? "Harness² promotion failed");
+        winner.verifiedHead = base.parentSha;
         this.store.consumeSteering(steering);
       },
     });

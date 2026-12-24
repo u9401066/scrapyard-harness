@@ -699,6 +699,27 @@ it("[workflow.chart] visits the dependency chart, keeps node drafts, edits and w
 	await button("關閉面板").click();
 	await expect.element(draft).toHaveValue("未送出的對話");
 });
+it("[workflow.checkpoint] distinguishes recovered results from a blocked continuation on mobile", async () => {
+	await page.viewport(390, 850);
+	const { flow, actions } = setup();
+	flow.mode = "ACT";
+	Object.assign(flow.nodes[0]!, { status: "DONE", attempt: 1, checkpoint: "recovered" });
+	Object.assign(flow.nodes[1]!, {
+		status: "BLOCKED",
+		attempt: 1,
+		checkpoint: "drift",
+		waiting: [],
+	});
+	await button("工作流程").click();
+	await page.getByRole("button", { name: /已復原提交.*準備元件/ }).click();
+	await expect.element(page.getByText(/中斷後已核對提交收據/)).toBeVisible();
+	await page.getByRole("button", { name: /工作樹待核對.*驗證介面/ }).click();
+	await expect.element(page.getByText(/已暫停同一工作樹的派工/)).toBeVisible();
+	await expect.element(button("排入下次重試")).toBeVisible();
+	const panel = document.querySelector(".workflow")!;
+	expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+	expect(actions).toHaveLength(0);
+});
 it("[workflow.lock] rejects an in-flight edit and retains the unsent note on mobile", async () => {
 	await page.viewport(390, 850);
 	const { flow } = setup();

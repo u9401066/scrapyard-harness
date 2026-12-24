@@ -97,7 +97,7 @@ export class ContinuousRunner {
         let proof: { seq: number; sha: string } | undefined;
         if (this.store.pendingTaskEffect(run.id)?.eventType === "TASK_COMMIT_INTENT") {
           try {
-            proof = await this.multiAgent.inspectExpiredCommit(run.id, run.sessionId);
+            proof = await this.multiAgent.inspectTaskCommit(run.id, run.sessionId);
           } catch (error) {
             this.options.onError(error);
           }
@@ -106,7 +106,7 @@ export class ContinuousRunner {
         this.progressAt = performance.now();
       }
       const maxConcurrent = this.options.maxConcurrentSessions ?? 4;
-      const sessions = this.store.listSessions();
+      const sessions = this.store.dispatchOrder();
       for (const session of sessions) {
         if (this.stopped) {
           break;
@@ -121,7 +121,7 @@ export class ContinuousRunner {
           continue;
         }
         const job = this.multiAgent
-          .executeReadyTasks(session.id)
+          .executeReadyTasks(session.id, {}, "background")
           .then(() => undefined)
           .catch((error) => {
             this.options.onError(error);

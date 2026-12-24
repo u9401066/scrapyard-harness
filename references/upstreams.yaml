@@ -602,8 +602,8 @@ references:
         tests: [workflow.gate, workflow.review, workflow.forkreview]
       recovery.attempt:
         upstream: 區分恢復嘗試並留下證據
-        retained: 可明確指向下一次重試，保留原本錯誤與收件紀錄，過期指引不再傳入
-        tests: [workflow.recovery, workflow.review]
+        retained: 可明確指向下一次重試，保留原本錯誤與收件紀錄，過期指引不再傳入。Web 與 IDE 區分提交、未提交變更、復原及待核對狀態
+        tests: [workflow.recovery, workflow.review, workflow.checkpoint, harness2.ide]
     gaps:
       recovery.automatic:
         difference: 未導入上游按故障類別自動套用的恢復策略，此處保留人工重試
@@ -1508,6 +1508,9 @@ references:
       - packages/server/src/backends/git-worktree.ts
       - packages/server/src/store/event-store.ts
       - packages/protocol/src/index.ts
+      - packages/server/src/workflow/plan.ts
+      - packages/server/src/model/openai.ts
+      - docs/long-running.md
       - docs/gateway.md
     contract:
       input: 本機使用者指定的服務根目錄、已核准任務、租約與工作樹檢查點
@@ -1533,10 +1536,17 @@ references:
           ]
       gateway.resume:
         upstream: 啟動後辨識中斷工作，保留需要人工決定的狀態
-        retained: 以工作樹、單一父提交、樹雜湊和收據核對已驗證的輸出。隔離不確定寫入，恢復核准的佇列和有效的目標期限，保留暫停、授權和修訂
+        retained: 以工作樹、單一父提交、樹雜湊和收據核對已驗證的輸出。隔離不確定寫入，恢復核准的佇列和有效的目標期限，保留暫停、授權和修訂。核准前展開里程碑，背景逐項輪替並核對前次提交或已驗證變更
         tests:
           [
             gateway.recovery,
+            gateway.decompose,
+            gateway.approve,
+            gateway.slices,
+            gateway.rollback,
+            gateway.boundary,
+            gateway.goal.boundary,
+            gateway.promotion,
             gateway.uncertain,
             gateway.mismatch,
             gateway.snapshots,

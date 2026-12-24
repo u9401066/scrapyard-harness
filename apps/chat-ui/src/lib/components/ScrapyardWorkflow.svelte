@@ -10,6 +10,7 @@
 	} from "@scrapyard/protocol";
 	import {
 		workflowState,
+		workflowCheckpoints,
 		audiences,
 		noteSource,
 		capabilityLabels,
@@ -396,7 +397,11 @@
 											><span class="num">{ordinal(n.id)}</span><span
 												class="sy-state"
 												data-tone={n.gate.held ? "attention" : workflowState(n.status).tone}
-												>{n.gate.held ? "已暫緩" : workflowState(n.status).label}</span
+												>{n.checkpoint
+													? workflowCheckpoints[n.checkpoint].label
+													: n.gate.held
+														? "已暫緩"
+														: workflowState(n.status).label}</span
 											>{#if count(n.id)}<span class="count"><Note />{count(n.id)}</span>{/if}</span
 										>
 										<strong>{n.title}</strong>
@@ -447,6 +452,12 @@
 								</div>
 							{/if}
 						</div>
+						{#if node.checkpoint}
+							<div class="verify" role="status">
+								<strong>{workflowCheckpoints[node.checkpoint].label}</strong>
+								<p>{workflowCheckpoints[node.checkpoint].detail}</p>
+							</div>
+						{/if}
 						{#if node.attempt && pending}
 							<p class="verify">
 								第 {node.attempt} 次未完成。新指引只供第 {node.attempt + 1} 次使用。儲存不會觸發重試，請到看板操作。

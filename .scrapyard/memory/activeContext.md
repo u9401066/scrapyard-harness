@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.84.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.84.0) · Web v0.81.0 · [VSIX v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.84.0/scrapyard-vscode-client-0.59.0.vsix)
+[Harness Server / Client v0.85.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.0) · Web v0.82.0 · [VSIX v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.0/scrapyard-vscode-client-0.60.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.85.0**　里程碑在核准前展開。背景每會話每次最多領取一步，互動 ACT 保留連續執行。下一步比對最近工作樹證據，差異或讀取失敗需人工處理。獨立實驗排程仍隔離每次試作。
 
 **v0.84.0**　近期摘要只統計已結束紀錄，拒收不算完成。核對指定檔案後才可派工，範圍有誤照常攔截。兩組選題各 16 次，未測長任務與自動採用。
 

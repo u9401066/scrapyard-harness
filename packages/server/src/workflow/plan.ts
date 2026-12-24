@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto";
 import {
   type PlannerGuidance,
   type PlanSpec,
+  type PlanTask,
   plannerGuidanceSchema,
   planSpecSchema,
+  planTaskSchema,
 } from "@scrapyard/protocol";
 import { z } from "zod";
 // Provider keys are local references. Allocate every ID before linking forward edges.
@@ -30,6 +32,11 @@ export function remapGeneration(input: unknown) {
                 .optional(),
               title: z.string(),
               verification: z.string(),
+              milestones: z
+                .array(planTaskSchema.pick({ title: true, verification: true }))
+                .min(1)
+                .max(8)
+                .optional(),
               dependencies: z.array(key).max(99).optional(),
             })
             .strict(),
@@ -38,23 +45,33 @@ export function remapGeneration(input: unknown) {
     })
     .parse(input);
   const guidance: PlannerGuidance[] = [];
-  const tasks = candidate.tasks.map(({ guidance: brief, ...task }) => {
-    const id = randomUUID();
-    for (const note of brief ?? []) guidance.push({ ...note, taskId: id });
-    return { ...task, id };
-  });
+  // Resolve references to each group's final deliverable, even for forward edges.
+  const groups = candidate.tasks.map((task) => ({ task, id: randomUUID() }));
   const ids = new Map<string, string>();
-  candidate.tasks.forEach(({ id }, index) => {
-    if (id === undefined) return;
-    if (ids.has(id)) throw Error("Ambiguous plan task identifier");
-    ids.set(id, tasks[index]!.id);
-  });
-  for (const task of tasks)
-    if (task.dependencies)
-      task.dependencies = task.dependencies.map((dep) => {
-        const id = ids.get(dep);
-        if (!id) throw Error("Unknown task dependency");
-        return id;
-      });
+  let total = 0;
+  for (const { task, id } of groups) {
+    total += 1 + (task.milestones?.length ?? 0);
+    if (total > 100) throw Error("Expanded plan exceeds 100 tasks");
+    if (task.id === undefined) continue;
+    if (ids.has(task.id)) throw Error("Ambiguous plan task identifier");
+    ids.set(task.id, id);
+  }
+  const tasks: PlanTask[] = [];
+  for (const { task, id } of groups) {
+    let dependencies = task.dependencies?.map((dep) => {
+      const target = ids.get(dep);
+      if (!target) throw Error("Unknown task dependency");
+      return target;
+    });
+    const steps = [
+      ...(task.milestones ?? []).map((step) => ({ ...step, id: randomUUID() })),
+      { title: task.title, verification: task.verification, id },
+    ];
+    for (const step of steps) {
+      tasks.push({ ...step, ...(dependencies ? { dependencies } : {}) });
+      for (const note of task.guidance ?? []) guidance.push({ ...note, taskId: step.id });
+      dependencies = [step.id];
+    }
+  }
   return { plan: planSpecSchema.parse({ ...candidate, tasks }), guidance };
 }

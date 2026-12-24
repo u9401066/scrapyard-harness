@@ -59,6 +59,7 @@ export const workflowBoardSchema = z.strictObject({
       title: z.string(),
       verification: z.string(),
       dependencies: z.array(id),
+      checkpoint: z.enum(["committed", "promoted", "recovered", "drift", "uncertain"]).optional(),
       status: z.enum(["PENDING", "IN_PROGRESS", "DONE", "BLOCKED"]),
       attempt: z.number().int().nonnegative(),
       gate: z.strictObject({ held: z.boolean(), version: z.number().int().nonnegative() }),

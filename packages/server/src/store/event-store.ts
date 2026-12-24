@@ -87,8 +87,10 @@ export function readyTaskSql(key: "?" | "s.id") {
            SELECT 1 FROM tasks owner WHERE owner.session_id=t.session_id AND (
              owner.status='IN_PROGRESS' OR (owner.status='BLOCKED' AND EXISTS (
                SELECT 1 FROM events r WHERE r.session_id=owner.session_id
-                 AND r.agent_run_id=owner.assigned_run_id AND r.event_type='AGENT_RECOVERED'
-                 AND json_extract(r.payload_json,'$.reason')='effect_uncertain'
+                 AND r.agent_run_id=owner.assigned_run_id AND (
+                   (r.event_type='AGENT_RECOVERED' AND json_extract(r.payload_json,'$.reason')='effect_uncertain')
+                   OR (r.event_type='TASK_UPDATED' AND json_extract(r.payload_json,'$.checkpointMismatch')=1)
+                 )
              ))
            )
          )
@@ -103,7 +105,7 @@ export function readyTaskSql(key: "?" | "s.id") {
               AND json_extract(e.payload_json,'$.taskId')=t.id
             ORDER BY seq DESC LIMIT 1
          ),0)=0
-       ORDER BY t.updated_at,t.id LIMIT 1`;
+       ORDER BY (t.attempt>0) DESC,t.updated_at,t.id LIMIT 1`;
 }
 
 // A follow-up is not a task until its receipt and first lease commit together.
@@ -631,6 +633,22 @@ export class EventStore {
     const rows = this.database
       .prepare(
         conversationSelect + " WHERE s.execution_mode != 'CHAT_ONLY' ORDER BY s.created_at DESC",
+      )
+      .all() as SessionRow[];
+    return rows.map((row) => this.sessionFromRow(row));
+  }
+
+  // A new approval takes its place behind waiting work. Each claim moves that
+  // session to the back, using the global event order even across restarts.
+  dispatchOrder(): Session[] {
+    const rows = this.database
+      .prepare(
+        conversationSelect +
+          `
+      WHERE s.execution_mode!='CHAT_ONLY' AND s.workflow_mode='ACT' AND s.status='RUNNING'
+      ORDER BY (SELECT e.seq FROM events e WHERE e.session_id=s.id
+        AND e.event_type IN ('PLAN_APPROVED','TASK_CLAIMED')
+        ORDER BY e.session_seq DESC LIMIT 1),s.created_at,s.id`,
       )
       .all() as SessionRow[];
     return rows.map((row) => this.sessionFromRow(row));
@@ -1466,6 +1484,19 @@ export class EventStore {
     }
   }
 
+  // Look up the most recently completed owner, including independent branches.
+  // A new plan replaces the task rows, leaving its predecessor's history intact.
+  lastCompletedTask(sessionId: string) {
+    const row = this.database
+      .prepare(`SELECT e.* FROM events e
+      JOIN tasks t ON t.session_id=e.session_id AND t.assigned_run_id=e.agent_run_id
+      WHERE e.session_id=? AND e.event_type='TASK_UPDATED' AND t.status='DONE'
+        AND json_extract(e.payload_json,'$.status')='DONE' AND json_extract(e.payload_json,'$.taskId')=t.id
+      ORDER BY e.session_seq DESC LIMIT 1`)
+      .get(sessionId) as EventRow | undefined;
+    return row ? this.eventFromRow(row) : undefined;
+  }
+
   updateTask(
     taskId: string,
     sessionId: string,
@@ -1475,6 +1506,9 @@ export class EventStore {
       artifact?: Record<string, unknown>;
       error?: string;
       handoffs?: { runId: string; items: unknown };
+      verifiedHead?: string;
+      promotedTree?: string;
+      checkpointMismatch?: boolean;
     } = {},
   ): EventRecord {
     return this.transaction(() => {
@@ -1529,6 +1563,9 @@ export class EventStore {
         taskId,
         status,
         ...(options.error ? { error: options.error } : {}),
+        ...(options.verifiedHead ? { verifiedHead: options.verifiedHead } : {}),
+        ...(options.promotedTree ? { promotedTree: options.promotedTree } : {}),
+        ...(options.checkpointMismatch ? { checkpointMismatch: true } : {}),
       });
     });
   }
@@ -1809,10 +1846,13 @@ export class EventStore {
     sessionId: string,
     runId: string,
     leaseDurationMs: number,
-    followUps = false,
+    followUps: boolean | "automatic" = false,
   ): TaskRecord | null {
     return this.transaction(() => {
-      const next = this.nextDispatch(this.getSession(sessionId), followUps ? "explicit" : "none");
+      const next = this.nextDispatch(
+        this.getSession(sessionId),
+        followUps === "automatic" ? "automatic" : followUps ? "explicit" : "none",
+      );
       if (!next) return null;
       let id: string;
       // A hold or blocked prerequisite must not dispatch queued work. Consume the
@@ -2018,6 +2058,7 @@ export class EventStore {
           taskId: task.id,
           status,
           recovered: true,
+          ...(verified && proof ? { verifiedHead: proof.sha } : {}),
           ...(error ? { error } : {}),
         });
       }

@@ -429,6 +429,14 @@ it("[harness2.ide] cancels the picker without execution and runs an approved tas
       k: 1,
     });
     expect(host.info).toHaveBeenCalledWith(expect.stringContaining("Harness² 完成 1"));
+    host.quickPick.mockImplementationOnce((items: unknown[]) => {
+      expect(items[0]).toMatchObject({
+        description: expect.stringContaining("已驗證變更"),
+        detail: expect.stringContaining("尚未提交"),
+      });
+      return undefined;
+    });
+    await host.commands.get("scrapyard.workflow")!();
     await host.commands.get("scrapyard.showRefinement")!();
     expect(host.line).toHaveBeenLastCalledWith(expect.stringContaining("已寫回隔離工作樹"));
     expect(host.line).toHaveBeenLastCalledWith(expect.stringContaining("沒有足夠證據"));

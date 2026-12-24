@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.84.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.84.0) · Web v0.81.0 · [VSIX v0.59.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.84.0/scrapyard-vscode-client-0.59.0.vsix)
+[Harness Server / Client v0.85.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.85.0) · Web v0.82.0 · [VSIX v0.60.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.85.0/scrapyard-vscode-client-0.60.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.85.0 · [長任務檢查點](https://github.com/u9401066/scrapyard-harness/blob/main/docs/long-running.md)**　執行 `scrapyard.workflow`，從步驟選單查看已驗證提交、未提交變更、復原或待核對狀態。指引只影響下一次派工，選取已完成步驟會開啟網頁流程圖。
 
 **v0.84.0 · [近期產出與停止原因](https://github.com/u9401066/scrapyard-harness/blob/v0.84.0/docs/local-quality.md)**　自主改進的排程區和文字報表列出有效提案、試作與行為測試。僅顯示分類，不傳入實際檔名與參數。
 
