@@ -29,7 +29,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.79.0" as const;
+export const HARNESS_VERSION = "0.80.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -173,6 +173,7 @@ export type WorkspaceWorkbench = {
 export type WorkspaceUpdates = {
   output?: OutputReport | null;
   tasks?: boolean;
+  projectCatalog?: boolean;
   improvementAvailable?: boolean;
   catalog: boolean;
   project: boolean;

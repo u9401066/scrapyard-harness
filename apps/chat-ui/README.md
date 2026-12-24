@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.79.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.79.0) · Web v0.76.0 · [VSIX v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.79.0/scrapyard-vscode-client-0.54.0.vsix)
+[Harness Server / Client v0.80.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.80.0) · Web v0.77.0 · [VSIX v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.80.0/scrapyard-vscode-client-0.55.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**Web v0.77.0**　主工作台搭配 [Orca Web 1.1.0](../../docs/orca.md#專案與獨立對話)。專案只列明確連結的對話，搜尋涵蓋整個專案的儲存庫。「定位目前對話」清除遮住它的篩選並展開所屬專案。輕量版同樣支援分組、最近更新、待核准、封存與專案直達。
 
 **Web v0.76.0**　在 Orca Web 或輕量工作區開啟「專案管理」，可跨來源勾選、同一表單匯入、複製配對連結。手機保留底部確認列。從聊天轉為專案時，逐庫選擇參照或獨立規劃，選填 README 先顯示預覽。見[雙裝置驗收](../../docs/project-hub.md)。
 

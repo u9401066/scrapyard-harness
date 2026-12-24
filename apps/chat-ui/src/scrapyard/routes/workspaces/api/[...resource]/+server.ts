@@ -4,6 +4,7 @@ import {
 	assemblyHistorySchema,
 	assemblyQuerySchema,
 	contextReportSchema,
+	projectNavigationSchema,
 	recipeBookSchema,
 	recipeRequestSchema,
 	workflowBoardSchema,
@@ -35,6 +36,7 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 					"sessions",
 					"workspace/updates",
 					"workspace/projects",
+					"workspace/projects/navigation",
 					"workspace/tasks",
 					"workspace/integrations",
 				].includes(path) && !read.test(path)
@@ -87,6 +89,17 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 			: {}),
 		body,
 	});
+	if (path === "workspace/projects/navigation") {
+		const rows = response.ok
+			? projectNavigationSchema.safeParse(await response.json().catch(() => null)).data
+			: undefined;
+		return rows
+			? Response.json(rows, { headers })
+			: Response.json(
+					{ error: "專案清單暫時無法使用" },
+					{ status: response.status >= 400 ? response.status : 502, headers },
+				);
+	}
 	if (probe) {
 		const result = response.ok
 			? worktreeInspectionSchema.safeParse(await response.json().catch(() => null)).data

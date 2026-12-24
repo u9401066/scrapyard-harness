@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.79.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.79.0) · Web v0.76.0 · [VSIX v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.79.0/scrapyard-vscode-client-0.54.0.vsix)
+[Harness Server / Client v0.80.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.80.0) · Web v0.77.0 · [VSIX v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.80.0/scrapyard-vscode-client-0.55.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.80.0**　專案摘要唯讀，SSE 通知只傳失效訊號。側欄按專案 ID 開啟管理，專案指令仍由主程式核對，不從 repo 推論隸屬。寬度、搜尋與折疊屬本機檢視狀態。後續再評估跨裝置儲存偏好。
 
 **v0.79.0**　專案成員修改須核對原始狀態及工作歷史。既有 GitHub 與新增的 gitlab.com 帳號授權分開，預設停用。尚未支援自管 GitLab、群組建庫與個人 OAuth。下一步為逐庫同步預覽和失敗重試。背景探索移除每日次數硬上限，維持每次工作上限並視待測壓力調節。
 

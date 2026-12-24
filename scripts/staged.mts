@@ -33,7 +33,7 @@ const webRules: [RegExp, string][] = [
   ],
   [
     /OrcaWorkbench|orcaWorkbench|orcaRenderer|WorkbenchLinks|WorktreeTerminal|src\/scrapyard\/routes\/orca|lib\/server\/orca|terminal\/inspect/,
-    "orca.shell orca.fallback orca.console",
+    "orca.shell orca.navigation orca.fallback orca.console",
   ],
   [/ScrapyardOperations/, "board.retry goals.web"],
   [
@@ -115,6 +115,10 @@ const webRules: [RegExp, string][] = [
   [
     /composerDrafts|ChatInput|ChatWindow|utils\/scroll\/(chatScroll\.svelte|geometry)\.ts/,
     "desk.split desk.phone desk.approval desk.jump desk.reuse attachments.delivery attachments.paste branches.web branches.regenerate chat.ime chat.drafts chat.delivery chat.retry chat.live side.composer side.empty side.web",
+  ],
+  [
+    /NavMenu|NavConversationItem|ScrapyardWorkspace|work-board|workspace-updates|orca-projects|http\/web-access|workspaces\/api\//,
+    "catalog.projects orca.navigation",
   ],
   [/workspace-updates/, "catalog.pending chat.drafts mobile.shortcuts board.retry hub.web"],
   [
@@ -652,7 +656,8 @@ export function selectChecks(paths: string[], smokeOnly = false) {
         path,
       )
     )
-      for (const id of ["orca.shell", "orca.fallback", "orca.console"]) flows.add(id);
+      for (const id of ["orca.shell", "orca.navigation", "orca.fallback", "orca.console"])
+        flows.add(id);
     if (
       /ScrapyardOperations|refinement|agents\/harness2|git-workflow\/service|http\/workspace\.ts|packages\/client\/src\/presentation\.ts/.test(
         path,

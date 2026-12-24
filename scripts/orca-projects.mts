@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { workBoardSchema } from "@scrapyard/protocol";
 import { execa } from "execa";
 import type { Page } from "playwright";
 import type { createApp } from "../packages/server/src/http/app.ts";
@@ -182,10 +183,107 @@ export async function measureProjects(
       ["payment-bridge", 0],
     ],
   );
+  // Exercise a real promoted chat, its second repository and an independent
+  // conversation in that same repository. Only the disposable planner can run.
+  const item = store.database
+    .prepare("SELECT id FROM work_items WHERE objective=?")
+    .get("統一結帳流程");
+  assert.ok(item);
+  const board = await page.evaluate(async (id) => {
+    const res = await fetch("/workspaces/api/workspace/projects/work", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "start", id, repoId: "checkout-api", approved: true }),
+    });
+    if (!res.ok) throw Error("Second fixture member did not start: " + res.status);
+    return res.json();
+  }, String(item.id));
+  const other = workBoardSchema
+    .parse(board)
+    .items.find((i) => i.id === item.id)
+    ?.members.find((m) => m.repoId === "checkout-api")?.sessionId;
+  assert.ok(other && other !== sid);
+  const standalone = await engine.createSession("checkout-api");
+  const plain = await engine.createSession();
+  for (const [id, name] of [
+    [sid, "整合付款流程"],
+    [other, "結帳 API 驗證"],
+    [standalone.id, "Docker 開發環境"],
+    [plain.id, "分析感測器溫度"],
+  ] as const) {
+    store.organizeConversation(id, { action: "rename", title: name }, "WEB");
+  }
+  await page.goto(new URL("/orca?session=" + sid, page.url()).href);
+  const rail = (tab: Page) => tab.getByRole("navigation", { name: "對話側欄" });
+  const checkRail = async (tab: Page) => {
+    const nav = rail(tab);
+    const group = nav.getByRole("region", { name: "跨庫結帳", exact: true });
+    await group.getByText("整合付款流程", { exact: true }).waitFor();
+    await group.getByText("結帳 API 驗證", { exact: true }).waitFor();
+    assert.equal(await group.getByText("Docker 開發環境").count(), 0);
+    const ungrouped = nav.getByRole("region", { name: "獨立對話" });
+    for (const name of ["Docker 開發環境", "分析感測器溫度"])
+      await ungrouped.getByText(name, { exact: true }).waitFor();
+    assert.equal(await tab.locator("vite-error-overlay, #svelte-error-overlay").count(), 0);
+    assert.ok(new URL(tab.url()).pathname === "/orca" && (await tab.title()).length);
+    assert.equal(await nav.evaluate((el) => el.scrollWidth > el.clientWidth + 1), false);
+  };
+  await checkRail(page);
+  const nav = rail(page);
+  await button(page, "開發工具").click();
+  await button(page, "結帳服務").click();
+  await button(page, "跨庫結帳").click();
+  await nav.getByRole("searchbox").fill("PAYMENT-BRIDGE");
+  await nav.getByText("整合付款流程", { exact: true }).waitFor();
+  await button(page, "清除搜尋").click();
+  await nav.getByText("整合付款流程", { exact: true }).waitFor({ state: "hidden" });
+  await button(page, "定位目前對話").click();
+  await checkRail(page);
+  assert.equal(
+    await nav.locator("[aria-current=page]").evaluate((el) => el.matches(":focus")),
+    true,
+  );
+  await page.mouse.move(700, 200);
+  await page.screenshot({ path: resolve(folder, "project-sidebar.png"), animations: "disabled" });
+  const slider = page.getByRole("slider", { name: "側欄寬度" });
+  const before = (await nav.boundingBox())!.width;
+  await slider.press("ArrowRight");
+  assert.ok((await nav.boundingBox())!.width > before);
+  await nav.getByRole("combobox").selectOption("flat");
+  assert.equal(await nav.getByRole("button", { name: "整合付款流程", exact: true }).count(), 1);
+  await nav.getByRole("combobox").selectOption("tree");
+  await button(page, "開啟專案 結帳服務").click();
+  await title(page, "結帳服務").waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("project"), row.id);
+  await button(page, "關閉專案工作").click();
+  const handset = await pair(mobile, "/orca?session=" + sid);
+  await button(handset, "對話側欄").click();
+  await checkRail(handset);
+  await button(handset, "結帳服務").click();
+  await button(handset, "開發工具").click();
+  await handset.screenshot({
+    path: resolve(folder, "project-sidebar-phone.png"),
+    animations: "disabled",
+  });
+  await handset.setViewportSize({ width: 320, height: 568 });
+  await checkRail(handset);
+  await button(handset, "開啟專案 結帳服務").click();
+  await title(handset, "結帳服務").waitFor();
+  await handset.close();
+  await page.goto(new URL("/workspaces?session=" + sid, page.url()).href);
+  await page
+    .getByRole("link", { name: /整合付款流程/ })
+    .first()
+    .waitFor();
+  await page.screenshot({
+    path: resolve(folder, "project-sidebar-lightweight.png"),
+    animations: "disabled",
+  });
   await page.close();
   return {
     layouts,
-    pairedProfiles: 2,
+    pairedProfiles: 3,
+    sidebar: { sameRepoIndependent: true, multiSession: true, minWidth: 320 },
     sourceFilters: 3,
     retainedChoices: choices.length,
     reviewedBrief: true,

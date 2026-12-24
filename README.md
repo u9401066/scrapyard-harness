@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.79.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.79.0) · Web v0.76.0 · [VSIX v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.79.0/scrapyard-vscode-client-0.54.0.vsix)
+[Harness Server / Client v0.80.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.80.0) · Web v0.77.0 · [VSIX v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.80.0/scrapyard-vscode-client-0.55.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.80.0 · [專案與獨立對話](docs/orca.md#專案與獨立對話)**　同一個儲存庫可對應多個專案，單獨開的聊天也能繼續獨立。從側欄展開專案、點箭頭直達專案工作，或依最近更新跨專案找對話。在 Orca Web 以定位按鈕找回目前對話，無需切換工作樹。
 
 **v0.79.0**　[專案管理圖解](docs/project-hub.md) · [新增來源與發布](docs/project-sources.md) · [本機模型排程](docs/local-subagent.md)
 

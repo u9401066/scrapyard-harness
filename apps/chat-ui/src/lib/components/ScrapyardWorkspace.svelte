@@ -69,7 +69,9 @@
 	import {
 		type ChatAttachment,
 		type ChatAttachmentSummary,
+		type ProjectSummary,
 		outputReportSchema,
+		projectNavigationSchema,
 		reviewBatchSchema,
 		steeringMessageSchema,
 	} from "@scrapyard/protocol";
@@ -166,6 +168,30 @@
 	let settings = $state<SettingsSection>();
 	let organization = $state<{ conv: ConvSidebar; action: OrganizeSessionRequest["action"] }>();
 	let catalogVersion = 0;
+	let projectList = $state.raw<ProjectSummary[]>([]);
+	let projectsLoading = $state(true);
+	let projectsUnavailable = $state(false);
+	let projectListVersion = 0;
+	async function refreshProjectList() {
+		const version = ++projectListVersion;
+		try {
+			const data = await api("workspace/projects/navigation");
+			if (version !== projectListVersion) return;
+			projectList = projectNavigationSchema.parse(data);
+			projectsUnavailable = false;
+		} catch {
+			if (version !== projectListVersion) return;
+			// The session catalog is independent. Fall back to an ungrouped list.
+			projectList = [];
+			projectsUnavailable = true;
+		} finally {
+			if (version === projectListVersion) projectsLoading = false;
+		}
+	}
+	function openSidebarProject(id?: string) {
+		if (id !== undefined && !projectList.some((project) => project.id === id)) return;
+		void openCenter(true, false, id);
+	}
 	async function organize(id: string, change: OrganizeSessionRequest) {
 		const result: SessionOrganization = await api(
 			"sessions/" + encodeURIComponent(id) + "/organize",
@@ -602,6 +628,7 @@
 	let feed: EventSource | undefined;
 	let live = $state<"connecting" | "online" | "offline">("connecting");
 	function watch(id: string) {
+		const recovering = live === "offline";
 		feed?.close();
 		live = "connecting";
 		const source = new EventSource(
@@ -610,6 +637,7 @@
 				(id ? "?sessionId=" + encodeURIComponent(id) : "")
 		);
 		feed = source;
+		if (recovering) void refreshProjectList();
 		let pendingCatalog = false,
 			pendingMessages = false,
 			pendingRoute = false,
@@ -654,11 +682,13 @@
 		source.onmessage = (event) => {
 			if (feed !== source) return;
 			const change: WorkspaceUpdates = JSON.parse(event.data);
+			if (change.projectCatalog || live === "offline" || (projectsUnavailable && change.catalog))
+				void refreshProjectList();
 			improvementAvailable = change.improvementAvailable === true;
 			if (id && sid === id && change.output !== undefined)
 				output = presentOutput(outputReportSchema.safeParse(change.output).data ?? null);
 			live = "online";
-			if (taskCenter && (change.tasks || change.catalog)) taskRevision++;
+			if (taskCenter && (change.tasks || change.catalog || change.projectCatalog)) taskRevision++;
 			pendingCatalog ||= change.catalog;
 			pendingMessages ||= change.messages ?? change.project;
 			pendingRoute ||= change.route ?? change.project;
@@ -683,7 +713,7 @@
 		return data;
 	}
 	async function api(path: string, body?: object, method: "POST" | "DELETE" = "POST") {
-		return result(
+		const data = await result(
 			await fetch(
 				base + "/workspaces/api/" + path,
 				method === "DELETE"
@@ -697,6 +727,16 @@
 							}
 			)
 		);
+		// Also update the initiating browser when its SSE feed is disconnected.
+		if (
+			path === "workspace/projects/work" &&
+			live !== "online" &&
+			body &&
+			"action" in body &&
+			["project", "updateProject", "promote", "start"].includes(String(body.action))
+		)
+			void refreshProjectList();
+		return data;
 	}
 	function url(suffix: string) {
 		return "sessions/" + sid + "/" + suffix;
@@ -1110,6 +1150,7 @@
 		let reconnect = false;
 		const disconnect = () => {
 			reconnect = !!feed;
+			projectListVersion++;
 			clearTimeout(retryFeed);
 			feed?.close();
 			feed = undefined;
@@ -1117,10 +1158,12 @@
 		const restore = (event: PageTransitionEvent) => {
 			if (!event.persisted) return;
 			measure();
+			void refreshProjectList();
 			if (reconnect && !feed) watch(sid);
 		};
 		window.addEventListener("pagehide", disconnect);
 		window.addEventListener("pageshow", restore);
+		void refreshProjectList();
 		void (async () => {
 			try {
 				const [list, models] = await Promise.all([api("sessions?approvals=counts"), api("models")]);
@@ -1241,7 +1284,7 @@
 				void action(create);
 				return;
 			case "projects":
-				void openCenter(true);
+				openSidebarProject(id);
 				return;
 			case "tasks":
 				void openCenter();
@@ -1281,13 +1324,19 @@
 			? {
 					projection: {
 						labels: workbenchLabels,
-						sessions: conversations.map(({ id, title, repoId, archived, pendingDecisions }) => ({
-							id,
-							title,
-							repoId,
-							archived,
-							pendingDecisions,
-						})),
+						projects: projectList,
+						projectsLoading,
+						projectsUnavailable,
+						sessions: conversations.map(
+							({ id, title, repoId, archived, pendingDecisions, updatedAt }) => ({
+								id,
+								title,
+								repoId,
+								archived,
+								pendingDecisions,
+								updatedAt: updatedAt.getTime(),
+							})
+						),
 						id: sid,
 						title,
 						ready: ready && !working,
@@ -1816,7 +1865,10 @@
 				newChat: () => action(create),
 				organize: (conv, action) => (organization = { conv, action }),
 				tasks: () => openCenter(),
-				projects: () => openCenter(true),
+				projectList,
+				projectsLoading,
+				projectsUnavailable,
+				projects: openSidebarProject,
 				settings: () => openSettings(),
 				assembly: () => openSettings("assembly"),
 				workbench: page.data?.orcaAvailable ? () => switchSurface(true) : undefined,

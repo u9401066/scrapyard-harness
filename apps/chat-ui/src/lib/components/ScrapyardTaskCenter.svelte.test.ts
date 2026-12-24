@@ -22,8 +22,11 @@ afterEach(async () => {
 });
 function setup(pinned = false, archived = false, improvement?: object) {
 	const board: {
-		projects: object[];
-		items: { members: { repoId: string; environments?: object[] }[] }[];
+		projects: WorkBoard["projects"];
+		items: {
+			projectId: string;
+			members: { repoId: string; sessionId?: string; environments?: object[] }[];
+		}[];
 	} = { projects: [], items: [] };
 	const submissions: Record<string, string>[] = [];
 	const groups = [
@@ -132,6 +135,17 @@ function setup(pinned = false, archived = false, improvement?: object) {
 				...(req.action === "preview" ? { preview } : {}),
 			});
 		}
+		if (path === "workspace/projects/navigation")
+			return Response.json(
+				board.projects.map(({ id, name, repoIds }) => ({
+					id,
+					name,
+					repoIds,
+					sessionIds: board.items
+						.filter((item) => item.projectId === id)
+						.flatMap((item) => item.members.flatMap((m) => m.sessionId ?? [])),
+				})),
+			);
 		if (path === "workspace/projects/work") {
 			const body = JSON.parse(String(init?.body));
 			if (body.action === "project") board.projects.push(body);
@@ -550,7 +564,12 @@ it("[desk.nav] returns from the repository manager to an unsaved project without
 		.getByRole("dialog", { name: "專案管理" })
 		.getByRole("button", { name: "儲存庫管理" })
 		.click();
+	const closeManager = button("關閉儲存庫管理").element();
 	await button("關閉儲存庫管理").click();
+	// The native dialog fires close asynchronously. Let the resulting board
+	// refresh finish before the test restores the browser's real fetch.
+	await vi.waitFor(() => expect(closeManager.isConnected).toBe(false));
+	await expect.element(button("關閉專案工作")).toBeEnabled();
 	await expect.element(name).toHaveValue("暫存商店");
 	await expect.element(page.getByRole("checkbox", { name: /api/ })).toBeChecked();
 	expect(submissions).toEqual([]);

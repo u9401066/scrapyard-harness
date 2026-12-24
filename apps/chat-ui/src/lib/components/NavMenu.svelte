@@ -15,7 +15,13 @@
 	import Logo from "#lib/components/icons/Logo.svelte";
 	import CarbonSearch from "~icons/carbon/search";
 	import Compose from "~icons/lucide/square-pen";
-	import Bubble from "~icons/lucide/message-circle";
+	import Arrow from "~icons/lucide/chevron-right";
+	import History from "~icons/lucide/history";
+	import Tree from "~icons/lucide/folder-tree";
+	import Open from "~icons/lucide/arrow-up-right";
+	import FolderOpen from "~icons/lucide/folder-open";
+	import { SvelteSet } from "svelte/reactivity";
+	import type { ProjectSummary } from "#lib/utils/orcaWorkbench";
 	import Forget from "~icons/lucide/log-out";
 	import ScrapyardLinks from "./ScrapyardLinks.svelte";
 	import Blocks from "~icons/lucide/blocks";
@@ -24,7 +30,7 @@
 	import Tasks from "~icons/lucide/inbox";
 	import Projects from "~icons/lucide/folder";
 
-	import { chatLabels } from "@scrapyard/client/presentation";
+	import { chatLabels, workbenchLabels as labels } from "@scrapyard/client/presentation";
 	import IconSun from "#lib/components/icons/IconSun.svelte";
 	import IconMoon from "#lib/components/icons/IconMoon.svelte";
 	import { switchTheme, subscribeToTheme } from "#lib/switchTheme";
@@ -55,7 +61,10 @@
 		workspace?: {
 			organize: (conv: ConvSidebar, action: "rename" | "archive" | "restore") => void;
 			tasks?: () => void;
-			projects?: () => void;
+			projects?: (id?: string) => void;
+			projectList: ProjectSummary[];
+			projectsUnavailable: boolean;
+			projectsLoading: boolean;
 			settings?: () => void;
 			assembly?: () => void;
 			workbench?: () => void;
@@ -83,7 +92,7 @@
 	function handleNewChatClick(e: MouseEvent) {
 		if (workspace) {
 			e.preventDefault();
-			filter = "recent";
+			changeFilter("recent");
 			query = "";
 			workspace.newChat();
 			return;
@@ -127,15 +136,51 @@
 		month: "本月",
 		older: "更早",
 	};
-	let filtered = $derived(
-		workspace && search
-			? candidates.filter((item) =>
-					[item.title, item.repoId].some((text) =>
-						text?.normalize().toLocaleLowerCase().includes(search)
-					)
-				)
-			: candidates
+	let byProject = $state(true);
+	const folded = new SvelteSet<string>();
+	const filteredFolds = new SvelteSet<string>();
+	const collapsed = $derived(search || filter !== "recent" ? filteredFolds : folded);
+	function toggle(id: string) {
+		if (collapsed.has(id)) collapsed.delete(id);
+		else collapsed.add(id);
+	}
+	function changeFilter(next: typeof filter) {
+		filteredFolds.clear();
+		filter = next;
+	}
+	const canGroup = $derived(
+		workspace && !workspace.projectsUnavailable && !workspace.projectsLoading
 	);
+	const catalog = $derived.by(() => {
+		const matches = (text?: string) => text?.normalize().toLocaleLowerCase().includes(search);
+		const found = (item: ConvSidebar) => !search || matches(item.title) || matches(item.repoId);
+		const linked = new Set<string>();
+		const named = new Set<string>();
+		const groups: { project: ProjectSummary; rows: ConvSidebar[] }[] = [];
+		const projects = workspace && canGroup ? workspace.projectList : [];
+		const byId = new Map(candidates.map((c) => [String(c.id), c]));
+		for (const project of projects) {
+			const whole = search && (matches(project.name) || project.repoIds.some(matches));
+			const rows: ConvSidebar[] = [];
+			// Membership is explicit. Two sessions on the same repository can belong to different projects.
+			for (const id of project.sessionIds) {
+				linked.add(id);
+				const item = byId.get(id);
+				if (whole) named.add(id);
+				if (item && (whole || found(item))) rows.push(item);
+			}
+			if (rows.length || (filter === "recent" && (!search || whole))) {
+				rows.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+				groups.push({ project, rows });
+			}
+		}
+		const visible = candidates
+			.filter((c) => named.has(String(c.id)) || found(c))
+			.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+		return { groups, visible, standalone: visible.filter((c) => !linked.has(String(c.id))) };
+	});
+	const filtered = $derived(workspace ? catalog.visible : conversations);
+	const tree = $derived(byProject && canGroup);
 	let groupedConversations = $derived({
 		today: filtered.filter((c) => c.updatedAt.getTime() >= dateRanges[0]),
 		yesterday: filtered.filter(
@@ -204,9 +249,9 @@
 
 {#if workspace}
 	<div class="rail-top" data-sy-shell>
-		<a href={base + "/workspaces"} class="brand"><Bubble />{publicConfig.PUBLIC_APP_NAME}</a>
+		<a href={base + "/workspaces"} class="brand"><Blocks />{publicConfig.PUBLIC_APP_NAME}</a>
 		<a href={base + "/workspaces"} onclick={handleNewChatClick} class="compose"
-			><Compose />&nbsp;新對話</a
+			><Compose />{labels.newChat}</a
 		>
 		{#if workspace.tasks}<button
 				class="rail-action"
@@ -220,28 +265,40 @@
 		{#if workspace.projects}<button
 				class="rail-action"
 				aria-haspopup="dialog"
-				onclick={workspace.projects}><Projects />{chatLabels.projects}</button
+				aria-label={chatLabels.projects}
+				onclick={() => workspace?.projects?.()}><Projects />{labels.projects}</button
 			>{/if}
 		<div class="rail-line"></div>
 		<label class="search"
 			><CarbonSearch /><input
 				type="search"
-				placeholder="搜尋對話"
-				aria-label="搜尋對話"
+				placeholder={labels.search}
+				aria-label={labels.search}
+				oninput={() => filteredFolds.clear()}
 				bind:value={query}
 			/></label
 		>
 		<div class="filters" role="group" aria-label="篩選對話">
-			<button aria-pressed={filter === "recent"} onclick={() => (filter = "recent")}>最近</button>
+			<button aria-pressed={filter === "recent"} onclick={() => changeFilter("recent")}>最近</button
+			>
 			<button
 				aria-pressed={needsApproval}
 				aria-label={chatLabels.pending + " " + waiting.length + " 個對話"}
-				onclick={() => (filter = needsApproval ? "recent" : "pending")}
+				onclick={() => changeFilter(needsApproval ? "recent" : "pending")}
 				>{chatLabels.pending}{#if waiting.length}<small>{waiting.length}</small>{/if}</button
 			>
-			<button aria-pressed={filter === "archived"} onclick={() => (filter = "archived")}
+			<button aria-pressed={filter === "archived"} onclick={() => changeFilter("archived")}
 				>{chatLabels.archived}</button
 			>
+			{#if canGroup}
+				<button
+					class="order"
+					title={byProject ? labels.byRecent : labels.byProject}
+					aria-label={labels.organizeBy + " · " + (byProject ? labels.byRecent : labels.byProject)}
+					onclick={() => (byProject = !byProject)}
+					>{#if byProject}<History />{:else}<Tree />{/if}</button
+				>
+			{/if}
 		</div>
 	</div>
 {:else}
@@ -265,7 +322,12 @@
 	class:rail-list={!!workspace}
 	class="scrollbar-custom flex min-h-0 touch-pan-y flex-col gap-1 overflow-y-auto px-3 pt-2 pb-3 text-[.9rem]"
 >
-	{#if workspace && !filtered.length}
+	{#if workspace?.projectsLoading}
+		<h4 class="text-xs" aria-busy="true">{labels.ungrouped}</h4>
+	{:else if workspace?.projectsUnavailable}
+		<p class="catalog-notice" role="status">{labels.projectsUnavailable} · {labels.ungrouped}</p>
+	{/if}
+	{#if workspace && !filtered.length && !(tree && catalog.groups.length)}
 		<p class="mt-4 px-2 text-sm text-gray-500 dark:text-gray-400">
 			{needsApproval && !waiting.length
 				? "目前沒有待核准的對話"
@@ -276,25 +338,82 @@
 						: "從新對話開始"}
 		</p>
 	{/if}
-	<div class="flex flex-col gap-px">
-		{#each Object.entries(groupedConversations) as [group, convs]}
-			{#if convs.length}
-				<h4 class="mt-4 mb-1.5 pl-0.5 text-xs text-gray-400 first:mt-0 dark:text-gray-500">
-					{workspace ? workspaceTitles[group] : titles[group]}
-				</h4>
-				{#each convs as conv (String(conv.id))}
-					<NavConversationItem
-						readOnly={workspace || conv.managedBy ? true : undefined}
-						{workspace}
-						allowDelete={!!conv.managedBy}
-						{conv}
-						{oneditConversationTitle}
-						{ondeleteConversation}
-					/>
+	{#if tree && workspace}
+		{#if catalog.groups.length || (filter === "recent" && !search)}
+			<section aria-label={labels.projectSection} class="catalog">
+				<h4>{labels.projectSection}<span>{catalog.groups.length}</span></h4>
+				{#each catalog.groups as { project, rows } (project.id)}
+					{@const expanded = !collapsed.has(project.id)}
+					{@const repositoryCountId = utilitiesId + "-repos-" + project.id}
+					<section aria-label={project.name}>
+						<div class="project">
+							<button
+								class="toggle"
+								aria-expanded={expanded}
+								aria-label={project.name}
+								aria-describedby={repositoryCountId}
+								title={project.name + " · " + project.repoIds.join("、")}
+								onclick={() => toggle(project.id)}
+							>
+								<Arrow />
+								{#if expanded}<FolderOpen />{:else}<Projects />{/if}
+								<span class="truncate">{project.name}</span>
+								<small id={repositoryCountId}>{project.repoIds.length} {labels.repoCount}</small>
+							</button>
+							<button
+								class="open-project"
+								aria-label={labels.openProject + " " + project.name}
+								title={labels.openProject + " " + project.name}
+								aria-haspopup="dialog"
+								onclick={() => workspace?.projects?.(project.id)}
+							>
+								<Open />
+							</button>
+						</div>
+						{#if expanded}
+							<div class="branch">
+								{#each rows as conv (String(conv.id))}
+									<NavConversationItem {workspace} readOnly {conv} />
+								{:else}
+									<p class="catalog-notice">{labels.noSessions}</p>
+								{/each}
+							</div>
+						{/if}
+					</section>
+				{:else}
+					<p class="catalog-notice">{labels.noProjects}</p>
 				{/each}
-			{/if}
-		{/each}
-	</div>
+			</section>
+		{/if}
+		{#if catalog.standalone.length}
+			<section aria-label={labels.standalone} class="catalog">
+				<h4>{labels.standalone}<span>{catalog.standalone.length}</span></h4>
+				{#each catalog.standalone as conv (String(conv.id))}
+					<NavConversationItem {workspace} readOnly {conv} standalone />
+				{/each}
+			</section>
+		{/if}
+	{:else}
+		<div class="flex flex-col gap-px">
+			{#each Object.entries(groupedConversations) as [group, convs]}
+				{#if convs.length}
+					<h4 class="mt-4 mb-1.5 pl-0.5 text-xs text-gray-400 first:mt-0 dark:text-gray-500">
+						{workspace ? workspaceTitles[group] : titles[group]}
+					</h4>
+					{#each convs as conv (String(conv.id))}
+						<NavConversationItem
+							readOnly={workspace || conv.managedBy ? true : undefined}
+							{workspace}
+							allowDelete={!!conv.managedBy}
+							{conv}
+							{oneditConversationTitle}
+							{ondeleteConversation}
+						/>
+					{/each}
+				{/if}
+			{/each}
+		</div>
+	{/if}
 	{#if hasMore && !workspace}
 		<InfiniteScroll onvisible={handleVisible} />
 	{/if}
@@ -519,11 +638,11 @@
 		border-color: #303b37;
 	}
 	.rail-top {
-		padding: 14px 13px 8px;
+		padding: 14px 11px 5px;
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
-		max-height: 52dvh;
+		gap: 2px;
+		max-height: 50dvh;
 		overflow: auto;
 	}
 	.brand,
@@ -537,10 +656,10 @@
 		border-radius: 9px;
 	}
 	.brand {
-		font-size: 20px;
+		font-size: 18px;
 		font-weight: 660;
-		letter-spacing: -0.4px;
-		padding: 1px 7px 15px;
+		letter-spacing: -0.3px;
+		padding: 2px 10px 12px;
 	}
 	.rail-line {
 		margin: 6px 0 3px;
@@ -556,13 +675,6 @@
 		border-radius: 16px;
 		text-align: center;
 	}
-	:global(.dark) .compose {
-		background: var(--sy-accent, #95dcc1);
-		color: #102921;
-	}
-	:global(.dark) .compose:hover {
-		filter: brightness(1.06);
-	}
 	.brand :global(svg) {
 		color: var(--sy-accent);
 		width: 24px;
@@ -572,21 +684,18 @@
 	.rail-action,
 	.compose {
 		width: 100%;
-		min-height: 40px;
+		min-height: 35px;
 		font-size: 14px;
-		padding: 0 12px;
+		padding: 0 10px;
 		font-weight: 550;
 	}
-	.rail-action:hover {
-		background: #80808017;
+	.rail-action:hover,
+	.compose:hover,
+	.project button:hover {
+		background: #8080801a;
 	}
 	.compose {
-		background: #146e5e;
-		color: #fff;
-		gap: 6px;
-	}
-	.compose:hover {
-		background: #0f5c4c;
+		font-weight: 650;
 	}
 	.rail-action :global(svg),
 	.compose :global(svg),
@@ -600,7 +709,7 @@
 		min-height: 37px;
 		color: var(--sy-muted);
 		padding: 0 11px;
-		margin: 7px 0 10px;
+		margin: 7px 0;
 	}
 	.search:focus-within {
 		outline: 2px solid var(--sy-accent);
@@ -616,7 +725,6 @@
 	.filters {
 		padding: 2px;
 		gap: 2px;
-		border: 1px solid #83928d36;
 		font-size: 13px;
 	}
 	.filters button {
@@ -628,6 +736,14 @@
 		border-radius: 7px;
 		flex: 1;
 		white-space: nowrap;
+	}
+	.filters .order {
+		flex: none;
+		width: 31px;
+	}
+	.order :global(svg) {
+		width: 16px;
+		height: 16px;
 	}
 	.filters button:nth-child(2) {
 		flex: 1.28;
@@ -652,7 +768,70 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.rail-list {
-		padding: 6px 7px 20px;
+		padding: 5px 9px 20px;
+		overscroll-behavior: contain;
+	}
+	.catalog + .catalog {
+		margin-top: 9px;
+		padding-top: 7px;
+		border-top: 1px solid #86959040;
+	}
+	.catalog h4 {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding: 6px 10px;
+		font-size: 12px;
+		line-height: 18px;
+		font-variant-numeric: tabular-nums;
+	}
+	.catalog-notice {
+		padding: 5px 10px;
+		opacity: 0.8;
+		font-size: 12px;
+		line-height: 1.6;
+	}
+	.project,
+	.project button {
+		display: flex;
+		align-items: center;
+		min-width: 0;
+	}
+	.project button {
+		min-height: 34px;
+		border-radius: 7px;
+	}
+	.open-project {
+		justify-content: center;
+		flex: 0 0 30px;
+	}
+	.project :global(svg) {
+		width: 16px;
+		height: 16px;
+		flex: none;
+	}
+	.toggle[aria-expanded="true"] :global(svg:first-child) {
+		transform: rotate(90deg);
+	}
+	.toggle {
+		flex: 1;
+		gap: 6px;
+		font-size: 14px;
+		font-weight: 600;
+		padding: 0 5px;
+	}
+	.toggle small {
+		flex: none;
+		font-size: 11px;
+		font-weight: 400;
+		margin-left: auto;
+		opacity: 0.8;
+		font-variant-numeric: tabular-nums;
+	}
+	.branch {
+		border-left: 1px solid #86959066;
+		margin: 1px 0 5px 13px;
+		padding-left: 7px;
 	}
 	.rail-list h4 {
 		padding-left: 12px;
@@ -686,8 +865,17 @@
 		.rail-top {
 			padding-top: 6px;
 		}
-		.filters button {
-			min-height: 37px;
+		.filters button,
+		.rail-action,
+		.compose,
+		.project button {
+			min-height: 40px;
+		}
+		.filters .order {
+			width: 40px;
+		}
+		.open-project {
+			flex-basis: 40px;
 		}
 		.search input {
 			font-size: 16px;

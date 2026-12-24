@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { workbenchLabels } from "@scrapyard/client/presentation";
+import type { ProjectSummary } from "@scrapyard/protocol";
 import type { WorkspaceView } from "#lib/orca-mobile/MobileHomeTabBar.svelte";
 import { subscribeToTheme } from "#lib/switchTheme";
 import { loadWorkbench } from "./orcaRenderer";
 
+export type { ProjectSummary };
 export type WorkbenchIntent =
 	| WorkspaceView
 	| "newChat"
@@ -21,10 +23,14 @@ export type WorkbenchIntent =
 	| "lightweight";
 type Projection = {
 	labels: typeof workbenchLabels;
+	projects: ProjectSummary[];
+	projectsLoading: boolean;
+	projectsUnavailable: boolean;
 	sessions: {
 		id: string;
 		title: string;
 		repoId?: string | null;
+		updatedAt: number;
 		archived: boolean;
 		pendingDecisions: number;
 	}[];

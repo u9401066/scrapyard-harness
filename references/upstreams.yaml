@@ -362,8 +362,8 @@ references:
         acceptance: 真實跨裝置續聊沿用同一 ID，未核准不得執行，重連不得重複建立工作樹
   - name: Scrapyard Orca Web renderer
     repository: https://github.com/u9401066/orca
-    revision: a8bf7c6c223234067c9f901df1e73396048b18d5
-    documentation: https://github.com/u9401066/orca/releases/tag/scrapyard-web-v1.0.1
+    revision: 10316e95a46c279e786de6be109f05323d823124
+    documentation: https://github.com/u9401066/orca/releases/tag/scrapyard-web-v1.1.0
     license: MIT
     source_policy: external-renderer-no-source-copy
     extraction_scope: [獨立 Web 建置、Orca 設計元件、依專案分組的對話及進度列，保留 Lovecast 授權]
@@ -383,17 +383,21 @@ references:
       - scripts/orca-usability.mts
       - scripts/orca-web.mts
     contract:
-      input: 已核對摘要的獨立模組與兩份授權、標題、對話及儲存庫 ID、核准數、任務進度與介面狀態
+      input: 已核對摘要的獨立模組與兩份授權、專案摘要與明確對話關聯、標題、更新時間、對話及儲存庫 ID、核准數、任務進度與介面狀態
       output: 同一個 ChatWindow 中的導覽、篩選與檢視意圖，獨立核准後可查遠端工作樹環境
       roles: 配對瀏覽器、Orca Web 工作台、Harness Web 主程式、Smart Terminal、人工審查者
       permissions: 同源模組需信任發行者。主程式負責裝置配對與核准，拒絕任意 shell、PTY、失效計畫、暫停、封存與非遠端工作樹
     capabilities:
       orca.workbench:
         upstream: 跨桌面與手機的對話側欄、搜尋、專案分組、狀態與工作台導覽
-        retained: 保留原對話與草稿切換輕量版，依 ID 回到流程、核准、審查與 Agent 組裝圖，無可用模組時回退
+        retained: 多庫專案按明確對話連結分組，獨立對話保留儲存庫註記，支援定位目前對話、調寬和依最近更新排序。保留原對話與草稿切換輕量版，依 ID 回到流程、核准、審查與 Agent 組裝圖，無可用模組時回退
         tests:
           [
             orca.shell,
+            orca.navigation,
+            catalog.projects,
+            work.navigation,
+            work.navigation.promote,
             glimmer.entry,
             improvement.timeline,
             orca.fallback,
@@ -1628,6 +1632,8 @@ references:
             hub.web,
             hub.ide,
             work.identity,
+            work.navigation,
+            work.navigation.promote,
             work.environment,
             work.local,
             work.access,

@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.79.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.79.0) · Web v0.76.0 · [VSIX v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.79.0/scrapyard-vscode-client-0.54.0.vsix)
+[Harness Server / Client v0.80.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.80.0) · Web v0.77.0 · [VSIX v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.80.0/scrapyard-vscode-client-0.55.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**VSIX v0.55.0**　與 Harness v0.80.0 共用 Client、Protocol 和對話 ID。專案分組與側欄寬度調整在 Web 工作台。IDE 可從現有清單續聊、審查與核准，保持原有裝置權限。
 
 **VSIX v0.54.0**　用 **Scrapyard: Review GitHub or GitLab Project** 或 Web 的核准連結核對平台和帳號。每次發布另核對目的地、快照與公開範圍。讀取、單次發布及 PLAN 核准分開。收件匣可顯示近 24 小時探索量與等待驗證狀態。見[連線與發布](https://github.com/u9401066/scrapyard-harness/blob/v0.79.0/docs/project-sources.md)。
 

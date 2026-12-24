@@ -100,13 +100,21 @@ function eventFeed(
   return stream;
 }
 
+// Project edits need no conversation or agent event. Scope notifications to
+// this installation and never send names, links or IDs over the update feed.
+const projectListeners = new WeakMap<EventStore, Set<() => void>>();
+export function notifyProjectCatalog(store: EventStore) {
+  for (const notify of projectListeners.get(store) ?? []) notify();
+}
+
 export function workspaceUpdates(
   store: EventStore,
   sessionId?: string,
   improvement?: Services["improvement"],
 ) {
   const initial = !!sessionId;
-  let tasks = false;
+  let tasks = false,
+    projectCatalog = false;
   let catalog = true,
     output = initial,
     messages = initial,
@@ -115,12 +123,22 @@ export function workspaceUpdates(
     review = initial;
   return eventFeed(
     (notify) => {
+      const listeners = projectListeners.get(store) ?? new Set<() => void>();
+      projectListeners.set(store, listeners);
+      const changed = () => {
+        projectCatalog = true;
+        notify();
+      };
+      listeners.add(changed);
       const stop = improvement?.subscribe(() => {
         tasks = true;
         notify();
       });
       const detach = store.subscribe("*", (event) => {
         catalog ||= affectsConversationCatalog(event);
+        projectCatalog ||=
+          event.eventType === "SESSION_CREATED" ||
+          event.eventType === "SESSION_REPOSITORY_ATTACHED";
         tasks ||= /^(?:TASK_|CHECKPOINT_|MODEL_REQUESTED$|AGENT_RECOVERED$)/.test(event.eventType);
         if (event.sessionId === sessionId) {
           const type = event.eventType;
@@ -136,6 +154,7 @@ export function workspaceUpdates(
         if (catalog || tasks || output || messages || route || operations || review) notify();
       });
       return () => {
+        listeners.delete(changed);
         stop?.();
         detach();
       };
@@ -145,6 +164,7 @@ export function workspaceUpdates(
         catalog,
         ...(improvement ? { improvementAvailable: true } : {}),
         ...(tasks ? { tasks: true } : {}),
+        ...(projectCatalog ? { projectCatalog: true } : {}),
         ...(output && sessionId ? outputUpdate(store, sessionId) : {}),
         project: messages || route || operations || review,
         messages,
@@ -152,7 +172,7 @@ export function workspaceUpdates(
         operations,
         review,
       };
-      output = tasks = catalog = messages = route = operations = review = false;
+      projectCatalog = output = tasks = catalog = messages = route = operations = review = false;
       return changes;
     },
     15,

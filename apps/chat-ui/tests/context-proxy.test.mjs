@@ -8,7 +8,9 @@ const { GET, POST } = await import(
 );
 const sessionId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 function request(operation, method = "GET", origin = "https://ui.test") {
-	const resource = `sessions/${sessionId}/${operation}`;
+	const resource = operation.startsWith("workspace/")
+		? operation
+		: `sessions/${sessionId}/${operation}`;
 	const url = new URL(`/workspaces/api/${resource}`, "https://ui.test");
 	return {
 		request: new Request(url, { method, headers: { origin } }),
@@ -17,6 +19,34 @@ function request(operation, method = "GET", origin = "https://ui.test") {
 		locals: { scrapyardDevice: `sydw_${"a".repeat(43)}` },
 	};
 }
+
+test("project navigation accepts only paired reads of the narrow membership projection", async (t) => {
+	const resource = "workspace/projects/navigation";
+	const read = (method = "GET") => request(resource, method);
+	const rows = [
+		{ id: crypto.randomUUID(), name: "Store", repoIds: ["web", "api"], sessionIds: [sessionId] },
+	];
+	let backend = Response.json(rows);
+	const mock = t.mock.method(globalThis, "fetch", async () => backend);
+	const response = await GET(read());
+	assert.deepEqual(await response.json(), rows);
+	assert.match(response.headers.get("cache-control"), /private, no-store/);
+	assert.equal(String(mock.mock.calls[0].arguments[0]), "http://harness.test/v1/" + resource);
+	backend = Response.json([{ ...rows[0], objective: "PRIVATE" }]);
+	const invalid = await GET(read());
+	assert.equal(invalid.status, 502);
+	assert.doesNotMatch(await invalid.text(), /PRIVATE/);
+	backend = Response.json({ error: "PRIVATE" }, { status: 401 });
+	const denied = await GET(read());
+	assert.equal(denied.status, 401);
+	assert.doesNotMatch(await denied.text(), /PRIVATE/);
+	await assert.rejects(GET({ ...read(), locals: {} }), { status: 401 });
+	await assert.rejects(POST(read("POST")), { status: 404 });
+	await assert.rejects(GET({ ...read(), params: { resource: resource + "/raw" } }), {
+		status: 404,
+	});
+	assert.equal(mock.mock.callCount(), 3);
+});
 
 test("[context.proxy] exposes only validated statistics and scoped compact receipts to the Web", async (t) => {
 	const report = {

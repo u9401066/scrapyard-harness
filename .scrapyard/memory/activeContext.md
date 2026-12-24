@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.79.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.79.0) · Web v0.76.0 · [VSIX v0.54.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.79.0/scrapyard-vscode-client-0.54.0.vsix)
+[Harness Server / Client v0.80.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.80.0) · Web v0.77.0 · [VSIX v0.55.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.80.0/scrapyard-vscode-client-0.55.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.80.0**　兩種 Web 側欄用明確專案成員關聯。多個儲存庫可對應多段對話，連結同一個庫仍可維持獨立。初載或無法取得專案時保留未分組清單。以獨立 Orca Web 1.1.0 核對三個隔離設定檔，手機用 Chromium 尺寸模擬，待實機驗證。
 
 **v0.79.0**　混合來源專案、跨裝置連結、保留聊天 ID 的多庫交接和 GitLab 核准流程。用隔離 Git 和兩個獨立配對的瀏覽器驗證建立、改名、選擇性 README、參照角色與零推論，另以公開範例實測兩個平台的匿名複製。私人讀取與發布採模擬測試。
 

@@ -29,6 +29,7 @@
 
 <div
 	use:connectWorkbench={workbench}
+	data-sy-shell={workbench ? "" : undefined}
 	class:workbench={!!workbench}
 	style:--keyboard-inset={`${keyboardInset}px`}
 	class="layout fixed grid h-dvh w-screen grid-cols-1 grid-rows-[auto_1fr] overflow-hidden text-smd {!isNavCollapsed

@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ProjectOpen,
+  projectNavigationSchema,
   projectReadme,
   type TaskSubmission,
   type WorkItem,
@@ -18,6 +19,7 @@ import { registerGitHubApp } from "../github/work-app.js";
 import type { Services } from "../services.js";
 import { WorkEnvironments } from "./work-environments.js";
 import { Handoffs } from "./work-handoffs.js";
+import { notifyProjectCatalog } from "./workspace-updates.js";
 
 function conflict(message: string): never {
   throw new WorkflowConflictError(message);
@@ -145,6 +147,7 @@ export function registerWorkBoard(
         );
       if (!changed.changes)
         conflict("專案已更新，或移除的儲存庫仍有工作紀錄。請重新整理後確認成員。");
+      notifyProjectCatalog(services.store);
       return;
     }
     if (input.action === "project") {
@@ -162,6 +165,7 @@ export function registerWorkBoard(
         name,
         JSON.stringify(repoIds),
       );
+      notifyProjectCatalog(services.store);
       return;
     }
     if (input.action === "create") {
@@ -238,6 +242,29 @@ export function registerWorkBoard(
       objective: String(row.objective) + "\n\n驗收條件\n" + String(row.acceptance) + guidance,
     });
   }
+  // One query for the sidebar. Skip work instructions, reviews,
+  // environment receipts and repository scans even for very large projects.
+  instance.get("/v1/workspace/projects/navigation", async (_req, reply) => {
+    reply.header("cache-control", "private, no-store");
+    const links = db
+      .prepare(`
+      SELECT p.id,p.name,p.members,
+        json_group_array(DISTINCT s.session_id) FILTER (WHERE s.session_id IS NOT NULL) AS linked
+      FROM work_projects p
+      LEFT JOIN work_items i ON i.project_id=p.id
+      LEFT JOIN work_members m ON m.item_id=i.id
+      LEFT JOIN workspace_submissions s USING(request_id)
+      GROUP BY p.rowid ORDER BY p.rowid DESC`)
+      .all();
+    return projectNavigationSchema.parse(
+      links.map((row) => ({
+        id: row.id,
+        name: row.name,
+        repoIds: JSON.parse(String(row.members)),
+        sessionIds: JSON.parse(String(row.linked)),
+      })),
+    );
+  });
   instance
     .withTypeProvider<ZodTypeProvider>()
     .post(

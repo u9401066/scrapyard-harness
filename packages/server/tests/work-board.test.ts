@@ -2,9 +2,11 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { projectNavigationSchema } from "@scrapyard/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApp } from "../src/http/app.js";
 import { WebAccess } from "../src/http/web-access.js";
+import { workspaceUpdates } from "../src/http/workspace-updates.js";
 import { FakeAgentModel, FakePlanningModel, fixtureWorkspace, helloPatch } from "./helpers.js";
 
 let f: Awaited<ReturnType<typeof fixtureWorkspace>>, app: ReturnType<typeof createApp>;
@@ -51,6 +53,70 @@ async function seed() {
   };
   return { project, item, id };
 }
+it("[work.navigation] projects explicit session links without repository guesses or private work content", async () => {
+  const url = "/v1/workspace/projects/navigation";
+  const access = new WebAccess(app.services.store.database);
+  const key = access.issueDevice().token;
+  const navigation = async () => {
+    const response = await app.inject({ url, headers: { authorization: "Bearer " + key } });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["cache-control"]).toContain("no-store");
+    return response.json();
+  };
+  expect(access.accepts(key, "GET", url)).toBe(true);
+  expect(access.accepts(key, "POST", url)).toBe(false);
+  expect(access.accepts(access.issueDevice("observer").token, "GET", url)).toBe(false);
+  expect(await navigation()).toEqual([]);
+  const { item, project, id } = await seed();
+  await post(item);
+  const unrelated = await app.services.engine.createSession("demo");
+  const empty = { ...project, id: randomUUID() };
+  const feed = workspaceUpdates(app.services.store, unrelated.id);
+  try {
+    feed.read();
+    await post(empty);
+    await vi.waitFor(() => expect(feed.readableLength).toBeGreaterThan(0));
+    const change = feed.read().toString();
+    expect(change).toContain('"projectCatalog":true');
+    expect(change).not.toContain(empty.id);
+    expect(change).not.toContain(empty.name);
+    await post({
+      ...empty,
+      name: "Second",
+      expected: { name: empty.name, repoIds: empty.repoIds },
+      action: "updateProject",
+    });
+    await vi.waitFor(() => expect(feed.readableLength).toBeGreaterThan(0));
+    expect(feed.read().toString()).toContain('"projectCatalog":true');
+    const start = { action: "start", id, approved: true };
+    await post({ ...start, repoId: "web" });
+    const board = await post({ ...start, repoId: "demo" });
+    const ids = board.items[0].members.map((m: { sessionId: string }) => m.sessionId);
+    await vi.waitFor(() => expect(feed.readableLength).toBeGreaterThan(0));
+    expect(feed.read().toString()).toContain('"projectCatalog":true');
+    expect(await navigation()).toEqual([
+      { id: empty.id, name: "Second", repoIds: empty.repoIds, sessionIds: [] },
+      {
+        id: project.id,
+        name: project.name,
+        repoIds: project.repoIds,
+        sessionIds: expect.arrayContaining(ids),
+      },
+    ]);
+    const rows = await navigation();
+    const links = rows[1].sessionIds;
+    expect(links).toHaveLength(2);
+    expect(links).not.toContain(unrelated.id);
+    expect(projectNavigationSchema.safeParse([...rows, rows[0]]).success).toBe(false);
+    expect(
+      projectNavigationSchema.safeParse([{ ...rows[0], sessionIds: links }, rows[1]]).success,
+    ).toBe(false);
+    access.forget(key);
+    expect(access.accepts(key, "GET", url)).toBe(false);
+  } finally {
+    feed.destroy();
+  }
+});
 it("[work.identity] preserves item membership across retry, restart and group edits without attributing older sessions", async () => {
   const unrelated = await app.services.engine.createSession("demo");
   const { project, item, id } = await seed();
@@ -351,6 +417,42 @@ async function conversation() {
   };
 }
 
+it("[work.navigation.promote] refreshes the same chat across clients after the membership transaction commits", async () => {
+  const { project, item } = await seed();
+  const req = await conversation();
+  const target = {
+    kind: "project",
+    projectId: project.id,
+    repoId: "demo",
+    sha: item.members[0]?.sha,
+  };
+  const { store } = app.services;
+  const clients = [workspaceUpdates(store, req.sessionId), workspaceUpdates(store)];
+  const navigation = async () =>
+    (await app.inject({ url: "/v1/workspace/projects/navigation" })).json();
+  try {
+    for (const stream of clients) stream.read();
+    expect((await navigation())[0].sessionIds).toEqual([]);
+    await post({ ...req, target });
+    for (const stream of clients) {
+      await vi.waitFor(() => expect(stream.readableLength).toBeGreaterThan(0));
+      const update = stream.read().toString();
+      expect(update).toContain('"projectCatalog":true');
+      expect(update).toContain('"catalog":true');
+      expect(update).not.toContain(req.sessionId);
+      expect(update).not.toContain(req.objective);
+      expect((await navigation())[0]).toEqual({
+        id: project.id,
+        name: project.name,
+        repoIds: project.repoIds,
+        sessionIds: [req.sessionId],
+      });
+    }
+  } finally {
+    for (const stream of clients) stream.destroy();
+  }
+});
+
 it("[work.promote] preserves one conversation and starts only an explicitly requested plan from reviewed context", async () => {
   const req = await conversation();
   const { sessionId } = req;
@@ -493,6 +595,8 @@ it("[work.promote.multi] promotes only the reviewed brief and pins additional me
     { ...related[1], sessionId: null, base: "head" },
   ]);
   expect(board.projects[0].repoIds).toEqual(["timer", "demo", "web"]);
+  const navigation = await app.inject({ url: "/v1/workspace/projects/navigation" });
+  expect(navigation.json()[0]).toEqual({ ...board.projects[0], sessionIds: [req.sessionId] });
   const primary = app.services.store.getSession(req.sessionId);
   const text = await readFile(path.join(primary.worktreePath, "README.md"), "utf8");
   expect(text).toContain(req.objective);

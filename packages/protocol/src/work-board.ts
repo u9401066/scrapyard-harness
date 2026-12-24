@@ -14,6 +14,15 @@ export const workProjectSchema = z.strictObject({
   name: projectGroupSchema.shape.name,
   repoIds: projectGroupSchema.shape.repoIds,
 });
+// Membership is explicit. An unrelated conversation can use the same repository.
+export const projectNavigationSchema = z
+  .array(workProjectSchema.extend({ sessionIds: z.array(id) }))
+  .refine((projects) => {
+    if (new Set(projects.map((p) => p.id)).size !== projects.length) return false;
+    const sessions = projects.flatMap((p) => p.sessionIds);
+    return new Set(sessions).size === sessions.length;
+  });
+export type ProjectSummary = z.infer<typeof projectNavigationSchema>[number];
 const source = projectOpenSchema.pick({ repoId: true, base: true, sha: true });
 const sources = z
   .array(source.extend({ referenceOnly: z.boolean().optional() }))

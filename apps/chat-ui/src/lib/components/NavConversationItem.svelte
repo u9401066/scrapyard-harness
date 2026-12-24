@@ -12,6 +12,8 @@
 	import Archive from "~icons/lucide/archive";
 	import Restore from "~icons/lucide/archive-restore";
 	import Bell from "~icons/lucide/bell";
+	import Repo from "~icons/lucide/git-branch";
+	import Chat from "~icons/lucide/message-square";
 	import { chatLabels } from "@scrapyard/client/presentation";
 	import type { ConvSidebar } from "#lib/types/ConvSidebar";
 
@@ -47,6 +49,7 @@
 			select: (id: string) => void;
 			id: string;
 		};
+		standalone?: boolean;
 		readOnly?: true;
 		allowDelete?: boolean;
 		ondeleteConversation?: (id: string) => void;
@@ -56,6 +59,7 @@
 	let {
 		conv,
 		workspace,
+		standalone = false,
 		readOnly,
 		allowDelete = false,
 		ondeleteConversation,
@@ -101,6 +105,11 @@
 	class="group flex h-8 flex-none items-center gap-1.5 rounded-lg pr-1.5 pl-2 text-base text-gray-600 hover:bg-gray-100 max-sm:h-10 sm:text-sm dark:text-gray-300 dark:hover:bg-gray-700
 		{conv.id === (workspace?.id ?? page.params.id) ? 'bg-gray-100 dark:bg-gray-700' : ''}"
 >
+	{#if standalone}
+		<span class="kind" aria-hidden="true"
+			>{#if conv.repoId}<Repo />{:else}<Chat />{/if}</span
+		>
+	{/if}
 	{#if conv.mlAssistant}
 		{@const ml = ML_TURN_BADGE[activeGenerations.statusFor(conv.id) ?? "idle"]}
 		<!-- The mode's own gold, in the strip's palette. A filled glyph rather than
@@ -282,35 +291,61 @@
 <style>
 	.session-row {
 		height: auto;
-		min-height: 44px;
-		border-radius: 10px;
-		padding: 0 4px 0 13px;
+		min-height: 37px;
+		border-radius: 7px;
+		padding: 0 1px 0 10px;
 		color: inherit;
 		gap: 4px;
 	}
+	.kind {
+		display: flex;
+		align-items: center;
+		opacity: 0.75;
+		margin-right: 4px;
+	}
+	.kind :global(svg) {
+		width: 15px;
+		height: 15px;
+	}
 	.session-row a {
 		font-size: 14px;
-		line-height: 1.45;
-		font-weight: 500;
+		line-height: 1.35;
+		font-weight: 470;
+		padding-block: 5px;
 	}
 	.session-row a::first-letter {
 		text-transform: none;
 	}
 	.session-row .sub {
 		font-size: 12px;
-		opacity: 0.75;
+		opacity: 0.8;
 		margin-top: 1px;
 		font-weight: 400;
 	}
 	.session-row.current {
 		background: #dcece6;
 		color: #123e34;
+		box-shadow: inset 3px 0 #25836a;
 	}
 	.session-row.current a {
 		font-weight: 630;
 	}
 	:global(.dark) .session-row.current {
-		background: #29423b;
-		color: #e4f5ef;
+		background: #243c34;
+		color: #cdf8e8;
+		box-shadow: inset 3px 0 #90debf;
+	}
+	@media (hover: hover) {
+		.session-row:not(:hover, :focus-within, .current) :global(button:not([aria-expanded="true"])) {
+			opacity: 0;
+		}
+	}
+	@media (max-width: 767px) {
+		.session-row {
+			min-height: 44px;
+		}
+		.session-row a {
+			padding-block: 8px;
+		}
 	}
 </style>

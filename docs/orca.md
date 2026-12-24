@@ -8,6 +8,25 @@
 | [Scrapyard Orca Adapter](https://github.com/u9401066/scrapyard-orca-adapter) | 原生對話 CLI、獨立的唯讀面板與 worker    | v0.2.0，Apache-2.0                                                                                        |
 | [Harness](../)                                                               | 配對、任務摘要、原對話、核准、執行和復原 | Server、Client、Protocol v0.61.0                                                                          |
 
+## 專案與獨立對話
+
+Harness v0.80.0 與獨立 Orca Web 1.1.0 使用已配對的 Web 工作台。`/orca` 及 `/workspaces` 保持相同對話 ID。
+
+| 使用情境             | 操作                                      | 結果                                                             |
+| -------------------- | ----------------------------------------- | ---------------------------------------------------------------- |
+| 專案跨多個儲存庫     | 展開專案名，點其中一列                    | 開啟原對話，下方顯示所屬庫。只讀參考庫不會自動建對話             |
+| 要管理成員或開始規劃 | 點專案右側箭頭                            | 直接打開該專案。空專案也能開啟                                   |
+| 先聊天或只綁定一個庫 | 在獨立對話中續聊                          | 明確轉為專案之後，才依工作成員關聯移入該專案                     |
+| 找不到目前對話       | 點搜尋框下的定位圖示                      | 主工作台清除遮住它的搜尋和篩選、展開所在專案、將焦點移回目前對話 |
+| 有很多工作同時進行   | 改為依最近更新、切換待核准或封存          | 依時間跨專案查看。待核准包含仍需處理的封存對話                   |
+| 標題太長             | 拖曳側欄邊界，或用 Tab 選中邊界後按左右鍵 | 調整桌面工作台的閱讀寬度。雙擊恢復預設                           |
+
+在主工作台的文字輸入區外按 `/` 搜尋。搜尋專案名稱或成員庫會呈現該組，清除後恢復原來的折疊狀態。手機選單底部可展開安裝、GitHub 和主題工具。輕量版仍可搜尋或切換分組。
+
+資料由 `GET /v1/workspace/projects/navigation` 提供專案識別碼、名稱、成員庫 ID 和已連結對話 ID。收取變更或斷線恢復時重新讀取。載入中和失敗時維持未分組清單，避免猜測對話歸屬。沒有新增模型、命令、檔案、核准或授權能力。
+
+參考 [Orca 的多庫工作區](https://orca.dev/docs/model/multi-repo-projects)和 [Antigravity 的獨立對話與分組](https://antigravity.google/blog/google-io-2026-feature-deep-dive/)。本版自行實作導覽，沒有引入額外上游程式。原生桌面、ACP 與手機原生程式分開發行。
+
 ## v0.66.0 的輸入路徑
 
 以下核對 [Scrapyard 原生提供者](https://github.com/u9401066/orca/commit/82302b8af369fb49c6b6ac17135d4ad7f0e500dd)、ACP CLI v0.2.0、Orca Web v1.0.1 與 Harness。上表保留首次整合時的基準。
@@ -29,7 +48,7 @@
 
 ## 瀏覽器工作台
 
-安裝 [Orca Web 1.0.1](https://github.com/u9401066/orca/releases/tag/scrapyard-web-v1.0.1) 後，從 Web 首頁開啟工作台。新瀏覽器照原方式核對配對碼。已配對的瀏覽器沿用裝置授權。桌面 ACP 和唯讀面板各自使用獨立的授權。
+安裝 [Orca Web 1.1.0](https://github.com/u9401066/orca/releases/tag/scrapyard-web-v1.1.0) 後，從 Web 首頁開啟工作台。新瀏覽器照原方式核對配對碼。已配對的瀏覽器沿用裝置授權。桌面 ACP 和唯讀面板各自使用獨立的授權。
 
 | 入口                            | 何時使用                                                                                          |
 | ------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -53,13 +72,13 @@
 
 ### 安裝、驗證與回退
 
-在 Harness checkout 建置後，下載三個檔案到新建的外部目錄。也可以從 [fork 的固定版本](https://github.com/u9401066/orca/blob/a8bf7c6c223234067c9f901df1e73396048b18d5/SCRAPYARD.md) 建置，版本或位元組不符時先檢查來源與鎖檔。
+在 Harness checkout 建置後，下載三個檔案到新建的外部目錄。也可以從 [fork 的固定版本](https://github.com/u9401066/orca/blob/10316e95a46c279e786de6be109f05323d823124/SCRAPYARD.md) 建置，版本或位元組不符時先檢查來源與鎖檔。
 
 ```sh
 npm ci
 npm run build
 renderer="$(mktemp -d)"
-gh release download scrapyard-web-v1.0.1 --repo u9401066/orca --dir "$renderer"
+gh release download scrapyard-web-v1.1.0 --repo u9401066/orca --dir "$renderer"
 npm run orca:web -- "$renderer"
 npm run test:orca:web -- "$renderer" --screenshots
 SCRAPYARD_ORCA_WEB_DIR="$renderer" npm run start:web

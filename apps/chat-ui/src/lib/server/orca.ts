@@ -5,9 +5,9 @@ import { join, resolve } from "node:path";
 
 // The independent renderer runs in our origin. Bind code AND redistribution notices to one build.
 export const orcaRelease = {
-	tag: "scrapyard-web-v1.0.1",
+	tag: "scrapyard-web-v1.1.0",
 	files: {
-		"scrapyard-orca-web.js": "4fc33d619dd4664c4e17463ce5db904ce4cfc05e6598d54341af720db461457e",
+		"scrapyard-orca-web.js": "027b531208943170b2d597c4fbcc84abea62d75d75dc9600f9860044bbced08b",
 		LICENSE: "ff1b611f80580d49f4b97e93a97b24eb050b0671b26b8afe16341fab699112f3",
 		"dependencies.md": "75454606504cb88349fa72dc7d44f1623f54406b423d410e5905df4acd983f89",
 	},
