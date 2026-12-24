@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.82.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.82.0) · Web v0.79.0 · [VSIX v0.57.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.82.0/scrapyard-vscode-client-0.57.0.vsix)
+[Harness Server / Client v0.83.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.83.0) · Web v0.80.0 · [VSIX v0.58.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.83.0/scrapyard-vscode-client-0.58.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.83.0 · [跨對話節點與工作樹保護](https://github.com/u9401066/scrapyard-harness/blob/v0.83.0/docs/dispatch.md)**　未儲存的編輯或核准期間變動會中止同步。共享磁碟會比對快照和修補內容。手動附加取代先前的重連計時器。
 
 **v0.82.0 · [選擇提供給 Harness 的工具](https://github.com/u9401066/scrapyard-harness/blob/v0.82.0/docs/connect.md#多個工作樹節點)**　用 <code>Scrapyard: Attach Session</code> 連接受信任工作樹。機器設定 <code>scrapyard.nodeTools</code> 限定可用工具，空陣列只連接對話。降低權限會停止舊連線，新增權限須重新附加。工作樹與同步快照相符時只開啟差異檢視。
 

@@ -11,6 +11,195 @@ import ScrapyardDiagnostics from "./ScrapyardDiagnostics.svelte";
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("[fleet.web] joins live IDE nodes to known conversations and clears stale results without losing drafts", async () => {
+	const size = [innerWidth, innerHeight] as const;
+	const first = crypto.randomUUID();
+	const second = crypto.randomUUID();
+	const remote = {
+		key: crypto.randomUUID(),
+		location: "remote",
+		tools: ["diagnostics", "patch"],
+		languages: ["python"],
+		latencyMs: 18,
+		active: "diagnostics",
+		last: { tool: "diagnostics", outcome: "succeeded", ms: 52 },
+	};
+	const local = {
+		key: crypto.randomUUID(),
+		location: "local",
+		tools: ["diagnostics", "navigation"],
+		languages: ["typescript"],
+		latencyMs: 8,
+		active: null,
+		last: { tool: "navigation", outcome: "failed", ms: 92 },
+	};
+	const presence = { viewers: 2, remoteViewers: 1, node: "remote", pool: [remote, local] };
+	const fleet = [
+		{ sessionId: second, presence },
+		{ sessionId: first, presence: { viewers: 1, remoteViewers: 0, node: null } },
+		{
+			sessionId: crypto.randomUUID(),
+			presence: {
+				viewers: 1,
+				remoteViewers: 0,
+				node: "local",
+				pool: [{ ...local, languages: ["ruby"] }],
+			},
+		},
+	];
+	let empty = true;
+	const requests: AbortSignal[] = [];
+	let failed = false;
+	const delayed = Promise.withResolvers<Response>();
+	let slow = false;
+	const wrong: string[] = [];
+	vi.stubGlobal(
+		"EventSource",
+		class {
+			onmessage?: (event: MessageEvent) => void;
+			constructor(url: string) {
+				if (url.endsWith(second))
+					queueMicrotask(() =>
+						this.onmessage?.(
+							new MessageEvent("message", { data: JSON.stringify({ ide: presence }) }),
+						),
+					);
+			}
+			close() {}
+		},
+	);
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		const path = String(input).replace("/workspaces/api/", "");
+		if (init?.method && init.method !== "GET") wrong.push(path);
+		if (path === "models") return Response.json({ data: [] });
+		if (path === "workspace/projects/navigation") return Response.json([]);
+		if (path === "sessions?approvals=counts")
+			return Response.json(
+				empty
+					? []
+					: [
+							{
+								id: first,
+								title: "討論首頁",
+								repoId: "",
+								status: "RUNNING",
+								updatedAt: Date.now(),
+							},
+							{
+								id: second,
+								title: "修正目錄同步",
+								repoId: "catalog-api",
+								status: "WAITING_APPROVAL",
+								updatedAt: Date.now() - 10,
+							},
+						],
+			);
+		if (path === "workspace/nodes" && init?.signal) {
+			requests.push(init.signal);
+			if (slow) return delayed.promise;
+			if (failed) return Response.json({ error: "hidden-server-failure" }, { status: 503 });
+			return Response.json({ sessions: empty ? [] : fleet });
+		}
+		if (path.endsWith("/messages"))
+			return Response.json({
+				messages: [{ seq: 1, payload: { role: "user", content: "請整理開發計畫" } }],
+				more: false,
+			});
+		if (path === `sessions/${second}/task-route`)
+			return Response.json({
+				sessionId: second,
+				objective: "修正目錄同步",
+				steps: [],
+				workflowMode: "PLAN",
+				status: "WAITING_APPROVAL",
+			});
+		if (path === `sessions/${second}/workbench`)
+			return Response.json({
+				controls: {},
+				queue: [],
+				approvals: [],
+				goals: null,
+				goalVerifiers: [],
+				proposals: [],
+			});
+		if (path === `sessions/${second}/checkpoints`) return Response.json([]);
+		wrong.push(path);
+		throw Error("Unexpected request");
+	});
+	state.data = { publicIdeUrl: "wss://edge.example/v1/ws" };
+	const open = page.getByRole("button", { name: "IDE 節點中心", exact: true });
+	const dialog = page.getByRole("dialog", { name: "IDE 節點中心" });
+	const close = dialog.getByRole("button", { name: "關閉節點中心" });
+	const search = dialog.getByRole("searchbox");
+	const filter = dialog.getByRole("combobox", { name: "節點狀態" });
+	const visit = dialog.getByRole("button", { name: "開啟對話 · 修正目錄同步" });
+	try {
+		await page.viewport(320, 568);
+		const blank = await render(WorkspaceHost);
+		await expect.element(open).toBeVisible();
+		expect(requests).toHaveLength(0);
+		await open.click();
+		await expect.element(dialog.getByText(/目前沒有 IDE 連線/)).toBeVisible();
+		await close.click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		await blank.unmount();
+		empty = false;
+		await page.viewport(1360, 900);
+		render(WorkspaceHost);
+		const draft = page.getByPlaceholder("輸入訊息…");
+		await draft.fill("跨對話草稿");
+		await open.click();
+		await expect.element(visit).toBeVisible();
+		await expect.element(dialog.getByText("等待核准")).toBeVisible();
+		expect(dialog.element().textContent).not.toContain("ruby");
+		expect(dialog.element().textContent).not.toContain(second);
+		await page.viewport(320, 568);
+		await expect.element(visit).toBeVisible();
+		expect(dialog.element().scrollWidth).toBeLessThanOrEqual(320);
+		await filter.selectOptions("busy");
+		await expect.element(dialog.getByText("python")).toBeVisible();
+		await expect.element(dialog.getByText("typescript")).not.toBeInTheDocument();
+		await filter.selectOptions("attention");
+		await expect.element(dialog.getByText("typescript")).toBeVisible();
+		await filter.selectOptions("all");
+		await search.fill("CATALOG-API 導覽");
+		await expect.element(dialog.getByText("#2 本機 · " + local.key.slice(0, 6))).toBeVisible();
+		expect(requests).toHaveLength(2);
+		failed = true;
+		window.dispatchEvent(new Event("online"));
+		await expect.element(dialog.getByRole("alert")).toBeVisible();
+		await expect.element(visit).not.toBeInTheDocument();
+		expect(dialog.element().textContent).not.toContain("hidden-server-failure");
+		await expect.element(search).toHaveFocus();
+		failed = false;
+		await dialog.getByRole("button", { name: "重新整理節點" }).click();
+		await expect.element(search).toHaveValue("CATALOG-API 導覽");
+		await visit.click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("button", { name: "IDE 節點與診斷" }))
+			.toHaveAttribute("aria-expanded", "true");
+		await expect
+			.element(page.getByRole("list", { name: "工作樹節點" }))
+			.toHaveTextContent("python");
+		await open.click();
+		await dialog.getByRole("button", { name: "開啟對話 · 討論首頁" }).click();
+		await expect.element(draft).toHaveValue("跨對話草稿");
+		slow = true;
+		await open.click();
+		await expect.element(dialog.getByText(/正在讀取/)).toBeVisible();
+		await close.click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(requests.at(-1)?.aborted).toBe(true);
+		delayed.resolve(Response.json({ sessions: fleet }));
+		window.dispatchEvent(new Event("online"));
+		expect(requests).toHaveLength(6);
+		expect(wrong).toEqual([]);
+	} finally {
+		await page.viewport(...size);
+	}
+});
+
 it("[handoff.presence] tracks only the active IDE presence and clears stale viewers on reconnect", async () => {
 	const size = [innerWidth, innerHeight] as const;
 	const first = crypto.randomUUID();

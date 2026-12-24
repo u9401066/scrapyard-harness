@@ -64,6 +64,7 @@
 	import ScrapyardOperations from "./ScrapyardOperations.svelte";
 	import ScrapyardDiagnostics from "./ScrapyardDiagnostics.svelte";
 	import ScrapyardIde from "./ScrapyardIde.svelte";
+	import ScrapyardIdeFleet from "./ScrapyardIdeFleet.svelte";
 	import ScrapyardReview, { type DraftNote } from "./ScrapyardReview.svelte";
 	import ChatLayout from "./ChatLayout.svelte";
 	import ChatWindow from "./chat/ChatWindow.svelte";
@@ -234,6 +235,17 @@
 		catalogRevision = $state(0),
 		taskCenter = $state(false),
 		taskRevision = $state(0);
+	let fleetOpen = $state(false);
+	let idePanel = $state<ReturnType<typeof ScrapyardIde>>();
+	async function visitIde(id: string) {
+		if (working || sending || attachmentBusy || !sessions.some((item) => item.id === id))
+			throw Error("對話目前無法切換");
+		if (id !== sid) await select(id);
+		if (sid !== id || current?.id !== id) throw Error("對話已切換");
+		switchView("chat");
+		await tick();
+		idePanel?.showNodes();
+	}
 	async function openCenter(projects = false, improvement = false, project = "") {
 		selectedProject = project;
 		addedRepo = "";
@@ -725,14 +737,19 @@
 		if (!res.ok) throw new Error(data?.error ?? "HTTP " + res.status);
 		return data;
 	}
-	async function api(path: string, body?: object, method: "POST" | "DELETE" = "POST") {
+	async function api(
+		path: string,
+		body?: object,
+		method: "POST" | "DELETE" = "POST",
+		signal?: AbortSignal
+	) {
 		const data = await result(
 			await fetch(
 				base + "/workspaces/api/" + path,
 				method === "DELETE"
 					? { method }
 					: body === undefined
-						? { cache: "no-store" }
+						? { cache: "no-store", signal }
 						: {
 								method: "POST",
 								headers: { "content-type": "application/json" },
@@ -832,6 +849,7 @@
 				tab === "chat" &&
 				!settings &&
 				!commandsOpen &&
+				!fleetOpen &&
 				!taskCenter &&
 				!new URLSearchParams(location.search).has("view")
 			)
@@ -1810,6 +1828,15 @@
 		onprojects={openRepositories}
 	/>
 {/if}
+{#if fleetOpen}
+	<ScrapyardIdeFleet
+		{sessions}
+		{sid}
+		load={(signal) => api("workspace/nodes", undefined, undefined, signal)}
+		onvisit={visitIde}
+		onclose={() => (fleetOpen = false)}
+	/>
+{/if}
 {#if promotion}
 	<ScrapyardPromote
 		{api}
@@ -1921,8 +1948,15 @@
 					>{/if}
 			</header>
 		{/if}
-		{#if current}
-			<ScrapyardIde session={current.id} {ide} {api} offline={live === "offline"} />
+		{#if ready}
+			<ScrapyardIde
+				bind:this={idePanel}
+				session={current?.id ?? ""}
+				{ide}
+				{api}
+				offline={live === "offline"}
+				onfleet={() => (fleetOpen = true)}
+			/>
 		{/if}
 		<ScrapyardBranchTree
 			{sid}

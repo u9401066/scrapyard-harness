@@ -10,7 +10,7 @@ import {
   ideToolSchema,
 } from "@scrapyard/protocol";
 import * as vscode from "vscode";
-import { allowedUri, verifyRoot } from "./node-capabilities.js";
+import { allowedUri, verifyRoot } from "./node-paths.js";
 
 // The extension list stays local. Installing a grammar alone does not show that
 // a language server is running. Never activate providers during discovery.

@@ -6,6 +6,7 @@ import {
 	contextReportSchema,
 	ideCheckRequestSchema,
 	ideCheckResultSchema,
+	ideFleetSchema,
 	ideSyncRequestSchema,
 	projectNavigationSchema,
 	recipeBookSchema,
@@ -38,6 +39,7 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 					"models",
 					"sessions",
 					"workspace/updates",
+					"workspace/nodes",
 					"workspace/projects",
 					"workspace/projects/navigation",
 					"workspace/tasks",
@@ -59,6 +61,7 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 		error(403, "Invalid origin");
 	const headers = { "cache-control": "private, no-store, no-transform" };
 	const body = request.method === "POST" ? await request.text() : undefined;
+	if (path === "workspace/nodes" && url.search) error(400, "節點清單不接受查詢參數");
 	const checking = path.endsWith("/node/check");
 	const syncing = path.endsWith("/node/sync");
 	let target: string | undefined;
@@ -101,6 +104,17 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 			: {}),
 		body,
 	});
+	if (path === "workspace/nodes") {
+		const report = response.ok
+			? ideFleetSchema.safeParse(await response.json().catch(() => null))
+			: undefined;
+		return report?.success
+			? Response.json(report.data, { headers })
+			: Response.json(
+					{ error: "無法核對 IDE 節點狀態" },
+					{ status: response.status >= 400 ? response.status : 502, headers },
+				);
+	}
 	if (checking || syncing) {
 		const failure = () =>
 			Response.json(

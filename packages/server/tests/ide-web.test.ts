@@ -149,3 +149,60 @@ it("[nodes.plugin] scoped lsp.call keeps its language when reaching the VS Code 
     await close();
   }
 });
+
+it("[fleet.scope] sends only same-run workspace diagnostics to VS Code and routes an isolated candidate to its own provider", async () => {
+  const { app, sessionId, worktreePath, calls, close } = await workspace();
+  try {
+    const { lspProviders, store, engine } = app.services;
+    const other = await engine.createSession("demo");
+    const ide = lspProviders.catalog().find((p) => p.kind === "vscode-node");
+    if (!ide) throw Error("No IDE");
+    const scope = (tree: string) => ({
+      sessionId,
+      agentRunId: store.createAgentRun({
+        sessionId,
+        worktreePath: tree,
+        role: "explorer",
+        modelId: "test",
+      }),
+      role: "explorer" as const,
+      groups: ["lsp"] as const,
+    });
+    const local = scope(worktreePath);
+    const isolated = scope(other.worktreePath);
+    let count = 0;
+    lspProviders.register({
+      id: "python-standin",
+      kind: "stdio",
+      operations: ["getDiagnostics"],
+      priority: ide.priority + 1,
+      languages: ["python"],
+      invoke: async (_query, scope) => {
+        count++;
+        return scope.agentRunId;
+      },
+    });
+    const query = { language: "python" };
+    await lspProviders.call("lsp", "getDiagnostics", query, local);
+    expect(calls).toHaveLength(1);
+    expect(count).toBe(0);
+    await expect(lspProviders.call("lsp", "getDiagnostics", query, isolated)).resolves.toBe(
+      isolated.agentRunId,
+    );
+    await expect(
+      lspProviders.call("lsp", "getDiagnostics", { ...query, provider: ide.id }, isolated),
+    ).rejects.toThrow();
+    await expect(
+      lspProviders.call(
+        "lsp",
+        "getDiagnostics",
+        { ...query, provider: ide.id },
+        { ...local, sessionId: other.id },
+      ),
+    ).rejects.toThrow();
+    expect(calls).toHaveLength(1);
+    expect(count).toBe(1);
+  } finally {
+    await close();
+  }
+});

@@ -12,16 +12,18 @@ export async function runProcess(
   args: string[],
   cwd: string,
   stdin?: string,
+  env?: NodeJS.ProcessEnv,
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   if (!command) {
     throw new Error("command cannot be empty");
   }
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, shell: false });
+    const child = spawn(command, args, { cwd, shell: false, ...(env ? { env } : {}) });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     child.stdout.on("data", (data: Buffer) => stdout.push(data));
     child.stderr.on("data", (data: Buffer) => stderr.push(data));
+    child.stdin.once("error", reject);
     child.once("error", reject);
     child.once("close", (exitCode) => {
       resolve({
@@ -31,6 +33,18 @@ export async function runProcess(
       });
     });
     child.stdin.end(stdin);
+  });
+}
+
+// Snapshot verification must not resolve missing objects through a remote
+// partial clone or compare against a local replacement for a pinned commit.
+export function localGit(args: string[], cwd: string, stdin?: string) {
+  return runProcess("git", args, cwd, stdin, {
+    ...process.env,
+    GIT_NO_LAZY_FETCH: "1",
+    GIT_ALLOW_PROTOCOL: "",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_NO_REPLACE_OBJECTS: "1",
   });
 }
 
@@ -112,7 +126,7 @@ export async function showNativeDiff(
       if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
       throw error;
     }
-    const previous = await runProcess("git", ["show", `HEAD:${relativePath}`], cwd);
+    const previous = await localGit(["show", `HEAD:${relativePath}`], cwd);
     verify();
     const baseUri = vscode.Uri.from({
       scheme: "scrapyard-base",

@@ -531,11 +531,21 @@ export function selectChecks(paths: string[], smokeOnly = false) {
         path,
       ),
     );
+  if (
+    allPorts ||
+    paths.some((p) =>
+      /packages\/server\/(?:src\/(?:agents\/(?:focused-edit|multi-agent|tool-router)|store\/task-environment|environment|plugins\/integration-access)|tests\/focused-edit)/.test(
+        p,
+      ),
+    )
+  ) {
+    tests.add("packages/server/tests/focused-edit.test.ts");
+  }
   if (allFlows) for (const id of clientFlows) flows.add(id);
   if (
     allPorts ||
     paths.some((path) =>
-      /Scrapyard(?:Links|Ide|Node|Workspace|Operations)|workspaces\/api\/|packages\/(?:vscode-client\/(?:src|tests)\/(?:node-|connection|extension|conversation)|protocol\/src\/(?:index|ide)|server\/(?:src\/http\/(?:rpc|ide-pool|app|web-access|workspace|monitor)|tests\/ide-))/.test(
+      /Scrapyard(?:Links|Ide|Node|Workspace|Operations)|workspaces\/api\/|packages\/(?:vscode-client\/(?:src|tests)\/(?:node-|connection|extension|conversation)|protocol\/src\/(?:index|ide)|server\/(?:src\/http\/(?:rpc|ide-pool|app|web-access|workspace|monitor)|src\/lsp\/|tests\/ide-))/.test(
         path,
       ),
     )
@@ -543,6 +553,8 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     tests.add("packages/server/tests/ide-presence.test.ts");
     tests.add("packages/server/tests/ide-pool.test.ts");
     tests.add("packages/server/tests/ide-web.test.ts");
+    tests.add("packages/server/tests/ide-fleet.test.ts");
+    tests.add("packages/server/tests/lsp-provider.test.ts");
     tests.add("packages/vscode-client/tests/node-capabilities.test.ts");
     tests.add("packages/vscode-client/tests/connection.test.ts");
     tests.add(conversationTest);
@@ -550,6 +562,7 @@ export function selectChecks(paths: string[], smokeOnly = false) {
     flows.add("handoff.presence");
     flows.add("nodes.web");
     flows.add("nodes.sync");
+    flows.add("fleet.web");
   }
   if (
     allPorts ||

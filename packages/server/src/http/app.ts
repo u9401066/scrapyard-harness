@@ -37,7 +37,7 @@ import {
   HARNESS_VERSION,
   ideCheckRequestSchema,
   ideCheckResultSchema,
-  ideLanguageSchema,
+  ideFleetSchema,
   ideQuerySchema,
   ideSyncRequestSchema,
   installedPluginSchema,
@@ -278,6 +278,9 @@ export function createApp(
   const bearerOf = (header: string | undefined) =>
     header?.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
   const unauthorized = { error: "unauthorized", kind: "auth_error" };
+  // A browser grant may be revoked while waiting for a checkpoint or an IDE reply.
+  const stillAuthorized = (token: string | undefined) =>
+    !webAccess.isDeviceToken(token) || webAccess.deviceExpiry(token) !== undefined;
   const observerPaths = new Set([
     "/v1/observer/pair",
     "/v1/observer/redeem",
@@ -289,6 +292,12 @@ export function createApp(
   app.addHook("preParsing", async (request, reply) => {
     const pathname = request.url.split("?", 1)[0] ?? "";
     const bearer = bearerOf(request.headers.authorization);
+    if (request.routeOptions.url === "/v1/workspace/nodes") {
+      reply.header("cache-control", "private, no-store");
+      // A legacy monitor can supply a token via query. The fleet never accepts it here.
+      if (request.url.includes("?"))
+        return reply.code(400).send({ error: "Query not allowed", kind: "validation_error" });
+    }
     if (Object.values(acpPaths).some((path) => path === request.routeOptions.url)) {
       if (request.headers.origin || request.url.includes("?"))
         return reply.code(403).send(unauthorized);
@@ -360,14 +369,9 @@ export function createApp(
       }
       services.lspProviders.register({
         ...provider,
-        invoke: (query, scope, context) => {
-          const language =
-            context.language === undefined ? undefined : ideLanguageSchema.parse(context.language);
-          return rpc.callNode(scope.sessionId, "node.ide_query", {
-            ...query,
-            ...(language ? { language } : {}),
-          });
-        },
+        available: (query, scope, context) => rpc.canQuery(scope, { ...query, ...context }),
+        invoke: (query, scope, context) =>
+          rpc.call("lsp", query.operation, { ...query, ...context }, scope),
       });
     }
   }
@@ -403,6 +407,11 @@ export function createApp(
   });
   registerErrorHandler(app);
   registerWorkspaceRoutes(app, services, openAiGateway, rpc);
+  app.get(
+    "/v1/workspace/nodes",
+    { schema: { querystring: z.strictObject({}), response: { 200: ideFleetSchema } } },
+    async () => rpc.ideFleet(),
+  );
   registerDraftRoutes(app, services);
   registerProjectRoutes(app, services, settings, openAiGateway);
   registerIntegrationRoutes(app, services, settings.worktreeRoot);
@@ -506,16 +515,20 @@ export function createApp(
           params: sessionParamsSchema,
           body: ideCheckRequestSchema,
           querystring: z.strictObject({}),
-          response: { 200: ideCheckResultSchema, 409: errorSchema },
+          response: { 200: ideCheckResultSchema, 401: errorSchema, 409: errorSchema },
         },
       },
       async (request, reply) => {
         const { sessionId } = request.params;
         services.engine.getSession(sessionId);
         reply.header("cache-control", "private, no-store");
+        const token = bearerOf(request.headers.authorization);
         try {
-          return ideCheckResultSchema.parse(await rpc.checkNode(sessionId, request.body));
+          const result = await rpc.checkNode(sessionId, request.body);
+          if (!stillAuthorized(token)) return reply.code(401).send(unauthorized);
+          return ideCheckResultSchema.parse(result);
         } catch {
+          if (!stillAuthorized(token)) return reply.code(401).send(unauthorized);
           return reply.code(409).send({
             kind: "ide_unavailable",
             error: "無法確認 IDE 診斷結果。請確認該節點仍在線、支援所選語言且沒有其他工作。",
@@ -533,16 +546,21 @@ export function createApp(
         },
       },
       async (request, reply) => {
+        reply.header("cache-control", "private, no-store");
+        const token = bearerOf(request.headers.authorization);
         try {
           const result = await rpc.syncSessionToNode(
             request.params.sessionId,
             request.body?.target,
+            () => stillAuthorized(token),
           );
+          if (!stillAuthorized(token)) return reply.code(401).send(unauthorized);
           // Do not forward file names or tool output on a browser device grant.
-          return webAccess.isDeviceToken(bearerOf(request.headers.authorization))
+          return webAccess.isDeviceToken(token)
             ? { synced: result.synced, bytes: result.bytes, current: result.current === true }
             : result;
         } catch (error) {
+          if (!stillAuthorized(token)) return reply.code(401).send(unauthorized);
           if (error instanceof PolicyViolationError) throw error;
           return reply.code(409).send({
             kind: "ide_sync_unconfirmed",

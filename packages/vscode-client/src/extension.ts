@@ -155,9 +155,9 @@ export function activate(context: vscode.ExtensionContext): void {
   let candidateFolder: string | undefined;
   let nodeLimit: IdeTool[] | undefined;
   let profileWatcher: vscode.Disposable | undefined;
-  function detachNode() {
+  function detachNode(keepBinding = false) {
     nodeFolder = "";
-    candidateFolder = undefined;
+    if (!keepBinding) candidateFolder = undefined;
     profileWatcher?.dispose();
     profileWatcher = undefined;
   }
@@ -487,7 +487,9 @@ export function activate(context: vscode.ExtensionContext): void {
         clearProgress();
         clearRoute();
         catalog = undefined;
-        detachNode();
+        // Remember which folder the offline tool ceiling belongs to. No local
+        // method can run until a new socket has attached and restored nodeFolder.
+        detachNode(true);
         progress = needsAuthorization
           ? "請執行 Scrapyard: Connect to Harness 完成授權"
           : "連線中斷，正在重新連線";
@@ -590,15 +592,26 @@ export function activate(context: vscode.ExtensionContext): void {
       return;
     const delay = retryDelay;
     retryDelay = Math.min(30000, delay * 2);
+    const version = generation;
+    const requested = selection;
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
-      if (disposed) return;
+      if (disposed || version !== generation || requested !== selection) return;
       const resume = sessionId
         ? attachToSession(sessionId, false, viewerOnly, nodeLimit)
         : restoring
           ? restoreConversation()
           : ensureConnected();
-      void resume.then(refreshSessions).catch(() => scheduleReconnect());
+      const active = selection;
+      const current = () => !disposed && version === generation && active === selection;
+      void resume.then(
+        () => {
+          if (current()) refreshSessions();
+        },
+        () => {
+          if (current()) scheduleReconnect();
+        },
+      );
     }, delay);
   }
 
@@ -627,6 +640,8 @@ export function activate(context: vscode.ExtensionContext): void {
     previous?: IdeTool[],
   ): Promise<void> {
     const request = ++selection;
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
     if (sessionId && (nodeFolder || targetSessionId !== sessionId || viewerOnly !== viewOnly)) {
       rpc?.close();
       rpc = null;
@@ -1512,9 +1527,17 @@ export function activate(context: vscode.ExtensionContext): void {
       )
         throw new Error("請在可信工作樹啟用 patch 並重新附加對話。");
       const request = selection;
-      await client.call("session.sync_to_node", { sessionId });
-      if (client === rpc && request === selection)
-        void vscode.window.showInformationMessage("Scrapyard 工作樹同步已完成。");
+      const result = await client.call("session.sync_to_node", { sessionId });
+      if (client !== rpc || request !== selection) return;
+      if (!isRecord(result) || typeof result.synced !== "boolean")
+        throw new Error("無法確認工作樹同步結果，請先檢查檔案。");
+      void vscode.window.showInformationMessage(
+        !result.synced
+          ? "目前沒有需要同步的變更。"
+          : result.current === true
+            ? "工作樹已符合檢查點，沒有再次寫入。"
+            : "已將修補套用至本機工作樹。",
+      );
     }),
     vscode.commands.registerCommand("scrapyard.steerSession", async () => {
       const client = requireSession();

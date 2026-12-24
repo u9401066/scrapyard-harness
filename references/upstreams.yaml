@@ -881,6 +881,8 @@ references:
     source_policy: public-reference-only-no-copy
     extraction_scope: [角色與工具分層、事件篩選、模型工具限制、供應者重試等待]
     current_adaptation:
+      - packages/server/src/agents/focused-edit.ts
+      - packages/server/src/store/task-environment.ts
       - packages/server/src/agents/activation.ts
       - packages/server/src/agents/tool-router.ts
       - packages/server/src/agents/multi-agent.ts
@@ -910,6 +912,10 @@ references:
       roles: 已配對者或受信任的 IDE 核准配方，排程器與目標驗證員共用執行前檢查
       permissions: 不從任務安裝或執行外掛。額外候選僅限角色既有的本機唯讀搜尋與 Git 工具，停用和必要核准優先
     capabilities:
+      activation.focus:
+        upstream: 依工作階段和實際可用能力限制每回合的工具
+        retained: 單一明確檔案保留核准限制，先讀取再提供編輯工具，配方版本和環境驗收不互相借用，新增指示或失敗後恢復可用清單
+        tests: [focus.scope, focus.handoff, focus.environment]
       activation.routing:
         upstream: 角色、模型及工具策略共同決定可用集合，依條件分派生命週期事件
         retained: 本地另以中英文規則與配方判斷候選，分開模型收到的清單及真實工具結果，支援撤回與重啟
@@ -1182,10 +1188,10 @@ references:
     adaptation_decision: use stable VS Code views and commands with Harness sessions
     source_policy: reference-only
     contract:
-      input: 工作階段 ID、可見回合、選取文字或 /btw 問題
-      output: 原對話及獨立保存的並排問答，可附加答案到原稿
+      input: 工作階段 ID、已連接工作樹的能力、可見回合、選取文字或 /btw 問題
+      output: 連線摘要和診斷統計、原對話及獨立保存的並排問答，可附加答案到原稿
       roles: VS Code 使用者、擴充套件和 Harness 對話模型
-      permissions: 限制來源與工作階段，側聊唯讀、無工具，帶回草稿後由人送出
+      permissions: 限制來源與工作階段，清單僅供已配對工作區，VIEW 無權操作。寫入須 ACT 與 IDE 核准。側聊唯讀、無工具，帶回草稿後由人送出
     capabilities:
       ide.navigation:
         upstream: 從工作階段清單開啟對話
@@ -1235,6 +1241,25 @@ references:
             ide.check,
             nodes.grant,
             nodes.plugin,
+          ]
+      ide.fleet:
+        upstream: 從工作階段切換到編輯器與工作區
+        retained: Harness 自建跨對話連線摘要與切換。實際工具只連原工作樹，寫入互斥，先依執行範圍及語言選擇可用提供者，送出後不改派
+        tests:
+          [
+            fleet.web,
+            fleet.server,
+            fleet.guard,
+            fleet.lifecycle,
+            fleet.revocation,
+            fleet.scope,
+            fleet.provider,
+            fleet.editor,
+            fleet.postimage,
+            fleet.pending,
+            fleet.shared,
+            fleet.expired,
+            fleet.reconnect,
           ]
       ide.workspace:
         upstream: 編輯器提供工作區診斷、程式碼動作與差異檢視

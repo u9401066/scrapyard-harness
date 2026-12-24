@@ -77,6 +77,14 @@ describe("LSP provider plugins", () => {
         scope,
       ),
     ).resolves.toEqual([expect.objectContaining({ uri })]);
+    await expect(
+      registry.call("lsp", "getDiagnostics", { uri }, { ...scope, sessionId: "other" }),
+    ).rejects.toThrow();
+    const alias = path.join(session.worktreePath, "indirect.txt");
+    await fs.symlink(path.join(session.worktreePath, "hello.txt"), alias);
+    await expect(
+      registry.call("lsp", "getDiagnostics", { uri: pathToFileURL(alias).href }, scope),
+    ).rejects.toThrow();
     expect(registry.catalog()).toEqual([
       expect.objectContaining({ id: "fixture-lsp", kind: "stdio" }),
     ]);
@@ -179,3 +187,52 @@ process.stdin.on("data", (chunk) => {
   }
 });
 `;
+
+it("[fleet.provider] selects a compatible available provider before dispatch and never retries a failed invocation elsewhere", async () => {
+  const scope = {
+    sessionId: "s",
+    agentRunId: "a",
+    role: "explorer" as const,
+    groups: ["lsp"] as const,
+  };
+  const registry = new LspProviderRegistry();
+  const calls: string[] = [];
+  let online = false;
+  const def = { operations: ["getDiagnostics" as const], languages: ["python"] };
+  registry.register({
+    ...def,
+    id: "vscode",
+    kind: "vscode-node",
+    priority: 1,
+    available: () => online,
+    invoke: async () => {
+      calls.push("vscode");
+      throw Error("lost");
+    },
+  });
+  registry.register({
+    ...def,
+    id: "local",
+    kind: "stdio",
+    priority: 2,
+    invoke: async () => {
+      calls.push("local");
+      return true;
+    },
+  });
+  const call = (extra: Record<string, unknown> = {}) =>
+    registry.call("lsp", "getDiagnostics", { uri: "file:///example.py", ...extra }, scope);
+  await expect(call()).resolves.toBe(true);
+  for (const input of [
+    { provider: "vscode" },
+    { provider: 1 },
+    { provider: "" },
+    { language: "go" },
+    { operation: "hoverType" },
+    { uri: "file:///example.rs" },
+  ])
+    await expect(call(input)).rejects.toThrow();
+  online = true;
+  await expect(call()).rejects.toThrow("lost");
+  expect(calls).toEqual(["local", "vscode"]);
+});

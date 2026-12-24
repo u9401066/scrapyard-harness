@@ -8,7 +8,8 @@
 		type IdePresence,
 	} from "@scrapyard/protocol";
 	import { uuid } from "zod";
-	import NodeTarget, { nodeLabel, toolNames, unavailable } from "./ScrapyardNodeTarget.svelte";
+	import NodeList from "./ScrapyardNodeList.svelte";
+	import NodeTarget, { unavailable } from "./ScrapyardNodeTarget.svelte";
 
 	let {
 		id,
@@ -24,7 +25,6 @@
 		api?: (path: string, body: object) => Promise<unknown>;
 	} = $props();
 
-	const outcomes = { succeeded: "成功", failed: "失敗", unknown: "結果未知" };
 	const nodes = $derived(ide?.pool ?? []);
 	const diagnostics = $derived(nodes.filter((node) => node.tools.includes("diagnostics")));
 	const languages = $derived(
@@ -112,26 +112,7 @@
 			</p>
 		{/if}
 		{#if nodes.length}
-			<ul aria-label="工作樹節點">
-				{#each nodes as node, index (node.key)}
-					<li>
-						<div class="title">
-							<strong>{nodeLabel(node, index)}</strong>
-							<span class:busy={!!node.active}
-								>{node.active ? toolNames[node.active] + "中" : "閒置"}</span
-							>
-							<span>{node.latencyMs === null ? "延遲未知" : node.latencyMs + " ms"}</span>
-						</div>
-						<p>{node.tools.map((tool) => toolNames[tool]).join("、") || "尚未提供工具"}</p>
-						<p>{node.languages.join("、") || "尚無語言線索"}</p>
-						{#if node.last}
-							<p>
-								上次{toolNames[node.last.tool]} · {outcomes[node.last.outcome]} · {node.last.ms} ms
-							</p>
-						{/if}
-					</li>
-				{/each}
-			</ul>
+			<NodeList {nodes} />
 			<p>
 				自動選擇優先使用延遲較低的閒置節點。語言清單只提供線索，診斷統計無法確認語言服務是否正常。
 			</p>
@@ -191,35 +172,11 @@
 		background: transparent;
 		cursor: not-allowed;
 	}
-	ul {
-		display: grid;
-		gap: 8px;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
-		padding: 0;
-		margin: 0;
-		list-style: none;
-	}
-	li {
-		border: 1px solid var(--sy-border);
-		border-radius: 10px;
-		padding: 10px 12px;
-	}
-	.title {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		flex-wrap: wrap;
-		margin-bottom: 4px;
-	}
-	strong {
-		margin-right: auto;
-	}
 	p {
 		color: var(--sy-muted);
 		margin: 0;
 	}
 	.hint,
-	.busy,
 	[role="status"] {
 		color: var(--sy-accent);
 	}

@@ -16,6 +16,7 @@ import {
   type EventRecord,
   type IdeCheckRequest,
   type IdeCheckResult,
+  type IdeFleet,
   type IdeNode,
   type IdePresence,
   type IdeProfile,
@@ -24,6 +25,7 @@ import {
   ideLocationSchema,
   idePatchAckSchema,
   ideProfileSchema,
+  ideQuerySchema,
   ideSyncRequestSchema,
   improvementChanged,
   type JsonRpcRequest,
@@ -120,6 +122,8 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
   private readonly nodes = new Map<string, ClientState>();
   private readonly ideListeners = new Map<string, Set<() => void>>();
   private readonly pending = new Map<string | number, PendingRequest>();
+  private readonly worktreeWrites = new Set<string>();
+  private readonly stopOrganization: () => void;
 
   readonly sideChats: SideChats;
 
@@ -130,6 +134,16 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     private readonly webUrl?: string,
   ) {
     this.sideChats = new SideChats(services.store);
+    this.stopOrganization = services.store.subscribe("*", (event) => {
+      if (event.eventType !== "SESSION_ORGANIZED") return;
+      if (event.payload.archived === true) {
+        // Keep transcript viewers, but restoring a conversation must not restore its old tickets.
+        for (const state of this.clients.values()) {
+          if (state.registration?.sessionId === event.sessionId) this.unregisterNode(state);
+        }
+      }
+      this.notifyIde(event.sessionId);
+    });
   }
 
   async askSideChat(request: SideChatRequest) {
@@ -179,6 +193,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
   }
 
   close(): void {
+    this.stopOrganization();
     for (const state of this.clients.values()) {
       this.detach(state);
       state.socket.close(1001, "server shutting down");
@@ -194,29 +209,55 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     this.ideListeners.clear();
   }
 
-  // Presence is per connection and installation, not an event in the conversation.
+  // Only inspect conversations with live IDE connections. Both the SSE feed and
+  // the fleet must expose exactly the same projection, including ticket identity.
+  private presence(only?: string) {
+    const active = new Map<string, IdePresence>();
+    for (const { selected, socket } of this.clients.values()) {
+      if (!selected?.ide || socket.readyState !== 1) continue;
+      const id = selected.sessionId;
+      if (only !== undefined && id !== only) continue;
+      const current = active.get(id) ?? { viewers: 0, remoteViewers: 0, node: null };
+      current.viewers++;
+      if (selected.ide === "remote") current.remoteViewers++;
+      active.set(id, current);
+    }
+    for (const [id, current] of active) {
+      if (this.services.store.getConversation(id).archived) {
+        active.delete(id);
+        continue;
+      }
+      const pool: IdeNode[] = [];
+      for (const slot of this.sessionNodes.get(id)?.values() ?? []) {
+        if (!this.isOwner(slot)) continue;
+        current.node ??= slot.location;
+        const entry = projectNode(slot);
+        if (entry) pool.push(entry);
+      }
+      if (pool[0]) {
+        current.pool = pool;
+        current.node = pool[0].location;
+      }
+    }
+    return active;
+  }
+
+  ideFleet(): IdeFleet {
+    return {
+      sessions: Array.from(this.presence(), ([sessionId, presence]) => ({ sessionId, presence })),
+    };
+  }
+
   subscribeIde(sessionId: string, notify: (presence: IdePresence) => void) {
     const listeners = this.ideListeners.get(sessionId) ?? new Set();
     this.ideListeners.set(sessionId, listeners);
     let last: IdePresence | undefined;
     const publish = () => {
-      const next: IdePresence = { viewers: 0, remoteViewers: 0, node: null };
-      for (const state of this.clients.values()) {
-        const selection = state.selected;
-        if (!selection?.ide || selection.sessionId !== sessionId) continue;
-        next.viewers++;
-        if (selection.ide === "remote") next.remoteViewers++;
-      }
-      const pool: IdeNode[] = [];
-      for (const node of this.sessionNodes.get(sessionId)?.values() ?? []) {
-        next.node ??= node.location;
-        const entry = projectNode(node);
-        if (entry) pool.push(entry);
-      }
-      if (pool[0]) {
-        next.pool = pool;
-        next.node = pool[0].location;
-      }
+      const next = this.presence(sessionId).get(sessionId) ?? {
+        viewers: 0,
+        remoteViewers: 0,
+        node: null,
+      };
       if (isDeepStrictEqual(last, next)) return;
       last = next;
       notify(next);
@@ -332,7 +373,28 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     scope: ToolScope,
   ): Promise<unknown> {
     if (capability !== "lsp") throw new Error("MCP runs only through the server hub");
-    return this.callNode(scope.sessionId, "node.ide_query", { ...parameters, method });
+    const query = { ...parameters, operation: method };
+    this.requireRun(scope);
+    return this.callNode(scope.sessionId, "node.ide_query", query);
+  }
+
+  private requireRun(scope: ToolScope) {
+    const run = this.services.store.getAgentRun(scope.agentRunId);
+    if (run.sessionId !== scope.sessionId) throw new Error("IDE session mismatch");
+    this.requireWorktree(scope.sessionId, run.worktreePath);
+  }
+
+  canQuery(scope: ToolScope, query: Record<string, unknown>): boolean {
+    try {
+      this.requireRun(scope);
+      const wire = { ...query };
+      if (wire.operation !== "getDiagnostics") delete wire.language;
+      ideQuerySchema.parse(wire);
+      this.availableNode(scope.sessionId, demandFor("node.ide_query", query));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private requireWorktree(sessionId: string, path: unknown) {
@@ -341,14 +403,35 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       throw new Error("IDE worktree mismatch");
   }
 
+  private isOwner(slot: NodeSlot) {
+    const { owner, sessionId } = slot;
+    return (
+      this.sessionNodes.get(sessionId)?.get(owner) === slot &&
+      owner.socket.readyState === 1 &&
+      this.clients.get(owner.socket) === owner &&
+      owner.nodeId !== null &&
+      this.nodes.get(owner.nodeId) === owner &&
+      owner.registration?.sessionId === sessionId &&
+      owner.registration.worktreePath === slot.worktreePath &&
+      owner.selected?.sessionId === sessionId &&
+      (owner.selected.role === "node" ||
+        (!slot.profile && !owner.selected.ide && !owner.selected.role))
+    );
+  }
+
   private pinned(slot: NodeSlot, demand: NodeDemand) {
-    if (
-      this.sessionNodes.get(slot.sessionId)?.get(slot.owner) !== slot ||
-      slot.owner.socket.readyState !== 1 ||
-      !matches(slot, demand)
-    )
-      throw new Error("VS Code node unavailable");
+    if (!this.isOwner(slot) || !matches(slot, demand)) throw new Error("VS Code node unavailable");
     this.requireWorktree(slot.sessionId, slot.worktreePath);
+  }
+
+  private availableNode(sessionId: string, demand: NodeDemand) {
+    const candidates = [...(this.sessionNodes.get(sessionId)?.values() ?? [])];
+    const slot = chooseNode(
+      candidates.filter((node) => this.isOwner(node)),
+      demand,
+    );
+    this.pinned(slot, demand);
+    return slot;
   }
 
   // Reserve before the first await, including before any checkpoint. The sender retains
@@ -361,13 +444,20 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       send: (method: NodeMethod, params: Record<string, unknown>) => Promise<unknown>,
     ) => Promise<T>,
   ): Promise<T> {
-    const slot = chooseNode([...(this.sessionNodes.get(sessionId)?.values() ?? [])], demand);
-    this.pinned(slot, demand);
+    const slot = this.availableNode(sessionId, demand);
+    // Distinct editor windows may share the exact checkout. Reserve it before
+    // computing the checkpoint, and keep it until the selected editor replies.
+    const writes =
+      demand.tool === "patch" || demand.tool === "refactor" || demand.tool === "command";
+    if (writes) {
+      if (this.worktreeWrites.has(slot.worktreePath)) throw new Error("IDE worktree busy");
+      this.worktreeWrites.add(slot.worktreePath);
+    }
     slot.active = demand.tool;
     const started = performance.now();
     let outcome: NonNullable<IdeNode["last"]>["outcome"] = "failed";
-    this.notifyIde(sessionId);
     try {
+      this.notifyIde(sessionId);
       const result = await run(slot, async (method, params) => {
         this.pinned(slot, demand);
         return this.callClient(slot.owner, method, params);
@@ -378,6 +468,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       if (error instanceof NodeOutcomeUnknown) outcome = "unknown";
       throw error;
     } finally {
+      if (writes) this.worktreeWrites.delete(slot.worktreePath);
       slot.last = { tool: demand.tool, outcome, ms: Math.round(performance.now() - started) };
       slot.active = null;
       this.notifyIde(sessionId);
@@ -443,19 +534,26 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
   async syncSessionToNode(
     sessionId: string,
     target?: string,
+    authorized: () => boolean = () => true,
   ): Promise<{ synced: boolean; bytes: number; current?: boolean; result?: unknown }> {
     const session = this.services.engine.getSession(sessionId);
     this.services.policy.requireApplyPatch(session);
     const demand: NodeDemand = { tool: "patch", target, legacy: target === undefined };
     return this.withNode(sessionId, demand, async (slot, send) => {
+      const verify = () => {
+        if (!authorized()) throw new Error("IDE sync authorization expired");
+        this.pinned(slot, demand);
+        this.services.policy.requireApplyPatch(this.services.engine.getSession(sessionId));
+      };
+      verify();
       const baseSha = await this.services.backend.headSha(session.repoPath);
-      this.pinned(slot, demand);
+      verify();
       const checkpoint = await this.services.backend.createCheckpoint(
         session.worktreePath,
         session.id,
         "node-sync",
       );
-      this.pinned(slot, demand);
+      verify();
       const diff = await this.services.backend.runCommand(session.worktreePath, [
         "git",
         "diff",
@@ -466,7 +564,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       if (diff.exitCode !== 0) {
         throw new Error(diff.stderr || "could not compute session diff for VS Code sync");
       }
-      this.pinned(slot, demand);
+      verify();
       const patch = diff.stdout;
       if (!patch.trim()) {
         return { synced: false, bytes: 0 };
@@ -652,6 +750,8 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
           ? null
           : sessionParamsSchema.parse({ sessionId: params.sessionId }).sessionId;
       const profile = params.profile === undefined ? null : ideProfileSchema.parse(params.profile);
+      if (sessionId && this.services.store.getConversation(sessionId).archived)
+        throw new Error("Restore the conversation before registering an IDE");
       if (profile || params.worktreePath !== undefined) {
         if (!sessionId) throw new Error("IDE session required");
         this.requireWorktree(sessionId, params.worktreePath);
@@ -950,7 +1050,8 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     }
     if (method === "node.activity") {
       const slot = this.sessionNodes.get(sessionId)?.get(state);
-      if (!slot || params.kind !== "file_saved") throw new Error("Invalid IDE activity");
+      if (!slot || !this.isOwner(slot) || params.kind !== "file_saved")
+        throw new Error("Invalid IDE activity");
       this.requireWorktree(sessionId, slot.worktreePath);
       return this.services.store.appendEvent(
         sessionId,

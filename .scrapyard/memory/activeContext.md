@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.82.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.82.0) · Web v0.79.0 · [VSIX v0.57.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.82.0/scrapyard-vscode-client-0.57.0.vsix)
+[Harness Server / Client v0.83.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.83.0) · Web v0.80.0 · [VSIX v0.58.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.83.0/scrapyard-vscode-client-0.58.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.83.0**　節點中心只傳會話與連線投影，VS Code 直連。單一服務程序內 IDE 寫入互斥，LSP 先核對實際代理工作樹。小檔預讀維持工具授權與獨立驗證。實機重連、跨程序協調仍有缺口。
 
 **v0.82.0**　Harness 依對話與工作樹管理多個 IDE 連線，同一請求只發一次。手機可診斷、指定同步。共用磁碟先比對快照。模型的原生識別碼和執行紀錄標籤分開。仍須驗證實機 IDE 的擴充套件啟用及 SSH 重連。
 

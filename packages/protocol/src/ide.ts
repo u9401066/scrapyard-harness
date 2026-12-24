@@ -127,3 +127,17 @@ export const idePresenceSchema = z
     );
   });
 export type IdePresence = z.infer<typeof idePresenceSchema>;
+
+// A workspace view can join these ephemeral records to its authorized session
+// catalog. The fleet itself never carries titles, paths or task contents.
+export const ideFleetSchema = z.strictObject({
+  sessions: z
+    .array(
+      z.strictObject({
+        sessionId: z.uuid(),
+        presence: idePresenceSchema.refine((p) => p.viewers > 0),
+      }),
+    )
+    .refine((rows) => new Set(rows.map((row) => row.sessionId)).size === rows.length),
+});
+export type IdeFleet = z.infer<typeof ideFleetSchema>;

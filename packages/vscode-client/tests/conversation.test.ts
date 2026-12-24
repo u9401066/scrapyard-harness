@@ -1312,3 +1312,66 @@ it("[nodes.ide] advertises only the trusted worktree profile, narrows tools and 
     await fixture.cleanup();
   }
 });
+
+it("[fleet.reconnect] cancels stale reconnects after explicit reattachment and preserves the reduced tool set", async () => {
+  const fixture = await fixtureWorkspace();
+  const app = createApp(fixture.settings, new FakePlanningModel());
+  const subscriptions: { dispose(): void }[] = [];
+  const rpc = vi.spyOn(ScrapyardRpcClient.prototype, "call");
+  const registrations = () =>
+    rpc.mock.calls.filter(([method]) => method === "node.register").map(([, params]) => params);
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { id, worktreePath } = await app.services.engine.createSession("demo");
+    host.folders.push({ uri: { scheme: "file", fsPath: worktreePath } });
+    host.tools = ["diagnostics", "patch"];
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update: vi.fn() },
+    } as unknown as ExtensionContext);
+    const attach = () => host.commands.get("scrapyard.attachSession")!(id);
+    await attach();
+    // A session without an approved plan must never sync, including on reconnect.
+    await expect(host.commands.get("scrapyard.syncToWorkspace")!()).rejects.toThrow();
+    const count = async () =>
+      (await app.inject({ method: "GET", url: "/v1/sessions/" + id + "/nodes" })).json().length;
+    const disconnect = async () => {
+      const last = rpc.mock.calls.findLastIndex(([method]) => method === "session.attach");
+      const connection = rpc.mock.contexts[last] as ScrapyardRpcClient;
+      connection.close();
+      await vi.waitFor(async () => expect(await count()).toBe(0));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    };
+    await disconnect();
+    await attach();
+    await new Promise((resolve) => setTimeout(resolve, 1800));
+    expect(registrations()).toHaveLength(2);
+    await disconnect();
+    host.tools = ["diagnostics"];
+    host.configChanged.mock.calls.at(-1)?.[0]({
+      affectsConfiguration: (key: string) => key === "scrapyard.nodeTools",
+    });
+    await vi.waitFor(async () => expect(await count()).toBe(1), { timeout: 3000 });
+    expect(registrations().at(-1)?.profile).toMatchObject({ tools: ["diagnostics"] });
+    await disconnect();
+    host.tools = ["diagnostics", "patch"];
+    host.configChanged.mock.calls.at(-1)?.[0]({
+      affectsConfiguration: (key: string) => key === "scrapyard.nodeTools",
+    });
+    await vi.waitFor(async () => expect(await count()).toBe(1), { timeout: 4000 });
+    expect(registrations()).toHaveLength(4);
+    expect(registrations().at(-1)?.profile).toMatchObject({ tools: ["diagnostics"] });
+    await expect(host.commands.get("scrapyard.syncToWorkspace")!()).rejects.toThrow("patch");
+    expect(rpc.mock.calls.filter(([method]) => method === "session.sync_to_node")).toHaveLength(1);
+  } finally {
+    rpc.mockRestore();
+    host.tools = undefined;
+    host.folders.length = 0;
+    for (const subscription of subscriptions) subscription?.dispose();
+    deactivate();
+    await app.close();
+    await fixture.cleanup();
+  }
+});

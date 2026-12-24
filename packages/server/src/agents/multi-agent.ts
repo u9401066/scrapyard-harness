@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -45,9 +45,11 @@ import type { ScopeAgentTools } from "../plugins/integration-access.js";
 import type { ToolPolicy } from "../policy.js";
 import type { SkillRuntime } from "../skills/runtime.js";
 import type { EventStore } from "../store/event-store.js";
+import { taskEnvironment } from "../store/task-environment.js";
 import type { WorkflowEngine } from "../workflow/engine.js";
 import { canReviewPatch, reviewChecks, reviewPatch } from "./candidate-review.js";
 import type { AgentDefinitionRegistry } from "./definitions.js";
+import { approvedObjective, editPhase, focusedPath, smallSource } from "./focused-edit.js";
 import {
   Harness2,
   type HarnessTrial,
@@ -1795,6 +1797,38 @@ export class MultiAgentScheduler {
           (n.audience === "all" || n.audience === definition.role),
       )
       .map(({ id, author, text }) => ({ id, author, text }));
+    const objective =
+      !trial && (definition.role === "coder" || definition.role === "verifier")
+        ? approvedObjective(session.plan, taskTitle)
+        : undefined;
+    const candidate =
+      definition.role === "coder" &&
+      artifacts.executionTier === "tier-1-fast" &&
+      !trial &&
+      !plannedGuidance.length &&
+      !routeDecision.activatedBundles.length &&
+      routeDecision.recommendedProfile !== "thorough" &&
+      selectedModel instanceof OpenAICompatibleAgentModel &&
+      (!style || style === "auto") &&
+      objective
+        ? focusedPath(
+            objective,
+            taskTitle,
+            typeof artifacts.verification === "string" ? artifacts.verification : "",
+            this.policy,
+          )
+        : undefined;
+    const baseline = candidate
+      ? await taskEnvironment(this.store.database, session, () =>
+          this.backend.headSha(worktreePath),
+        )
+      : undefined;
+    const focus =
+      candidate &&
+      (!baseline || baseline === "baseline-passed") &&
+      (await smallSource(worktreePath, candidate))
+        ? candidate
+        : undefined;
     let acknowledged = false;
     const seenSteeringIds = new Set<string>();
 
@@ -1835,7 +1869,32 @@ export class MultiAgentScheduler {
         };
         this.store.renewAgentRunLease(runId, LEASE_DURATION_MS);
         const descriptors = tools.descriptors();
-        const visible = trial ? trialTools(trial, descriptors, turn.observations) : descriptors;
+        const eligible = routeProfile?.maxTools
+          ? descriptors.slice(0, routeProfile.maxTools)
+          : descriptors;
+        const phase = editPhase(focus, input, eligible);
+        if (phase?.stage === "read" && focus) {
+          const actual = tools.recordSelection(phase.tools, {
+            step: stepNumber,
+            phase: phase.tools,
+            limit: routeProfile?.maxTools,
+            routed: routeDecision.toolNames,
+          });
+          if (actual.length !== 1)
+            throw new WorkflowConflictError("Focused read permission changed");
+          return {
+            type: "tool",
+            call: {
+              id: randomUUID(),
+              name: "filesystem.read_file",
+              group: "filesystem",
+              arguments: { path: focus },
+            },
+          };
+        }
+        const visible = trial
+          ? trialTools(trial, descriptors, turn.observations)
+          : (phase?.tools ?? descriptors);
         const selected = routeProfile?.maxTools ? visible.slice(0, routeProfile.maxTools) : visible;
         if (
           definition.role === "coder" &&
@@ -2055,6 +2114,8 @@ export class MultiAgentScheduler {
         systemPrompt: definition.systemPrompt,
         artifacts: {
           ...artifacts,
+          ...(objective ? { approvedObjective: objective } : {}),
+          ...(baseline ? { projectEnvironment: baseline } : {}),
           ...(downstream.length
             ? {
                 downstream,

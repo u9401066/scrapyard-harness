@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import { execFileSync } from "node:child_process";
-import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  link,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -9,6 +19,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { registerNodeCapabilities } from "../src/node-capabilities.js";
 
 const host = vi.hoisted(() => ({
+  documents: [] as { uri: ReturnType<typeof uri>; isDirty: boolean }[],
   diagnostics: vi.fn(),
   execute: vi.fn(),
   approve: vi.fn(),
@@ -33,7 +44,7 @@ vi.mock("vscode", () => ({
       this.changes.push(change);
     }
   },
-  workspace: { applyEdit: host.apply },
+  workspace: { applyEdit: host.apply, textDocuments: host.documents },
   languages: { getDiagnostics: host.diagnostics },
   commands: { executeCommand: host.execute },
   window: { showWarningMessage: host.approve },
@@ -62,6 +73,7 @@ const edit = (target: ReturnType<typeof uri>) => ({
 
 async function fixture(allow: (tool: string) => boolean = () => true) {
   vi.resetAllMocks();
+  host.documents.length = 0;
   const parent = await mkdtemp(path.join(tmpdir(), "scrapyard-node-"));
   onTestFinished(() => rm(parent, { recursive: true, force: true }));
   const root = path.join(parent, "work");
@@ -137,7 +149,8 @@ it("[ide.node] refuses every method before parsing payloads for viewer and detac
   detach();
   for (const method of ["ide_query", "lsp_refactor", "apply_patch", "exec_sandbox"])
     await expect(call(method, {})).rejects.toThrow("viewer");
-  for (const spy of Object.values(host)) expect(spy).not.toHaveBeenCalled();
+  for (const spy of [host.diagnostics, host.execute, host.approve, host.apply])
+    expect(spy).not.toHaveBeenCalled();
 });
 
 it("[ide.diagnostics] limits diagnostics, definitions and references to regular project files", async () => {
@@ -257,8 +270,9 @@ it("[ide.paths] checks old and new patch paths, existing symlinks and file modes
   );
 });
 
-it("[nodes.current] shows the exact shared checkpoint once without reapplying, and refuses intervening edits", async () => {
-  const { root, file, call } = await fixture();
+async function sharedFixture() {
+  const instance = await fixture();
+  const { root, file } = instance;
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
   git("init", "-q");
@@ -276,6 +290,11 @@ it("[nodes.current] shows the exact shared checkpoint once without reapplying, a
     "snapshot",
   );
   host.approve.mockResolvedValue("Apply");
+  return { ...instance, git, tree, checkpoint };
+}
+
+it("[nodes.current] shows the exact shared checkpoint once without reapplying, and refuses intervening edits", async () => {
+  const { file, call, checkpoint, git, tree } = await sharedFixture();
   await expect(call("apply_patch", { patch, checkpoint })).resolves.toEqual({
     ok: true,
     current: true,
@@ -289,6 +308,94 @@ it("[nodes.current] shows the exact shared checkpoint once without reapplying, a
   await expect(call("apply_patch", { patch, checkpoint: "0".repeat(40) })).resolves.toMatchObject({
     ok: true,
   });
+  expect(await readFile(file, "utf8")).toBe("after\n");
+});
+
+it("[fleet.editor] refuses dirty targets in shared or separate worktrees and preserves other open buffers", async () => {
+  const { local, other, file, call, checkpoint } = await sharedFixture();
+  host.documents.push({ uri: local, isDirty: true });
+  await expect(call("apply_patch", { patch, checkpoint })).rejects.toThrow();
+  expect(host.execute).not.toHaveBeenCalled();
+  expect(host.approve).not.toHaveBeenCalled();
+  host.documents.splice(0, 1, { uri: other, isDirty: true });
+  await expect(call("apply_patch", { patch, checkpoint })).resolves.toMatchObject({
+    current: true,
+  });
+  await writeFile(file, "before\n");
+  host.approve.mockImplementationOnce(() => {
+    host.documents.push({ uri: local, isDirty: true });
+    return "Apply";
+  });
+  await expect(call("apply_patch", { patch })).rejects.toThrow();
+  expect(await readFile(file, "utf8")).toBe("before\n");
+});
+
+it("[fleet.postimage] refuses a patch that does not describe the local checkpoint", async () => {
+  const { file, call, checkpoint } = await sharedFixture();
+  await expect(
+    call("apply_patch", { patch: patch.replace("+after", "+unrelated"), checkpoint }),
+  ).rejects.toThrow();
+  expect(host.execute).not.toHaveBeenCalled();
+  expect(await readFile(file, "utf8")).toBe("after\n");
+});
+
+it("[fleet.pending] refuses disk replacements during approval and still permits a fresh legacy patch", async () => {
+  const { file, call } = await fixture();
+  host.approve.mockImplementationOnce(async () => {
+    await writeFile(file + ".new", "before\n");
+    await rename(file + ".new", file);
+    return "Apply";
+  });
+  await expect(call("apply_patch", { patch })).rejects.toThrow();
+  expect(await readFile(file, "utf8")).toBe("before\n");
+  host.approve.mockResolvedValueOnce("Apply");
+  await expect(call("apply_patch", { patch })).resolves.toMatchObject({ ok: true });
+  expect(await readFile(file, "utf8")).toBe("after\n");
+});
+
+it("[fleet.shared] recognizes renamed, deleted, binary, untracked and mode-only changes without writing the index", async () => {
+  const { root, file, call } = await fixture();
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args],
+      { cwd: root, encoding: "utf8" },
+    );
+  const target = (name: string) => path.join(root, "src", name);
+  git("init", "-q");
+  await writeFile(target("gone.ts"), "old\n");
+  await writeFile(target("data.bin"), Buffer.from([0, 1, 2]));
+  await writeFile(target("run.sh"), "echo ok\n");
+  await chmod(target("run.sh"), 0o644);
+  git("add", "src");
+  git("commit", "-qm", "fixture");
+  await rename(file, target("moved.ts"));
+  await rm(target("gone.ts"));
+  await writeFile(target("data.bin"), Buffer.from([0, 1, 3]));
+  await writeFile(target("new.ts"), "added\n");
+  await chmod(target("run.sh"), 0o755);
+  git("add", "-A", "--", "src");
+  const checkpoint = git("commit-tree", git("write-tree").trim(), "-m", "snapshot").trim();
+  const changes = git("diff", "--binary", "-M", "HEAD", checkpoint);
+  git("read-tree", "HEAD");
+  const index = git("write-tree");
+  host.approve.mockResolvedValue("Apply");
+  await expect(call("apply_patch", { patch: changes, checkpoint })).resolves.toEqual({
+    ok: true,
+    current: true,
+  });
+  expect(git("write-tree")).toBe(index);
+  expect(await readFile(target("data.bin"))).toEqual(Buffer.from([0, 1, 3]));
+  await writeFile(target("gone.ts"), "local\n");
+  await expect(call("apply_patch", { patch: changes, checkpoint })).rejects.toThrow();
+  expect(await readFile(target("gone.ts"), "utf8")).toBe("local\n");
+  expect(git("write-tree")).toBe(index);
+});
+
+it("[fleet.expired] will not acknowledge a shared snapshot when the patch permission disappears during review", async () => {
+  const { call, detach, checkpoint, file } = await sharedFixture();
+  host.execute.mockImplementationOnce(() => detach());
+  await expect(call("apply_patch", { patch, checkpoint })).rejects.toThrow("viewer");
   expect(await readFile(file, "utf8")).toBe("after\n");
 });
 

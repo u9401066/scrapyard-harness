@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.82.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.82.0) · Web v0.79.0 · [VSIX v0.57.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.82.0/scrapyard-vscode-client-0.57.0.vsix)
+[Harness Server / Client v0.83.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.83.0) · Web v0.80.0 · [VSIX v0.58.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.83.0/scrapyard-vscode-client-0.58.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.83.0 · [跨對話 IDE 節點中心](docs/dispatch.md)**　搜尋工作樹、語言或工具，切回原對話診斷。實作代理可先讀明確指定的小檔案，保留原計畫限制。配對實測與架構缺口見圖解。
 
 **v0.82.0 · [從手機選擇 IDE 工作樹節點](docs/connect.md#多個工作樹節點)**　在對話上方展開 IDE，選語言就能執行診斷。Harness 會選符合工具與語言的閒置節點，也可以手動指定。查看結果後，在工作區與同步另選套用目標。
 

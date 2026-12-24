@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.82.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.82.0) · Web v0.79.0 · [VSIX v0.57.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.82.0/scrapyard-vscode-client-0.57.0.vsix)
+[Harness Server / Client v0.83.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.83.0) · Web v0.80.0 · [VSIX v0.58.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.83.0/scrapyard-vscode-client-0.58.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.83.0**　同一服務管理跨對話 IDE 狀態，送出前依能力與工作樹選擇語言服務。模型角色仍由管理者指定。四千零九十六位元組以下的特定單檔任務可先經 Kernel 讀取。未驗證大型修改的成本改善。
 
 **v0.82.0**　IDE 以 WSS 直連 Harness。Orca Web 讀取同一對話的短期節點票號，授權由 Harness 與 IDE 各自確認。模型主機與 IDE 節點分開設定。斷線、逾時與重附加不可重播。後續驗收實機 Remote 視窗和網路中斷。
 

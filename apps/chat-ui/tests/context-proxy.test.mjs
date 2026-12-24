@@ -189,3 +189,29 @@ test("terminal probes cannot forward commands, cross-origin requests, or another
 		assert.doesNotMatch(await rejected.text(), /private|v24/);
 	}
 });
+
+test("IDE fleet rejects extra data, selectors and non-device reads without echoing backend content", async (t) => {
+	const load = () => request("workspace/nodes");
+	const row = { sessionId, presence: { viewers: 1, remoteViewers: 0, node: null } };
+	let data = { sessions: [row] };
+	const mock = t.mock.method(globalThis, "fetch", async () => Response.json(data));
+	const res = await GET(load());
+	assert.deepEqual(await res.json(), data);
+	assert.match(res.headers.get("cache-control"), /private, no-store/);
+	for (const sessions of [
+		[row, row],
+		[{ ...row, host: "PRIVATE" }],
+		[{ ...row, presence: { ...row.presence, root: "PRIVATE" } }],
+	]) {
+		data = { sessions };
+		const bad = await GET(load());
+		assert.equal(bad.status, 502);
+		assert.doesNotMatch(await bad.text(), /PRIVATE/);
+	}
+	const q = load();
+	q.url.search = "?session=other";
+	await assert.rejects(GET(q), { status: 400 });
+	await assert.rejects(GET({ ...load(), locals: {} }), { status: 401 });
+	await assert.rejects(POST(request("workspace/nodes", "POST")), { status: 404 });
+	assert.equal(mock.mock.callCount(), 4);
+});

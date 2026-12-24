@@ -1,9 +1,9 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ToolScope } from "@scrapyard/plugins";
-import { HARNESS_VERSION, type IdeQuery } from "@scrapyard/protocol";
+import { HARNESS_VERSION, type IdeQuery, portableProjectPath } from "@scrapyard/protocol";
 import {
   createMessageConnection,
   type MessageConnection,
@@ -80,16 +80,21 @@ export class StdioLspProvider implements LspProvider {
     this.priority = options.priority;
   }
 
+  available(query: IdeQuery) {
+    return !!query.uri;
+  }
+
   async invoke(
     query: IdeQuery,
     scope: ToolScope,
     context: { language?: string },
   ): Promise<unknown> {
     const worktreePath = this.worktree(scope);
-    const client = await this.client(scope.sessionId, worktreePath);
     if (!query.uri) {
       throw new Error("stdio LSP queries require a file URI");
     }
+    await documentFile(worktreePath, query.uri);
+    const client = await this.client(scope.sessionId, worktreePath);
     const { uri, languageId } = await this.openDocument(
       client,
       worktreePath,
@@ -213,15 +218,7 @@ export class StdioLspProvider implements LspProvider {
     documentUri: string,
     requestedLanguage: string | undefined,
   ): Promise<{ uri: string; languageId: string }> {
-    const url = new URL(documentUri);
-    if (url.protocol !== "file:") {
-      throw new Error("stdio LSP providers require a file URI");
-    }
-    const root = await fs.realpath(worktreePath);
-    const file = await fs.realpath(decodeURIComponent(url.pathname));
-    if (!isContained(root, file)) {
-      throw new Error("LSP document escapes the session worktree");
-    }
+    const file = await documentFile(worktreePath, documentUri);
     const text = await fs.readFile(file, "utf8");
     const languageId = requestedLanguage ?? inferLanguage(file, this.options.languages);
     const uri = pathToFileURL(file).href;
@@ -316,7 +313,7 @@ export class StdioLspProvider implements LspProvider {
 
   private worktree(scope: ToolScope): string {
     const run = this.store.getAgentRun(scope.agentRunId);
-    if (!run.worktreePath) {
+    if (run.sessionId !== scope.sessionId || !run.worktreePath) {
       throw new Error(`agent run ${scope.agentRunId} has no worktree`);
     }
     return run.worktreePath;
@@ -389,9 +386,19 @@ function inferLanguage(file: string, configured: string[]): string {
   return configured.find((language) => language !== "*") ?? "plaintext";
 }
 
-function isContained(root: string, candidate: string): boolean {
-  const relative = path.relative(root, candidate);
-  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+// Check before starting a language server and again after its async startup.
+async function documentFile(worktreePath: string, uri: string) {
+  const url = new URL(uri);
+  if (url.protocol !== "file:" || url.host || url.search || url.hash)
+    throw new Error("Invalid LSP file URI");
+  const root = await fs.realpath(worktreePath);
+  const file = fileURLToPath(url);
+  const target = path.relative(root, file).split(path.sep).join("/");
+  if (!portableProjectPath(target) || (await fs.realpath(file)) !== file)
+    throw new Error("LSP document escapes the session worktree");
+  const stat = await fs.lstat(file);
+  if (!stat.isFile() || stat.nlink !== 1) throw new Error("Not a project document");
+  return file;
 }
 
 function errorMessage(error: unknown): string {

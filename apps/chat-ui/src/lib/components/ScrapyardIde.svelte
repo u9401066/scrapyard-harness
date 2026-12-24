@@ -6,21 +6,27 @@
 	import Editor from "~icons/lucide/monitor";
 	import External from "~icons/lucide/arrow-up-right";
 	import Expand from "~icons/lucide/chevron-down";
+	import Network from "~icons/lucide/network";
 	import ScrapyardNodePanel from "./ScrapyardNodePanel.svelte";
 
 	let {
 		session,
 		ide,
 		api,
+		onfleet,
 		offline = false,
 	}: {
 		session: string;
 		ide?: IdePresence;
 		api?: (path: string, body: object) => Promise<unknown>;
+		onfleet?: () => void;
 		offline?: boolean;
 	} = $props();
 	const panelId = $props.id();
 	let expanded = $state(false);
+	export function showNodes() {
+		expanded = true;
+	}
 
 	const identifier = uuid();
 	const handoff = $derived.by(() => {
@@ -55,34 +61,46 @@
 	});
 </script>
 
-<div class="ide">
-	<button
-		type="button"
-		class="toggle"
-		aria-expanded={expanded}
-		aria-controls={panelId}
-		aria-label="IDE 節點與診斷"
-		title="IDE 節點與診斷"
-		onclick={() => (expanded = !expanded)}
-	>
-		<span role="status" aria-atomic="true" class:online={!offline && !!ide?.viewers}>
-			<Editor />
-			{status}
-			{#if !offline && ide && ide.viewers > 1}
-				<span
-					class="count"
-					title={"本機 " + (ide.viewers - ide.remoteViewers) + "，遠端 " + ide.remoteViewers}
-				>
-					· {ide.viewers} 個連線<span class="sr-only">，其中 {ide.remoteViewers} 個遠端</span>
-				</span>
-			{/if}
-		</span>
-		<Expand class="chevron" />
-	</button>
+<div class="ide" class:active={!!session}>
+	{#if session}
+		<button
+			type="button"
+			class="toggle"
+			aria-expanded={expanded}
+			aria-controls={panelId}
+			aria-label="IDE 節點與診斷"
+			title="IDE 節點與診斷"
+			onclick={() => (expanded = !expanded)}
+		>
+			<span role="status" aria-atomic="true" class:online={!offline && !!ide?.viewers}>
+				<Editor />
+				{status}
+				{#if !offline && ide && ide.viewers > 1}
+					<span
+						class="count"
+						title={"本機 " + (ide.viewers - ide.remoteViewers) + "，遠端 " + ide.remoteViewers}
+					>
+						· {ide.viewers} 個連線<span class="sr-only">，其中 {ide.remoteViewers} 個遠端</span>
+					</span>
+				{/if}
+			</span>
+			<Expand class="chevron" />
+		</button>
+	{/if}
+	{#if onfleet}
+		<button
+			class="fleet"
+			type="button"
+			aria-label="IDE 節點中心"
+			aria-haspopup="dialog"
+			title="IDE 節點中心"
+			onclick={onfleet}><Network /><span>IDE 節點中心</span></button
+		>
+	{/if}
 	{#if handoff}
 		<div class="actions" role="group" aria-label="在編輯器接續此對話">
 			<a href={"vscode" + handoff} aria-label="在 VS Code 接續" title="在 VS Code 接續此對話">
-				VS Code 接續<External />
+				VS Code<span> 接續</span><External />
 			</a>
 			<a
 				href={"vscode-insiders" + handoff}
@@ -94,13 +112,14 @@
 		</div>
 	{/if}
 </div>
-{#key session}
-	<ScrapyardNodePanel id={panelId} {session} {api} {expanded} ide={offline ? undefined : ide} />
-{/key}
+{#if session}{#key session}
+		<ScrapyardNodePanel id={panelId} {session} {api} {expanded} ide={offline ? undefined : ide} />
+	{/key}{/if}
 
 <style>
 	.ide,
 	.toggle,
+	.fleet,
 	[role="status"],
 	.actions,
 	a {
@@ -120,7 +139,8 @@
 	.online :global(svg) {
 		color: var(--sy-accent);
 	}
-	.toggle {
+	.toggle,
+	.fleet {
 		background: none;
 		border: 0;
 		min-height: 32px;
@@ -128,6 +148,17 @@
 		cursor: pointer;
 		color: inherit;
 		font: inherit;
+	}
+	.fleet {
+		color: var(--sy-accent);
+		min-width: 32px;
+		justify-content: center;
+		padding-inline: 6px;
+		border-radius: 6px;
+	}
+	.fleet:hover,
+	.fleet:focus-visible {
+		background: color-mix(in srgb, currentColor 9%, transparent);
 	}
 	.toggle[aria-expanded="true"] :global(.chevron) {
 		transform: rotate(180deg);
@@ -155,30 +186,53 @@
 		text-decoration: underline;
 		text-underline-offset: 3px;
 	}
-	@media (max-width: 430px) {
-		.ide {
-			font-size: 0.75rem;
-		}
-		.actions {
-			gap: 0;
-		}
-		a {
-			padding-inline: 3px;
-		}
-		a,
-		.toggle {
-			min-height: 38px;
-		}
-		a :global(svg),
-		[role="status"] :global(svg) {
-			display: none;
-		}
+	@media (max-width: 550px) {
+		.active .fleet span,
 		.count {
 			position: absolute;
 			width: 1px;
 			height: 1px;
 			overflow: hidden;
 			clip-path: inset(50%);
+		}
+	}
+	@media (max-width: 430px) {
+		.ide {
+			font-size: 0.75rem;
+			gap: 2px;
+			flex-wrap: nowrap;
+		}
+		.actions {
+			gap: 0;
+			flex: none;
+		}
+		.toggle {
+			min-width: 0;
+			gap: 2px;
+		}
+		[role="status"] {
+			white-space: nowrap;
+			display: block;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+		a {
+			padding-inline: 3px;
+		}
+		a,
+		.fleet,
+		.toggle {
+			min-height: 38px;
+		}
+		a span,
+		a :global(svg),
+		[role="status"] :global(svg) {
+			display: none;
+		}
+	}
+	@media (max-width: 350px) {
+		.ide {
+			padding-inline: 5px;
 		}
 	}
 </style>
