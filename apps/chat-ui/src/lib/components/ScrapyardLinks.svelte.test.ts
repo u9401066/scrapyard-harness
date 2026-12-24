@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import type { IdeNode, IdePresence } from "@scrapyard/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -10,6 +11,101 @@ const desktop = [innerWidth, innerHeight] as const;
 afterEach(async () => {
 	vi.restoreAllMocks();
 	await page.viewport(...desktop);
+});
+
+it("[nodes.web] inspects capabilities and dispatches validated aggregate checks without retargeting", async () => {
+	await page.viewport(320, 568);
+	state.data = { publicIdeUrl: "wss://edge.example/v1/ws" };
+	const session = crypto.randomUUID();
+	const local: IdeNode = {
+		key: crypto.randomUUID(),
+		location: "local",
+		tools: ["diagnostics", "navigation", "refactor", "patch"],
+		languages: ["typescript", "svelte"],
+		active: null,
+		latencyMs: 34,
+		last: { tool: "navigation", outcome: "succeeded", ms: 21 },
+	};
+	const remote: IdeNode = {
+		...local,
+		key: crypto.randomUUID(),
+		location: "remote",
+		languages: ["python"],
+		latencyMs: null,
+		last: { tool: "diagnostics", outcome: "failed", ms: 440 },
+	};
+	const ide: IdePresence = {
+		viewers: 2,
+		remoteViewers: 1,
+		node: "local",
+		pool: [local, remote],
+	};
+	const numbers = { key: remote.key, files: 8, errors: 2, warnings: 3, ms: 116 };
+	const api = vi.fn().mockResolvedValue(numbers);
+	const host = await render(Ide, { session, ide, api });
+	const toggle = page.getByRole("button", { name: "IDE 節點與診斷" });
+	const list = page.getByRole("list", { name: "工作樹節點" });
+	const summary = page.getByRole("region", { name: "IDE 節點與診斷" }).getByRole("status");
+	const check = page.getByRole("button", { name: "執行診斷" });
+	const target = page.getByLabelText("診斷節點");
+	const language = page.getByLabelText("語言");
+	await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+	await toggle.click();
+	await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+	await expect.element(list).toHaveTextContent("上次診斷 · 失敗 · 440 ms");
+	await expect.element(list).toHaveTextContent("34 ms");
+	await expect.element(list).toHaveTextContent(local.key.slice(0, 6));
+	expect(list.element().textContent).not.toContain(local.key);
+	await language.selectOptions("python");
+	await target.selectOptions(local.key);
+	await expect.element(check).toBeDisabled();
+	await target.selectOptions(remote.key);
+	await host.rerender({ ide: { ...ide, pool: [local, { ...remote, active: "command" }] } });
+	await expect.element(check).toBeDisabled();
+	await expect.element(page.getByText(/忙碌中/)).toBeVisible();
+	await host.rerender({
+		ide: {
+			...ide,
+			pool: [local, { ...remote, last: { tool: "diagnostics", outcome: "unknown", ms: 1000 } }],
+		},
+	});
+	await expect.element(check).toBeDisabled();
+	await expect.element(page.getByText(/請先檢查工作樹/)).toBeVisible();
+	await host.rerender({ ide: { ...ide, pool: [local, { ...remote, tools: ["patch"] }] } });
+	await expect.element(check).toBeDisabled();
+	await expect.element(page.getByText(/不支援「診斷」/)).toBeVisible();
+	expect(api).not.toHaveBeenCalled();
+	await host.rerender({ ide });
+	await check.click();
+	const route = "sessions/" + session + "/node/check";
+	expect(api).toHaveBeenLastCalledWith(route, { target: remote.key, language: "python" });
+	await expect.element(summary).toHaveTextContent("8 個檔案 · 2 個錯誤 · 3 個警告");
+	expect(document.body.scrollWidth).toBeLessThanOrEqual(320);
+	await page.viewport(1280, 800);
+	await toggle.click();
+	await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+	await expect.element(list).not.toBeInTheDocument();
+	await toggle.click();
+	const delayed = Promise.withResolvers<unknown>();
+	api.mockReturnValueOnce(delayed.promise);
+	await check.click();
+	await expect.element(page.getByRole("button", { name: "診斷中…" })).toBeDisabled();
+	await host.rerender({ offline: true });
+	await expect.element(list).not.toBeInTheDocument();
+	await expect.element(check).toBeDisabled();
+	await host.rerender({ offline: false, ide });
+	delayed.resolve(numbers);
+	await expect.element(summary).not.toBeInTheDocument();
+	await expect.element(check).toBeDisabled();
+	await expect.element(page.getByText(/指定節點已離線/)).toBeVisible();
+	await target.selectOptions("");
+	await language.selectOptions("");
+	api.mockResolvedValueOnce({ ...numbers, path: "not-for-browser" });
+	await check.click();
+	expect(api).toHaveBeenLastCalledWith(route, {});
+	await expect.element(page.getByRole("alert")).toBeVisible();
+	expect(document.body.innerText).not.toContain("not-for-browser");
+	expect(api).toHaveBeenCalledTimes(3);
 });
 it("[connect.web] exposes a versioned VSIX and the repository before pairing, and copies only the configured endpoint", async () => {
 	await page.viewport(360, 740);

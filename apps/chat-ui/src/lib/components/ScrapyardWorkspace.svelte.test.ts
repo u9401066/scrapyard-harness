@@ -64,13 +64,48 @@ it("[handoff.presence] tracks only the active IDE presence and clears stale view
 		await expect.element(page.getByText("本機 IDE 已連接工作樹")).toBeVisible();
 		previous.send({ viewers: 2, remoteViewers: 1, node: "remote" });
 		await expect.element(page.getByText(/遠端 IDE 已連接工作樹/)).toBeVisible();
+		previous.send({
+			viewers: 2,
+			remoteViewers: 1,
+			node: "remote",
+			pool: [
+				{
+					key: crypto.randomUUID(),
+					location: "remote",
+					tools: ["diagnostics", "patch"],
+					languages: ["python"],
+					active: null,
+					latencyMs: 19,
+					last: { tool: "diagnostics", outcome: "succeeded", ms: 77 },
+				},
+				{
+					key: crypto.randomUUID(),
+					location: "local",
+					tools: ["diagnostics", "navigation", "refactor", "patch"],
+					languages: ["typescript", "svelte"],
+					active: "navigation",
+					latencyMs: 11,
+					last: null,
+				},
+			],
+		});
+		await expect.element(page.getByText(/本機與遠端 · 2 個 IDE 節點/)).toBeVisible();
 		previous.send();
-		await expect.element(page.getByText(/遠端 IDE 已連接工作樹/)).toBeVisible();
+		await expect.element(page.getByText(/本機與遠端 · 2 個 IDE 節點/)).toBeVisible();
 		await expect.element(draft).toHaveFocus();
 		await expect.element(draft).toHaveValue("尚未送出");
 		expect(fetcher.mock.calls.length).toBe(requests);
+		const toggle = page.getByRole("button", { name: "IDE 節點與診斷" });
+		await toggle.click();
+		await expect.element(page.getByRole("button", { name: "執行診斷" })).toBeEnabled();
 		await page.viewport(320, 568);
 		await expect.element(open).toBeVisible();
+		expect(
+			Math.abs(
+				open.element().getBoundingClientRect().top - toggle.element().getBoundingClientRect().top,
+			),
+		).toBeLessThan(6);
+		await toggle.click();
 		await expect.element(page.getByRole("link", { name: "在 Insiders 接續" })).toBeVisible();
 		expect(document.body.scrollWidth).toBeLessThanOrEqual(320);
 		await page.viewport(1360, 900);

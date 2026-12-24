@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.81.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.81.0) · Web v0.78.0 · [VSIX v0.56.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.81.0/scrapyard-vscode-client-0.56.0.vsix)
+[Harness Server / Client v0.82.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.82.0) · Web v0.79.0 · [VSIX v0.57.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.82.0/scrapyard-vscode-client-0.57.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.82.0 · [跨裝置診斷與同步](../../docs/connect.md#多個工作樹節點)**　已配對的 Orca 工作台和輕量聊天共用 IDE 面板。選擇診斷節點與語言，查看檔案數、錯誤、警告和耗時。工作樹同步有獨立目標。指定節點斷線後請重選，結果未知時先確認磁碟狀態。
 
 **Web v0.78.0**　Orca 工作台與輕量版共用 IDE 狀態列。顯示已選對話的連線數和工作樹狀態，SSE 中斷後停止顯示舊狀態。使用[已配對的工作區交接到編輯器](../../docs/connect.md#對話與遠端工作樹)。
 

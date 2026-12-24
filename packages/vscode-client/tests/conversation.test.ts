@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import { ScrapyardRpcClient } from "@scrapyard/client";
 import { conversationCatalogSchema } from "@scrapyard/protocol";
 import { expect, it, vi } from "vitest";
 import type { ExtensionContext, WebviewView } from "vscode";
@@ -20,7 +23,16 @@ const host = vi.hoisted(() => ({
   registerView: vi.fn(),
   registerUri: vi.fn(),
   configChanged: vi.fn(),
-  folders: [] as { uri: { fsPath: string } }[],
+  folders: [] as { uri: { fsPath: string; scheme: string } }[],
+  tools: undefined as string[] | undefined,
+  documents: [] as unknown[],
+  diagnostics: vi.fn(() => [] as unknown[]),
+  workspaceChanged: vi.fn(),
+  providerChanged: vi.fn(),
+  getExtension: vi.fn(),
+  saved: vi.fn(),
+  documentOpened: vi.fn(),
+  documentClosed: vi.fn(),
   createPanel: vi.fn(),
   registerTree: vi.fn(),
   quickPick: vi.fn(),
@@ -35,20 +47,38 @@ vi.mock("vscode", () => {
   const disposable = () => ({ dispose() {} });
   return {
     env: { machineId: "fixture", sessionId: "fixture" },
+    languages: { getDiagnostics: host.diagnostics, onDidChangeDiagnostics: disposable },
+    extensions: {
+      getExtension: host.getExtension,
+      onDidChange: host.providerChanged.mockImplementation(disposable),
+    },
     workspace: {
       workspaceFolders: host.folders,
+      textDocuments: host.documents,
+      onDidChangeWorkspaceFolders: (handler: () => void) => {
+        host.workspaceChanged(handler);
+        return disposable();
+      },
+      onDidOpenTextDocument: host.documentOpened.mockImplementation(disposable),
+      onDidCloseTextDocument: host.documentClosed.mockImplementation(disposable),
       onDidChangeConfiguration: host.configChanged.mockImplementation(disposable),
       isTrusted: true,
       getConfiguration: () => ({
-        get: (key: string, fallback: unknown) => (key === "serverUrl" ? host.address : fallback),
+        get: (key: string, fallback: unknown) =>
+          key === "serverUrl"
+            ? host.address
+            : key === "nodeTools"
+              ? (host.tools ?? fallback)
+              : fallback,
         inspect: () => undefined,
       }),
       registerTextDocumentContentProvider: disposable,
-      onDidSaveTextDocument: disposable,
+      onDidSaveTextDocument: host.saved.mockImplementation(disposable),
     },
     ViewColumn: { Beside: -2 },
     TreeItemCollapsibleState: { Collapsed: 1 },
     window: {
+      onDidChangeActiveTextEditor: disposable,
       createWebviewPanel: host.createPanel,
       showQuickPick: host.quickPick,
       showInformationMessage: host.info,
@@ -1089,7 +1119,7 @@ it("[handoff.ide] confirms the same Harness conversation without binding a workt
     const { engine } = app.services;
     const { id, worktreePath } = await engine.createSession("demo");
     await engine.submitPlan(id, createPlan("handoff"));
-    host.folders.push({ uri: { fsPath: worktreePath } });
+    host.folders.push({ uri: { fsPath: worktreePath, scheme: "file" } });
     const endpoint = host.address.replace("http:", "ws:") + "/v1/ws";
     activate({
       extensionUri: "ext",
@@ -1139,6 +1169,144 @@ it("[handoff.ide] confirms the same Harness conversation without binding a workt
   } finally {
     host.folders.length = 0;
     for (const item of subscriptions) item?.dispose();
+    deactivate();
+    await app.close();
+    await fixture.cleanup();
+  }
+});
+
+it("[nodes.ide] advertises only the trusted worktree profile, narrows tools and drops stale callbacks over WebSocket", async () => {
+  const fixture = await fixtureWorkspace();
+  const app = createApp(fixture.settings, new FakePlanningModel());
+  const subscriptions: { dispose(): void }[] = [];
+  const rpc = vi.spyOn(ScrapyardRpcClient.prototype, "call");
+  const calls = (method: string) =>
+    rpc.mock.calls.filter(([name]) => name === method).map(([, params]) => params);
+  const config = () =>
+    host.configChanged.mock.calls.at(-1)?.[0]({
+      affectsConfiguration: (key: string) => key === "scrapyard.nodeTools",
+    });
+  try {
+    host.address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { id, worktreePath } = await app.services.engine.createSession("demo");
+    const uri = (name: string) => ({
+      scheme: "file",
+      path: path.resolve(worktreePath, name),
+      fsPath: path.resolve(worktreePath, name),
+    });
+    const ts = uri("app.ts");
+    const py = uri("main.py");
+    const js = uri("index.js");
+    const yaml = uri("settings.yaml");
+    for (const file of [ts, py, js, yaml]) await writeFile(file.fsPath, "fixture");
+    host.folders.push({ uri: uri(".") });
+    host.tools = ["diagnostics", "navigation", "patch"];
+    host.documents.push({ uri: ts, languageId: "typescript" }, { uri: py, languageId: "python" });
+    host.getExtension.mockImplementation((name: string) => ({
+      isActive: name === "vscode.typescript-language-features",
+    }));
+    host.diagnostics.mockReturnValue([
+      [yaml, [{ message: "fixture" }]],
+      [uri("../another.rs"), [{}]],
+      [uri(".env.py"), [{}]],
+      [uri("unknown.txt"), [{}]],
+    ]);
+    const before = host.workspaceChanged.mock.calls.length;
+    activate({
+      extensionUri: "ext",
+      subscriptions,
+      secrets: { get: async () => undefined },
+      workspaceState: { get: () => undefined, update: vi.fn() },
+    } as unknown as ExtensionContext);
+    const attach = () => host.commands.get("scrapyard.attachSession")!(id);
+    await attach();
+    expect(calls("node.register")).toEqual([
+      {
+        nodeId: expect.any(String),
+        sessionId: id,
+        worktreePath,
+        profile: { tools: host.tools, languages: ["typescript", "yaml"] },
+      },
+    ]);
+    const opened = host.documentOpened.mock.calls.at(-1)?.[0];
+    const saved = host.saved.mock.calls.at(-1)?.[0];
+    const providers = host.providerChanged.mock.calls.at(-1)?.[0];
+    host.documents.push({ uri: js, languageId: "javascript" });
+    opened();
+    opened();
+    await vi.waitFor(() =>
+      expect(calls("node.profile")).toEqual([
+        {
+          sessionId: id,
+          profile: { tools: host.tools, languages: ["javascript", "typescript", "yaml"] },
+        },
+      ]),
+    );
+    saved({ uri: ts });
+    saved({ uri: uri("../another.rs") });
+    await vi.waitFor(() =>
+      expect(calls("node.activity")).toEqual([{ sessionId: id, kind: "file_saved" }]),
+    );
+    host.getExtension.mockImplementation((name: string) => ({
+      isActive: name === "ms-python.vscode-pylance",
+    }));
+    providers();
+    await vi.waitFor(() =>
+      expect(calls("node.profile").at(-1)).toEqual({
+        sessionId: id,
+        profile: { tools: host.tools, languages: ["python", "yaml"] },
+      }),
+    );
+    host.tools = ["diagnostics"];
+    config();
+    await vi.waitFor(() =>
+      expect(calls("node.register").at(-1)?.profile).toEqual({
+        tools: ["diagnostics"],
+        languages: ["python", "yaml"],
+      }),
+    );
+    await vi.waitFor(() => expect(calls("session.attach")).toHaveLength(2));
+    host.tools = ["diagnostics", "patch"];
+    config();
+    expect(calls("node.register")).toHaveLength(2);
+    await expect(host.commands.get("scrapyard.syncToWorkspace")!()).rejects.toThrow("patch");
+    expect(calls("session.sync_to_node")).toHaveLength(0);
+    await attach();
+    expect(calls("node.register").at(-1)?.profile).toMatchObject({ tools: host.tools });
+    host.tools = [];
+    config();
+    await vi.waitFor(() => expect(calls("session.attach").at(-1)?.role).toBe("viewer"));
+    host.tools = ["diagnostics"];
+    config();
+    expect(calls("node.register")).toHaveLength(3);
+    await attach();
+    const currentSave = host.saved.mock.calls.at(-1)?.[0];
+    const documentClosed = host.documentClosed.mock.calls.at(-1)?.[0];
+    host.documents.length = 0;
+    documentClosed();
+    host.folders[0] = { uri: uri("../next") };
+    for (const [changed] of host.workspaceChanged.mock.calls.slice(before)) changed();
+    await vi.waitFor(() => expect(calls("session.attach").at(-1)?.role).toBe("viewer"));
+    currentSave({ uri: ts });
+    saved({ uri: ts });
+    providers();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(calls("node.register")).toHaveLength(4);
+    expect(calls("node.profile")).toHaveLength(2);
+    expect(calls("node.activity")).toHaveLength(1);
+    host.folders[0] = { uri: uri(".") };
+    app.services.store.organizeConversation(id, { action: "archive" }, "WEB");
+    await attach();
+    expect(calls("node.register")).toHaveLength(4);
+    expect(calls("session.attach").at(-1)?.role).toBe("viewer");
+  } finally {
+    rpc.mockRestore();
+    host.tools = undefined;
+    host.folders.length = 0;
+    host.documents.length = 0;
+    host.getExtension.mockReset();
+    host.diagnostics.mockReturnValue([]);
+    for (const subscription of subscriptions) subscription?.dispose();
     deactivate();
     await app.close();
     await fixture.cleanup();

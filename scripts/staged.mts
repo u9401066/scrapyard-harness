@@ -535,17 +535,21 @@ export function selectChecks(paths: string[], smokeOnly = false) {
   if (
     allPorts ||
     paths.some((path) =>
-      /Scrapyard(?:Links|Ide|Workspace|Operations)|packages\/(?:vscode-client\/(?:src|tests)\/(?:node-|connection|extension|conversation)|protocol\/src\/index|server\/(?:src\/http\/(?:rpc|workspace|monitor)|tests\/ide-presence))/.test(
+      /Scrapyard(?:Links|Ide|Node|Workspace|Operations)|workspaces\/api\/|packages\/(?:vscode-client\/(?:src|tests)\/(?:node-|connection|extension|conversation)|protocol\/src\/(?:index|ide)|server\/(?:src\/http\/(?:rpc|ide-pool|app|web-access|workspace|monitor)|tests\/ide-))/.test(
         path,
       ),
     )
   ) {
     tests.add("packages/server/tests/ide-presence.test.ts");
+    tests.add("packages/server/tests/ide-pool.test.ts");
+    tests.add("packages/server/tests/ide-web.test.ts");
     tests.add("packages/vscode-client/tests/node-capabilities.test.ts");
     tests.add("packages/vscode-client/tests/connection.test.ts");
     tests.add(conversationTest);
     flows.add("handoff.web");
     flows.add("handoff.presence");
+    flows.add("nodes.web");
+    flows.add("nodes.sync");
   }
   if (
     allPorts ||

@@ -2,11 +2,13 @@
 
 ## 從 Web 接續編輯器
 
-| 使用情境                                                          | 回歸編號                                                             |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------- |
-| 已配對的 Orca 工作台或輕量聊天開啟同一對話，取消不影響核准        | `handoff.web`、`handoff.ide`、`connect.conversation`、`connect.deny` |
-| Web 與手機區分檢視對話、工作樹和失聯，切換對話清掉舊狀態          | `handoff.presence`、`ide.presence`、`ide.heartbeat`                  |
-| 僅受信任工作樹能處理 IDE 請求，撤權、跨樹及不透明的指令動作均拒絕 | `ide.node`、`ide.boundary`、`ide.revoked`、`ide.paths`               |
+| 使用情境                                                          | 回歸編號                                                                          |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 已配對的 Orca 工作台或輕量聊天開啟同一對話，取消不影響核准        | `handoff.web`、`handoff.ide`、`connect.conversation`、`connect.deny`              |
+| Web 與手機區分檢視對話、工作樹和失聯，切換對話清掉舊狀態          | `handoff.presence`、`ide.presence`、`ide.heartbeat`                               |
+| 僅受信任工作樹能處理 IDE 請求，撤權、跨樹及不透明的指令動作均拒絕 | `ide.node`、`ide.boundary`、`ide.revoked`、`ide.paths`                            |
+| 同一工作樹依工具、語言、閒置及心跳選擇節點，允許個別縮權          | `nodes.ide`、`nodes.language`、`ide.pool`、`ide.profile`、`nodes.plugin`          |
+| Web 指定診斷或同步，逾時與離線不轉派，防止重複套用                | `nodes.web`、`nodes.sync`、`ide.check`、`ide.pin`、`nodes.grant`、`nodes.current` |
 
 整合重現方式見[連線指南](connect.md#對話與遠端工作樹)。待驗證桌面 URI 處理程式、實機 Remote SSH 和 IDE 在最近 50 則以前的訊息分頁。
 

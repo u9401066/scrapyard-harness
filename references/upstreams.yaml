@@ -249,6 +249,7 @@ runtime_dependencies:
             privacy.local,
             privacy.redirect,
             privacy.key,
+            privacy.model,
             privacy.critique,
             native.matrix,
             native.reject,
@@ -1218,6 +1219,23 @@ references:
             connect.conversation,
             connect.deny,
           ]
+      ide.dispatch:
+        upstream: VS Code 工作區信任、語言服務和編輯器診斷
+        retained: Harness 自建同工作樹工具分派。工具與語言提示只供選擇，裝置限診斷統計和已核准同步。票號離線不轉派
+        tests:
+          [
+            nodes.web,
+            nodes.sync,
+            nodes.ide,
+            nodes.language,
+            nodes.current,
+            ide.pool,
+            ide.profile,
+            ide.pin,
+            ide.check,
+            nodes.grant,
+            nodes.plugin,
+          ]
       ide.workspace:
         upstream: 編輯器提供工作區診斷、程式碼動作與差異檢視
         retained: 限已連接且受信任的工作樹。跨樹資料不回傳，寫入另經確認，撤銷後不可沿用
@@ -1240,7 +1258,7 @@ references:
           ]
     gaps:
       ide.remote:
-        difference: 僅在已配對的 Harness 網頁顯示選定對話的連線摘要。Remote 類別由擴充套件回報，非整台主機或終端畫面
+        difference: 已配對的 Harness 網頁只管理選定對話的工具與診斷摘要。Remote 類別由擴充套件回報，非整台主機或終端畫面
         acceptance: 在真實 SSH 視窗上完成對話交接、網路中斷、重連及重新開啟同一工作樹
       ide.host:
         difference: 使用穩定版 Webview API，原生選單及並排位置只有模擬主機驗證

@@ -27,11 +27,15 @@ v0.63.0 起，Harness Server 執行 Agent。對話、計畫、操作、側問與
 
 私有 IP 表示網路位置，無法證明服務實際由誰營運。模型服務或已啟用的迴路 MCP 可以自行轉送。網路命名空間也不會隔離檔案系統或檔案路徑型 Unix socket。避免掛入主機管理 socket、憑證目錄和不受信任的程式。請使用專用帳號，僅開放核准的推論位址，並在模型主機、MCP、IDE 及容器分別設出站防火牆與稽核。依賴下載、使用者開啟外部連結和經授權的 GitHub 操作仍可能使用網路。
 
-`privacy.local`、`privacy.redirect`、`privacy.key`、`privacy.critique`、`privacy.tools` 與 `privacy.media` 使用合成資料測試拒絕、重送、金鑰範圍、規則評議、子程序隔離及前端渲染。它們涵蓋指定路徑，無法回推過往流量，也不能認證整台主機離線。
+`privacy.local`、`privacy.redirect`、`privacy.key`、`privacy.model`、`privacy.critique`、`privacy.tools` 與 `privacy.media` 使用合成資料測試拒絕、重送、金鑰範圍、規則評議、子程序隔離及前端渲染。它們涵蓋指定路徑，無法回推過往流量，也不能認證整台主機離線。
 
 ## 工作進度與交付
 
 `improvement-feed.test.ts` 用離線資料檢查瀏覽器與 IDE 可見的欄位。工作者路徑由本機管理者設定，前端不接觸原始指令、模型回覆或工具參數。`delivery-repair.test.ts` 在工作樹內用語言服務檢查單一具名匯入，保留停用、拒絕和範圍邊界。`eval:rename -- --tool-quality` 只接受經核准的私網或本機模型，在日常 hook 之外手動執行。詳見[實測](tool-quality.md)。
+
+## 角色路由與識別碼
+
+在服務端用 `SCRAPYARD_MODEL_ROUTES_JSON` 設定 `verifier` 的私有原生推論位址及精確模型 ID。若模型清單回傳絕對路徑，仍須原樣傳給該服務，截短後會被模型身分核對拒絕。執行紀錄以 `(private)` 遮蔽完整的絕對路徑與檔名，保留一般的組織與模型名稱。已保存紀錄不改寫。編輯器工具分派獨立於模型角色設定。
 
 ## 原生推論與路由器
 

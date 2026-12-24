@@ -1,7 +1,12 @@
 <!-- Scrapyard session controls. Apache-2.0. -->
 <script lang="ts">
 	import { describeRefinement } from "@scrapyard/client/presentation";
-	import type { IdePresence, WorkspaceWorkbench } from "@scrapyard/protocol";
+	import {
+		ideSyncRequestSchema,
+		type IdePresence,
+		type WorkspaceWorkbench,
+	} from "@scrapyard/protocol";
+	import NodeTarget, { unavailable } from "./ScrapyardNodeTarget.svelte";
 	import ScrapyardContext from "./ScrapyardContext.svelte";
 	let {
 		sid,
@@ -21,6 +26,14 @@
 		operate: (path: string, body?: object, method?: "POST" | "DELETE") => Promise<unknown>;
 	} = $props();
 	const report = $derived(bench.refinement ? describeRefinement(bench.refinement) : null);
+	let target = $state("");
+	const syncIssue = $derived(
+		mode === "ACT" ? unavailable(ide, target, "patch") : "請先核准計畫並進入 ACT 模式。"
+	);
+	function sync() {
+		if (syncIssue || busy) return;
+		void run("node/sync", ideSyncRequestSchema.parse(target ? { target } : {}));
+	}
 	let branch = $state("");
 	let contextOpen = $state(false);
 	let followup = $state(""),
@@ -40,6 +53,7 @@
 		try {
 			const result = (await operate(path, body, method)) as {
 				synced?: boolean;
+				current?: boolean;
 				bytes?: number;
 				branchName?: string;
 				commitSha?: string;
@@ -50,7 +64,9 @@
 			notice =
 				path === "node/sync"
 					? result?.synced
-						? "已同步至 VS Code"
+						? result.current
+							? "工作樹已一致，未重複套用"
+							: "已同步至 VS Code"
 						: "沒有待同步的變更"
 					: path === "git/land"
 						? `本機審查分支 ${result?.branchName} · ${result?.commitSha?.slice(0, 8)} · ${result?.filesChanged} 個檔案。尚未推送。`
@@ -61,7 +77,9 @@
 			problem =
 				path === "git/land" && /review branch already exists/.test(String(e))
 					? "分支已存在。請改用新名稱，既有分支和本機變更已保留。"
-					: String(e);
+					: path === "node/sync"
+						? "同步未完成，請確認節點狀態與工作樹後再試。"
+						: String(e);
 		} finally {
 			busy = false;
 		}
@@ -216,16 +234,20 @@
 		<summary
 			>工作區與同步 · {ide
 				? ide.node
-					? "1 個 IDE 節點"
+					? `${ide.pool?.length ?? 1} 個 IDE 節點`
 					: "未連接 IDE 節點"
 				: "IDE 狀態未知"}</summary
 		>
 		<fieldset class="row" disabled={busy}>
 			<button onclick={() => run("fork")}>複製工作樹與計畫</button>
 			<small>副本需重新核准。原有指引與暫緩只留在來源對話。</small>
-			<button disabled={!ide?.node || mode !== "ACT"} onclick={() => run("node/sync")}
-				>同步變更至 VS Code</button
-			>
+			<div class="sync">
+				{#if ide?.pool || target}
+					<NodeTarget {ide} bind:target label="同步節點" disabled={busy} />
+				{/if}
+				<button disabled={!!syncIssue} onclick={sync}>同步變更至 VS Code</button>
+				{#if syncIssue}<small>{syncIssue}</small>{/if}
+			</div>
 			<label
 				>審查分支名稱
 				<input
@@ -321,6 +343,21 @@
 		flex-wrap: wrap;
 		gap: 0.5rem;
 		margin: 0.5rem 0;
+	}
+	.sync {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: end;
+		width: 100%;
+		gap: 8px;
+		padding: 12px 0;
+		border-block: 1px solid var(--sy-border);
+	}
+	.sync button {
+		min-height: 40px;
+	}
+	.sync small {
+		width: 100%;
 	}
 	label,
 	select {

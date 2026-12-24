@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { execFileSync } from "node:child_process";
 import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -59,7 +60,7 @@ const edit = (target: ReturnType<typeof uri>) => ({
   entries: () => [[target, [{ range, newText: "fixed" }]]],
 });
 
-async function fixture() {
+async function fixture(allow: (tool: string) => boolean = () => true) {
   vi.resetAllMocks();
   const parent = await mkdtemp(path.join(tmpdir(), "scrapyard-node-"));
   onTestFinished(() => rm(parent, { recursive: true, force: true }));
@@ -77,8 +78,9 @@ async function fixture() {
   const client = new ScrapyardRpcClient("ws://unused.invalid");
   const methods = vi.spyOn(client, "registerMethod");
   let attached = true;
-  registerNodeCapabilities(client, () => {
+  registerNodeCapabilities(client, (tool) => {
     if (!attached) throw new Error("viewer");
+    if (!allow(tool)) throw new Error("tool unavailable");
     return root;
   });
   const calls = new Map(methods.mock.calls);
@@ -88,6 +90,7 @@ async function fixture() {
     return fn(params);
   };
   return {
+    root,
     at,
     local,
     other,
@@ -98,6 +101,36 @@ async function fixture() {
     },
   };
 }
+
+it("[nodes.language] filters active diagnostics by known language without enabling other methods", async () => {
+  const { call, local, other, at } = await fixture((tool) => tool === "diagnostics");
+  const py = at("src/helper.py");
+  const unknown = at("src/unknown.txt");
+  await writeFile(py.fsPath, "fixture");
+  await writeFile(unknown.fsPath, "fixture");
+  host.diagnostics.mockReturnValue(
+    [local, other, py, unknown].map((file) => [file, [{ range, message: "fixture", severity: 1 }]]),
+  );
+  for (const [language, uri] of [
+    ["python", py],
+    ["typescript", local],
+  ] as const)
+    await expect(
+      call("ide_query", { operation: "getDiagnostics", language }),
+    ).resolves.toMatchObject({
+      diagnostics: [{ uri: uri.toString() }],
+    });
+  await expect(
+    call("ide_query", { operation: "getDiagnostics", language: "unregistered" }),
+  ).rejects.toThrow();
+  await expect(
+    call("ide_query", { operation: "getDefinition", uri: local.toString(), line: 0, character: 0 }),
+  ).rejects.toThrow("tool unavailable");
+  for (const method of ["lsp_refactor", "apply_patch", "exec_sandbox"])
+    await expect(call(method, {})).rejects.toThrow("tool unavailable");
+  expect(host.execute).not.toHaveBeenCalled();
+  expect(host.approve).not.toHaveBeenCalled();
+});
 
 it("[ide.node] refuses every method before parsing payloads for viewer and detached clients", async () => {
   const { call, detach } = await fixture();
@@ -222,6 +255,41 @@ it("[ide.paths] checks old and new patch paths, existing symlinks and file modes
     expect.anything(),
     expect.any(String),
   );
+});
+
+it("[nodes.current] shows the exact shared checkpoint once without reapplying, and refuses intervening edits", async () => {
+  const { root, file, call } = await fixture();
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+  git("init", "-q");
+  await writeFile(file, "after\n");
+  git("add", "src/main.ts");
+  const tree = git("write-tree");
+  const checkpoint = git(
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit-tree",
+    tree,
+    "-m",
+    "snapshot",
+  );
+  host.approve.mockResolvedValue("Apply");
+  await expect(call("apply_patch", { patch, checkpoint })).resolves.toEqual({
+    ok: true,
+    current: true,
+  });
+  expect(await readFile(file, "utf8")).toBe("after\n");
+  expect(host.execute).toHaveBeenCalledOnce();
+  await writeFile(file, "before\n");
+  await expect(call("apply_patch", { patch, checkpoint })).rejects.toThrow();
+  expect(await readFile(file, "utf8")).toBe("before\n");
+  expect(git("write-tree")).toBe(tree);
+  await expect(call("apply_patch", { patch, checkpoint: "0".repeat(40) })).resolves.toMatchObject({
+    ok: true,
+  });
+  expect(await readFile(file, "utf8")).toBe("after\n");
 });
 
 it("[ide.revoked] never starts a process or applies a patch after the approved node disconnects", async () => {

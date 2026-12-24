@@ -3,7 +3,9 @@ import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 import type { ScrapyardRpcClient } from "@scrapyard/client";
 import {
-  applyPatchRequestSchema,
+  type IdeTool,
+  ideLanguageForFile,
+  idePatchRequestSchema,
   ideQuerySchema,
   lspRefactorInputSchema,
   nodeExecRequestSchema,
@@ -22,7 +24,7 @@ import {
 
 const denied = () => new Error("僅允許工作樹內的一般專案檔案。");
 
-async function verifyRoot(root: string) {
+export async function verifyRoot(root: string) {
   if (!path.isAbsolute(root) || root === path.parse(root).root || (await realpath(root)) !== root)
     throw denied();
 }
@@ -49,7 +51,7 @@ async function allowedFile(root: string, name: string, allowMissing = false) {
   return false;
 }
 
-async function allowedUri(root: string, uri: vscode.Uri) {
+export async function allowedUri(root: string, uri: vscode.Uri) {
   if (uri.scheme !== "file" || uri.authority || uri.query || uri.fragment) return false;
   if (!path.isAbsolute(uri.fsPath) || uri.path.split("/").includes("..")) return false;
   const relative = path.relative(root, uri.fsPath).split(path.sep).join("/");
@@ -76,6 +78,7 @@ async function ideQuery(root: string, verify: Verify, params: Record<string, unk
       : vscode.languages.getDiagnostics();
     const results = [];
     for (const [file, diagnostics] of byUri) {
+      if (query.language && ideLanguageForFile(file.fsPath) !== query.language) continue;
       if (!(await allowedUri(root, file))) continue;
       results.push({
         uri: file.toString(),
@@ -218,8 +221,67 @@ async function patchFiles(root: string, patch: string, reverse: boolean) {
     });
 }
 
+// A shared Remote workspace already contains the server's edit. Compare the
+// exact postimage (including deletions, modes and untracked files) without
+// touching the user's index. Only a separate clone can lack this checkpoint.
+async function sharedSnapshot(
+  root: string,
+  checkpoint: string,
+  paths: Set<string>,
+  verify: Verify,
+) {
+  const probe = await runProcess(
+    "git",
+    ["cat-file", "--batch-check=%(objecttype)"],
+    root,
+    checkpoint + "\n",
+  );
+  verify();
+  if (probe.exitCode !== 0) throw denied();
+  if (probe.stdout.trim() === checkpoint + " missing") return false;
+  if (probe.stdout.trim() !== "commit") throw denied();
+  const tree = await runProcess(
+    "git",
+    ["--literal-pathspecs", "ls-tree", "--full-tree", "-z", checkpoint, "--", ...paths],
+    root,
+  );
+  verify();
+  if (tree.exitCode !== 0) throw denied();
+  const blobs = new Map<string, string>();
+  for (const row of tree.stdout.split("\0").filter(Boolean)) {
+    const match = /^(100644|100755) blob ([0-9a-f]+)\t(.+)$/.exec(row);
+    if (!match?.[3] || !paths.has(match[3])) throw denied();
+    blobs.set(match[3], match[1] + " " + match[2]);
+  }
+  const present: string[] = [];
+  const modes: string[] = [];
+  for (const file of paths) {
+    const stat = await lstat(path.join(root, file)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw denied();
+      return undefined;
+    });
+    if (!stat && !blobs.has(file)) continue;
+    if (!stat?.isFile() || stat.nlink !== 1 || !blobs.has(file)) throw denied();
+    present.push(file);
+    modes.push(stat.mode & 0o100 ? "100755" : "100644");
+  }
+  if (present.length) {
+    verify();
+    const hashes = await runProcess("git", ["hash-object", "--no-filters", "--", ...present], root);
+    verify();
+    const ids = hashes.stdout.trim().split(/\r?\n/);
+    if (
+      hashes.exitCode !== 0 ||
+      ids.length !== present.length ||
+      present.some((name, i) => blobs.get(name) !== modes[i] + " " + ids[i])
+    )
+      throw new Error("工作樹已偏離同步快照，請重新檢查。");
+  }
+  return true;
+}
+
 async function applyPatch(root: string, verify: Verify, params: Record<string, unknown>) {
-  const { patch } = applyPatchRequestSchema.parse(params);
+  const { patch, checkpoint } = idePatchRequestSchema.parse(params);
   if (
     patch.includes("\0") ||
     /^(?:new|deleted|old) (?:file )?mode (?!100(?:644|755)\r?$)/m.test(patch) ||
@@ -238,12 +300,17 @@ async function applyPatch(root: string, verify: Verify, params: Record<string, u
   }
   await verifyFiles();
   const approved = await vscode.window.showWarningMessage(
-    "套用 Scrapyard 的工作樹修補？",
+    checkpoint ? "同步 Scrapyard 工作樹？內容相同時只顯示差異。" : "套用 Scrapyard 的工作樹修補？",
     { modal: true, detail: [root, ...paths].join("\n") },
     "Apply",
   );
   if (approved !== "Apply") throw new Error("已取消本機修補。");
   await verifyFiles();
+  if (checkpoint && (await sharedSnapshot(root, checkpoint, paths, verify))) {
+    await verifyFiles();
+    await showNativeDiff(root, files, verify);
+    return { ok: true, current: true };
+  }
   const check = await runProcess("git", ["apply", "--check", "--binary", "-"], root, patch);
   if (check.exitCode !== 0) throw new Error("Git 無法檢查修補。");
   await verifyFiles();
@@ -272,20 +339,24 @@ async function runApproved(root: string, verify: Verify, params: Record<string, 
 
 export function registerNodeCapabilities(
   client: ScrapyardRpcClient,
-  requireNode: () => string,
+  requireNode: (tool: IdeTool) => string,
 ): void {
   const methods = {
-    "node.ide_query": ideQuery,
-    "node.lsp_refactor": refactor,
-    "node.apply_patch": applyPatch,
-    "node.exec_sandbox": runApproved,
-  };
-  for (const [name, handler] of Object.entries(methods)) {
+    "node.ide_query": ["navigation", ideQuery],
+    "node.lsp_refactor": ["refactor", refactor],
+    "node.apply_patch": ["patch", applyPatch],
+    "node.exec_sandbox": ["command", runApproved],
+  } as const;
+  for (const [name, [defaultTool, handler]] of Object.entries(methods)) {
     client.registerMethod(name, async (params) => {
-      const root = requireNode();
+      const tool =
+        name === "node.ide_query" && params.operation === "getDiagnostics"
+          ? "diagnostics"
+          : defaultTool;
+      const root = requireNode(tool);
       await verifyRoot(root);
       const verify = () => {
-        if (requireNode() !== root) throw new Error("工作樹已切換，請重新核對。");
+        if (requireNode(tool) !== root) throw new Error("工作樹已切換，請重新核對。");
       };
       verify();
       const result = await handler(root, verify, params);

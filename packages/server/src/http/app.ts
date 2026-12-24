@@ -35,7 +35,11 @@ import {
   goalOptionSetSchema,
   goalVerifyInputSchema,
   HARNESS_VERSION,
+  ideCheckRequestSchema,
+  ideCheckResultSchema,
+  ideLanguageSchema,
   ideQuerySchema,
+  ideSyncRequestSchema,
   installedPluginSchema,
   interactiveApprovalSchema,
   lspCheckInputSchema,
@@ -356,7 +360,14 @@ export function createApp(
       }
       services.lspProviders.register({
         ...provider,
-        invoke: (query, scope) => rpc.callNode(scope.sessionId, "node.ide_query", { ...query }),
+        invoke: (query, scope, context) => {
+          const language =
+            context.language === undefined ? undefined : ideLanguageSchema.parse(context.language);
+          return rpc.callNode(scope.sessionId, "node.ide_query", {
+            ...query,
+            ...(language ? { language } : {}),
+          });
+        },
       });
     }
   }
@@ -487,14 +498,58 @@ export function createApp(
       },
     );
 
+    // The browser may request only an aggregate, never an arbitrary IDE query or file.
+    app.post(
+      "/v1/sessions/:sessionId/node/check",
+      {
+        schema: {
+          params: sessionParamsSchema,
+          body: ideCheckRequestSchema,
+          querystring: z.strictObject({}),
+          response: { 200: ideCheckResultSchema, 409: errorSchema },
+        },
+      },
+      async (request, reply) => {
+        const { sessionId } = request.params;
+        services.engine.getSession(sessionId);
+        reply.header("cache-control", "private, no-store");
+        try {
+          return ideCheckResultSchema.parse(await rpc.checkNode(sessionId, request.body));
+        } catch {
+          return reply.code(409).send({
+            kind: "ide_unavailable",
+            error: "無法確認 IDE 診斷結果。請確認該節點仍在線、支援所選語言且沒有其他工作。",
+          });
+        }
+      },
+    );
     app.post(
       "/v1/sessions/:sessionId/node/sync",
       {
         schema: {
           params: sessionParamsSchema,
+          body: ideSyncRequestSchema.nullish(),
+          querystring: z.strictObject({}),
         },
       },
-      async (request) => rpc.syncSessionToNode(request.params.sessionId),
+      async (request, reply) => {
+        try {
+          const result = await rpc.syncSessionToNode(
+            request.params.sessionId,
+            request.body?.target,
+          );
+          // Do not forward file names or tool output on a browser device grant.
+          return webAccess.isDeviceToken(bearerOf(request.headers.authorization))
+            ? { synced: result.synced, bytes: result.bytes, current: result.current === true }
+            : result;
+        } catch (error) {
+          if (error instanceof PolicyViolationError) throw error;
+          return reply.code(409).send({
+            kind: "ide_sync_unconfirmed",
+            error: "無法確認工作樹同步結果，請先在所選 IDE 檢查變更。",
+          });
+        }
+      },
     );
   });
 

@@ -4,6 +4,9 @@ import {
 	assemblyHistorySchema,
 	assemblyQuerySchema,
 	contextReportSchema,
+	ideCheckRequestSchema,
+	ideCheckResultSchema,
+	ideSyncRequestSchema,
 	projectNavigationSchema,
 	recipeBookSchema,
 	recipeRequestSchema,
@@ -25,7 +28,7 @@ const read = new RegExp(
 const write = new RegExp(
 	"^sessions/" +
 		uuid +
-		`/(?:approval|act|pause|continue|stop|chat|organize|branch|draft|side-chats|repository|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|context-policy|ultracode|queue|fork|git/land|terminal/inspect|node/sync|goals/revise|goals/verify|approvals/${uuid}|evolution/(?:propose|${uuid}/(?:replay|apply)))$`,
+		`/(?:approval|act|pause|continue|stop|chat|organize|branch|draft|side-chats|repository|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|context-policy|ultracode|queue|fork|git/land|terminal/inspect|node/(?:check|sync)|goals/revise|goals/verify|approvals/${uuid}|evolution/(?:propose|${uuid}/(?:replay|apply)))$`,
 );
 const route: RequestHandler = async ({ request, params, url, locals }) => {
 	const path = params.resource;
@@ -56,6 +59,15 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 		error(403, "Invalid origin");
 	const headers = { "cache-control": "private, no-store, no-transform" };
 	const body = request.method === "POST" ? await request.text() : undefined;
+	const checking = path.endsWith("/node/check");
+	const syncing = path.endsWith("/node/sync");
+	let target: string | undefined;
+	if (checking || syncing) {
+		const schema = checking ? ideCheckRequestSchema : ideSyncRequestSchema;
+		const input = schema.safeParse(await new Response(body).json().catch(() => null));
+		if (!input.success || url.search) error(400, "無效的 IDE 請求");
+		target = input.data.target;
+	}
 	const inspection = path.endsWith("/terminal/inspect");
 	const probe = inspection
 		? worktreeProbeSchema.safeParse(await new Response(body).json().catch(() => null)).data
@@ -89,6 +101,30 @@ const route: RequestHandler = async ({ request, params, url, locals }) => {
 			: {}),
 		body,
 	});
+	if (checking || syncing) {
+		const failure = () =>
+			Response.json(
+				{
+					error: checking
+						? "無法確認 IDE 診斷結果。請確認節點、語言與連線狀態。"
+						: "尚未確認工作樹同步結果，請先在所選 IDE 檢查變更。",
+				},
+				{ status: response.status >= 400 ? response.status : 502, headers },
+			);
+		if (!response.ok) return failure();
+		const value = await response.json().catch(() => null);
+		if (checking) {
+			const report = ideCheckResultSchema.safeParse(value);
+			if (!report.success || (target && report.data.key !== target)) return failure();
+			return Response.json(report.data, { headers });
+		}
+		if (typeof value?.synced !== "boolean" || !Number.isSafeInteger(value.bytes) || value.bytes < 0)
+			return failure();
+		return Response.json(
+			{ synced: value.synced, bytes: value.bytes, current: value.current === true },
+			{ headers },
+		);
+	}
 	if (path === "workspace/projects/navigation") {
 		const rows = response.ok
 			? projectNavigationSchema.safeParse(await response.json().catch(() => null)).data

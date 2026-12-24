@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { ToolScope } from "@scrapyard/plugins";
 import {
   actRequestSchema,
@@ -13,8 +14,17 @@ import {
   conversationCatalogChanged,
   createSessionRequestSchema,
   type EventRecord,
+  type IdeCheckRequest,
+  type IdeCheckResult,
+  type IdeNode,
   type IdePresence,
+  type IdeProfile,
+  type IdeTool,
+  ideCheckRequestSchema,
   ideLocationSchema,
+  idePatchAckSchema,
+  ideProfileSchema,
+  ideSyncRequestSchema,
   improvementChanged,
   type JsonRpcRequest,
   type JsonRpcResponse,
@@ -39,6 +49,15 @@ import type { WebSocket } from "ws";
 import type { ExternalCapabilityProvider } from "../plugins/core-plugins.js";
 import type { Services } from "../services.js";
 import { chatReplyText, isTranscriptEvent } from "../store/event-store.js";
+import {
+  chooseNode,
+  demandFor,
+  diagnosticCounts,
+  matches,
+  type NodeDemand,
+  type NodeMethod,
+  projectNode,
+} from "./ide-pool.js";
 import { roundHistory } from "./integrations.js";
 import type { OpenAiCompatibilityGateway } from "./openai-gateway.js";
 import { recipes } from "./recipes.js";
@@ -70,7 +89,7 @@ type ClientState = {
   unsubscribers: Map<string, () => void>;
   poll: NodeJS.Timeout;
   nodeId: string | null;
-  registeredSession: string | null;
+  registration: { sessionId: string; worktreePath: string; profile: IdeProfile | null } | null;
   selected: {
     sessionId: string;
     ide: IdePresence["node"];
@@ -78,12 +97,26 @@ type ClientState = {
     watchNodes: boolean;
   } | null;
   heartbeat: NodeJS.Timeout | null;
-  awaitingPong: boolean;
+  awaitingPong: { challenge: string; started: number } | null;
 };
+
+type NodeSlot = {
+  owner: ClientState;
+  sessionId: string;
+  worktreePath: string;
+  key: string;
+  location: IdeNode["location"] | null;
+  profile: IdeProfile | null;
+  active: IdeTool | null;
+  last: IdeNode["last"];
+  latencyMs: number | null;
+};
+
+class NodeOutcomeUnknown extends Error {}
 
 export class JsonRpcHost implements ExternalCapabilityProvider {
   private readonly clients = new Map<WebSocket, ClientState>();
-  private readonly sessionNodes = new Map<string, ClientState>();
+  private readonly sessionNodes = new Map<string, Map<ClientState, NodeSlot>>();
   private readonly nodes = new Map<string, ClientState>();
   private readonly ideListeners = new Map<string, Set<() => void>>();
   private readonly pending = new Map<string | number, PendingRequest>();
@@ -120,18 +153,26 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       unsubscribers: new Map(),
       poll: setInterval(() => this.streamEvents(state), 2_000),
       nodeId: null,
-      registeredSession: null,
+      registration: null,
       selected: null,
       heartbeat: null,
-      awaitingPong: false,
+      awaitingPong: null,
     };
     state.poll.unref();
     this.clients.set(socket, state);
     socket.on("message", (data) => {
       void this.receive(state, data.toString());
     });
-    socket.on("pong", () => {
-      state.awaitingPong = false;
+    socket.on("pong", (payload: Buffer) => {
+      const sample = state.awaitingPong;
+      if (!sample || payload.toString() !== sample.challenge) return;
+      state.awaitingPong = null;
+      const sessionId = state.selected?.sessionId;
+      const slot = sessionId ? this.sessionNodes.get(sessionId)?.get(state) : undefined;
+      if (slot?.profile) {
+        slot.latencyMs = Math.round(performance.now() - sample.started);
+        this.notifyIde(slot.sessionId);
+      }
     });
     socket.on("close", () => this.detach(state));
     socket.on("error", () => this.detach(state));
@@ -165,15 +206,18 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
         if (!selection?.ide || selection.sessionId !== sessionId) continue;
         next.viewers++;
         if (selection.ide === "remote") next.remoteViewers++;
-        if (selection.role === "node" && this.sessionNodes.get(sessionId) === state)
-          next.node = selection.ide;
       }
-      if (
-        last?.viewers === next.viewers &&
-        last.remoteViewers === next.remoteViewers &&
-        last.node === next.node
-      )
-        return;
+      const pool: IdeNode[] = [];
+      for (const node of this.sessionNodes.get(sessionId)?.values() ?? []) {
+        next.node ??= node.location;
+        const entry = projectNode(node);
+        if (entry) pool.push(entry);
+      }
+      if (pool[0]) {
+        next.pool = pool;
+        next.node = pool[0].location;
+      }
+      if (isDeepStrictEqual(last, next)) return;
       last = next;
       notify(next);
     };
@@ -189,19 +233,48 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     for (const publish of this.ideListeners.get(sessionId) ?? []) publish();
   }
 
-  private routeNode(sessionId: string, owner?: ClientState) {
-    const current = this.sessionNodes.get(sessionId);
-    if (current === owner) return;
-    if (current) {
-      for (const [id, request] of this.pending) {
-        if (request.owner !== current) continue;
-        clearTimeout(request.timeout);
-        this.pending.delete(id);
-        request.reject(new Error("VS Code node detached"));
-      }
+  private unregisterNode(state: ClientState) {
+    if (state.nodeId && this.nodes.get(state.nodeId) === state) this.nodes.delete(state.nodeId);
+    if (state.registration) this.unrouteNode(state.registration.sessionId, state);
+    state.registration = null;
+    state.nodeId = null;
+  }
+
+  private unrouteNode(sessionId: string, owner: ClientState) {
+    const session = this.sessionNodes.get(sessionId);
+    if (!session?.delete(owner)) return;
+    if (!session.size) this.sessionNodes.delete(sessionId);
+    for (const [id, request] of this.pending) {
+      if (request.owner !== owner) continue;
+      clearTimeout(request.timeout);
+      this.pending.delete(id);
+      request.reject(new NodeOutcomeUnknown("VS Code node detached"));
     }
-    if (owner) this.sessionNodes.set(sessionId, owner);
-    else this.sessionNodes.delete(sessionId);
+    this.nodeChanged(sessionId);
+  }
+
+  private routeNode(sessionId: string, owner: ClientState) {
+    const registration = owner.registration;
+    if (!registration || registration.sessionId !== sessionId)
+      throw new Error("IDE registration required");
+    const session = this.sessionNodes.get(sessionId) ?? new Map<ClientState, NodeSlot>();
+    if (session.has(owner)) return;
+    session.set(owner, {
+      owner,
+      sessionId,
+      worktreePath: registration.worktreePath,
+      key: randomUUID(),
+      location: owner.selected?.ide ?? null,
+      profile: registration.profile,
+      active: null,
+      last: null,
+      latencyMs: null,
+    });
+    this.sessionNodes.set(sessionId, session);
+    this.nodeChanged(sessionId);
+  }
+
+  private nodeChanged(sessionId: string) {
     this.notifyIde(sessionId);
     // The legacy monitor refreshes its authenticated node list without a stored connection event.
     for (const { selected, socket } of this.clients.values()) {
@@ -215,8 +288,8 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     state.selected = next;
     if (previous) {
       const id = previous.sessionId;
-      if (this.sessionNodes.get(id) === state && (id !== next?.sessionId || next.role !== "node"))
-        this.routeNode(id);
+      if (id !== next?.sessionId || next.role !== "node" || previous.ide !== next.ide)
+        this.unrouteNode(id, state);
       if (id !== next?.sessionId) {
         // Other RPC observers may follow several conversations. An IDE has one active chat.
         if (previous.ide) {
@@ -236,7 +309,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     if (!next?.ide && state.heartbeat) {
       clearInterval(state.heartbeat);
       state.heartbeat = null;
-      state.awaitingPong = false;
+      state.awaitingPong = null;
     }
     if (next?.ide && !state.heartbeat) {
       state.heartbeat = setInterval(() => {
@@ -245,8 +318,8 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
           state.socket.terminate();
           return;
         }
-        state.awaitingPong = true;
-        state.socket.ping();
+        state.awaitingPong = { challenge: randomUUID(), started: performance.now() };
+        state.socket.ping(state.awaitingPong.challenge);
       }, 20_000);
       state.heartbeat.unref();
     }
@@ -262,23 +335,102 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     return this.callNode(scope.sessionId, "node.ide_query", { ...parameters, method });
   }
 
+  private requireWorktree(sessionId: string, path: unknown) {
+    const session = this.services.store.getSession(sessionId);
+    if (!session.worktreePath || session.worktreePath !== path || session.archived)
+      throw new Error("IDE worktree mismatch");
+  }
+
+  private pinned(slot: NodeSlot, demand: NodeDemand) {
+    if (
+      this.sessionNodes.get(slot.sessionId)?.get(slot.owner) !== slot ||
+      slot.owner.socket.readyState !== 1 ||
+      !matches(slot, demand)
+    )
+      throw new Error("VS Code node unavailable");
+    this.requireWorktree(slot.sessionId, slot.worktreePath);
+  }
+
+  // Reserve before the first await, including before any checkpoint. The sender retains
+  // this exact slot object; a reconnect, even under the same nodeId, cannot inherit work.
+  private async withNode<T>(
+    sessionId: string,
+    demand: NodeDemand,
+    run: (
+      slot: NodeSlot,
+      send: (method: NodeMethod, params: Record<string, unknown>) => Promise<unknown>,
+    ) => Promise<T>,
+  ): Promise<T> {
+    const slot = chooseNode([...(this.sessionNodes.get(sessionId)?.values() ?? [])], demand);
+    this.pinned(slot, demand);
+    slot.active = demand.tool;
+    const started = performance.now();
+    let outcome: NonNullable<IdeNode["last"]>["outcome"] = "failed";
+    this.notifyIde(sessionId);
+    try {
+      const result = await run(slot, async (method, params) => {
+        this.pinned(slot, demand);
+        return this.callClient(slot.owner, method, params);
+      });
+      outcome = "succeeded";
+      return result;
+    } catch (error) {
+      if (error instanceof NodeOutcomeUnknown) outcome = "unknown";
+      throw error;
+    } finally {
+      slot.last = { tool: demand.tool, outcome, ms: Math.round(performance.now() - started) };
+      slot.active = null;
+      this.notifyIde(sessionId);
+    }
+  }
+
   async callNode(
     sessionId: string,
-    method: "node.ide_query" | "node.lsp_refactor" | "node.apply_patch" | "node.exec_sandbox",
+    method: NodeMethod,
     parameters: Record<string, unknown>,
+    target?: string,
   ): Promise<unknown> {
-    const state = this.sessionNodes.get(sessionId);
-    if (state?.socket.readyState !== 1) {
-      throw new Error(`no VS Code node is attached to session ${sessionId}`);
+    const demand = demandFor(method, parameters, target);
+    const wire = { ...parameters };
+    if (
+      method === "node.ide_query" &&
+      wire.operation === undefined &&
+      typeof wire.method === "string"
+    ) {
+      wire.operation = wire.method;
+      delete wire.method;
     }
-    return this.callClient(state, method, parameters);
+    if (demand.tool !== "diagnostics") delete wire.language;
+    return this.withNode(sessionId, demand, (_, send) => send(method, wire));
+  }
+
+  async checkNode(sessionId: string, options: IdeCheckRequest): Promise<IdeCheckResult> {
+    const parsed = ideCheckRequestSchema.safeParse(options);
+    if (!parsed.success) throw new Error("Invalid IDE check");
+    const { target, language } = parsed.data;
+    return this.withNode(
+      sessionId,
+      { tool: "diagnostics", target, language, legacy: false },
+      async (slot, send) => {
+        const started = performance.now();
+        const response = await send("node.ide_query", {
+          operation: "getDiagnostics",
+          ...(language ? { language } : {}),
+        });
+        return {
+          key: slot.key,
+          ...diagnosticCounts(response),
+          ms: Math.round(performance.now() - started),
+        };
+      },
+    );
   }
 
   listConnectedNodes(sessionId?: string): { nodeId: string; sessionIds: string[] }[] {
     const result: { nodeId: string; sessionIds: string[] }[] = [];
     for (const [nodeId, state] of this.nodes) {
       const boundSessions = [...this.sessionNodes.entries()]
-        .filter(([, candidate]) => candidate === state)
+        .filter(([, candidates]) => candidates.has(state))
         .map(([id]) => id);
       if (sessionId && !boundSessions.includes(sessionId)) {
         continue;
@@ -290,42 +442,53 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
 
   async syncSessionToNode(
     sessionId: string,
-  ): Promise<{ synced: boolean; bytes: number; result?: unknown }> {
+    target?: string,
+  ): Promise<{ synced: boolean; bytes: number; current?: boolean; result?: unknown }> {
     const session = this.services.engine.getSession(sessionId);
     this.services.policy.requireApplyPatch(session);
-    const baseSha = await this.services.backend.headSha(session.repoPath);
-    const checkpoint = await this.services.backend.createCheckpoint(
-      session.worktreePath,
-      session.id,
-      "node-sync",
-    );
-    const diff = await this.services.backend.runCommand(session.worktreePath, [
-      "git",
-      "diff",
-      "--binary",
-      baseSha,
-      checkpoint.sha,
-    ]);
-    if (diff.exitCode !== 0) {
-      throw new Error(diff.stderr || "could not compute session diff for VS Code sync");
-    }
-    const patch = diff.stdout;
-    if (!patch.trim()) {
-      return { synced: false, bytes: 0 };
-    }
-    this.services.policy.validatePatch(patch);
-    const result = await this.callNode(sessionId, "node.apply_patch", { patch });
-    this.services.store.appendEvent(
-      sessionId,
-      this.services.store.getOrchestratorRunId(sessionId),
-      "NODE_ACTIVITY",
-      {
-        kind: "sync_applied",
-        bytes: Buffer.byteLength(patch),
-      },
-      { sourceClient: "VSCODE" },
-    );
-    return { synced: true, bytes: Buffer.byteLength(patch), result };
+    const demand: NodeDemand = { tool: "patch", target, legacy: target === undefined };
+    return this.withNode(sessionId, demand, async (slot, send) => {
+      const baseSha = await this.services.backend.headSha(session.repoPath);
+      this.pinned(slot, demand);
+      const checkpoint = await this.services.backend.createCheckpoint(
+        session.worktreePath,
+        session.id,
+        "node-sync",
+      );
+      this.pinned(slot, demand);
+      const diff = await this.services.backend.runCommand(session.worktreePath, [
+        "git",
+        "diff",
+        "--binary",
+        baseSha,
+        checkpoint.sha,
+      ]);
+      if (diff.exitCode !== 0) {
+        throw new Error(diff.stderr || "could not compute session diff for VS Code sync");
+      }
+      this.pinned(slot, demand);
+      const patch = diff.stdout;
+      if (!patch.trim()) {
+        return { synced: false, bytes: 0 };
+      }
+      this.services.policy.validatePatch(patch);
+      const result = await send("node.apply_patch", {
+        patch,
+        ...(slot.profile ? { checkpoint: checkpoint.sha } : {}),
+      });
+      const current = idePatchAckSchema.parse(result).current === true;
+      this.services.store.appendEvent(
+        sessionId,
+        this.services.store.getOrchestratorRunId(sessionId),
+        "NODE_ACTIVITY",
+        {
+          kind: current ? "sync_current" : "sync_applied",
+          bytes: Buffer.byteLength(patch),
+        },
+        { sourceClient: "VSCODE" },
+      );
+      return { synced: true, bytes: Buffer.byteLength(patch), current, result };
+    });
   }
 
   private async receive(state: ClientState, raw: string): Promise<void> {
@@ -482,31 +645,60 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       return this.services.engine.createSession(repoId, externalChatId);
     }
     if (method === "node.register") {
+      this.unregisterNode(state);
       const nodeId = requiredString(params, "nodeId");
       const sessionId =
         params.sessionId === undefined
           ? null
           : sessionParamsSchema.parse({ sessionId: params.sessionId }).sessionId;
-      if (sessionId) this.services.store.getConversation(sessionId);
+      const profile = params.profile === undefined ? null : ideProfileSchema.parse(params.profile);
+      if (profile || params.worktreePath !== undefined) {
+        if (!sessionId) throw new Error("IDE session required");
+        this.requireWorktree(sessionId, params.worktreePath);
+      }
       const owner = this.nodes.get(nodeId);
       if (owner && owner !== state) throw new Error("Node already registered");
-      if (state.nodeId && state.nodeId !== nodeId) this.nodes.delete(state.nodeId);
+      if (sessionId)
+        state.registration = {
+          sessionId,
+          profile,
+          worktreePath: this.services.store.getConversation(sessionId).worktreePath,
+        };
       state.nodeId = nodeId;
-      state.registeredSession = sessionId;
       this.nodes.set(nodeId, state);
       const previous = state.selected;
-      if (
-        previous &&
-        previous.sessionId !== sessionId &&
-        this.sessionNodes.get(previous.sessionId) === state
-      ) {
-        this.routeNode(previous.sessionId);
-      }
       // Older RPC clients explicitly register after a role-less attach. Never upgrade a viewer.
-      if (sessionId && previous?.sessionId === sessionId && !previous.ide && !previous.role) {
+      if (
+        !profile &&
+        sessionId &&
+        previous?.sessionId === sessionId &&
+        !previous.ide &&
+        !previous.role
+      )
         this.routeNode(sessionId, state);
-      }
       return { nodeId, registered: true };
+    }
+    if (method === "node.profile") {
+      try {
+        const sessionId = sessionParamsSchema.parse({ sessionId: params.sessionId }).sessionId;
+        const slot = this.sessionNodes.get(sessionId)?.get(state);
+        if (
+          !slot?.profile ||
+          !state.registration ||
+          state.selected?.role !== "node" ||
+          state.selected.sessionId !== sessionId ||
+          Object.keys(params).some((k) => k !== "sessionId" && k !== "profile")
+        )
+          throw new Error("Attach to this worktree as a registered IDE first");
+        this.requireWorktree(sessionId, slot.worktreePath);
+        const profile = ideProfileSchema.parse(params.profile);
+        slot.profile = state.registration.profile = profile;
+        this.notifyIde(sessionId);
+        return { updated: true };
+      } catch {
+        this.unregisterNode(state);
+        throw new Error("IDE profile rejected");
+      }
     }
     const sessionId = sessionParamsSchema.parse({ sessionId: params.sessionId }).sessionId;
     if (method === "session.organize") {
@@ -582,8 +774,14 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       const role = params.role;
       if (role !== undefined && role !== "viewer" && role !== "node")
         throw new Error("Invalid session role");
-      if (role === "node" && (!state.nodeId || state.registeredSession !== sessionId))
-        throw new Error("Register this conversation's node before attaching");
+      if (role === "node") {
+        if (!state.nodeId || state.registration?.sessionId !== sessionId)
+          throw new Error("Register this conversation's node before attaching");
+        if (state.registration.profile) {
+          if (!ide) throw new Error("IDE location required");
+          this.requireWorktree(sessionId, state.registration.worktreePath);
+        }
+      }
       const compact = params.view === "conversation";
       const snapshot = this.snapshot(sessionId, compact);
       state.sessionIds.add(sessionId);
@@ -741,16 +939,24 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       );
     }
     if (method === "session.sync_to_node") {
+      const slot = this.sessionNodes.get(sessionId)?.get(state);
+      if (!slot) throw new Error("Attach this IDE before syncing");
+      const { target } = ideSyncRequestSchema.parse({ target: params.target });
+      if (target !== undefined && (target !== slot.key || !slot.profile))
+        throw new Error("IDE target mismatch");
+      if (slot.profile) return this.syncSessionToNode(sessionId, slot.key);
+      if (this.sessionNodes.get(sessionId)?.size !== 1) throw new Error("Ambiguous legacy IDE");
       return this.syncSessionToNode(sessionId);
     }
     if (method === "node.activity") {
-      const kind = requiredString(params, "kind");
-      const detail = typeof params.detail === "string" ? params.detail.slice(0, 2_000) : "";
+      const slot = this.sessionNodes.get(sessionId)?.get(state);
+      if (!slot || params.kind !== "file_saved") throw new Error("Invalid IDE activity");
+      this.requireWorktree(sessionId, slot.worktreePath);
       return this.services.store.appendEvent(
         sessionId,
         this.services.store.getOrchestratorRunId(sessionId),
         "NODE_ACTIVITY",
-        { kind, detail, nodeId: state.nodeId },
+        { kind: "file_saved" },
         { sourceClient: "VSCODE" },
       );
     }
@@ -896,9 +1102,7 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
       unsubscribe();
     }
     state.unsubscribers.clear();
-    if (state.nodeId && this.nodes.get(state.nodeId) === state) {
-      this.nodes.delete(state.nodeId);
-    }
+    this.unregisterNode(state);
     this.select(state, null);
   }
 
@@ -908,14 +1112,26 @@ export class JsonRpcHost implements ExternalCapabilityProvider {
     params: Record<string, unknown>,
   ): Promise<unknown> {
     const id = `${Date.now()}-${randomUUID()}`;
+    const frame = JSON.stringify({ jsonrpc: "2.0", id, method, params });
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`client RPC ${method} timed out`));
+        reject(new NodeOutcomeUnknown(`client RPC ${method} timed out`));
       }, 30_000);
       timeout.unref();
       this.pending.set(id, { owner: state, resolve, reject, timeout });
-      state.socket.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+      const failed = () => {
+        if (!this.pending.delete(id)) return;
+        clearTimeout(timeout);
+        reject(new NodeOutcomeUnknown("IDE delivery unconfirmed"));
+      };
+      try {
+        state.socket.send(frame, (error) => {
+          if (error) failed();
+        });
+      } catch {
+        failed();
+      }
     });
   }
 }

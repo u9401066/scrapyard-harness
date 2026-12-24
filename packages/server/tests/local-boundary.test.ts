@@ -155,6 +155,40 @@ it("[privacy.key] never forwards fallback authentication to a different inferenc
   }
 });
 
+it("[privacy.model] sends the exact private inference identifier and withholds the entire absolute model path from run labels", async () => {
+  const def = new AgentDefinitionRegistry().forRole("coder");
+  let expected = "";
+  const send = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (url) =>
+      String(url).endsWith("/models")
+        ? Response.json({ data: [{ id: expected }] })
+        : Response.json({ choices: [{ message: { content: "done" } }] }),
+    );
+  for (const [id, label] of [
+    ["/private/fixture.gguf", "(private)"],
+    ["C:\\private\\file.gguf", "(private)"],
+    ["org/registered", "org/registered"],
+  ] as const) {
+    expected = id;
+    const agent = new OpenAICompatibleAgentModel("http://127.0.0.1:4321/v1", id, "", 1);
+    expect(agent.modelId).toBe(label);
+    await agent.step(
+      def,
+      {
+        sessionId: "s",
+        agentRunId: "a",
+        objective: "test",
+        systemPrompt: "",
+        artifacts: {},
+        observations: [],
+      },
+      [],
+    );
+    expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).model).toBe(id);
+  }
+});
+
 it("[privacy.tools] starts hook commands and DSH terminals with isolated networking and no inherited service environment", async () => {
   const f = await fixtureWorkspace();
   onTestFinished(f.cleanup);

@@ -138,6 +138,7 @@ function turnThinking(turn: KernelTurn) {
 
 export class OpenAICompatibleAgentModel implements AgentModel {
   readonly modelId: string;
+  readonly #inferenceId: string;
 
   constructor(
     private readonly baseUrl: string,
@@ -152,7 +153,10 @@ export class OpenAICompatibleAgentModel implements AgentModel {
     private readonly codec: AgentMessageCodec = createToonCodec(),
     private readonly output: ReturnType<typeof outputPolicy> = outputPolicy(),
   ) {
-    this.modelId = modelId;
+    // Some private services require an absolute filename on the wire. Keep
+    // the entire name (including the filename) out of agent run labels.
+    this.#inferenceId = modelId;
+    this.modelId = /^(?:[a-z]:[\\/]|[\\/])/i.test(modelId) ? "(private)" : modelId;
   }
 
   countPrompt(
@@ -166,7 +170,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       this.baseUrl,
       this.apiKey,
       {
-        model: this.modelId,
+        model: this.#inferenceId,
         messages,
         ...thinkingFields(thinking, Boolean(this.context)),
         ...(tools.length
@@ -189,7 +193,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
       enabled: true,
       baseUrl: this.baseUrl,
       llama: Boolean(this.context),
-      model: this.modelId,
+      model: this.#inferenceId,
       apiKey: this.apiKey,
       encodeContext,
     });
@@ -275,7 +279,7 @@ export class OpenAICompatibleAgentModel implements AgentModel {
             ? openAiTools.filter((t) => t.function.name === encodeToolName("apply_patch"))
             : openAiTools;
       const request: Record<string, unknown> = {
-        model: this.modelId,
+        model: this.#inferenceId,
         temperature: definition.role === "verifier" ? 0 : 0.15,
         ...(this.context?.requestFields(definition.role, turn.agentRunId) ?? {}),
         ...thinkingFields(

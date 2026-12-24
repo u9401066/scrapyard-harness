@@ -1922,7 +1922,7 @@
 			</header>
 		{/if}
 		{#if current}
-			<ScrapyardIde session={current.id} {ide} offline={live === "offline"} />
+			<ScrapyardIde session={current.id} {ide} {api} offline={live === "offline"} />
 		{/if}
 		<ScrapyardBranchTree
 			{sid}

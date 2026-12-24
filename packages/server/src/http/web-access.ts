@@ -16,7 +16,7 @@ const allowedRead = new RegExp(
   `^(?:/v1/(?:models|workspace/(?:updates|projects(?:/navigation)?|tasks|integrations)|sessions)|${session}(?:/(?:messages|task-route|checkpoints|activity|review|workbench|controls|diagnostics|context|draft|side-chats(?:/${item})?))?)$`,
 );
 const allowedWrite = new RegExp(
-  `^(?:/v1/workspace/(?:tasks|integrations|recipes|assembly|workflow|projects/(?:groups|sync|open|verify|source|work|github))|/v1/sessions|${session}/(?:chat|side-chats|organize|branch|draft|repository|approval|act|pause|continue|stop|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|context-policy|ultracode|queue|fork|git/land|terminal/inspect|node/sync|goals/revise|goals/verify|approvals/${item}|evolution/(?:propose|${item}/(?:replay|apply))))$`,
+  `^(?:/v1/workspace/(?:tasks|integrations|recipes|assembly|workflow|projects/(?:groups|sync|open|verify|source|work|github))|/v1/sessions|${session}/(?:chat|side-chats|organize|branch|draft|repository|approval|act|pause|continue|stop|review/comments|steer|retry|answer-now|thinking(?:/more)?|compact|context-policy|ultracode|queue|fork|git/land|terminal/inspect|node/(?:check|sync)|goals/revise|goals/verify|approvals/${item}|evolution/(?:propose|${item}/(?:replay|apply))))$`,
 );
 const clearQueue = new RegExp(`^${session}/queue$`);
 

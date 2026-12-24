@@ -82,6 +82,8 @@ export const clientFlows = [
 	"connect.web",
 	"handoff.web",
 	"handoff.presence",
+	"nodes.web",
+	"nodes.sync",
 	"environment.verify",
 	"environment.save",
 	"environment.plan",

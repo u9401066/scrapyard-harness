@@ -2,6 +2,7 @@ import { z } from "zod";
 import { agentActivitySchema } from "./agent-activity.js";
 import { chatAttachmentsSchema } from "./attachments.js";
 import type { OutputReport, outputRejectionSchema } from "./context.js";
+import { type IdePresence, ideLanguageSchema } from "./ide.js";
 import { activationTraceSchema, executionProfileSchema } from "./recipes.js";
 import type { RefinementReport } from "./refinement.js";
 import type { QueuedPrompt, SessionControlState } from "./tools/controls.js";
@@ -12,6 +13,7 @@ export * from "./attachments.js";
 export * from "./context.js";
 export * from "./draft.js";
 export * from "./github-work.js";
+export * from "./ide.js";
 export * from "./improvement.js";
 export * from "./projects.js";
 export * from "./recipes.js";
@@ -29,7 +31,7 @@ export * from "./tools/terminal.js";
 export * from "./work-board.js";
 export * from "./workflow.js";
 
-export const HARNESS_VERSION = "0.81.0" as const;
+export const HARNESS_VERSION = "0.82.0" as const;
 
 export const workflowModeSchema = z.enum(["PLAN", "ACT"]);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
@@ -169,22 +171,6 @@ export type WorkspaceWorkbench = {
   queue: QueuedPrompt[];
   proposals: Pick<EvolutionProposal, "id" | "title" | "status">[];
 };
-
-// Ephemeral counts for the selected conversation. The IDE never sends its remote host name.
-export const ideLocationSchema = z.enum(["local", "remote"]);
-export const idePresenceSchema = z
-  .strictObject({
-    viewers: z.number().int().nonnegative(),
-    remoteViewers: z.number().int().nonnegative(),
-    node: ideLocationSchema.nullable(),
-  })
-  .refine(
-    ({ viewers, remoteViewers, node }) =>
-      remoteViewers <= viewers &&
-      (node !== "remote" || remoteViewers > 0) &&
-      (node !== "local" || viewers > remoteViewers),
-  );
-export type IdePresence = z.infer<typeof idePresenceSchema>;
 
 export type WorkspaceUpdates = {
   ide?: IdePresence;
@@ -799,6 +785,7 @@ export const ideQuerySchema = z.discriminatedUnion("operation", [
   z
     .object({
       operation: z.literal("getDiagnostics"),
+      language: ideLanguageSchema.optional(),
       uri: z.string().optional(),
     })
     .strict(),
@@ -933,6 +920,7 @@ export const rpcMethodSchema = z.enum([
   "checkpoint.restore",
   "approval.resolve",
   "node.register",
+  "node.profile",
   "node.activity",
   "node.ide_query",
   "node.lsp_refactor",
@@ -1327,6 +1315,14 @@ export const applyPatchRequestSchema = z
     patch: z.string().min(1).max(1_000_000),
   })
   .strict();
+// Only the server-to-editor sync transport supplies a checkpoint.
+export const idePatchRequestSchema = applyPatchRequestSchema.extend({
+  checkpoint: z
+    .string()
+    .regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
+    .optional(),
+});
+export const idePatchAckSchema = z.object({ ok: z.literal(true), current: z.boolean().optional() });
 export const restoreCheckpointRequestSchema = z
   .object({
     checkpointSha: z.string().regex(/^[0-9a-f]{40,64}$/),

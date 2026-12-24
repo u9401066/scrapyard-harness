@@ -2,9 +2,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.81.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.81.0) · Web v0.78.0 · [VSIX v0.56.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.81.0/scrapyard-vscode-client-0.56.0.vsix)
+[Harness Server / Client v0.82.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.82.0) · Web v0.79.0 · [VSIX v0.57.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.82.0/scrapyard-vscode-client-0.57.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.82.0**　IDE 以 WSS 直連 Harness。Orca Web 讀取同一對話的短期節點票號，授權由 Harness 與 IDE 各自確認。模型主機與 IDE 節點分開設定。斷線、逾時與重附加不可重播。後續驗收實機 Remote 視窗和網路中斷。
 
 **v0.81.0**　正式 Orca Web 仍由 Harness 掛載。原生 Orca Server 的實驗與桌面外掛獨立。IDE 使用自己的 WebSocket，配對瀏覽器由 SSE 收到連線摘要。原生 Orca 工作階段與 Harness 對話 ID 要經 provider 對應。
 

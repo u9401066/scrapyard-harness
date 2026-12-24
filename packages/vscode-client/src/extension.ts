@@ -26,6 +26,7 @@ import {
   type DiagnosticEvent,
   eventTypeSchema,
   githubReviewSchema,
+  type IdeTool,
   ideCatalogSchema,
   improvementChanged,
   improvementSchema,
@@ -58,6 +59,7 @@ import {
 } from "./connection.js";
 import { localSnapshot } from "./local-bridge.js";
 import { registerNodeCapabilities } from "./node-capabilities.js";
+import { configuredTools, nodeProfile, trustedFolder, watchNodeProfile } from "./node-profile.js";
 import { baseDocuments } from "./node-tools.js";
 import { SessionList } from "./session-list.js";
 import { SideChatPanels } from "./side-chat.js";
@@ -92,6 +94,7 @@ export function activate(context: vscode.ExtensionContext): void {
         : ideCatalogSchema.parse(result);
       sideChats = parsed.sideChats;
       const current = parsed.sessions.find((row) => row.id === sessionId);
+      if (nodeFolder && current?.archived) restrictNode(true);
       if (current && current.title !== conversationTitle) {
         conversationTitle = current.title;
         chat.update();
@@ -149,6 +152,15 @@ export function activate(context: vscode.ExtensionContext): void {
   let project = "";
   let advertisedWebUrl = "";
   let nodeFolder = "";
+  let candidateFolder: string | undefined;
+  let nodeLimit: IdeTool[] | undefined;
+  let profileWatcher: vscode.Disposable | undefined;
+  function detachNode() {
+    nodeFolder = "";
+    candidateFolder = undefined;
+    profileWatcher?.dispose();
+    profileWatcher = undefined;
+  }
   let retryTimer: NodeJS.Timeout | undefined;
   let disposed = false;
   let progress = "";
@@ -400,7 +412,7 @@ export function activate(context: vscode.ExtensionContext): void {
     retryTimer = undefined;
     const old = rpc;
     rpc = null;
-    nodeFolder = "";
+    detachNode();
     clearProgress();
     catalog = undefined;
     old?.close();
@@ -410,6 +422,7 @@ export function activate(context: vscode.ExtensionContext): void {
       panels.dispose();
       sideChats = [];
       viewerOnly = false;
+      nodeLimit = undefined;
       sessionId = null;
       project = "";
       conversationTitle = "";
@@ -432,7 +445,7 @@ export function activate(context: vscode.ExtensionContext): void {
   async function configureServer(suggested?: string) {
     if (!(await connection.configure(suggested))) return;
     resetConnection(connection.endpoint());
-    if (sessionId) await attachToSession(sessionId, false, viewerOnly);
+    if (sessionId) await attachToSession(sessionId, false, viewerOnly, nodeLimit);
     else await ensureConnected();
     refreshSessions();
     await vscode.commands.executeCommand("scrapyard.sessions.focus");
@@ -474,7 +487,7 @@ export function activate(context: vscode.ExtensionContext): void {
         clearProgress();
         clearRoute();
         catalog = undefined;
-        nodeFolder = "";
+        detachNode();
         progress = needsAuthorization
           ? "請執行 Scrapyard: Connect to Harness 完成授權"
           : "連線中斷，正在重新連線";
@@ -485,8 +498,7 @@ export function activate(context: vscode.ExtensionContext): void {
       return socket as unknown as RpcSocket;
     });
     rpc = client;
-    registerNodeCapabilities(client, () => {
-      const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    registerNodeCapabilities(client, (tool) => {
       if (
         disposed ||
         rpc !== client ||
@@ -494,8 +506,9 @@ export function activate(context: vscode.ExtensionContext): void {
         !sessionId ||
         viewerOnly ||
         !nodeFolder ||
-        nodeFolder !== folder ||
-        !vscode.workspace.isTrusted ||
+        nodeFolder !== trustedFolder() ||
+        !nodeLimit?.includes(tool) ||
+        !configuredTools().includes(tool) ||
         connection.configuredEndpoint() !== rawUrl
       )
         throw new Error("目前未連接這個對話的受信任工作樹。");
@@ -581,7 +594,7 @@ export function activate(context: vscode.ExtensionContext): void {
       retryTimer = undefined;
       if (disposed) return;
       const resume = sessionId
-        ? attachToSession(sessionId, false, viewerOnly)
+        ? attachToSession(sessionId, false, viewerOnly, nodeLimit)
         : restoring
           ? restoreConversation()
           : ensureConnected();
@@ -589,20 +602,44 @@ export function activate(context: vscode.ExtensionContext): void {
     }, delay);
   }
 
+  function restrictNode(forceViewer = false) {
+    if (!sessionId || disposed || viewerOnly || !nodeLimit) return;
+    const current = configuredTools();
+    const reduced =
+      !forceViewer && candidateFolder === trustedFolder()
+        ? nodeLimit.filter((tool) => current.includes(tool))
+        : [];
+    if (reduced.length === nodeLimit.length) return;
+    // Closing the old socket also invalidates local confirmations still on screen.
+    const id = sessionId;
+    resetConnection(endpoint);
+    nodeLimit = reduced;
+    viewerOnly = !reduced.length;
+    void attachToSession(id, false, viewerOnly, reduced).catch(() => {
+      if (!disposed) output.appendLine("工作樹權限已縮減，請重新接續對話。");
+    });
+  }
+
   async function attachToSession(
     targetSessionId: string,
     focus = true,
     viewOnly = false,
+    previous?: IdeTool[],
   ): Promise<void> {
     const request = ++selection;
-    nodeFolder = "";
-    if (sessionId && (targetSessionId !== sessionId || viewerOnly !== viewOnly)) {
+    if (sessionId && (nodeFolder || targetSessionId !== sessionId || viewerOnly !== viewOnly)) {
       rpc?.close();
       rpc = null;
     }
+    detachNode();
     const client = await ensureConnected();
     if (request !== selection || client !== rpc) return;
-    viewerOnly = viewOnly;
+    const tools = viewOnly
+      ? []
+      : configuredTools().filter((tool) => !previous || previous.includes(tool));
+    nodeLimit = tools;
+    viewerOnly = !tools.length;
+    candidateFolder = viewerOnly ? undefined : trustedFolder();
     if (sessionId !== targetSessionId) {
       sessionId = targetSessionId;
       transcript.clear();
@@ -626,20 +663,39 @@ export function activate(context: vscode.ExtensionContext): void {
         : undefined;
     if (!selected) throw new Error("此伺服器沒有指定的對話。");
     conversationTitle = String(selected.title || selected.plan?.objective || "");
-    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    const isNode =
-      !viewOnly &&
-      !!folder &&
-      vscode.workspace.isTrusted &&
+    const folder = candidateFolder;
+    const profile =
+      folder &&
+      !selected.archived &&
       selected.worktreePath === folder &&
-      (await realpath(folder)) === path.resolve(folder);
+      folder === trustedFolder() &&
+      (await realpath(folder)) === path.resolve(folder)
+        ? await nodeProfile(folder, tools)
+        : undefined;
     if (request !== selection || client !== rpc) return;
-    if (isNode)
+    const currentNode = () => {
+      const enabled = configuredTools();
+      return (
+        !disposed &&
+        request === selection &&
+        client === rpc &&
+        !viewerOnly &&
+        !!folder &&
+        trustedFolder() === folder &&
+        connection.configuredEndpoint() === client.websocketUrl &&
+        tools.every((tool) => enabled.includes(tool))
+      );
+    };
+    const registering = !!profile && currentNode();
+    if (registering)
       await client.call("node.register", {
         nodeId: randomUUID(),
         sessionId: targetSessionId,
+        worktreePath: folder,
+        profile,
       });
     if (request !== selection || client !== rpc) return;
+    const isNode = registering && currentNode();
     const attached = await client.call("session.attach", {
       sessionId: targetSessionId,
       ide: vscode.env.remoteName ? "remote" : "local",
@@ -653,7 +709,20 @@ export function activate(context: vscode.ExtensionContext): void {
       attached.session.id !== targetSessionId
     )
       throw new Error("收到其他對話的資料，已停止接續。");
-    if (isNode && attached.session.worktreePath === folder) nodeFolder = folder;
+    if (isNode && profile && folder && currentNode() && attached.session.worktreePath === folder) {
+      nodeFolder = folder;
+      profileWatcher = watchNodeProfile(
+        client,
+        targetSessionId,
+        folder,
+        profile,
+        currentNode,
+        () => {
+          output.appendLine("無法更新工作樹狀態，已取消本機工具授權。");
+          restrictNode(true);
+        },
+      );
+    }
     project = String(attached.session.repoId || "");
     outputNotice = isRecord(attached) ? readOutput(attached.output) : undefined;
     if (isRecord(attached) && Array.isArray(attached.messages)) {
@@ -684,13 +753,14 @@ export function activate(context: vscode.ExtensionContext): void {
     await context.workspaceState.update("scrapyard.conversation", {
       endpoint: client.websocketUrl,
       id: targetSessionId,
-      viewerOnly: viewOnly,
+      viewerOnly,
+      ...(nodeFolder ? { tools } : {}),
     });
     if (request !== selection || client !== rpc) return;
     refreshSessions();
     await vscode.commands.executeCommand("setContext", "scrapyard.hasConversation", true);
     if (focus) await vscode.commands.executeCommand("scrapyard.chat.focus");
-    renderStatus(status, sessionId);
+    renderStatus(status, sessionId, nodeFolder ? tools : undefined);
   }
 
   async function reviewProject(code: string, provider: ProjectProvider) {
@@ -1053,12 +1123,14 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     ),
     vscode.window.registerTreeDataProvider("scrapyard.sessions", sessions),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => restrictNode()),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (
         event.affectsConfiguration("scrapyard.serverUrl") &&
         connection.configuredEndpoint() !== endpoint
       )
         resetConnection(connection.configuredEndpoint());
+      else if (event.affectsConfiguration("scrapyard.nodeTools")) restrictNode();
     }),
     vscode.window.registerUriHandler({
       async handleUri(uri) {
@@ -1141,6 +1213,7 @@ export function activate(context: vscode.ExtensionContext): void {
     {
       dispose() {
         disposed = true;
+        detachNode();
         clearTimeout(diagnosticTimer);
         clearTimeout(retryTimer);
       },
@@ -1166,23 +1239,6 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     taskRoute,
     vscode.window.registerTreeDataProvider("scrapyard.taskRoute", taskRoute),
-    vscode.workspace.onDidSaveTextDocument((document) => {
-      if (!rpc || !sessionId || !nodeFolder) {
-        return;
-      }
-      const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-      const relative = root ? path.relative(root, document.uri.fsPath) : document.uri.fsPath;
-      if (relative.startsWith("..")) {
-        return;
-      }
-      void rpc
-        .call("node.activity", {
-          sessionId,
-          kind: "file_saved",
-          detail: relative,
-        })
-        .catch(() => undefined);
-    }),
     vscode.commands.registerCommand("scrapyard.reviewGithubProject", async () => {
       const host = await vscode.window.showQuickPick(["GitHub", "GitLab"], {
         title: "選擇核准平台",
@@ -1446,9 +1502,19 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("scrapyard.syncToWorkspace", async () => {
       const client = requireSession();
-      const synced = await client.call("session.sync_to_node", { sessionId });
-      output.appendLine(`Sync result: ${JSON.stringify(synced)}`);
-      void vscode.window.showInformationMessage("Scrapyard remote sync completed.");
+      if (
+        !nodeFolder ||
+        trustedFolder() !== nodeFolder ||
+        viewerOnly ||
+        !nodeLimit?.includes("patch") ||
+        !configuredTools().includes("patch") ||
+        client.websocketUrl !== connection.configuredEndpoint()
+      )
+        throw new Error("請在可信工作樹啟用 patch 並重新附加對話。");
+      const request = selection;
+      await client.call("session.sync_to_node", { sessionId });
+      if (client === rpc && request === selection)
+        void vscode.window.showInformationMessage("Scrapyard 工作樹同步已完成。");
     }),
     vscode.commands.registerCommand("scrapyard.steerSession", async () => {
       const client = requireSession();
@@ -1644,9 +1710,12 @@ export function activate(context: vscode.ExtensionContext): void {
   async function restoreConversation() {
     if (!vscode.workspace.isTrusted) return;
     const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    const saved = context.workspaceState.get<{ endpoint: string; id: string; viewerOnly: boolean }>(
-      "scrapyard.conversation",
-    );
+    const saved = context.workspaceState.get<{
+      endpoint: string;
+      id: string;
+      viewerOnly: boolean;
+      tools?: IdeTool[];
+    }>("scrapyard.conversation");
     // Older records have no server identity. Let the user choose a conversation once.
     if (saved && (!saved.id || saved.endpoint !== connection.configuredEndpoint())) return;
     const request = selection;
@@ -1660,7 +1729,8 @@ export function activate(context: vscode.ExtensionContext): void {
     const target = catalog.sessions.find((s) =>
       saved ? s.id === saved.id : root && s.worktreePath === root,
     );
-    if (target && !sessionId) await attachToSession(target.id, !saved, saved?.viewerOnly ?? false);
+    if (target && !sessionId)
+      await attachToSession(target.id, !saved, saved?.viewerOnly ?? false, saved?.tools);
   }
   void restoreConversation().catch((error) => output.appendLine(String(error)));
 }
@@ -1711,8 +1781,15 @@ function requireSession(): ScrapyardRpcClient {
   return rpc;
 }
 
-function renderStatus(status: vscode.StatusBarItem, state: string): void {
+function renderStatus(status: vscode.StatusBarItem, state: string, tools?: IdeTool[]): void {
   status.text = state === "disconnected" ? "$(rocket) Scrapyard" : `$(rocket) ${state.slice(0, 8)}`;
+  status.tooltip =
+    state === "disconnected"
+      ? "開啟 Scrapyard 對話"
+      : [
+          tools ? `工作樹已連線 · ${tools.join("、")}` : "僅接續對話，未提供本機工具。",
+          "在 scrapyard.nodeTools 限制可用工具。新增權限後請重新附加對話。",
+        ].join("\n");
 }
 
 class TaskRouteProvider implements vscode.TreeDataProvider<TaskRouteItem> {

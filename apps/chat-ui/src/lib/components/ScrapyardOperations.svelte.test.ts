@@ -1,9 +1,80 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { WorkspaceWorkbench } from "@scrapyard/protocol";
+import type { IdeNode, IdePresence, WorkspaceWorkbench } from "@scrapyard/protocol";
 import { expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import ScrapyardOperations from "./ScrapyardOperations.svelte";
+
+it("[nodes.sync] requires explicit reselection when a pinned patch node vanishes", async () => {
+	const sid = crypto.randomUUID();
+	const state: WorkspaceWorkbench = {
+		controls: {
+			sessionId: sid,
+			paused: false,
+			thinkingLevel: "medium",
+			thinkingBudgetBoostChars: 0,
+			answerNowRequested: false,
+			ultracode: false,
+			queuedCount: 0,
+		},
+		nodes: 2,
+		approvals: [],
+		goals: null,
+		goalVerifiers: [],
+		queue: [],
+		proposals: [],
+	};
+	const local: IdeNode = {
+		key: crypto.randomUUID(),
+		location: "local",
+		tools: ["patch"],
+		languages: [],
+		latencyMs: null,
+		last: null,
+		active: null,
+	};
+	const remote: IdeNode = { ...local, key: crypto.randomUUID(), location: "remote" };
+	const ide: IdePresence = { viewers: 2, remoteViewers: 1, node: "local", pool: [local, remote] };
+	const operate = vi.fn().mockResolvedValue({ synced: true });
+	const host = await render(ScrapyardOperations, {
+		sid,
+		ide,
+		state,
+		mode: "PLAN",
+		status: "RUNNING",
+		blocked: false,
+		operate,
+	});
+	await page.getByText(/工作區與同步 · 2 個 IDE 節點/).click();
+	const target = page.getByLabelText("同步節點");
+	const sync = page.getByRole("button", { name: "同步變更至 VS Code" });
+	await expect.element(sync).toBeDisabled();
+	await host.rerender({ mode: "ACT" });
+	await target.selectOptions(remote.key);
+	await host.rerender({ ide: { ...ide, pool: [local, { ...remote, active: "command" }] } });
+	await expect.element(sync).toBeDisabled();
+	await expect.element(page.getByText(/忙碌中/)).toBeVisible();
+	await host.rerender({ ide: { ...ide, pool: [local, { ...remote, tools: ["diagnostics"] }] } });
+	await expect.element(sync).toBeDisabled();
+	await expect.element(page.getByText(/不支援「套用變更」/)).toBeVisible();
+	await host.rerender({ ide });
+	await sync.click();
+	expect(operate).toHaveBeenLastCalledWith("node/sync", { target: remote.key }, "POST");
+	await host.rerender({ ide: { ...ide, pool: [local] } });
+	await expect.element(sync).toBeDisabled();
+	await expect.element(page.getByText(/指定節點已離線/)).toBeVisible();
+	await host.rerender({ ide });
+	await expect.element(sync).toBeDisabled();
+	expect(operate).toHaveBeenCalledTimes(1);
+	await target.selectOptions("");
+	operate.mockResolvedValueOnce({ synced: true, current: true });
+	await sync.click();
+	await expect.element(page.getByText("工作樹已一致，未重複套用")).toBeVisible();
+	expect(operate).toHaveBeenLastCalledWith("node/sync", {}, "POST");
+	await host.rerender({ ide: undefined });
+	await expect.element(sync).toBeDisabled();
+	expect(operate).toHaveBeenCalledTimes(2);
+});
 
 it("[harness2.web] separates trial results, worktree promotion and transfer on a narrow screen", async () => {
 	const size = [innerWidth, innerHeight] as const;

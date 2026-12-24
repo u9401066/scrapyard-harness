@@ -2,7 +2,7 @@
   "name": "@scrapyard/vscode-client",
   "displayName": "Scrapyard Harness",
   "description": "Native VS Code node for scrapyard-harness sessions",
-  "version": "0.56.0",
+  "version": "0.57.0",
   "private": true,
   "license": "Apache-2.0",
   "publisher": "scrapyard",
@@ -272,6 +272,29 @@
     "configuration": {
       "title": "Scrapyard Harness",
       "properties": {
+        "scrapyard.nodeTools": {
+          "scope": "machine",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "diagnostics",
+              "navigation",
+              "refactor",
+              "patch",
+              "command"
+            ]
+          },
+          "default": [
+            "diagnostics",
+            "navigation",
+            "refactor",
+            "patch",
+            "command"
+          ],
+          "description": "這台擴充套件主機可提供的工作樹工具。清空可停用工具。縮減權限立即生效，新增權限需重新附加對話。修改及指令仍須逐次確認。"
+        },
         "scrapyard.serverUrl": {
           "type": "string",
           "default": "ws://127.0.0.1:8080/v1/ws",
@@ -429,8 +452,8 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@scrapyard/client": "0.81.0",
-    "@scrapyard/protocol": "0.81.0",
+    "@scrapyard/client": "0.82.0",
+    "@scrapyard/protocol": "0.82.0",
     "ws": "^8.18.3"
   },
   "devDependencies": {

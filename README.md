@@ -8,9 +8,11 @@
 
 <!-- scrapyard:release -->
 
-[Harness Server / Client v0.81.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.81.0) · Web v0.78.0 · [VSIX v0.56.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.81.0/scrapyard-vscode-client-0.56.0.vsix)
+[Harness Server / Client v0.82.0](https://github.com/u9401066/scrapyard-harness/releases/tag/v0.82.0) · Web v0.79.0 · [VSIX v0.57.0](https://github.com/u9401066/scrapyard-harness/releases/download/v0.82.0/scrapyard-vscode-client-0.57.0.vsix)
 
 <!-- /scrapyard:release -->
+
+**v0.82.0 · [從手機選擇 IDE 工作樹節點](docs/connect.md#多個工作樹節點)**　在對話上方展開 IDE，選語言就能執行診斷。Harness 會選符合工具與語言的閒置節點，也可以手動指定。查看結果後，在工作區與同步另選套用目標。
 
 **v0.81.0 · [從 Web 接續 VS Code](docs/connect.md#對話與遠端工作樹)**　用手機確認同一對話有幾個編輯器在線、遠端工作樹是否已連接。電腦上的瀏覽器可以直接交接給 VS Code 或 Insiders。Web 與 IDE 共用 Harness 的對話和審批，各自驗證裝置。
 
